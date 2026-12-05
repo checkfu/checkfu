@@ -15,7 +15,7 @@ import {
 	TEST_RUNTIME,
 } from "../../api/test/helpers/ApiHarness.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -594,6 +594,7 @@ it.skipIf(!required && !chrome)(
 									await click("Use in new session")
 									await view("/sessions/new")
 									await reviewedStore(store.id)
+									await openSessionOptions(evaluate)
 									await fill("Title", title)
 									await fill("Task", task)
 									await click("Start session")

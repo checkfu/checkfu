@@ -666,7 +666,8 @@ describe("starting a session", () => {
 		const api = server()
 		const mounted = await open()
 		try {
-			const input = within(mounted.container).getByRole<HTMLInputElement>("textbox", {
+			await click(mounted.getByText("Title and spend limit"))
+			const input = await mounted.findByRole<HTMLInputElement>("textbox", {
 				name: "Title",
 			})
 			await type(input, title)
@@ -683,7 +684,8 @@ describe("starting a session", () => {
 		const mounted = await open()
 		try {
 			const { container } = mounted
-			const input = within(container).getByRole<HTMLInputElement>("textbox", { name: "Title" })
+			await click(mounted.getByText("Title and spend limit"))
+			const input = await mounted.findByRole<HTMLInputElement>("textbox", { name: "Title" })
 			const form = container.querySelector("form")
 			const title = "x".repeat(MAX_TITLE_LENGTH - 2) + "📝"
 			await type(input, title + "!")
@@ -771,7 +773,11 @@ describe("starting a session", () => {
 		try {
 			const { container } = mounted
 			await type(container.querySelector("textarea"), prompt)
-			await type(container.querySelector("#session-start-spend-limit"), "0.05")
+			await click(mounted.getByText("Title and spend limit"))
+			const spendLimit = () =>
+				container.querySelector<HTMLInputElement>("#session-start-spend-limit")
+			await vi.waitFor(() => expect(spendLimit()).not.toBeNull())
+			await type(spendLimit(), "0.05")
 			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
 			await click(button(container, START))
 			if (lost) {
@@ -797,7 +803,7 @@ describe("starting a session", () => {
 			expect(writes()).toHaveLength(beforeSignIn)
 			expect(mounted.location().url).toBe("/sessions/new")
 			expect(container.querySelector("textarea")).toHaveProperty("value", prompt)
-			expect(container.querySelector("#session-start-spend-limit")).toHaveProperty("value", "0.05")
+			expect(spendLimit()).toHaveProperty("value", "0.05")
 
 			if (lost) {
 				const agentChoice = mounted.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
@@ -843,9 +849,9 @@ describe("starting a session", () => {
 			const fresh = await open()
 			try {
 				expect(fresh.container.querySelector("textarea")).toHaveProperty("value", "")
-				expect(fresh.container.querySelector("#session-start-spend-limit")).toHaveProperty(
-					"value",
-					"",
+				expect(fresh.container.querySelector("#session-options")).toHaveProperty("open", false)
+				expect(fresh.container.querySelector("#session-options > summary")?.textContent).toBe(
+					"Title and spend limit",
 				)
 				expect(writes()).toHaveLength(writeCount)
 			} finally {

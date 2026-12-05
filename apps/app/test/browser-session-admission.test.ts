@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -204,6 +204,7 @@ it.skipIf(!required && !chrome)(
 								const title = "Review café sources"
 								const task = "  Read the mounted input.\nKeep the exact values. 🧪\n"
 								const instructions = "Use these notes only as reference."
+								await openSessionOptions(evaluate)
 								await fill("Title", title)
 								await fill("Task", task)
 								await click("Memory store")
@@ -444,6 +445,7 @@ it.skipIf(!required && !chrome)(
 
 								const nextTitle = "Review tomorrow’s reading list"
 								const nextTask = "Look up the saved sources.\n  Keep the notes in order.\n"
+								await openSessionOptions(evaluate)
 								await fill("Title", nextTitle)
 								await fill("Task", nextTask)
 								await click("Memory store")
@@ -550,6 +552,7 @@ it.skipIf(!required && !chrome)(
 								paginateAgents = true
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								const newTitle = "Review next week’s sources"
+								await openSessionOptions(evaluate)
 								await fill("Title", newTitle)
 								const selection = () =>
 									evaluate(`[${control("Agent")}?.value, ${control("Environment")}?.value]`)

@@ -8,7 +8,7 @@ import { expect, it } from "vitest"
 import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
 import { TEST_API_KEY as WORKERD_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -658,6 +658,7 @@ it.skipIf(!required && !chrome)(
 									(${byLabel("Version")})?.value === "1"`),
 										"the exact historical Artifact in the Session draft",
 									)
+									await openSessionOptions(evaluate)
 									await fill("Title", title)
 									await fill("Task", task)
 									await fill("Version", "999")
@@ -797,6 +798,7 @@ it.skipIf(!required && !chrome)(
 										"the exact inspected Skill already selected in Session setup",
 									)
 									const skillTitle = "Use the first reading skill"
+									await openSessionOptions(evaluate)
 									await fill("Title", skillTitle)
 									await click("Start session")
 									const skillSession = await until(

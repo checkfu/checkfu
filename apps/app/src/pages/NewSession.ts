@@ -2,10 +2,10 @@ import { credentialErrorFor, lengthError } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
-import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, screen, space } from "@checkfu/ui/tokens.stylex"
+import { color, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -49,7 +49,7 @@ import {
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { NewSessionSearch } from "../effect-ui/routes.ts"
 import { signInSearch } from "../return-to.ts"
-import { parseModelSpendLimit } from "../session-usage-format.ts"
+import { parseModelSpendLimit, usd } from "../session-usage-format.ts"
 import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
 import { WorkspaceResources } from "./WorkspaceResources.ts"
 import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
@@ -73,15 +73,13 @@ const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
+const SessionOptions = Component.lazy("SessionOptions", () =>
+	import("./SessionOptions.ts").then(({ SessionOptions }) => SessionOptions),
+)
 
 const styles = stylex.create({
 	form: { maxWidth: "55rem", display: "flex", flexDirection: "column", gap: space.xl },
-	columns: {
-		display: "grid",
-		alignItems: "start",
-		gap: space.xl,
-		gridTemplateColumns: { default: "1fr", [screen.sm]: "repeat(2, minmax(0, 1fr))" },
-	},
+	options: { paddingBlock: space.md, cursor: "pointer" },
 	actions: {
 		position: "sticky",
 		bottom: 0,
@@ -231,6 +229,7 @@ const Model = Schema.Struct({
 	task: Schema.String,
 	title: Schema.String,
 	spendLimit: Schema.String,
+	optionsOpen: Schema.Boolean,
 	workspace: Workspace,
 	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
 	choosingFile: Schema.Boolean,
@@ -267,6 +266,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedTask: { value: Schema.String },
 	ChangedTitle: { value: Schema.String },
 	ChangedSpendLimit: { value: Schema.String },
+	ToggledOptions: { open: Schema.Boolean },
 	ReplaceWorkspace: { workspace: Workspace },
 	AddedResource: { kind: AddKind },
 	ChangedResource: { row: ResourceRow },
@@ -589,7 +589,7 @@ const sessionState = (
 		intent,
 		taskError,
 		titleError,
-		spendLimitInvalid: spendLimit === undefined,
+		spendLimit,
 		credentialProblem,
 		unboundServers,
 		canStart:
@@ -694,6 +694,7 @@ const SessionForm = Html.component({
 			task: "",
 			title: "",
 			spendLimit: props.reused?.spendLimit ?? "",
+			optionsOpen: false,
 			workspace: props.reused?.workspace ?? {
 				...initialWorkspace(
 					props.artifact,
@@ -799,6 +800,7 @@ const SessionForm = Html.component({
 			ChangedTask: ($, { value }) => $.evolve({ task: value }),
 			ChangedTitle: ($, { value }) => $.evolve({ title: value }),
 			ChangedSpendLimit: ($, { value }) => $.evolve({ spendLimit: value }),
+			ToggledOptions: ($, { open }) => $.evolve({ optionsOpen: open }),
 			ReplaceWorkspace: ($, { workspace }) => $.evolve({ workspace }),
 			AddedResource: ($, { kind }) =>
 				$.evolve({
@@ -1046,6 +1048,13 @@ const SessionForm = Html.component({
 			}
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
+			const optionsSummary =
+				info.titleError ??
+				(info.spendLimit === undefined
+					? "Enter a valid spend limit"
+					: info.spendLimit === null
+						? null
+						: `Limit ${usd(info.spendLimit)}`)
 			const choice = (
 				kind: Kind,
 				items: ReadonlyArray<WorkspaceItem>,
@@ -1140,42 +1149,43 @@ const SessionForm = Html.component({
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
 					],
 				),
-				h.div.attrs(sx(styles.columns)).children(
-					Field(
-						h,
-						{
-							id: "session-title",
-							label: "Title",
-							description: "Optional.",
-							...(info.titleError === undefined ? {} : { error: info.titleError }),
-						},
-						(attrs) => [
-							Input(h, { invalid: info.titleError !== undefined })
-								.attrs({ ...attrs, form: formId })
-								.disabled(blocked)
-								.value(model.title)
-								.on("input", ({ value }) => Message.ChangedTitle({ value })),
-						],
+				h.details
+					.attrs({ id: "session-options", open: model.optionsOpen ? "" : undefined })
+					.on("toggle", ({ open }) => Message.ToggledOptions({ open }))
+					.children(
+						h.summary
+							.attrs(sx(styles.options))
+							.children(
+								"Title and spend limit",
+								model.optionsOpen || optionsSummary === null
+									? null
+									: h.span.attrs(sx(ui.hint)).children(" · ", optionsSummary),
+							),
+						model.optionsOpen
+							? SessionOptions(h, {
+									props: {
+										formId,
+										title: model.title,
+										titleError: info.titleError ?? null,
+										spendLimit: model.spendLimit,
+										spendLimitInvalid: info.spendLimit === undefined,
+										disabled: blocked,
+									},
+									onEmit: {
+										ChangedTitle: Message.ChangedTitle,
+										ChangedSpendLimit: Message.ChangedSpendLimit,
+									},
+									fallback: (result) =>
+										h.p
+											.attrs({ role: "status", ...sx(ui.hint) })
+											.children(
+												result._tag === "Failure"
+													? "Could not load Session options."
+													: "Loading options…",
+											),
+								})
+							: null,
 					),
-					Field(
-						h,
-						{
-							id: "session-start-spend-limit",
-							label: "Model spend limit (USD)",
-							description: "Optional. Applies to managed model requests.",
-							...(info.spendLimitInvalid
-								? { error: "Enter a dollar amount with at most six decimal places." }
-								: {}),
-						},
-						(attrs) => [
-							Input(h, { invalid: info.spendLimitInvalid })
-								.attrs({ ...attrs, form: formId, inputmode: "decimal" })
-								.disabled(blocked)
-								.value(model.spendLimit)
-								.on("input", ({ value }) => Message.ChangedSpendLimit({ value })),
-						],
-					),
-				),
 				setup
 					? h.div
 							.attrs(sx(styles.fields))
