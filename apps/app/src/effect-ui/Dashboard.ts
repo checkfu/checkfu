@@ -378,7 +378,7 @@ export const Dashboard = Html.component({
 													.on(
 														"click",
 														(event) =>
-															navigationOpen && followsLink(event)
+															followsLink(event)
 																? DashboardMessage.SelectedNavigation({ href: target })
 																: undefined,
 														{ preventDefault: true },
