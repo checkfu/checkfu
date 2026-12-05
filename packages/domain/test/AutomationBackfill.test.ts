@@ -9,7 +9,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
-import { RouteAutomationRunDecision } from "../src/Automation/AutomationRunReport.decisions.ts"
+import { RouteAutomationRunDecision } from "../src/Automation/RouteAutomationRun.decision.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
 import {
 	AutomationRunExecutionOpened,

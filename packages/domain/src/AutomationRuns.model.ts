@@ -17,11 +17,9 @@ import {
 } from "./Automation/FreeAutomationSlot.policy.ts"
 import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSession.decision.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
-import {
-	RecordAutomationRunFailedDecision,
-	RecordAutomationRunStartedDecision,
-	RouteAutomationRunDecision,
-} from "./Automation/AutomationRunReport.decisions.ts"
+import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
+import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
 import { AutomationRunSetup } from "./AutomationRuns/AutomationRunSetup.aggregate.ts"
 import {
 	PrepareAutomationRunFixture,

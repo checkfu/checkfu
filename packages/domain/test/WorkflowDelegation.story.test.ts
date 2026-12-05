@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
-import { RecordAutomationRunStartedDecision } from "../src/Automation/AutomationRunReport.decisions.ts"
+import { RecordAutomationRunStartedDecision } from "../src/Automation/RecordAutomationRunStarted.decision.ts"
 import {
 	OpenAutomationRunExecution,
 	RequestAutomationRunCancellation,

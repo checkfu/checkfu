@@ -33,11 +33,9 @@ import { RecordAutomationRunStarted } from "./RecordAutomationRunStarted.command
 import { RouteAutomationRun } from "./RouteAutomationRun.command.ts"
 import type { AutomationRunVerdict } from "./RouteAutomationRun.command.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
-import {
-	RecordAutomationRunFailedDecision,
-	RecordAutomationRunStartedDecision,
-	RouteAutomationRunDecision,
-} from "./AutomationRunReport.decisions.ts"
+import { RecordAutomationRunFailedDecision } from "./RecordAutomationRunFailed.decision.ts"
+import { RecordAutomationRunStartedDecision } from "./RecordAutomationRunStarted.decision.ts"
+import { RouteAutomationRunDecision } from "./RouteAutomationRun.decision.ts"
 import { SessionInputs } from "./SessionInputs.external.ts"
 import type { AutomationFired } from "./RunAutomation.command.ts"
 

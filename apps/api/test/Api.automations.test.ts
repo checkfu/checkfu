@@ -35,7 +35,7 @@ import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapaci
 import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { RouteAutomationRunDecision } from "@checkfu/domain/Automation/AutomationRunReport.decisions"
+import { RouteAutomationRunDecision } from "@checkfu/domain/Automation/RouteAutomationRun.decision"
 import { AutomationRunReportSettled } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
 import {

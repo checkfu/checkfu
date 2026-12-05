@@ -8,11 +8,9 @@ import {
 } from "./Automation/ArmAutomation.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
-import {
-	RecordAutomationRunFailedDecision,
-	RecordAutomationRunStartedDecision,
-	RouteAutomationRunDecision,
-} from "./Automation/AutomationRunReport.decisions.ts"
+import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
+import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 
