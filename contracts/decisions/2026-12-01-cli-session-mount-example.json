@@ -1,7 +1,0 @@
-{
-	"before": "05ee7894103a5700e5b39e649d9533861fe5d604a059790c9ebe763eb12205a6",
-	"after": "81629b08114896a460fb29ce2821402886bf45e5205c559acd42878ec1d488df",
-	"change": "Show how to mount an uploaded file, a pinned Skill, and a read-only public repository in session creation help.",
-	"compatibility": "The example uses the supported resources array on stdin with the Agent and Environment flags.",
-	"evidence": "Ran the example printed by a freshly installed CLI and independently retrieved the Session to inspect its File, pinned Skill version, and read-only repository."
-}

@@ -1,7 +1,0 @@
-{
-	"before": "25e07e94e14d12a5e5d9c1c6c12e8a62168af3d80f11176bbf857c4f2e01de37",
-	"after": "5dda0c136a7d933ab6070049a6f3bd454518e2c54c7c56c824a9aff1cb9aabff",
-	"change": "The public contract inventory records outbound Webhook operations, including delivery header requirements, request bodies, and responses.",
-	"compatibility": "Receivers use the delivery operation and signing rules in the generated OpenAPI document.",
-	"evidence": "Contract.test.ts checks isolated header, body reference, response, operation and shared envelope changes. Generation and baseline checks exercise the real OpenAPI document."
-}

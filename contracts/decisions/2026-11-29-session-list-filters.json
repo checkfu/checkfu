@@ -1,7 +1,0 @@
-{
-	"before": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
-	"after": "4d9712485c0d8065a412f19a4dbb1477fe9292b6375a4d89030eaa7c96ea36bc",
-	"change": "Session listings accept pinned Agent version, Automation, mounted Memory Store, status, and creation-time filters through the API and generated clients.",
-	"compatibility": "Listings use the shared page token in creation order and omit archived Sessions by default. Status filters reflect the returned Session and may leave a page empty while its next token is present.",
-	"evidence": "HTTP tests exercise pinned versions, mounted stores, Automation runs, status, and inclusive and exclusive time bounds. In-memory, SQLite and PostgreSQL listing suites verify filtering, archive updates and page traversal. The public gate measures the exact operation and generated client changes."
-}

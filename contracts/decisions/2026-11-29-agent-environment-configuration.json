@@ -1,7 +1,0 @@
-{
-	"before": "b9e4b5568f31c948bca994e74ff72afbb9134306fc536d88275883b47fa977d2",
-	"after": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
-	"change": "Add Agent and Environment resource metadata, make Environment networking optional when authoring cloud configuration, and expose enabled settings for MCP tool selection.",
-	"compatibility": "Agent revisions carry their metadata snapshots. Environment creation defaults omitted networking to unrestricted. Setup-only updates keep the current networking policy. Updates that specify networking replace the cloud configuration.",
-	"evidence": "The HTTP tests exercise optimistic metadata updates, Agent version history, Environment setup and networking updates, and named MCP tool visibility. CLI and MCP tests exercise the generated authoring inputs and plan/apply preserves existing networking when the project omits it."
-}

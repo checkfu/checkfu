@@ -1,7 +1,0 @@
-{
-	"before": "25f71aa8f26688616348aff07a3883791e2660875e78a3e6c9e432904c0a41d0",
-	"after": "1daa6b37ba431b52efe6ed63af78cacd9c1d459e3cecd7e60a70cc510ff1e2a2",
-	"change": "Generate six incoming endpoint management operations for the SDK and CLI. Add metadata-only incoming endpoint listing to management MCP. Bundle the API schema and source provenance with the SDK. Add per-download SDK byte caps for private artifact and file content.",
-	"compatibility": "The existing HTTP request and response shapes and inbound delivery behavior are preserved. Secret-bearing setup operations are excluded from MCP. Revoke keeps its HTTP 204 response. Create still allocates a fresh binding per accepted request. Callers that omit the cap keep the existing download ceiling.",
-	"evidence": "Forge checks generated operation parity and the MCP listing boundary. Installed SDK and CLI fixtures verify schema and source provenance, all six operations, secret input through CLI stdin, and empty HTTP 204 responses. Installed binary transfer fixtures check streamed cancellation at a caller cap."
-}

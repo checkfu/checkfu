@@ -241,11 +241,6 @@ it("keeps imported evidence and existing output bytes when report paths overlap"
 			const reportSummary = readFileSync(summary, "utf8")
 			expect(matrixText).toContain('"releaseQualified": false')
 			expect(reportSummary).toContain("Release qualified: **false**")
-			if (action === "release") {
-				expect(matrixText).toContain('"candidateDigest"')
-				expect(matrixText).toContain("- SDK declaration")
-				expect(reportSummary).toContain("The release differs from the protected public contract")
-			}
 			summaries.push(reportSummary)
 		}
 		expect(readFileSync(github, "utf8")).toBe(`existing summary\n${summaries.join("")}`)

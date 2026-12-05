@@ -1,7 +1,0 @@
-{
-	"before": "c75bdc99f17e268ceb85a68a5d147b15041fdf219d4b18aa6bfd784e084bbbce",
-	"after": "001310e167f508e9043e14178751565b8d256f01d717f287a9ae81c4265a34d4",
-	"change": "Agent versions can pin an OpenAPI toolset from an inline document, a public HTTPS document, or explicit operations. The API compiles only the selected operations, stores their validated argument and response schemas, and records the source of imports. Explicitly supplied argument constraints apply within the types supported by each HTTP serializer. Sessions publish the pinned operations with the same confirmation and network checks as other tools. A Vault credential is assigned explicitly and must cover the toolset base URL. The credential binding and Agent tool caps account for the new toolset kind.",
-	"compatibility": "The current HTTP, SDK, CLI, MCP, and project definitions expose the OpenAPI toolset as an Agent tool kind. Session authors bind credentials through mcp_server_credentials. Saved Agent and Session views record the current tool and binding shapes.",
-	"evidence": "HTTP and runtime fixtures exercise import selection, bounded reads, cancellation, path and argument validation, explicit credential binding, and Vault response scrubbing. The CLI fixtures check repeated apply, changed input schemas, and remote drift. The domain fixture verifies the shared binding limit. The native Workerd journey checks network admission, tool publication, confirmation, and argument rejection before dispatch."
-}

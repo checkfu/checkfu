@@ -16,7 +16,6 @@
 		"@types/node": "catalog:",
 		"effect": "catalog:",
 		"modern-tar": "catalog:",
-		"oxc-parser": "0.141.0",
 		"tsx": "4.23.15",
 		"vitest": "catalog:"
 	}

@@ -1,7 +1,0 @@
-{
-	"before": "5b0935d37d325677d4380f836a6130926f7e6816bb81ee69a3f635b6d57decb4",
-	"after": "3a915590a32763ffd138fe02121e706144b84a36d6461f174046e57f5e67358c",
-	"change": "The SDK wait runtime uses a captured pending receipt target, and Client and Runtime declarations describe that target.",
-	"compatibility": "A Promise wait captures its routing fields when called. An Effect wait captures them each time it runs. The receipt and resolved resource retain their existing wire shapes.",
-	"evidence": "SDK tests mutate a shared receipt during polling and exercise structural receipts, resource versions, and client-local readiness."
-}

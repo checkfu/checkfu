@@ -1,7 +1,0 @@
-{
-	"before": "154d63203d36355e3b2f1971928f7d94ccc2dd8d2bd554163599dd264e4665e9",
-	"after": "486f1cf3268a73aeea4c63deaa0c0d11363225a124f669655b1d9224f561fd6a",
-	"change": "Cover recorded model usage, ordered Session event content, Session list filtering, nested SDK request inputs, and project mount schemas in the generated public contract.",
-	"compatibility": "Session listing uses the issued page token and requires an Agent ID to filter by version. Event submissions preserve the order and boundaries of text blocks. Project repository authorization uses a Vault. The SDK accepts undefined nested optional request fields and omits them from requests.",
-	"evidence": "Generated HTTP, CLI, and MCP artifacts and packed SDK declarations supply the measured entries. Focused Session history, list and replay fixtures exercise the event and query behavior, and the native persisted registry locks the current schemas and samples."
-}

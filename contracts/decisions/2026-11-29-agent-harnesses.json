@@ -1,7 +1,0 @@
-{
-	"before": "25e07e94e14d12a5e5d9c1c6c12e8a62168af3d80f11176bbf857c4f2e01de37",
-	"after": "2ee1f18e0b38a20299d335e5c4de9a0bc36b556de63a6850296be85377a9b648",
-	"change": "Agent create and update accept a harness selection. Agent responses and the pinned agent in session responses report the harness. The CLI, SDK, management MCP and agent apply schema expose the same selection. The SDK schemas module exports the enumerated harness names. Pi remains the default when a harness is omitted.",
-	"compatibility": "This development release establishes a new public and persisted baseline. Clients that validate agent or pinned session responses should upgrade with the server. New requests can omit the harness to select Pi.",
-	"evidence": "Harnesses.workerd.ts exercises pinned agent versions, real OpenCode and DeepSeek output bytes, and real Codex and Claude Code resume and credential proxying against scripted providers. The domain agent story proves its regression check catches a harness-only revision being dropped. SDK, dashboard, CLI deploy and API suites cover the public shapes and entry points."
-}
