@@ -1435,3 +1435,311 @@ diff --git a/lib/Prove/internal/Symbolic.d.ts b/lib/Prove/internal/Symbolic.d.ts
      readonly value: unknown;
  } | Unbuildable;
  /** A value as it would be written in TypeScript, on one line. */
+diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSearch.js
+--- a/lib/Explore/internal/ModelSearch.js
++++ b/lib/Explore/internal/ModelSearch.js
+@@ -275,32 +275,52 @@
+             on: def.on ?? [],
+         });
+     }
+-    /** The aggregates a handler's code names. Two handlers that name none in common cannot write the same instance. */
+-    const writesOf = Effect.fnUntraced(function* (module, node) {
+-        const names = new Map();
+-        walk(node, (inner) => {
+-            if (inner.type === "Identifier" && typeof inner.name === "string")
+-                names.set(inner.name, inner);
+-        });
+-        const writes = new Set();
+-        for (const named of names.values()) {
+-            const value = yield* interpreter
+-                .evaluate(named, interpreter.moduleEnv(module))
+-                .pipe(Effect.result);
+-            if (Result.isFailure(value) || value.success._tag !== "Host")
++    /** Collect the aggregate references of a handler and its resolved source helpers. */
++    const touchesOf = Effect.fnUntraced(function* (module, node) {
++        const pending = [
++            { node, env: interpreter.moduleEnv(module) },
++        ];
++        const visited = new Set();
++        const touches = new Set();
++        while (pending.length > 0) {
++            const { node: body, env } = pending.pop();
++            if (visited.has(body))
+                 continue;
+-            const host = value.success.value;
+-            if ((model.sagas ?? []).includes(host))
+-                return undefined;
+-            if (aggregates.some((agg) => agg.cls === host))
+-                writes.add(host);
+-            // A decision it names writes to every aggregate the decision reads.
+-            for (const decision of decisions)
+-                if (decision.cls === host)
+-                    for (const agg of Object.values(decision.aggs))
+-                        writes.add(agg.cls);
++            visited.add(body);
++            const names = new Map();
++            walk(body, (inner) => {
++                if (inner.type === "Identifier" && typeof inner.name === "string") {
++                    names.set(inner.name, inner);
++                }
++                else if (inner.type === "MemberExpression" &&
++                    !inner.computed &&
++                    inner.object.type === "Identifier" &&
++                    inner.property.type === "Identifier") {
++                    names.set(`${inner.object.name}.${inner.property.name}`, inner);
++                }
++            });
++            for (const named of names.values()) {
++                const value = yield* interpreter.evaluate(named, env).pipe(Effect.result);
++                if (Result.isFailure(value))
++                    continue;
++                if (value.success._tag === "Fn") {
++                    pending.push({ node: value.success.node, env: value.success.env });
++                    continue;
++                }
++                if (value.success._tag !== "Host")
++                    continue;
++                const host = value.success.value;
++                if ((model.sagas ?? []).includes(host))
++                    return undefined;
++                if (aggregates.some((agg) => agg.cls === host))
++                    touches.add(host);
++                for (const decision of decisions)
++                    if (decision.cls === host)
++                        for (const agg of Object.values(decision.aggs))
++                            touches.add(agg.cls);
++            }
+         }
+-        return writes;
++        return touches;
+     });
+     const policies = [];
+     for (const cls of model.definitions.policies) {
+@@ -323,7 +343,7 @@
+                 on: cls.definition.on,
+                 module: handler.module,
+                 node: handler.node,
+-                writes: yield* writesOf(handler.module, handler.node),
++                touches: yield* touchesOf(handler.module, handler.node),
+             });
+     }
+     const sagas = [];
+@@ -1360,7 +1380,26 @@
+                 })),
+                 schedule: native(`${agg.name}.schedule`, ([command, options], site) => Effect.succeed(effect(() => schedule(agg, command, options, site)))),
+                 unschedule: native(`${agg.name}.unschedule`, ([target, id], site) => Effect.succeed(effect(() => unschedule(agg, target, id, site)))),
+-                get: refuse(`${agg.name}.get`, `reads the state of ${agg.name}, which the explorer does not follow yet`),
++                get: native(`${agg.name}.get`, ([target], site) => Effect.succeed(effect(() => Effect.gen(function* () {
++                    const address = keyOf(target);
++                    if (address === undefined || textOf(address) === undefined)
++                        return yield* Value.notTranslated(site, `reads ${agg.name} at an address the explorer cannot follow`);
++                    if (options.faults.reorder && delivering) {
++                        const touches = policies.find(({ name }) => name === reacting)?.touches;
++                        if (touches !== undefined && !touches.has(agg.cls))
++                            return yield* Value.notTranslated(site, `reads ${agg.name} through a reference whose delivery order the explorer cannot check`);
++                    }
++                    // An absent instance has its initial state. Reading it does not open an instance.
++                    for (const instance of sequence.instances) {
++                        if (instance.agg !== agg)
++                            continue;
++                        if (textOf(instance.id) === undefined)
++                            return yield* Value.notTranslated(site, `reads ${agg.name} beside an address the explorer cannot follow`);
++                        if (same(instance.id, address))
++                            return instance.state;
++                    }
++                    return agg.initial;
++                })))),
+             }),
+         ]));
+         /** The run of a saga under a key, if a policy has started or signalled one. */
+@@ -1679,15 +1718,15 @@
+                 // Reactions that wait at the same time run in no set order: this one may go last.
+                 // One is moved after each command a caller sends, so the orders tried grow with
+                 // the reactions, not with every way to shuffle them.
+-                // Only where it can matter: two that write no aggregate in common give the same
+-                // states in either order.
++                // Reading a snapshot can conflict with a writer, even when the policies write
++                // to different aggregates.
+                 const clashes = (other) => "resume" in other
+-                    ? policy.writes === undefined || policy.writes.size > 0
++                    ? policy.touches === undefined || policy.touches.size > 0
+                     : !other.again &&
+                         other.policy !== policy &&
+-                        (policy.writes === undefined ||
+-                            other.policy.writes === undefined ||
+-                            [...policy.writes].some((agg) => other.policy.writes.has(agg)));
++                        (policy.touches === undefined ||
++                            other.policy.touches === undefined ||
++                            [...policy.touches].some((agg) => other.policy.touches.has(agg)));
+                 if (options.faults.reorder &&
+                     !sequence.moved &&
+                     !trigger.deferred &&
+diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSearch.ts
+--- a/src/Explore/internal/ModelSearch.ts
++++ b/src/Explore/internal/ModelSearch.ts
+@@ -21,7 +21,7 @@
+ import type * as Source from "../../Prove/internal/Source.ts";
+ import * as Suggest from "../../Prove/internal/Suggest.ts";
+ import * as Symbolic from "../../Prove/internal/Symbolic.ts";
+-import type { Eval, Module, Node, Site, V } from "../../Prove/internal/Value.ts";
++import type { Env, Eval, Module, Node, Site, V } from "../../Prove/internal/Value.ts";
+ import * as Value from "../../Prove/internal/Value.ts";
+ import type { Move } from "./Search.ts";
+ import { lift, stateTags, tagOf } from "./Search.ts";
+@@ -391,11 +391,8 @@
+   readonly module: Module;
+   /** The handler's construction: the argument of `toLayer`. */
+   readonly node: Node;
+-  /**
+-   * The aggregates its handler names, so may send to: `undefined` when it
+-   * names a saga, whose steps may send to any.
+-   */
+-  readonly writes: ReadonlySet<unknown> | undefined;
++  /** Aggregates the handler can read or write; unknown when it names a saga. */
++  readonly touches: ReadonlySet<unknown> | undefined;
+ }
+ 
+ interface SagaClass {
+@@ -908,28 +905,47 @@
+     });
+   }
+ 
+-  /** The aggregates a handler's code names. Two handlers that name none in common cannot write the same instance. */
+-  const writesOf = Effect.fnUntraced(function* (module: Module, node: Node) {
+-    const names = new Map<string, Node>();
+-    walk(node, (inner) => {
+-      if (inner.type === "Identifier" && typeof inner.name === "string")
+-        names.set(inner.name, inner);
+-    });
+-    const writes = new Set<unknown>();
+-    for (const named of names.values()) {
+-      const value = yield* interpreter
+-        .evaluate(named, interpreter.moduleEnv(module))
+-        .pipe(Effect.result);
+-      if (Result.isFailure(value) || value.success._tag !== "Host") continue;
+-      const host = value.success.value;
+-      if ((model.sagas ?? []).includes(host)) return undefined;
+-      if (aggregates.some((agg) => agg.cls === host)) writes.add(host);
+-      // A decision it names writes to every aggregate the decision reads.
+-      for (const decision of decisions)
+-        if (decision.cls === host)
+-          for (const agg of Object.values(decision.aggs)) writes.add(agg.cls);
++  /** Collect the aggregate references of a handler and its resolved source helpers. */
++  const touchesOf = Effect.fnUntraced(function* (module: Module, node: Node) {
++    const pending: Array<{ readonly node: Node; readonly env: Env }> = [
++      { node, env: interpreter.moduleEnv(module) },
++    ];
++    const visited = new Set<Node>();
++    const touches = new Set<unknown>();
++    while (pending.length > 0) {
++      const { node: body, env } = pending.pop()!;
++      if (visited.has(body)) continue;
++      visited.add(body);
++      const names = new Map<string, Node>();
++      walk(body, (inner) => {
++        if (inner.type === "Identifier" && typeof inner.name === "string") {
++          names.set(inner.name, inner);
++        } else if (
++          inner.type === "MemberExpression" &&
++          !inner.computed &&
++          inner.object.type === "Identifier" &&
++          inner.property.type === "Identifier"
++        ) {
++          names.set(`${inner.object.name}.${inner.property.name}`, inner);
++        }
++      });
++      for (const named of names.values()) {
++        const value = yield* interpreter.evaluate(named, env).pipe(Effect.result);
++        if (Result.isFailure(value)) continue;
++        if (value.success._tag === "Fn") {
++          pending.push({ node: value.success.node, env: value.success.env });
++          continue;
++        }
++        if (value.success._tag !== "Host") continue;
++        const host = value.success.value;
++        if ((model.sagas ?? []).includes(host)) return undefined;
++        if (aggregates.some((agg) => agg.cls === host)) touches.add(host);
++        for (const decision of decisions)
++          if (decision.cls === host)
++            for (const agg of Object.values(decision.aggs)) touches.add(agg.cls);
++      }
+     }
+-    return writes;
++    return touches;
+   });
+ 
+   const policies: Array<PolicyImpl> = [];
+@@ -954,7 +970,7 @@
+         on: cls.definition.on,
+         module: handler.module,
+         node: handler.node,
+-        writes: yield* writesOf(handler.module, handler.node),
++        touches: yield* touchesOf(handler.module, handler.node),
+       });
+   }
+   const sagas: Array<SagaImpl> = [];
+@@ -2296,9 +2312,38 @@
+           unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
+             Effect.succeed(effect(() => unschedule(agg, target, id, site))),
+           ),
+-          get: refuse(
+-            `${agg.name}.get`,
+-            `reads the state of ${agg.name}, which the explorer does not follow yet`,
++          get: native(`${agg.name}.get`, ([target], site) =>
++            Effect.succeed(
++              effect(() =>
++                Effect.gen(function* () {
++                  const address = keyOf(target);
++                  if (address === undefined || textOf(address) === undefined)
++                    return yield* Value.notTranslated(
++                      site,
++                      `reads ${agg.name} at an address the explorer cannot follow`,
++                    );
++                  if (options.faults.reorder && delivering) {
++                    const touches = policies.find(({ name }) => name === reacting)?.touches;
++                    if (touches !== undefined && !touches.has(agg.cls))
++                      return yield* Value.notTranslated(
++                        site,
++                        `reads ${agg.name} through a reference whose delivery order the explorer cannot check`,
++                      );
++                  }
++                  // An absent instance has its initial state. Reading it does not open an instance.
++                  for (const instance of sequence.instances) {
++                    if (instance.agg !== agg) continue;
++                    if (textOf(instance.id) === undefined)
++                      return yield* Value.notTranslated(
++                        site,
++                        `reads ${agg.name} beside an address the explorer cannot follow`,
++                      );
++                    if (same(instance.id, address)) return instance.state;
++                  }
++                  return agg.initial;
++                }),
++              ),
++            ),
+           ),
+         }),
+       ]),
+@@ -2711,16 +2756,16 @@
+         // Reactions that wait at the same time run in no set order: this one may go last.
+         // One is moved after each command a caller sends, so the orders tried grow with
+         // the reactions, not with every way to shuffle them.
+-        // Only where it can matter: two that write no aggregate in common give the same
+-        // states in either order.
++        // Reading a snapshot can conflict with a writer, even when the policies write
++        // to different aggregates.
+         const clashes = (other: Trigger | Resume) =>
+           "resume" in other
+-            ? policy.writes === undefined || policy.writes.size > 0
++            ? policy.touches === undefined || policy.touches.size > 0
+             : !other.again &&
+               other.policy !== policy &&
+-              (policy.writes === undefined ||
+-                other.policy.writes === undefined ||
+-                [...policy.writes].some((agg) => other.policy.writes!.has(agg)));
++              (policy.touches === undefined ||
++                other.policy.touches === undefined ||
++                [...policy.touches].some((agg) => other.policy.touches!.has(agg)));
+         if (
+           options.faults.reorder &&
+           !sequence.moved &&
