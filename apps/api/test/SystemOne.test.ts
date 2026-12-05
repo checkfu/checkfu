@@ -1,10 +1,12 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
 import type { AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { expect, it, vi } from "vitest"
+import { StoredJudgmentDispatch } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeCloudflareDecisionGateway } from "../src/Judgment/CloudflareDecision.ts"
 import { CloudflareDecisionGateway } from "../src/Judgment/CloudflareDecisionGateway.ts"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../src/Judgment/SystemOne.ts"
@@ -29,6 +31,40 @@ const systemOne = (
 const input = { model: "jev", state: "The rendered input", node: "gate" } as const
 const question = { type: "yes_no", ask: "Is the report reproducible?" } as const
 const ask = Effect.flatMap(Judgment, (judgment) => judgment.ask({ ...input, question }))
+
+it("passes the admitted run identity to stored credential dispatch without putting it in the provider body", async () => {
+	const network = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 500 })))
+	const dispatchJudgment = vi.fn(() =>
+		Effect.succeed({
+			status: 200,
+			text: JSON.stringify({
+				answers: { answer: { type: "noul", noul: 0.83 } },
+				usage: { input_tokens: 31 },
+			}),
+		}),
+	)
+	const stored = systemOne(network, null).pipe(
+		Layer.provide(Layer.succeed(StoredJudgmentDispatch, dispatchJudgment)),
+	)
+	const automation_id = AutomationId.make("workflow-fixture")
+	const provider_credential_id = "pcrd_0123456789abcdef0123456789abcdef"
+	const result = await Effect.runPromise(
+		Effect.flatMap(Judgment, (judgment) =>
+			judgment.ask({ ...input, automation_id, run: 7, provider_credential_id, question }),
+		).pipe(Effect.provide(stored)),
+	)
+	expect(result).toEqual({ probabilities: [0.83], input_tokens: 31 })
+	expect(dispatchJudgment).toHaveBeenCalledExactlyOnceWith(
+		provider_credential_id,
+		JSON.stringify({
+			model: input.model,
+			state: input.state,
+			questions: { answer: { type: "noul", instructions: question.ask } },
+		}),
+		{ automation_id, run: 7 },
+	)
+	expect(network).not.toHaveBeenCalled()
+})
 
 it("retries throttling and service unavailability and aligns each typed answer", async () => {
 	const questions = {

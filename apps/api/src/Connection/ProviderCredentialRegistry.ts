@@ -1,3 +1,4 @@
+import type { Judgment } from "@checkfu/domain/Automation/Judgment.external"
 import {
 	CredentialDisplayName,
 	CredentialSecret,
@@ -45,7 +46,19 @@ export type ProviderCredentialAdminCalls = {
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 }
 
+export type StoredJudgmentScope = Pick<
+	Parameters<typeof Judgment.Service.askMany>[0],
+	"automation_id" | "run"
+>
 export const ProviderCredentialRegistry = Context.Reference<ProviderCredentialAdminCalls | null>(
 	"@checkfu/api/ProviderCredentialRegistry",
 	{ defaultValue: () => null },
 )
+
+// Tenant hosts can authorize a workflow by its run. The deployment registry remains a two-argument RPC.
+export const StoredJudgmentDispatch = Context.Reference<
+	| ((
+			...args: [...Calls["dispatchJudgment"]["args"]["Type"], scope: StoredJudgmentScope]
+	  ) => ReturnType<ProviderCredentialAdminCalls["dispatchJudgment"]>)
+	| null
+>("@checkfu/api/StoredJudgmentDispatch", { defaultValue: () => null })
