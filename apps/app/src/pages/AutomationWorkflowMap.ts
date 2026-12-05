@@ -11,6 +11,12 @@ import { Schema } from "effect"
 import { WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
 import * as stylex from "@stylexjs/stylex"
 
+export const approvalPaths = [
+	["approved", "When approved"],
+	["declined", "When declined"],
+	["timed_out", "When time runs out"],
+] as const
+
 const CARD_WIDTH = 164
 const CARD_HEIGHT = 52
 const COLUMN_PITCH = 230
@@ -253,18 +259,65 @@ export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<Automati
 
 const decodeNode = Schema.decodeUnknownOption(AutomationNode)
 
+const timeUnits = [
+	[86_400, "day"],
+	[3600, "hour"],
+	[60, "minute"],
+] as const
+
+const formatTimeout = (seconds: number) => {
+	const [factor, unit] = timeUnits.find(([factor]) => seconds % factor === 0) ?? [1, "second"]
+	return new Intl.NumberFormat(undefined, { style: "unit", unit, unitDisplay: "long" }).format(
+		seconds / factor,
+	)
+}
+
 function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | undefined) {
 	if (raw === undefined) {
 		return null
 	}
 	const rawView = h.pre.attrs(sx(styles.detail)).children(JSON.stringify(raw, null, 2))
 	const decoded = decodeNode(raw)
-	if (decoded._tag === "None" || (decoded.value.type !== "if" && decoded.value.type !== "decide")) {
-		return h.section
-			.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) })
-			.children(h.strong.children(id), rawView)
+	const node = decoded._tag === "Some" ? decoded.value : undefined
+	const panel = h.section.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) })
+	const heading = h.strong.children(id)
+	const details = h.details.children(h.summary.children("Step JSON"), rawView)
+	const destination = (target: string | null) =>
+		target === null ? "End workflow" : h.code.attrs(sx(ui.codeSmall)).children(target)
+	if (node?.type === "approve") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Approval message", [
+					h.p.attrs(sx(styles.detail)).children(node.message),
+				]),
+				...Description(h, "Step timeout", [
+					node.timeout === undefined ? "24 hours (default)" : formatTimeout(node.timeout),
+				]),
+				...approvalPaths.flatMap(([exit, label]) =>
+					Description(h, label, [destination(node.then[exit])]),
+				),
+			]),
+			details,
+		)
 	}
-	const node = decoded.value
+	if (node?.type === "end") {
+		return panel.children(
+			heading,
+			DescriptionList(
+				h,
+				Description(h, "Run result", [
+					node.result === undefined
+						? "No result is saved."
+						: h.p.attrs(sx(styles.detail)).children(node.result),
+				]),
+			),
+			details,
+		)
+	}
+	if (node?.type !== "if" && node?.type !== "decide") {
+		return panel.children(heading, rawView)
+	}
 	const paths = branchExits(node).map(({ name, target }) => ({
 		label:
 			node.type !== "if"
@@ -280,20 +333,20 @@ function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | unde
 	if (node.repeat !== undefined) {
 		paths.push({ label: "At repeat limit", target: node.repeat.exhausted, repeats: false })
 	}
-	return h.section.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) }).children(
-		h.strong.children(id),
+	return panel.children(
+		heading,
 		h.section.attr("aria-label", "Branch paths").children(
 			DescriptionList(
 				h,
 				paths.flatMap(({ label, target, repeats }) =>
 					Description(h, label, [
-						target === null ? "End workflow" : h.code.attrs(sx(ui.codeSmall)).children(target),
+						destination(target),
 						repeats ? h.span.attrs(sx(ui.hint)).children(" · Repeats") : null,
 					]),
 				),
 			),
 		),
-		h.details.children(h.summary.children("Step JSON"), rawView),
+		details,
 	)
 }
 

@@ -882,6 +882,44 @@ it.skipIf(!required && !chrome)(
 									then: { approved: "done", declined: "agent", timed_out: null },
 								},
 							})
+							const readOnlyFacts = (step: string) =>
+								until(
+									() =>
+										evaluate<Array<[string, string]> | undefined>(`(() => {
+											const selected = document.querySelector('[aria-label="Selected workflow node"]');
+											if (!selected?.querySelector('strong') ||
+												selected.querySelector('strong').textContent.trim() !== ${JSON.stringify(step)} ||
+												!selected.querySelector('details:not([open]) pre')) return undefined;
+											return [...selected.querySelectorAll('dt')].map(label =>
+												[label.textContent.trim(), label.nextElementSibling.textContent.trim()]);
+										})()`).then((facts) => (facts?.length ? facts : undefined)),
+									`the saved ${step} details without opening JSON`,
+								)
+							const selectPreviewNode = (step: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const workflow = document.querySelector('section[aria-labelledby="automation-workflow-heading"]');
+									if (![...(workflow?.querySelectorAll("button") ?? [])].some(button => button.textContent.trim() === "Edit workflow")) return false;
+									const button = [...document.querySelectorAll('[aria-label="Workflow map"] button')].find(button => button.title === ${JSON.stringify(step)});
+									if (!button) return false;
+									if (button.getAttribute("aria-pressed") !== "true") button.click();
+									return button.getAttribute("aria-pressed") === "true";
+								})()`),
+									`selecting the saved ${step} step`,
+								)
+							await selectPreviewNode("review")
+							expect(await readOnlyFacts("review")).toEqual([
+								["Approval message", approvalMessage],
+								["Step timeout", "3 days"],
+								["When approved", "done"],
+								["When declined", "agent"],
+								["When time runs out", "End workflow"],
+							])
+							await selectPreviewNode("done")
+							expect(await readOnlyFacts("done")).toEqual([
+								["Run result", "Approved: {{trigger.body.subject}}"],
+							])
 							const requestedAt = Date.now()
 							const waiting = await client.automations.runWithInput(review.id, {
 								input: { subject: "Issue assignment" },
