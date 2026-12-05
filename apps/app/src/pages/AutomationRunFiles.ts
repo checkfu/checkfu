@@ -1,12 +1,30 @@
-import { Component, Query } from "@effect/ui"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
+import { ReadRunSessionStatus } from "../effect-ui/AutomationRunSessionReads.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { LatestOutputs, SessionKey, SessionOutputsChanged } from "../effect-ui/SessionData.ts"
+import {
+	LatestOutputs,
+	ReadOutputs,
+	SessionKey,
+	SessionOutputsChanged,
+} from "../effect-ui/SessionData.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"
-import { SessionOutput } from "./SessionOutput.ts"
+
+const SessionOutput = Component.lazy("SessionOutput", () =>
+	import("./SessionOutput.ts").then((module) => module.SessionOutput),
+)
+const styles = stylex.create({
+	files: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
+	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
+	fileBody: { paddingTop: space.lg },
+})
+const Message = UiSchema.TaggedEnum({ Toggle: { open: Schema.Boolean } })
 
 class ReadRunOutputs extends Query.Service<ReadRunOutputs>()("dashboard/ReadRunOutputs", {
 	args: SessionKey,
@@ -45,33 +63,74 @@ class ReadRunOutputs extends Query.Service<ReadRunOutputs>()("dashboard/ReadRunO
 
 export const AutomationRunFiles = Html.component({
 	name: "AutomationRunFiles",
-	props: Schema.Struct({ ...SessionKey, expectCapture: Schema.Boolean }),
-	model: Schema.Null,
-	message: Schema.Never,
+	props: Schema.Struct({
+		...SessionKey,
+		expectCapture: Schema.optionalKey(Schema.Boolean),
+		step: Schema.optionalKey(Schema.String),
+	}),
+	model: Schema.Boolean,
+	message: Message,
 	restore: false,
 	queries: {
-		output: {
+		runOutput: {
 			query: ReadRunOutputs,
-			args: ({ props: { sessionId } }) => ({ sessionId }),
+			args: ({ model, props: { sessionId, step } }) =>
+				model && step === undefined ? { sessionId } : undefined,
+			dropPrevious: true,
+		},
+		stepOutput: {
+			query: ReadOutputs,
+			args: ({ model, props: { sessionId, step } }) =>
+				model && step !== undefined ? { sessionId } : undefined,
+			dropPrevious: true,
+		},
+		activity: {
+			query: ReadRunSessionStatus,
+			args: ({ model, props: { sessionId, step } }) =>
+				model && step !== undefined ? { sessionId } : undefined,
 			dropPrevious: true,
 		},
 	},
 })
 	.make({
-		init: () => null,
-		update: {},
-		view: (h) =>
-			SessionOutput(h, {
-				props: {
-					sessionId: h.props.sessionId,
-					turn: h.props.expectCapture ? 1 : 0,
-					recovery: 0,
-					output: valueOf(h.queries.output),
-					problem: errorOf(h.queries.output),
-					waiting: h.queries.output.waiting,
-					heading: null,
-					showHistory: false,
-				},
-			}),
+		init: () => false,
+		update: { Toggle: (_, { open }) => open },
+		view: (h, open) => {
+			const { sessionId, step, expectCapture } = h.props
+			const isStep = step !== undefined
+			const output = isStep ? h.queries.stepOutput : h.queries.runOutput
+			const title = step === undefined ? "Saved files" : `Saved files from ${step}`
+			return h.details
+				.attrs({
+					"aria-label": step === undefined ? "Saved run files" : title,
+					open: open ? "" : undefined,
+					...sx(styles.files),
+				})
+				.on("toggle", ({ open }) => Message.Toggle({ open }))
+				.children(
+					h.summary.attrs(sx(styles.summary)).children(title),
+					!open
+						? null
+						: h.div.attrs(sx(styles.fileBody)).children(
+								SessionOutput(h, {
+									props: {
+										sessionId,
+										turn: isStep
+											? (valueOf(h.queries.activity)?.captureTurn ?? 0)
+											: expectCapture
+												? 1
+												: 0,
+										recovery: 0,
+										output: valueOf(output),
+										problem: errorOf(output),
+										waiting: output.waiting,
+										heading: null,
+										showHistory: isStep,
+									},
+									fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
+								}),
+							),
+				)
+		},
 	})
-	.pipe(Component.provide(ReadRunOutputs.layer))
+	.pipe(Component.provide([ReadRunOutputs.layer, ReadOutputs.layer, ReadRunSessionStatus.layer]))

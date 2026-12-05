@@ -9,10 +9,10 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome)(
-	"confirms the reviewed Automation revision and keeps the exact Run after archival",
+it.skipIf(!required && !chrome).each(["Agent", "Workflow"] as const)(
+	"confirms the reviewed %s Automation revision and keeps the exact Run after archival",
 	{ timeout: 60_000, tags: ["acceptance"] },
-	async () => {
+	async (variant) => {
 		assert.ok(chrome)
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -30,6 +30,8 @@ it.skipIf(!required && !chrome)(
 						})
 						const environment = await owner.environments.create({ name: "Reading workspace" })
 						const task = "Review the reading list."
+						const result = "The archived run keeps this workflow result."
+						const workflow = variant === "Workflow"
 						const automation = await owner.automations.create(
 							{
 								name: "Scheduled reading review",
@@ -37,6 +39,7 @@ it.skipIf(!required && !chrome)(
 								environment_id: environment.id,
 								initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
 								schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "UTC" },
+								...(workflow ? { start: "done", nodes: { done: { type: "end", result } } } : {}),
 							},
 							{ idempotencyKey: "scheduled-reading-archive" },
 						)
@@ -44,18 +47,27 @@ it.skipIf(!required && !chrome)(
 						const queued = await owner.automations.run(automation.id)
 						const run = await until(async () => {
 							const saved = await owner.automationRuns.retrieve(queued.id)
-							return saved.first_turn?.status === "completed" ? saved : undefined
+							const completed = workflow
+								? saved.status === "succeeded"
+								: saved.first_turn?.status === "completed"
+							return completed ? saved : undefined
 						}, "the original run to complete")
-						assert.ok(run.session_id)
-						const session = await owner.sessions.retrieve(run.session_id)
+						if (workflow) {
+							expect(run.session_id).toBeNull()
+							expect(run.result).toBe(result)
+						} else {
+							assert.ok(run.session_id)
+						}
+						const session =
+							run.session_id === null ? null : await owner.sessions.retrieve(run.session_id)
 						const path = `/automations/${automation.id}`
-						const filter = "?runs=started"
+						const filter = workflow ? "?runs=succeeded" : "?runs=started"
 						const archiveRequests: Array<{ revision: string | null; status: number }> = []
 						await withDashboard(
 							async (input, init) => {
 								const request = new Request(input, init)
-								const reply = await apiFetch(request)
 								const url = new URL(request.url)
+								const reply = await apiFetch(request)
 								if (request.method === "POST" && url.pathname === "/v1" + path + "/archive") {
 									archiveRequests.push({
 										revision: url.searchParams.get("revision"),
@@ -120,7 +132,7 @@ it.skipIf(!required && !chrome)(
 										return {
 											viewportWidth: viewport.clientWidth,
 											scrollWidth: viewport.scrollWidth,
-											actions: Array.from(document.querySelectorAll('#automation-archive-confirmation button'), button => {
+											actions: Array.from(document.querySelectorAll("#automation-archive-confirmation button"), button => {
 												const { left, right, width } = button.getBoundingClientRect()
 												return { left, right, width }
 											}),
@@ -166,14 +178,16 @@ it.skipIf(!required && !chrome)(
 									expect(await evaluate("location.search")).toBe(filter)
 									expect(archiveRequests).toHaveLength(2)
 									expect(archiveRequests[1]?.revision).toBe(String(saved.revision))
-									expect([200, 202]).toContain(archiveRequests[1]?.status)
+									expect(archiveRequests[1]?.status).toBe(200)
 									const archived = await owner.automations.retrieve(automation.id)
 									expect(archived).toMatchObject({ status: "archived", upcoming_runs_at: [] })
 									await expect(owner.automations.run(automation.id)).rejects.toMatchObject({
 										status: 409,
 									})
 									expect(await owner.automationRuns.retrieve(queued.id)).toEqual(run)
-									expect(await owner.sessions.retrieve(session.id)).toEqual(session)
+									if (session !== null) {
+										expect(await owner.sessions.retrieve(session.id)).toEqual(session)
+									}
 									expect(
 										(await owner.automations.runs.list(automation.id)).data.map(({ id }) => id),
 									).toEqual([run.id])
@@ -195,7 +209,10 @@ it.skipIf(!required && !chrome)(
 											),
 										"the exact Run with its original history filter",
 									)
-									await see("Completed")
+									await see(workflow ? "Succeeded" : "Completed")
+									if (workflow) {
+										await see(result)
+									}
 								}),
 						)
 					} finally {

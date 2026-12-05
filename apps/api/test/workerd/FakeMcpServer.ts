@@ -57,6 +57,10 @@ export const startFakeMcpServer = async (
 		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool> | undefined
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
+		readonly get?: (
+			url: string,
+			token: string | undefined,
+		) => string | undefined | Promise<string | undefined>
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -215,6 +219,16 @@ export const startFakeMcpServer = async (
 				response.writeHead(401, { "www-authenticate": "Bearer", "content-type": "text/plain" })
 				response.end("unauthorized")
 				return
+			}
+			const target = request.headers["x-fixture-provider-url"]
+			if (options.get !== undefined && request.method === "GET" && typeof target === "string") {
+				const body = await options.get(target, token)
+				if (body !== undefined) {
+					response.writeHead(200, { "content-type": "text/plain; charset=utf-8" })
+					response.write(body)
+					response.end()
+					return
+				}
 			}
 			const body =
 				request.method === "GET" || request.method === "HEAD" ? null : await readBody(request)

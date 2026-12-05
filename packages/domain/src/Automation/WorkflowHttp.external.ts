@@ -1,0 +1,26 @@
+import * as Domain from "@alchemy.run/domain"
+import { AutomationHttpMethod, AutomationHttpNode } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
+import { ErrorMessage, ErrorType } from "../Session/SessionTypes.ts"
+
+export const WorkflowHttpRequest = Schema.Struct({
+	url: Schema.String,
+	method: AutomationHttpMethod,
+	headers: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+	body: Schema.optionalKey(Schema.String),
+	credential: AutomationHttpNode.fields.credential,
+})
+
+export const WorkflowHttpRefused = Schema.TaggedStruct("WorkflowHttpRefused", {
+	error_type: ErrorType,
+	message: ErrorMessage,
+	unrecoverable: Schema.Literal(false),
+})
+
+export class WorkflowHttp extends Domain.ExternalSystem("WorkflowHttp", {
+	send: {
+		args: { call_id: Schema.String, request: WorkflowHttpRequest },
+		success: { output: Schema.Struct({ status: Schema.Int, body: Schema.Json }) },
+		error: [WorkflowHttpRefused],
+	},
+}) {}

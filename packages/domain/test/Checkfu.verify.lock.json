@@ -208,11 +208,11 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tcommand._tag === \"RunAutomation\",\n\t\t\t\tcommand._tag === \"FireAutomation\",\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"FireAutomation\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\tbefore.schedule_expression !== \"\",\n\t\t\t\tafter.runs === before.runs + 1,\n\t\t\t\tafter.last_scheduled_at === command.scheduled_at,\n\t\t\t].every((ok) => ok)\n\t\t}"
+				"source": "({\n\t\t\tbefore,\n\t\t\tafter,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) => {\n\t\t\tif (command._tag !== \"FireAutomation\" || events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\t(command.retry_at ?? 0) === before.schedule_retry_at,\n\t\t\t\tbefore.schedule_expression !== \"\" ||\n\t\t\t\t\t(before.schedule_once_at ?? 0) === command.scheduled_at,\n\t\t\t\tafter.runs ===\n\t\t\t\t\tbefore.runs + events.filter((event) => event._tag === \"automation.fired\").length,\n\t\t\t\tevents.every((event) =>\n\t\t\t\t\tevent._tag === \"automation.schedule_firing_omitted\" && event.retry_at !== undefined\n\t\t\t\t\t\t? [\n\t\t\t\t\t\t\t\tbefore.schedule_expression === \"\",\n\t\t\t\t\t\t\t\tevent.retry_at > Math.max(before.schedule_retry_at, command.scheduled_at),\n\t\t\t\t\t\t\t\tafter.schedule_retry_at === event.retry_at,\n\t\t\t\t\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t: after.last_scheduled_at === command.scheduled_at,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
 			"Automation.EveryResumeStartsANewActivation": {
 				"kind": "transition",
@@ -225,10 +225,6 @@
 			"Automation.FiredCarriesTheNewRun": {
 				"kind": "transition",
 				"source": "({ after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.fired\" || event.run === after.runs)"
-			},
-			"Automation.RunsAreReportedInOrder": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
 			},
 			"Automation.AFailedRunPausesOnlyAnActiveAutomation": {
 				"kind": "transition",
@@ -728,7 +724,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tcommand.schedule === null ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
+				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule)"
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
@@ -740,7 +736,7 @@
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tcommand.schedule === null ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableAutomationSchedule(command.schedule)"
 			},
 			"Checkfu.ASessionGetsAReply": {
 				"kind": "sometimes",
@@ -1074,6 +1070,62 @@
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore.request.status !== \"\" ||\n\t\t\t(after.request.status === \"closed\" &&\n\t\t\t\tafter.usage.requests_started === before.usage.requests_started &&\n\t\t\t\tafter.usage.requests_settled === before.usage.requests_settled)"
 			},
+			"Automation.RoutedNeverExceedsRuns": {
+				"kind": "invariant",
+				"source": "(s) => s.routed === undefined || s.routed <= s.runs"
+			},
+			"Automation.AtMostOneRunIsReportedPerCommand": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
+			},
+			"Automation.ARunIsRoutedOnceAndBeforeItIsReported": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"automation.run_routed\" || canRouteRun(before, event.run),\n\t\t\t)"
+			},
+			"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"RouteAutomationRun\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (command.verdict._tag !== \"Failed\") {\n\t\t\t\treturn after.status === before.status\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.status === \"paused\",\n\t\t\t\t\tcommand.verdict.unrecoverable,\n\t\t\t\t\tcommand.revision === before.revision,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"AutomationRunControl.ResolutionNamesAnOpenedWait": {
+				"kind": "invariant",
+				"source": "(state) => state.resolution === null || state.wait !== null"
+			},
+			"AutomationRunControl.ClosedRunsHaveNoActiveWait": {
+				"kind": "invariant",
+				"source": "(state) => state.stop === undefined || state.wait === null"
+			},
+			"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation_run.wait_resolved\" ||\n\t\t\t\t\t[\n\t\t\t\t\t\tbefore.wait !== null,\n\t\t\t\t\t\tbefore.wait?.node === event.node,\n\t\t\t\t\t\t(before.wait?.visit ?? 1) === (event.visit ?? 1),\n\t\t\t\t\t\tbefore.resolution === null,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t)"
+			},
+			"AutomationRunControl.AnOpenWaitCannotBeReplaced": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.wait === null ||\n\t\t\tbefore.resolution !== null ||\n\t\t\tafter.stop !== undefined ||\n\t\t\t[\n\t\t\t\tbefore.wait.node === after.wait?.node,\n\t\t\t\t(before.wait.visit ?? 1) === (after.wait?.visit ?? 1),\n\t\t\t].every((same) => same)"
+			},
+			"AutomationRunControl.AClosedRunRemainsClosed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.stop === after.stop"
+			},
+			"AutomationRunControl.StepsOnlyAppend": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) ||\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) + 1"
+			},
+			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
+				"kind": "transition",
+				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text)"
+			},
+			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphText(command.graph, command.text)"
+			},
+			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
+			},
+			"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.run.stop === undefined,\n\t\t\t\t\tbefore.run.cancellation_requested !== true,\n\t\t\t\t\tbefore.run.delegation?.type === \"agent\" &&\n\t\t\t\t\t\tbefore.run.delegation.session_id === command.session_id &&\n\t\t\t\t\t\tbefore.run.delegation.turn === command.previous_turn,\n\t\t\t\t\tbefore.session._tag === \"Idle\" && before.session.turn === command.previous_turn,\n\t\t\t\t\tafter.session._tag === \"Running\" && after.session.turn === command.previous_turn + 1,\n\t\t\t\t\tafter.run.delegation?.type === \"agent\" &&\n\t\t\t\t\t\tafter.run.delegation.session_id === command.session_id &&\n\t\t\t\t\t\tafter.run.delegation.turn === command.previous_turn + 1,\n\t\t\t\t])"
+			},
 			"Session.OnlyTheCurrentTurnCanRecordASpendBlock": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.model_spend_blocked\" ||\n\t\t\t\t\t(before._tag === \"Running\" &&\n\t\t\t\t\t\t!before.interrupted &&\n\t\t\t\t\t\tbefore.turn === event.turn &&\n\t\t\t\t\t\tafter._tag === \"Running\" &&\n\t\t\t\t\t\tafter.turn === event.turn &&\n\t\t\t\t\t\tafter.model_spend_stop === event.reason),\n\t\t\t)"
@@ -1089,6 +1141,22 @@
 			"Session.ASpendBlockOverridesTheReply": {
 				"kind": "transition",
 				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tbefore.interrupted ||\n\t\t\tbefore.model_spend_stop === undefined ||\n\t\t\tevents.length === 0 ||\n\t\t\t(!events.some((event) => event._tag === \"agent.message\" || event._tag === \"agent.thinking\") &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) => event._tag === \"span.model_request_end\" && event.is_error === true,\n\t\t\t\t) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === before.model_spend_stop,\n\t\t\t\t))"
+			},
+			"AutomationRunControl.AcceptedCancellationClosesAsCancelled": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tstate.cancellation_requested !== true ||\n\t\t\tstate.stop === undefined ||\n\t\t\tstate.stop === \"cancelled\""
+			},
+			"AutomationRunControl.AcceptedCancellationRemainsRequested": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.cancellation_requested !== true || after.cancellation_requested === true"
+			},
+			"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.length === 0 || !before.claimed"
+			},
+			"WorkflowActionDispatch.ClaimedActionsStayClaimed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.claimed || after.claimed"
 			}
 		}
 	}

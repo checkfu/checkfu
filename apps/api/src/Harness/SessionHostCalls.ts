@@ -22,6 +22,7 @@ import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/harnesses/openapi"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
+import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 
 const ScopedSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 const PutSecretCall = Schema.Union([
@@ -53,6 +54,7 @@ export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof Scoped
 export const SessionHostCalls = {
 	...OAuthHarnessCalls,
 	...ProviderCredentialCalls,
+	...CloudflareDecisionCalls,
 	recoverTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
 		result: HarnessRecoveredTurn,

@@ -1,4 +1,5 @@
 import {
+	CloudflareDecisionGatewayLive,
 	ConnectionExecutorLive,
 	CustomToolFaultsLive,
 	OpenApiImporterLive,
@@ -43,6 +44,11 @@ import type { ApiCaller } from "./Api.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
+import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { optionalSecret } from "./Secrets.ts"
+import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
+import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
+import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import {
 	ArtifactDataObjectsLive,
 	ArtifactDatabaseDurable,
@@ -152,6 +158,14 @@ const CheckfuLive = Checkfu.layer(
 		Layer.provide(
 			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
 		),
+		Layer.provide(
+			SystemOneJudgmentLive.pipe(
+				Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
+			),
+		),
+		Layer.provide(AutomationHttpLive),
+		Layer.provide(AutomationCodeLive),
+		Layer.provide(AutomationToolLive),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
 		Layer.provide(ListingLive),
@@ -188,6 +202,8 @@ export const ApiWorkerLive = Layer.mergeAll(
 	CustomToolFaultsLive,
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
+	CloudflareDecisionGatewayLive,
+	AutomationToolCatalogLive,
 	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
@@ -223,11 +239,13 @@ export const apiWorkerProps = Effect.gen(function* () {
 		() => import("./Webhooks/WebhookEgressConfig.ts"),
 	)
 	const webhookEgressProps = yield* apiWorkerWebhookEgressProps
+	const systemOneKey = yield* optionalSecret(SYSTEM_ONE_KEY_ENV)
 	const mergedEnv = {
 		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
 		...(yield* apiCustomHarnessEnv),
 		...customCatalogProps.env,
 		...webhookEgressProps.env,
+		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
 	}
 	return {
 		...API_WORKER_PROPS,

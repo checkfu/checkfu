@@ -18,7 +18,7 @@ export const TEST_API_KEY = "ck_workerd_test_key"
 export const TEST_OPENAI_KEY = "sk-workerd-fake-key"
 const TEST_ANTHROPIC_KEY = "sk-ant-workerd-fake-key"
 export const TEST_OPENROUTER_KEY = "sk-or-v1-workerd-fake-key"
-const TEST_CLOUDFLARE_AI_KEY = "cf-ai-workerd-fake-key"
+export const TEST_CLOUDFLARE_AI_KEY = "cf-ai-workerd-fake-key"
 export const TEST_CUSTOM_PROVIDER_ID = "custom-local"
 export const TEST_CUSTOM_API_KEY = "sk-custom-workerd-fake-key"
 export const TEST_CUSTOM_HEADER_SECRET = "hdr-custom-workerd-secret"
@@ -269,12 +269,16 @@ const ANSI_ESCAPE_RE = new RegExp(
 
 export const stripAnsi = (text: string): string => text.replaceAll(ANSI_ESCAPE_RE, "")
 
-const WORKERS = ["ApiWorker", "PiHarnessWorker"] as const
+const WORKERS = ["ApiWorker", "PiHarnessWorker", "CodemodeSandboxWorker"] as const
 
-export const boundEnv = (stage: string, worker: (typeof WORKERS)[number]): object => {
+export const boundEnv = (
+	stage: string,
+	worker: (typeof WORKERS)[number],
+	stack = "Checkfu",
+): object => {
 	const saved = JSON.parse(
 		readFileSync(
-			join(stageAlchemyDirectory(stage), "state", "Checkfu", stage, `${worker}.json`),
+			join(stageAlchemyDirectory(stage), "state", stack, stage, `${worker}.json`),
 			"utf8",
 		),
 	) as { readonly props?: { readonly env?: object } }
@@ -284,7 +288,8 @@ export const boundEnv = (stage: string, worker: (typeof WORKERS)[number]): objec
 export const boundNames = (
 	stage: string,
 	worker: (typeof WORKERS)[number],
-): ReadonlyArray<string> => Object.keys(boundEnv(stage, worker))
+	stack?: string,
+): ReadonlyArray<string> => Object.keys(boundEnv(stage, worker, stack))
 
 export const stageObjectInventory = (stage: string, stack: string, worker: string) => {
 	const saved = JSON.parse(
@@ -382,6 +387,7 @@ interface WorkerdDevOptions {
 	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
 	readonly openRouterBaseUrl?: string
+	readonly cloudflareDecisionGateway?: { readonly account: string; readonly gateway: string }
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
 	readonly fixture?: typeof webhookFanoutFixture & {
 		readonly harness?: boolean
@@ -408,7 +414,7 @@ const startAlchemyDevOnce = async (
 	const fixture = options?.fixture
 	const alchemyDirectory = stageAlchemyDirectory(stage)
 	const startedAt = Date.now()
-	if (fixture === undefined) {
+	if (fixture === undefined || fixture.harness === true) {
 		const start = performance.now()
 		const version = await waitForDocker()
 		if (process.env["CHECKFU_LOG_DOCKER_READINESS"] === "1") {
@@ -468,6 +474,12 @@ const startAlchemyDevOnce = async (
 					? []
 					: [`CHECKFU_OPENROUTER_BASE_URL=${options.openRouterBaseUrl}`]),
 				`CLOUDFLARE_AI_API_KEY=${TEST_CLOUDFLARE_AI_KEY}`,
+				...(options?.cloudflareDecisionGateway === undefined
+					? []
+					: [
+							`CLOUDFLARE_ACCOUNT_ID=${options.cloudflareDecisionGateway.account}`,
+							`CLOUDFLARE_GATEWAY_ID=${options.cloudflareDecisionGateway.gateway}`,
+						]),
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY=${TEST_CUSTOM_API_KEY}`,
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET=${TEST_CUSTOM_HEADER_SECRET}`,
 				`CHECKFU_PROVIDERS='${customProvidersJson}'`,

@@ -15,6 +15,7 @@ import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
+import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
 
 export const SESSION_HOST_WORKER_PROPS = {
 	main: import.meta.url,
@@ -39,6 +40,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const workspace = placedStub(yield* SessionWorkspace, where)
 		const connection = placedStub(yield* Connection, where)
 		const network = yield* ConnectionNetwork
+		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
 		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
 			listProviderCredentials: () => Effect.orDie(providerCredentials().listProviderCredentials()),
@@ -47,9 +49,13 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(providerCredentials().createProviderCredential(...args)),
 			revokeProviderCredential: (id) =>
 				Effect.orDie(providerCredentials().revokeProviderCredential(id)),
+			dispatchJudgment: (id, body) =>
+				Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		}
 		return SessionHostWorker.of({
 			...credentialAdmin,
+			cloudflareDecisionAvailable: () => decisionGateway.available,
+			dispatchCloudflareDecision: decisionGateway.dispatch,
 			startMcpAuthorization: (vaultId, request) =>
 				Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
 			stageMcpAuthorization: (vaultId, ...args) =>

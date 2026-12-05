@@ -197,6 +197,23 @@ describe("app worker", () => {
 			requiresProof: true,
 		},
 		{
+			path: "/v1/automation_runs/arun_fixture/rerun",
+			receiptPath: "/v1/automations/auto_fixture/runs/1",
+			requiresProof: true,
+		},
+		{
+			method: "DELETE",
+			path: "/v1/automation_runs/arun_fixture/delivery",
+			receiptPath: "/v1/automation_runs/arun_fixture/delivery",
+			requiresProof: true,
+		},
+		{
+			method: "DELETE",
+			path: "/v1/automations/auto_fixture/nodes/gate/feedback",
+			receiptPath: "/v1/automations/auto_fixture/nodes/gate/calibration",
+			requiresProof: true,
+		},
+		{
 			path: "/v1/automations/auto_fixture",
 			receiptPath: "/v1/automations/auto_fixture",
 			requiresProof: false,
@@ -209,7 +226,7 @@ describe("app worker", () => {
 		},
 	])(
 		"checks the owner and deployment before forwarding a scoped write to $path",
-		async ({ path, receiptPath, requiresProof }) => {
+		async ({ method = "POST", path, receiptPath, requiresProof }) => {
 			const { env, seen } = makeEnv()
 			const deployment = { ...env, CHECKFU_PUBLIC_API_URL: "https://api.example" }
 			const originalCookie = await sessionCookie(deployment)
@@ -230,7 +247,7 @@ describe("app worker", () => {
 			expect(sameOwner.headers.get(DASHBOARD_SCOPE_HEADER)).toBe(scope)
 			const send = (cookie: string, proof?: string) =>
 				new Request(`${ORIGIN}${path}`, {
-					method: "POST",
+					method,
 					headers: {
 						origin: ORIGIN,
 						cookie,

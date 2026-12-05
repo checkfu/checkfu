@@ -8,7 +8,7 @@ import { ApiWorker } from "../../src/Api.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 import InboundApiWorker from "./InboundApiWorker.ts"
-import InboundAlternateHarness from "./InboundAlternateHarness.ts"
+import UnusedAlternateHarness from "./UnusedAlternateHarness.ts"
 
 export default Alchemy.Stack(
 	"InboundFixture",
@@ -27,7 +27,7 @@ export default Alchemy.Stack(
 		return { url: api.url }
 	}).pipe(
 		Effect.provide([
-			InboundAlternateHarness,
+			UnusedAlternateHarness,
 			checkfuApiWorkers[1],
 			checkfuApiWorkers[2],
 			InboundApiWorker,

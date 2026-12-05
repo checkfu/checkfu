@@ -63,7 +63,14 @@ export const listingPage = (
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
 		...(filter.session_id === undefined ? [] : [sql`file_session_id = ${filter.session_id}`]),
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
-		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
+		...(filter.has_error === undefined
+			? []
+			: [sql`COALESCE(run_has_error, 0) = ${Number(filter.has_error)}`]),
+		...(filter.run_status === undefined
+			? []
+			: [
+					sql`COALESCE(run_status, CASE run_has_error WHEN 1 THEN 'failed' WHEN 0 THEN 'started' END) = ${filter.run_status}`,
+				]),
 		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
 		...(filter.requires_action === undefined
 			? []
@@ -100,36 +107,38 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
 				)
-				// D1 permits only 100 bindings per statement. Each row has eighteen columns.
-				// Replaying the current status also fills the action flag on rows from the old schema.
+				const records = rows.map((row) => ({
+					kind: row.kind,
+					id: row.id,
+					created_at: row.created_at,
+					agent_id: row.agent_id,
+					status: row.status,
+					resource_created_at: row.resource_created_at ?? null,
+					resource_name_search: row.resource_name?.search ?? null,
+					resource_name_version: row.resource_name?.version ?? null,
+					session_agent_version: row.session_agent_version ?? null,
+					session_title_search: row.session_title_search ?? null,
+					file_name_search: row.file_name_search ?? null,
+					file_session_id: row.file_session_id ?? null,
+					deployment_id: row.deployment_id ?? null,
+					run_trigger: row.run_trigger ?? null,
+					run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
+					run_status: row.run_status ?? null,
+					session_status: row.session_status?.value ?? null,
+					session_status_seq: row.session_status?.seq ?? null,
+					session_requires_action:
+						row.session_status === undefined ? null : Number(row.session_status.requires_action),
+				}))
+				const firstRecord = records[0]
+				if (firstRecord === undefined) {
+					return
+				}
+				// D1 permits up to 100 bound parameters per statement.
+				const batchSize = Math.floor(100 / Object.keys(firstRecord).length)
 				yield* Effect.forEach(
-					Arr.chunksOf(rows, 5),
+					Arr.chunksOf(records, batchSize),
 					(batch) =>
-						sql`INSERT INTO listing ${sql.insert(
-							Arr.map(batch, (row) => ({
-								kind: row.kind,
-								id: row.id,
-								created_at: row.created_at,
-								agent_id: row.agent_id,
-								status: row.status,
-								resource_created_at: row.resource_created_at ?? null,
-								resource_name_search: row.resource_name?.search ?? null,
-								resource_name_version: row.resource_name?.version ?? null,
-								session_agent_version: row.session_agent_version ?? null,
-								session_title_search: row.session_title_search ?? null,
-								file_name_search: row.file_name_search ?? null,
-								file_session_id: row.file_session_id ?? null,
-								deployment_id: row.deployment_id ?? null,
-								run_trigger: row.run_trigger ?? null,
-								run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
-								session_status: row.session_status?.value ?? null,
-								session_status_seq: row.session_status?.seq ?? null,
-								session_requires_action:
-									row.session_status === undefined
-										? null
-										: Number(row.session_status.requires_action),
-							})),
-						)} ON CONFLICT (kind, id) DO UPDATE SET
+						sql`INSERT INTO listing ${sql.insert(batch)} ON CONFLICT (kind, id) DO UPDATE SET
 						created_at = CASE
 							WHEN excluded.resource_created_at IS NOT NULL THEN excluded.resource_created_at
 							WHEN excluded.session_agent_version IS NOT NULL THEN excluded.created_at
@@ -155,6 +164,11 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
+						run_status = CASE
+							WHEN excluded.run_status = 'queued' THEN COALESCE(listing.run_status, excluded.run_status)
+							WHEN excluded.run_status IN ('waiting', 'running') AND listing.run_status NOT IN ('queued', 'waiting', 'running') THEN listing.run_status
+							ELSE COALESCE(excluded.run_status, listing.run_status)
+						END,
 						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
 						session_requires_action = CASE
 							WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0)

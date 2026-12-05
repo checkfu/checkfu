@@ -59,6 +59,13 @@ const operations = {
 		client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
 	editAutomation: () => client.automations.update(input.id, input.body),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
+	checkWorkflowTools: () => client.automations.testTools(input),
+	previewWorkflow: () => client.automations.test(input),
+	runWorkflow: () => client.automations.runWithInput(input.id, { input: input.delivery }),
+	deleteDelivery: () => client.automationRuns.deleteDelivery(input.id),
+	cancelWorkflow: () => client.automationRuns.cancel(input.id),
+	replayWorkflow: () =>
+		client.automationRuns.rerun(input.id, { start: input.start }, { idempotencyKey: input.key }),
 	automationRun: () => client.automationRuns.retrieve(input.id),
 	createInboundBinding: () => client.inboundBindings.create(input),
 	setInboundSigningSecret: async () => {

@@ -9,20 +9,15 @@ import {
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../Session/AdmitSession.command.ts"
-import { MessageText } from "../Session/SessionTypes.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationSlotReserved } from "./AutomationCapacity.aggregate.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
+import { PositiveInt } from "./AutomationTypes.ts"
 import {
-	AutomationDescription,
-	AutomationName,
-	AutomationSchedule,
-	AutomationSessionInputsText,
-	CronExpression,
-	PositiveInt,
-	Timezone,
-} from "./AutomationTypes.ts"
-import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
+	AutomationAlreadyExists,
+	AutomationCreated,
+	AutomationCreationFields,
+} from "./CreateAutomation.command.ts"
 
 export class AutomationLimitReached extends Domain.Rejection(
 	"AutomationLimitReached",
@@ -35,11 +30,21 @@ export class AutomationLimitReached extends Domain.Rejection(
 
 export class AutomationScheduleUnusable extends Domain.Rejection(
 	"AutomationScheduleUnusable",
-	{ expression: CronExpression, timezone: Timezone },
+	{ expression: Schema.String, timezone: Schema.String },
 	{
 		httpApiStatus: 400,
 		description:
-			"The schedule must be a cron expression that names a single minute, so it fires at most once per clock hour, on a date that exists, read in an IANA time zone name such as America/New_York.",
+			"The schedule must be a cron expression that names a single minute, so it fires at most once per clock hour, on a date that exists, read in an IANA time zone name such as America/New_York. A one-time schedule must use a UTC timestamp on a date that exists.",
+	},
+) {}
+
+export class AutomationGraphUnusable extends Domain.Rejection(
+	"AutomationGraphUnusable",
+	{},
+	{
+		httpApiStatus: 400,
+		description:
+			"The automation's nodes cannot be followed: start and every exit must name a node or end the run, every node must be reachable without a loop, and a decide node must wire each exit of its question.",
 	},
 ) {}
 
@@ -47,19 +52,15 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 	input: {
 		automation_id: AutomationId,
 		capacity_id: AutomationCapacityId,
-		name: AutomationName,
-		description: Schema.NullOr(AutomationDescription),
+		...AutomationCreationFields,
 		agent_id: BoundedAgentId,
 		agent_version: Schema.NullOr(PositiveInt),
 		environment_id: BoundedEnvironmentId,
-		text: MessageText,
-		schedule: Schema.NullOr(AutomationSchedule),
-		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
-		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [
 		AutomationScheduleUnusable,
+		AutomationGraphUnusable,
 		AgentNotFound,
 		AgentArchivedError,
 		AgentVersionNotFound,

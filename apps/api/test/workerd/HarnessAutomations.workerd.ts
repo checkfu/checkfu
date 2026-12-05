@@ -1,3 +1,4 @@
+import type { AutomationRunResource, SessionResource } from "@checkfu/sdk/Api"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
@@ -7,6 +8,7 @@ import {
 	privateHandoffRepo,
 	productJourneyRepo,
 	productJourneyRepoText,
+	createHandoffAutomation,
 	productModels,
 	repositoryPushCases,
 	repositoryPushReply,
@@ -24,6 +26,8 @@ let providers: Awaited<ReturnType<typeof startProductProviders>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 const startedStages = new Set<string>()
+const childPrompt = "Confirm the delegated handoff."
+const childReply = "The delegated handoff is confirmed."
 
 const helpers = () =>
 	piSessionHelpers({
@@ -44,7 +48,9 @@ const startRuntime = (stage?: string) => {
 }
 
 beforeAll(async () => {
-	providers = await startProductProviders()
+	providers = await startProductProviders((request) =>
+		request.lastUserText === childPrompt ? { kind: "reply", text: childReply } : undefined,
+	)
 	github = await startFakeGitHubServer([
 		{ name: productJourneyRepo, files: { "notes.txt": productJourneyRepoText } },
 		{
@@ -73,6 +79,89 @@ afterAll(async () => {
 		}
 	}
 }, 120_000)
+
+it(
+	"returns a committed agent reply from a child workflow to its parent",
+	{ tags: ["acceptance"], timeout: 120_000 },
+	async ({ signal }) => {
+		type Run = typeof AutomationRunResource.Encoded
+		const { apiJson, createResource, pollResourceReady, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Delegated handoff reviewer",
+			harness: "pi",
+			model: productModels.pi,
+		})
+		const environment = await createResource("/v1/environments", { name: "Delegated handoff" })
+		const inputs = {
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [userMessage(childPrompt)],
+		}
+		const child = await createHandoffAutomation(
+			apiJson,
+			{
+				...inputs,
+				name: "Review the delegated handoff",
+				start: "review",
+				nodes: {
+					review: { type: "agent", then: { done: "done", needs_action: null, error: null } },
+					done: { type: "end", result: "{{nodes.review.output.text}}" },
+				},
+			},
+			`handoff-child-${agent.id}`,
+		)
+		const parent = await createHandoffAutomation(
+			apiJson,
+			{
+				...inputs,
+				name: "Request a delegated handoff review",
+				start: "delegate",
+				nodes: {
+					delegate: { type: "run", automation_id: child, then: { out: "done", error: null } },
+					done: { type: "end", result: "{{nodes.delegate.output.result}}" },
+				},
+			},
+			`handoff-parent-${agent.id}`,
+		)
+		const queued = await apiJson<Run>(`/v1/automations/${parent}/run`, { method: "POST", signal })
+		expect(queued).toMatchObject({ status: 201 })
+		const settled = (run: Run) => !["queued", "running", "waiting"].includes(run.status)
+		const readRun = (path: string) => pollResourceReady<Run>(path, settled, 60_000, signal)
+		const completedChild = await readRun(`/v1/automations/${child}/runs/1`)
+		expect(completedChild).toMatchObject({
+			status: "succeeded",
+			result: childReply,
+			parent_run_id: queued.body.id,
+			steps: [{ node: "review", exit: "done" }, { node: "done" }],
+		})
+		const completedParent = await readRun(`/v1/automation_runs/${queued.body.id}`)
+		expect(completedParent).toMatchObject({
+			status: "succeeded",
+			result: childReply,
+			steps: [{ node: "delegate", exit: "out" }, { node: "done" }],
+		})
+		const sessionId = completedChild.steps?.[0]?.session_id
+		if (typeof sessionId !== "string") {
+			throw new Error("The child workflow did not record its agent Session.")
+		}
+		const session = await pollResourceReady<typeof SessionResource.Encoded>(
+			`/v1/sessions/${sessionId}`,
+			undefined,
+			15_000,
+			signal,
+		)
+		expect(session.automation_run).toMatchObject({
+			run_id: completedChild.id,
+			automation_id: child,
+			node: "review",
+		})
+		const events = await listAllEvents(sessionId)
+		expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(events.findLast(({ type }) => type === "agent.message")?.content).toEqual([
+			{ type: "text", text: childReply },
+		])
+	},
+)
 
 it.for(AGENT_HARNESSES)(
 	"completes the same Automation handoff using %s",

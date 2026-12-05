@@ -1,3 +1,4 @@
+import { onceTime } from "@checkfu/domain/Automation/OnceTime"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -40,11 +41,21 @@ import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
-import { Conflict, Message, Recovery, WorkspaceChoiceKind } from "./automation-form-messages.ts"
+import {
+	Conflict,
+	Message,
+	Recovery,
+	TriggerMode,
+	WorkspaceChoiceKind,
+} from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
-import { AttachmentRecovery, AttachmentSignIn, finishAttachmentSignIn } from "./AttachmentSignIn.ts"
+import {
+	AttachmentRecovery,
+	AttachmentSignIn,
+	finishAttachmentSignIn,
+} from "./attachment-recovery.ts"
 
 class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/PreviewSchedule", {
 	args: Schema.Struct({ expression: Schema.String, timezone: Schema.String }),
@@ -159,7 +170,7 @@ const Props = Schema.Struct({
 const Model = Schema.Struct({
 	base: Schema.NullOr(Automation),
 	draft: Draft,
-	scheduled: Schema.Boolean,
+	trigger: TriggerMode,
 	setup: Schema.NullOr(WorkspaceChoiceKind),
 	contextOpen: Schema.Boolean,
 	choosingFile: Schema.Boolean,
@@ -301,11 +312,12 @@ export const AutomationForm = Html.component({
 		},
 		schedule: {
 			query: PreviewSchedule,
-			args: ({ model: { draft, scheduled } }) => {
-				const { expression, timezone } = scheduleOf(draft)
-				return !scheduled || expression === "" || timezone === ""
-					? undefined
-					: { expression, timezone }
+			args: ({ model: { draft, trigger } }) => {
+				const expression = draft.expression.trim()
+				const timezone = draft.timezone.trim()
+				return trigger === "cron" && expression !== "" && timezone !== ""
+					? { expression, timezone }
+					: undefined
 			},
 			dropPrevious: true,
 		},
@@ -348,9 +360,16 @@ export const AutomationForm = Html.component({
 			const mounted = props.mountSetup
 			return {
 				base: props.initial,
-				scheduled:
-					props.source === undefined &&
-					(props.initial === null ? props.seed !== null : props.initial.schedule !== null),
+				trigger:
+					props.source !== undefined
+						? "manual"
+						: props.initial !== null
+							? (props.initial.schedule?.type ?? "manual")
+							: props.seed?.draft.onceAt
+								? "once"
+								: props.seed?.draft.expression
+									? "cron"
+									: "manual",
 				setup: null,
 				draft:
 					mounted === undefined
@@ -370,15 +389,15 @@ export const AutomationForm = Html.component({
 		update: {
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
-			SetScheduled: ($, { scheduled }) => {
+			SetTrigger: ($, { trigger }) => {
 				const { draft, pending } = $.model
 				if ($.props.source !== undefined || pending) {
 					return $.model
 				}
 				return $.evolve({
-					scheduled,
+					trigger,
 					draft:
-						scheduled && draft.expression === "" && draft.timezone === ""
+						trigger === "cron" && draft.expression === "" && draft.timezone === ""
 							? { ...draft, ...emptySchedule(localTimezone()) }
 							: draft,
 				})
@@ -570,7 +589,7 @@ export const AutomationForm = Html.component({
 				$.evolve({
 					base: latest,
 					draft,
-					scheduled: draft.expression !== "" || draft.timezone !== "",
+					trigger: scheduleOf(draft)?.type ?? "manual",
 					review: conflicts,
 					pending: false,
 					attempt: null,
@@ -632,10 +651,24 @@ export const AutomationForm = Html.component({
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
-			const firings = valueOf(h.queries.schedule) ?? []
-			const previewMessage = h.queries.schedule.waiting
-				? "Checking the schedule…"
-				: (errorOf(h.queries.schedule)?.message ?? "Check the schedule and timezone.")
+			const schedule = scheduleOf(draft)
+			const onceAt = schedule?.type === "once" ? onceTime(schedule.at) : 0
+			const onceIso = onceAt > Date.now() ? new Date(onceAt).toISOString() : null
+			const firings =
+				schedule?.type === "once"
+					? onceIso === null
+						? []
+						: [{ at: onceIso, label: onceIso.replace("T", " ").replace(/(?:\.000)?Z$/u, " UTC") }]
+					: (valueOf(h.queries.schedule) ?? [])
+			const previewMessage =
+				model.trigger === "once"
+					? onceAt === 0
+						? "Enter a UTC timestamp to preview the run."
+						: "This time has passed. There is no upcoming scheduled run."
+					: h.queries.schedule.waiting
+						? "Checking the schedule…"
+						: (errorOf(h.queries.schedule)?.message ??
+							"Check the schedule and timezone to preview upcoming runs.")
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const vaults = valueOf(h.queries.vaults)
@@ -668,7 +701,7 @@ export const AutomationForm = Html.component({
 				Field(h, { id: `automation-${field}`, label, ...options }, (attrs) => [
 					Input(h)
 						.attrs({ ...attrs, required: required ? "" : undefined })
-						.value(model.draft[field])
+						.value(draft[field] ?? "")
 						.on("input", ({ value }) => Message.ChangeText({ field, value })),
 				])
 			const picker = (kind: "agent" | "environment", value: string) => {
@@ -761,8 +794,12 @@ export const AutomationForm = Html.component({
 				needsSignIn ? recovery : null,
 				attachmentSignIn
 					? AttachmentSignIn(h, {
-							authenticated: Message.AttachmentAuthenticated(),
-							dismiss: Message.DismissAttachmentSignIn(),
+							props: {},
+							onEmit: {
+								Authenticated: () => Message.AttachmentAuthenticated(),
+								Dismissed: () => Message.DismissAttachmentSignIn(),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 						})
 					: null,
 				form.children(
@@ -812,17 +849,23 @@ export const AutomationForm = Html.component({
 										: h.div
 												.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
 												.children(
-													...[false, true].map((scheduled) =>
+													...(
+														[
+															["manual", "On demand"],
+															["cron", "On a schedule"],
+															["once", "Once"],
+														] as const
+													).map(([trigger, label]) =>
 														Button(h, {
-															variant: model.scheduled === scheduled ? "default" : "outline",
+															variant: model.trigger === trigger ? "default" : "outline",
 														})
-															.key(String(scheduled))
-															.attr("aria-pressed", String(model.scheduled === scheduled))
-															.on("click", Message.SetScheduled({ scheduled }))
-															.children(scheduled ? "On a schedule" : "On demand"),
+															.key(trigger)
+															.attr("aria-pressed", String(model.trigger === trigger))
+															.on("click", Message.SetTrigger({ trigger }))
+															.children(label),
 													),
 												),
-									model.scheduled
+									model.trigger === "cron"
 										? [
 												h.div.attrs(sx(styles.columns)).children(
 													AutomationSchedulePreset(h, {
@@ -840,23 +883,34 @@ export const AutomationForm = Html.component({
 														onEmit: (message) => message,
 													}),
 												),
-												h.section
-													.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
-													.children(
-														h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
-														firings.length === 0
-															? h.p.attrs(sx(ui.hint)).children(previewMessage)
-															: h.ul
-																	.attrs(sx(styles.previewTimes))
-																	.children(
-																		firings.map(({ at, label }) =>
-																			h.li
-																				.key(at)
-																				.children(h.time.attr("datetime", at).children(label)),
-																		),
-																	),
-													),
 											]
+										: model.trigger === "once"
+											? text("onceAt", "Run once at", {
+													required: true,
+													description: "UTC timestamp such as 2027-01-05T14:00:00Z.",
+												})
+											: eventDriven
+												? null
+												: h.p
+														.attrs(sx(ui.hint))
+														.children("Start a run from the dashboard or a connected client."),
+									model.trigger !== "manual"
+										? h.section
+												.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
+												.children(
+													h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
+													firings.length === 0
+														? h.p.attrs(sx(ui.hint)).children(previewMessage)
+														: h.ul
+																.attrs(sx(styles.previewTimes))
+																.children(
+																	firings.map(({ at, label }) =>
+																		h.li
+																			.key(at)
+																			.children(h.time.attr("datetime", at).children(label)),
+																	),
+																),
+												)
 										: null,
 								),
 							),
@@ -1032,7 +1086,9 @@ function formState(
 	const environment = valueOf(queries.environment)
 	const authored = {
 		...model.draft,
-		...(model.scheduled ? {} : { expression: "", timezone: "" }),
+		expression: model.trigger === "cron" ? model.draft.expression : "",
+		timezone: model.trigger === "cron" ? model.draft.timezone : "",
+		onceAt: model.trigger === "once" ? model.draft.onceAt : undefined,
 	}
 	const intent = canonicalJson(authored)
 	const retry = model.attempt?.intent === intent ? model.attempt : null
@@ -1089,6 +1145,7 @@ function formState(
 		!model.pending &&
 		model.recovery === null &&
 		!model.uploadBlocked &&
+		(model.trigger !== "once" || onceTime(draft.onceAt?.trim() ?? "") > 0) &&
 		(retry !== null || !needsContext || (ready && agentActive && environmentActive))
 	return {
 		draft,

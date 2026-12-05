@@ -5,6 +5,7 @@ import { MadeFromText } from "./ArtifactMadeFrom.ts"
 import { ArtifactReservationLapsed } from "./ArtifactReservationLapsed.rejection.ts"
 import {
 	ArtifactName,
+	ArtifactOriginSessionId,
 	ArtifactWriteRequest,
 	ManifestHash,
 	NonEmptyString,
@@ -21,6 +22,7 @@ export class ArtifactCreated extends Domain.Event("artifact.created", {
 	capabilities: CapabilitiesText,
 	made_from: MadeFromText,
 	request: ArtifactWriteRequest,
+	origin_session_id: ArtifactOriginSessionId,
 }) {}
 
 export class ArtifactAlreadyExists extends Domain.Rejection(
@@ -39,6 +41,7 @@ export class CreateArtifact extends Domain.Command("CreateArtifact", {
 		capabilities: CapabilitiesText,
 		made_from: MadeFromText,
 		request: ArtifactWriteRequest,
+		origin_session_id: ArtifactOriginSessionId,
 		reservation: NonNegativeInt,
 	},
 	events: [ArtifactCreated],

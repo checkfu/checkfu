@@ -45,6 +45,8 @@ A `503` with the header `x-should-retry: true` means the write was saved but the
 | `automation_reference_unavailable` | `404`, `409` | An Automation create refers to an unavailable Agent, Agent version, or Environment.                                                |
 | `automation_memory_store_archived` | `409`        | An Automation create refers to an archived Memory Store.                                                                           |
 | `automation_schedule_unusable`     | `400`        | The cron expression must name one minute, fire at most once an hour, and use an IANA time zone.                                    |
+| `automation_graph_unusable`        | `400`        | The workflow graph or a reference in the starting message is invalid. The response identifies the affected nodes.                  |
+| `decision_model_unavailable`       | `400`        | A decision step needs a valid TypeSafe provider credential or a deployment key in `TYPESAFE_API_KEY`.                              |
 | `automation_capacity_reached`      | `429`        | 100 live Automations. Archive one; waiting does not help.                                                                          |
 | `automation_dependency_in_use`     | `409`        | An Automation blocks a guarded Agent or Environment archive. See `error.automation_id` for its ID.                                 |
 | `credential_url_taken`             | `409`        | The Vault already has an active Credential for this MCP server URL.                                                                |

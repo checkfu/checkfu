@@ -180,6 +180,15 @@ const makeConnection = connectionInit.pipe(
 			) => Effect.sync(() => providers().create(id, provider, name, Redacted.make(secret))),
 			revokeProviderCredential: (id: ProviderCredentialId) =>
 				Effect.sync(() => providers().revoke(id)),
+			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
+				Effect.promise(async () => {
+					const response = await providers().dispatchJudgment(id, body)
+					if (response.status !== 200) {
+						await response.body?.cancel().catch(() => undefined)
+						return { status: response.status, text: "" }
+					}
+					return { status: response.status, text: await response.text() }
+				}),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
 				Effect.promise(() => owner().begin(request)),
 			stageMcpAuthorization: (
@@ -221,7 +230,9 @@ const makeConnection = connectionInit.pipe(
 				if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
 					const id = request.headers.get(CREDENTIAL_HEADER)
 					const provider = request.headers.get(MODEL_PROVIDER_HEADER)
-					return !isProviderCredentialId(id) || !isProviderCredentialProvider(provider)
+					return !isProviderCredentialId(id) ||
+						!isProviderCredentialProvider(provider) ||
+						provider === "typesafe"
 						? HttpServerResponse.text("This request cannot use a provider credential.", {
 								status: 403,
 							})
@@ -271,10 +282,11 @@ const makeConnection = connectionInit.pipe(
 				request: ApiRequest,
 				callId: string,
 				expectedAuthorization?: string,
+				responseLimit?: number,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
 					mcp().withCall(callId, (signal) =>
-						api()(credentialId, request, signal, expectedAuthorization),
+						api()(credentialId, request, signal, expectedAuthorization, responseLimit),
 					),
 				),
 		})

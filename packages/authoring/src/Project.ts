@@ -2,6 +2,7 @@ import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/Schemas"
 
 import type { JsonAutomation } from "@checkfu/sdk/client"
 
@@ -37,6 +38,10 @@ type SavedAutomation = Pick<
 	| "machine_credentials"
 	| "custom_tools"
 	| "metadata"
+	| "start"
+	| "nodes"
+	| "platform_triggers"
+	| "polling"
 >
 
 export const automationSessionDefaults = {
@@ -49,6 +54,18 @@ export const automationSessionDefaults = {
 
 const unlessEmpty = <K extends string, V>(key: K, list: ReadonlyArray<V> | undefined) =>
 	list === undefined || list.length === 0 ? {} : { [key]: list }
+
+const unlessDefaultGraph = <Nodes extends JsonAutomation["nodes"]>(
+	start: JsonAutomation["start"] | undefined,
+	nodes: Nodes | undefined,
+) =>
+	(start === undefined && nodes === undefined) ||
+	canonicalJson({ start, nodes }) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
+		? {}
+		: {
+				...(start === undefined ? {} : { start }),
+				...(nodes === undefined ? {} : { nodes }),
+			}
 
 export const savedAutomationDefinition = ({
 	name,
@@ -63,6 +80,10 @@ export const savedAutomationDefinition = ({
 	machine_credentials,
 	custom_tools,
 	metadata,
+	start,
+	nodes,
+	platform_triggers,
+	polling,
 }: SavedAutomation) => ({
 	kind: "automation" as const,
 	body: {
@@ -78,6 +99,9 @@ export const savedAutomationDefinition = ({
 		...unlessEmpty("machine_credentials", machine_credentials),
 		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
 		...(Object.keys(metadata).length === 0 ? {} : { metadata }),
+		...unlessDefaultGraph(start, nodes),
+		...unlessEmpty("platform_triggers", platform_triggers),
+		...(polling === undefined ? {} : { polling }),
 	},
 })
 
@@ -94,6 +118,10 @@ export const automationProjectDefinition = ({
 	machine_credentials,
 	custom_tools,
 	metadata,
+	start,
+	nodes,
+	platform_triggers,
+	polling,
 }: CreateAutomationBody) => ({
 	kind: "automation" as const,
 	body: {
@@ -128,5 +156,8 @@ export const automationProjectDefinition = ({
 			? {}
 			: { custom_tools }),
 		...(metadata === undefined || Object.keys(metadata).length === 0 ? {} : { metadata }),
+		...unlessDefaultGraph(start, nodes),
+		...unlessEmpty("platform_triggers", platform_triggers),
+		...(polling === undefined || polling === null ? {} : { polling }),
 	},
 })

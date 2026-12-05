@@ -24,6 +24,7 @@ export const POSTGRES_LISTING_SCHEMA = [
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_trigger TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_has_error INTEGER",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS file_session_id TEXT",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_status TEXT",
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_agent_version
 	ON listing (agent_id, session_agent_version, created_at, id) WHERE kind = 'session' AND status <= 1`,
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_deployment

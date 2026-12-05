@@ -12,6 +12,7 @@ import type { ResourceKind } from "@checkfu/authoring/project"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import {
 	looksLikeProjectPath as looksLikePath,
+	projectNodeAgentReference,
 	projectSchemas,
 	projectSourceExtension as sourceExtension,
 } from "@checkfu/authoring/schemas"
@@ -218,16 +219,28 @@ function* discover(
 }
 
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
 
 type ReferenceField = "agent" | "environment_id" | "vault_ids" | "resources"
 
-interface Reference {
+interface RootReference {
 	readonly field: ReferenceField
 	readonly kind: "agent" | "environment" | "vault" | "memory_store"
 	readonly target: string
 	readonly object: Schema.JsonObject | undefined
 	readonly index?: number
 }
+
+interface NodeAgentReference {
+	readonly field: "node_agent"
+	readonly kind: "agent"
+	readonly target: string
+	readonly node: string
+	readonly version?: number
+}
+
+type Reference = RootReference | NodeAgentReference
 
 const referencesFor = (source: Source) =>
 	Effect.gen(function* () {
@@ -274,7 +287,7 @@ const referencesFor = (source: Source) =>
 		if (isJsonArray(source.body.resources)) {
 			for (const [index, mount] of source.body.resources.entries()) {
 				if (
-					Schema.is(Schema.JsonObject)(mount) &&
+					isJsonObject(mount) &&
 					mount.type === "memory_store" &&
 					typeof mount.memory_store_id === "string" &&
 					looksLikePath(mount.memory_store_id)
@@ -285,6 +298,30 @@ const referencesFor = (source: Source) =>
 						target: mount.memory_store_id,
 						index,
 						object: mount,
+					})
+				}
+			}
+		}
+		if (isJsonObject(source.body.nodes)) {
+			for (const [node, spec] of Object.entries(source.body.nodes)) {
+				if (!isJsonObject(spec) || spec.type !== "agent" || spec.agent === undefined) {
+					continue
+				}
+				const agent = yield* decode(
+					projectNodeAgentReference,
+					spec.agent,
+					`${source.key} nodes.${node}.agent`,
+				)
+				if (typeof agent === "string") {
+					references.push({ field: "node_agent", kind: "agent", node, target: agent })
+				} else if ("path" in agent) {
+					const { path: target, version } = agent
+					references.push({
+						field: "node_agent",
+						kind: "agent",
+						node,
+						target,
+						...(version === undefined ? {} : { version }),
 					})
 				}
 			}
@@ -318,7 +355,16 @@ export const withReferenceIds = (
 		if (matched === undefined) {
 			continue
 		}
-		if (reference.field === "environment_id") {
+		if (reference.field === "node_agent") {
+			const node = body.nodes?.[reference.node]
+			const version = reference.version ?? matched.version
+			if (node?.type === "agent" && version !== undefined) {
+				body.nodes = {
+					...body.nodes,
+					[reference.node]: { ...node, agent: { type: "agent", id: matched.id, version } },
+				}
+			}
+		} else if (reference.field === "environment_id") {
 			body.environment_id = matched.id
 		} else if (reference.field === "vault_ids") {
 			body.vault_ids =
@@ -518,12 +564,27 @@ export const loadProject = (
 				const target = yield* checkPath(path.resolve(path.dirname(file), reference.target))
 				const targetKey = keyOf(target)
 				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
+					const field =
+						reference.field === "node_agent" ? `nodes.${reference.node}.agent` : reference.field
 					return yield* usageError(
-						`${key}: ${reference.field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
+						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
 					)
 				}
 				yield* load(target, "explicit", reference.kind)
 				references.push({ ...reference, target: targetKey })
+				if (reference.field === "node_agent") {
+					const nodes = body.nodes
+					if (!isJsonObject(nodes)) {
+						continue
+					}
+					const node = nodes[reference.node]
+					if (isJsonObject(node)) {
+						const pin = { type: "agent", id: "agent_pending", version: reference.version ?? 1 }
+						const updated = Object.fromEntries([...Object.entries(node), ["agent", pin]])
+						body.nodes = Object.fromEntries([...Object.entries(nodes), [reference.node, updated]])
+					}
+					continue
+				}
 				if (reference.field === "vault_ids" && isJsonArray(body.vault_ids)) {
 					body.vault_ids = body.vault_ids.map((id, index) =>
 						index === reference.index ? "vlt_pending" : id,

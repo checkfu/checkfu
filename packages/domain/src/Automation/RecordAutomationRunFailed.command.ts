@@ -8,7 +8,9 @@ import {
 	NonNegativeInt,
 	PositiveInt,
 } from "./AutomationTypes.ts"
+import { AutomationRunStepsText } from "./Graph.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
+import { AutomationRunParent } from "./WorkflowChild.ts"
 
 export class AutomationRunFailed extends Domain.Event("automation.run_failed", {
 	run: PositiveInt,
@@ -17,6 +19,9 @@ export class AutomationRunFailed extends Domain.Event("automation.run_failed", {
 	agent_id: ResourceId,
 	agent_version: PositiveInt,
 	error: AutomationRunError,
+	steps: Schema.optionalKey(AutomationRunStepsText),
+	rerun_of: Schema.optionalKey(PositiveInt),
+	parent: Schema.optionalKey(AutomationRunParent),
 }) {}
 
 export class RecordAutomationRunFailed extends Domain.Command("RecordAutomationRunFailed", {
@@ -31,6 +36,9 @@ export class RecordAutomationRunFailed extends Domain.Command("RecordAutomationR
 		error_type: ErrorType,
 		message: ErrorMessage,
 		unrecoverable: Schema.Boolean,
+		steps: Schema.optionalKey(AutomationRunStepsText),
+		rerun_of: Schema.optionalKey(PositiveInt),
+		parent: Schema.optionalKey(AutomationRunParent),
 	},
 	events: [AutomationRunFailed, AutomationPaused],
 	rejects: [],

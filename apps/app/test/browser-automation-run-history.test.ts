@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
-import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
@@ -404,9 +403,9 @@ it.skipIf(!required && !chrome)(
 
 						const historyPath = `/automations/${automation.id}`
 						const { currentPage, olderCursor } = await until(async () => {
-							const currentPage = await owner.automationRuns.list({
-								automation_id: AutomationId.make(automation.id),
-								has_error: false,
+							const currentPage = await owner.automations.runs.list(automation.id, {
+								status: "started",
+								order: "desc",
 								limit: 1,
 							})
 							const olderCursor = currentPage.next_page
@@ -482,8 +481,8 @@ it.skipIf(!required && !chrome)(
 								(url.pathname === "/v1/automation_runs" || url.pathname === endpoint + "/runs")
 							) {
 								if (url.searchParams.get("page") === olderCursor) {
-									expect(url.pathname).toBe("/v1/automation_runs")
-									expect(url.searchParams.get("has_error")).toBe("false")
+									expect(url.pathname).toBe(endpoint + "/runs")
+									expect(url.searchParams.get("status")).toBe("started")
 									olderPageReads++
 								}
 								url.searchParams.set("limit", "1")
@@ -518,7 +517,7 @@ it.skipIf(!required && !chrome)(
 								const choose = async (status: string) => {
 									expect(
 										await evaluate<boolean>(`(() => {
-										const filter = document.querySelector('select[aria-label="Filter by Session start"]')
+										const filter = document.querySelector('select[aria-label="Run status"]')
 										if (!filter) return false
 										filter.value = ${JSON.stringify(status)}
 										filter.dispatchEvent(new Event("change", { bubbles: true }))
@@ -579,7 +578,7 @@ it.skipIf(!required && !chrome)(
 									>(`
 									[...document.querySelectorAll('[aria-label="Runs"] tbody tr')].flatMap(row => row.cells.length < 4 ? [] : [{
 										run: row.cells[0].textContent.trim(), status: row.cells[2].textContent.trim(),
-										detail: row.cells[3].textContent.trim(), session: row.cells[3].querySelector("a")?.getAttribute("href") ?? null,
+										detail: row.cells[3].querySelector("span")?.textContent.trim() ?? "", session: row.cells[3].querySelector("a")?.getAttribute("href") ?? null,
 									}])`)
 								const seeRuns = async (...numbers: ReadonlyArray<number>) => {
 									const expected = numbers.map((number) => `#${number}`)
@@ -598,7 +597,7 @@ it.skipIf(!required && !chrome)(
 									until(
 										() =>
 											evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(href)}
-											&& document.querySelector('select[aria-label="Filter by Session start"]')?.value === ${JSON.stringify(status)}`),
+											&& document.querySelector('select[aria-label="Run status"]')?.value === ${JSON.stringify(status)}`),
 										`the ${status} run filter at ${href}`,
 									)
 								await send("Page.navigate", { url: origin + runPath(first.run) })
@@ -691,7 +690,6 @@ it.skipIf(!required && !chrome)(
 								})
 								await returnToRunHistory(olderHistoryPath)
 								await seeFilter("started", olderHistoryPath)
-								expect(await seeRuns(first.run)).toMatchObject([{ session: olderSession }])
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
@@ -700,6 +698,8 @@ it.skipIf(!required && !chrome)(
 												link.pathname + link.search === ${JSON.stringify(olderRunPath)} &&
 												link.textContent.trim() === ${JSON.stringify(`Run #${first.run}`)} &&
 												link.getClientRects().length > 0
+											&& [...(link.closest("li")?.querySelectorAll("a") ?? [])]
+												.some(session => session.getAttribute("href") === ${JSON.stringify(olderSession)})
 										})()`),
 									"keyboard focus on the original run card after returning to the older page",
 								)
