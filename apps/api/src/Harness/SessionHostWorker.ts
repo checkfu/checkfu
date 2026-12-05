@@ -1,13 +1,13 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
+import { TRACE_SAMPLING_RATE, TURN_WORKER_PROPS } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
 import { listPublicMcpTools } from "../Connection/PublicMcpTools.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
-import { SessionHostWorker, TURN_CODE_UPDATE_STRATEGY } from "./SessionHost.ts"
+import { SessionHostWorker } from "./SessionHost.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
 import { scopedSecretCall } from "./SessionHostCalls.ts"
 import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
@@ -18,17 +18,12 @@ import { customToolFaults } from "@checkfu/harnesses/openapi"
 import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
 
 export const SESSION_HOST_WORKER_PROPS = {
+	...TURN_WORKER_PROPS,
 	main: import.meta.url,
-	compatibility: {
-		date: COMPATIBILITY_DATE,
-		flags: ["global_fetch_strictly_public"],
-	},
 	workersDev: false,
-	codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
 	observability: {
-		enabled: true,
+		...TURN_WORKER_PROPS.observability,
 		logs: { enabled: true, invocationLogs: false },
-		issues: { enabled: true },
 	},
 	dev: { port: 1339 },
 } satisfies Cloudflare.WorkerProps

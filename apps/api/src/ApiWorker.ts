@@ -33,7 +33,7 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "./Compatibility.ts"
+import { TRACE_SAMPLING_RATE, TURN_WORKER_PROPS } from "./Compatibility.ts"
 import { CredentialSecretsLive, credentialAccessInVault } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
@@ -70,7 +70,7 @@ import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
-import { SessionHostWorker, TURN_CODE_UPDATE_STRATEGY } from "./Harness/SessionHost.ts"
+import { SessionHostWorker } from "./Harness/SessionHost.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
 import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
 import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
@@ -218,17 +218,9 @@ export const ApiWorkerLive = Layer.mergeAll(
 )
 
 export const API_WORKER_PROPS = {
+	...TURN_WORKER_PROPS,
 	main: import.meta.url,
-	compatibility: {
-		date: COMPATIBILITY_DATE,
-		flags: ["global_fetch_strictly_public"],
-	},
-	codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
 	assets: fileURLToPath(new URL("../public", import.meta.url)),
-	observability: {
-		enabled: true,
-		issues: { enabled: true },
-	},
 } satisfies Cloudflare.WorkerProps
 
 export const apiWorkerProps = Effect.gen(function* () {
