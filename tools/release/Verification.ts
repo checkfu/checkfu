@@ -1936,7 +1936,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard's empty-state setup",
 		boundary:
-			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Chrome signs in in place after an unconfirmed Agent create and after an accepted Environment receipt, then retries the original key or checks the receipt. Independent reads verify one of each prerequisite, the saved instructions and task, and the exact Environment linked from the Session.",
+			"Chrome starts at sign-in, opens the first Session draft from the empty list, and recovers an unconfirmed Agent create and an accepted Environment receipt. After the Session create is accepted and its read needs renewed sign-in, Chrome reads that same Session in place without sending another create. Independent reads verify one of each resource, the exact saved input and reply, and the Session's Environment link.",
 	},
 	{
 		id: "browser-session-handoff-recovery",
