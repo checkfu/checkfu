@@ -539,7 +539,10 @@ it.skipIf(!required && !chrome)(
 								"---\nname: reading-review\ndescription: Review a reading list.\n---\n\nPreserve the reading order.\n"
 							const skill = await owner.artifacts.create({
 								name: "Reading review instructions",
-								files: [{ path: "SKILL.md", content: instructions }],
+								files: [
+									{ path: "SKILL.md", content: instructions },
+									{ path: "notes.txt", content: "The reading order starts with chapter one." },
+								],
 							})
 							await owner.artifacts.versions.create(skill.id, {
 								version: 1,
@@ -547,20 +550,34 @@ it.skipIf(!required && !chrome)(
 									{ path: "SKILL.md", content: "The new version is missing its frontmatter." },
 								],
 							})
+							await owner.artifacts.versions.create(skill.id, {
+								version: 2,
+								files: [{ path: "examples/SKILL.md", content: instructions }],
+							})
 							const task = toolPauseExample.setup
 							const title = "Review the first reading notes"
 							const location = `/artifacts/${artifact.id}?version=1&path=notes.txt`
 							const draftLink = `/sessions/new?artifact=${artifact.id}&artifact_version=1`
 							let creates = 0
 							let automationCreates = 0
+							const skillReads: Array<string | null> = []
+							const expireSkillRead = Promise.withResolvers<void>()
 							const countStarts: typeof fetch = (input, init) => {
 								const request = new Request(input, init)
-								const { pathname, search } = new URL(request.url)
+								const { pathname, search, searchParams } = new URL(request.url)
 								if (request.method === "POST" && pathname === "/v1/sessions") {
 									creates += 1
 								}
 								if (request.method === "POST" && pathname === "/v1/automations") {
 									automationCreates += 1
+								}
+								if (request.method === "GET" && pathname === `/v1/artifacts/${skill.id}/skill`) {
+									const version = searchParams.get("version")
+									const firstPinnedRead = version === "1" && !skillReads.includes(version)
+									skillReads.push(version)
+									if (firstPinnedRead) {
+										return expireSkillRead.promise.then(() => new Response(null, { status: 401 }))
+									}
 								}
 								return fetch(new Request(fixture.baseUrl + pathname + search, request))
 							}
@@ -703,9 +720,22 @@ it.skipIf(!required && !chrome)(
 											location.search === "" && document.getElementById("create-session") !== null`),
 										"an explicit recovery from an invalid Artifact link",
 									)
-									await send("Page.navigate", {
-										url: `${origin}/artifacts/${skill.id}?path=SKILL.md`,
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: true,
 									})
+									await send("Page.navigate", { url: `${origin}/artifacts/${skill.id}` })
+									await contains("examples/SKILL.md")
+									expect(
+										await evaluate(
+											"document.querySelector('section[aria-label=\"Skill\"]') === null",
+										),
+									).toBe(true)
+									expect(skillReads).toEqual([])
+									await fill("Version", "2")
+									await click("Go")
 									await contains("SKILL.md must start with YAML frontmatter")
 									expect(
 										await evaluate<boolean>(`[...document.querySelectorAll('main a')].some(link =>
@@ -713,7 +743,51 @@ it.skipIf(!required && !chrome)(
 									).toBe(false)
 									await fill("Version", "1")
 									await click("Go")
+									try {
+										await until(() => skillReads.includes("1"), "the held pinned Skill check")
+										expect(
+											await evaluate<number>(
+												"fetch('/auth/sign-out', { method: 'POST' }).then(reply => reply.status)",
+											),
+										).toBe(204)
+									} finally {
+										expireSkillRead.resolve()
+									}
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === '/sign-in' &&
+													new URLSearchParams(location.search).get('redirect') ===
+														${JSON.stringify(`/artifacts/${skill.id}?version=1`)}`),
+										"the exact Skill version retained for sign-in",
+									)
+									await enterDashboardKey({ send, evaluate }, WORKERD_API_KEY)
+									await click("Sign in")
+									const skillPanel = `document.querySelector('section[aria-label="Skill"]')`
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+													const skill = ${skillPanel};
+													return location.search === '?version=1' &&
+														skill?.innerText.includes('reading-review (v1)') &&
+														[...skill.querySelectorAll('a')].some(link =>
+															link.textContent.trim() === 'Use as skill in a new session' &&
+															new URL(link.href).searchParams.get('artifact_version') === '1') &&
+														document.querySelector('[aria-label="File preview"]')?.innerText
+															.includes('Select a file to preview it.') &&
+														document.documentElement.scrollWidth <= innerWidth;
+												})()`),
+										"the valid Skill and its pinned action before selecting a file",
+									)
+									await click("SKILL.md")
 									await contains("Preserve the reading order.")
+									await click("notes.txt")
+									await contains("The reading order starts with chapter one.")
+									expect(
+										await evaluate<boolean>(
+											`${skillPanel}?.innerText.includes("reading-review (v1)")`,
+										),
+									).toBe(true)
+									expect(skillReads).toEqual(["2", "1", "1"])
 									await click("Use as skill in a new session")
 									await until(
 										() =>
@@ -747,7 +821,7 @@ it.skipIf(!required && !chrome)(
 											type: "skill",
 											label: "Skill",
 											artifact_id: skill.id,
-											path: `/artifacts/${skill.id}?version=1&path=SKILL.md`,
+											path: `/artifacts/${skill.id}?version=1`,
 											action: "Use as skill in a new automation",
 											name: "Run pinned reading review",
 										},

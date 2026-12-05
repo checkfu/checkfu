@@ -136,7 +136,6 @@ const Preview = Html.component({
 							.children("Download"),
 					),
 				),
-				file.path === "SKILL.md" ? ArtifactSkill(h, { props: { id, version } }) : null,
 				!previewable(file)
 					? Callout(h, "info", [
 							`Too large to preview here, ${byteSize(file.size)}. Download it instead.`,
@@ -330,6 +329,13 @@ export const ArtifactFiles = Html.component({
 								.on("click", Message.NewVersion())
 								.children("New version"),
 				),
+				files?.some(({ path }) => path === "SKILL.md") === true
+					? ArtifactSkill(h, {
+							key: String(version),
+							props: { id: artifact.id, version },
+							onEmit: { Unauthorized: () => Message.CheckedSession({ signedOut: true }) },
+						})
+					: null,
 				editing
 					? ArtifactVersionEditor(h, {
 							props: {
