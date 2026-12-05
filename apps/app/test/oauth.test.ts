@@ -7,6 +7,7 @@ import { makeOAuthCredentials } from "../../api/src/Connection/OAuthCredentials.
 import { makeSecretCustody } from "../../api/src/Connection/SecretCustody.ts"
 import { makeCustodyDatabase, exactToken } from "../../api/test/helpers/CustodyDatabase.ts"
 import { makeOAuthProvider } from "../../api/test/helpers/OAuthProvider.ts"
+import { readOAuthForm } from "../src/oauth-form.ts"
 import worker from "../worker.ts"
 
 const origin = "https://dashboard.workspace.test"
@@ -433,3 +434,18 @@ describe(
 		})
 	},
 )
+
+it("bounds the shared OAuth form reader by bytes and refuses malformed UTF-8", async () => {
+	const read = (body: BodyInit) =>
+		readOAuthForm(
+			new Request(origin, {
+				method: "POST",
+				headers: { "content-type": "application/x-www-form-urlencoded; charset=utf-8" },
+				body,
+			}),
+		)
+	const state = "x".repeat(196_608 - "state=".length)
+	expect((await read(`state=${state}`))?.get("state")).toBe(state)
+	await expect(read(`state=${state}x`)).resolves.toBeUndefined()
+	await expect(read(new Uint8Array([0xff]))).rejects.toThrow()
+})
