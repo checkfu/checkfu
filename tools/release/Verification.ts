@@ -1613,6 +1613,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
+		id: "browser-transcript-latest",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise:
+			"Jump from earlier Session history to the latest saved reply without submitting the draft",
+		surfaces: ["ui"],
+		boundary:
+			"In a narrow Chrome viewport with a long persisted transcript, keyboard activation focuses the latest reply above the sticky composer. The document and unfinished draft stay in place, and an independent SDK read confirms no user message was sent.",
+		notApplicable: "The dashboard controls viewport position and keyboard focus",
+	},
+	{
 		id: "browser-environment-automation-handoff",
 		group: "browser",
 		file: suite.browserEnvironmentArchive,

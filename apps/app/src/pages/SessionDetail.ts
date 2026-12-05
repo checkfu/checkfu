@@ -45,7 +45,13 @@ import {
 	SessionActivity,
 	SessionKey,
 } from "../effect-ui/SessionData.ts"
-import { SessionTranscript, TranscriptMatchRef, transcriptMatches } from "./SessionTranscript.ts"
+import {
+	LatestTranscriptMessage,
+	SessionTranscript,
+	TranscriptMatchRef,
+	latestTranscriptMessage,
+	transcriptMatches,
+} from "./SessionTranscript.ts"
 
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
@@ -94,6 +100,7 @@ const styles = stylex.create({
 	},
 	conversationHeader: {
 		display: "flex",
+		flexWrap: "wrap",
 		alignItems: "center",
 		justifyContent: "space-between",
 		gap: space.md,
@@ -107,7 +114,8 @@ const styles = stylex.create({
 		backgroundColor: color.background,
 		paddingBlock: space.md,
 	},
-	composerActions: { display: "flex", justifyContent: "flex-end", gap: space.md },
+	composerActions: { display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: space.md },
+	latestAction: { marginInlineEnd: "auto" },
 })
 
 const Answer = Schema.Struct({
@@ -146,6 +154,7 @@ const Message = UiSchema.TaggedEnum({
 	LoadEarlier: {},
 	InspectTurn: { turn: Schema.Int },
 	ShowFiles: {},
+	JumpToLatest: {},
 	ToggleFind: {},
 	SearchTranscript: { text: Schema.String },
 	MoveTranscriptMatch: { step: Schema.Literals([-1, 1]) },
@@ -429,6 +438,15 @@ export const SessionDetail = Html.component({
 					})
 				case "ShowFiles":
 					return $.run(HtmlCommand.focus(FilesPanel, () => Component.noop))
+				case "JumpToLatest":
+					return $.run(
+						HtmlCommand.scrollIntoView(LatestTranscriptMessage, () => Component.noop, {
+							block: "end",
+						}),
+						HtmlCommand.focus(LatestTranscriptMessage, () => Component.noop, {
+							preventScroll: true,
+						}),
+					)
 				case "ToggleFind": {
 					const next = $.evolve({ finding: !model.finding, search: "", selectedMatch: null })
 					return model.finding
@@ -690,6 +708,12 @@ export const SessionDetail = Html.component({
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
 			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
+			const jumpToLatest =
+				latestTranscriptMessage(events) === undefined
+					? null
+					: Button(h, { type: "button", variant: "ghost", size: "sm", style: styles.latestAction })
+							.on("click", Message.JumpToLatest())
+							.children("Jump to latest")
 			const canSend =
 				history !== undefined &&
 				!model.sending &&
@@ -811,6 +835,7 @@ export const SessionDetail = Html.component({
 												.attrs(sx(styles.conversationHeader))
 												.children(
 													h.h2.attrs(sx(ui.medium)).children("Conversation"),
+													open ? null : jumpToLatest,
 													Button(h, { variant: "ghost", size: "sm" })
 														.ref(FindTrigger)
 														.on("click", Message.ToggleFind())
@@ -887,6 +912,7 @@ export const SessionDetail = Html.component({
 										h.div
 											.attrs(sx(styles.composerActions))
 											.children(
+												jumpToLatest,
 												session.status === "running" || waiting.size > 0
 													? Button(h, { variant: "outline" })
 															.disabled(model.interrupting)
