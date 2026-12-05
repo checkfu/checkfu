@@ -348,10 +348,17 @@ it.skipIf(!required && !chrome)(
 							await pressEnter()
 							await until(() => runKeys.length === 1, "the held first run request")
 							expect(
-								await evaluate<string>(`[...document.querySelectorAll('main button')].find(button =>
-									button.disabled && /run/i.test(button.textContent) && !button.closest('[aria-label="Runs"]')
-								)?.textContent`),
-							).toBe("Starting run…")
+								await evaluate<unknown>(`(() => {
+									const active = document.querySelector('main button[aria-busy="true"]')
+									const withInput = [...document.querySelectorAll('main button')].find(button =>
+										button.textContent.trim() === "Run with input")
+									return {
+										label: active?.textContent,
+										disabled: active?.disabled,
+										inputDisabled: withInput?.disabled,
+									}
+								})()`),
+							).toEqual({ label: "Starting run…", disabled: true, inputDisabled: true })
 							expect(empty).toEqual({ filter: false, table: false, primaryActions: 1 })
 							expect(
 								await evaluate<string>(

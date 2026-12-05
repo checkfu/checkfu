@@ -131,8 +131,9 @@ export const AutomationRunRecovery = Html.component({
 						props: {
 							embedded: true,
 							idPrefix: "automation-run-sign-in",
-							description:
-								"Your pending run request is still here. After signing in, select Retry run to recover it.",
+							description: canDiscard
+								? "Your pending run request is still here. After signing in, select Retry run to recover it."
+								: "Sign in again to submit your run input.",
 						},
 						onEmit: { Authenticated: () => Recovery.Authenticated() },
 						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
