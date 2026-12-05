@@ -50,6 +50,7 @@ import {
 import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
+import { AttachmentRecovery, AttachmentSignIn, finishAttachmentSignIn } from "./AttachmentSignIn.ts"
 
 class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/PreviewSchedule", {
 	args: Schema.Struct({ expression: Schema.String, timezone: Schema.String }),
@@ -169,6 +170,7 @@ const Model = Schema.Struct({
 	contextOpen: Schema.Boolean,
 	choosingFile: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
+	attachmentRecovery: AttachmentRecovery,
 	pending: Schema.Boolean,
 	attempt: Schema.NullOr(Attempt),
 	recovery: Recovery,
@@ -377,6 +379,7 @@ export const AutomationForm = Html.component({
 				contextOpen: props.initial !== null || mounted !== undefined,
 				choosingFile: false,
 				uploadBlocked: false,
+				attachmentRecovery: null,
 				pending: false,
 				attempt: null,
 				recovery: null,
@@ -463,10 +466,25 @@ export const AutomationForm = Html.component({
 				return $.evolve({
 					choosingFile: false,
 					uploadBlocked: false,
+					attachmentRecovery: null,
 					draft: withWorkspace($.model.draft, { ...workspace, resources }),
 				})
 			},
-			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
+			UploadBlocked: ($, { blocked }) =>
+				$.evolve({
+					uploadBlocked: blocked,
+					attachmentRecovery: blocked ? $.model.attachmentRecovery : null,
+				}),
+			AttachmentSignInRequired: ($, { key }) =>
+				$.evolve({ attachmentRecovery: { key, phase: "sign-in" } }),
+			AttachmentAuthenticated: ($) =>
+				$.evolve({
+					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "ready"),
+				}),
+			DismissAttachmentSignIn: ($) =>
+				$.evolve({
+					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
+				}),
 			RemoveBinding: ($, { name }) =>
 				$.evolve({
 					draft: {
@@ -685,6 +703,7 @@ export const AutomationForm = Html.component({
 			const creating = model.base === null
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
 			const needsSignIn = model.receipt?.signedOut === true || model.recovery === "signed-out"
+			const attachmentSignIn = !needsSignIn && model.attachmentRecovery?.phase === "sign-in"
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
 				label: string,
@@ -779,9 +798,21 @@ export const AutomationForm = Html.component({
 							fallback: () => h.p.attr("role", "status").children("Loading the update…"),
 						})
 			// Recovery has its own sign-in form. Keep it outside the draft form while signing in.
-			const form = h.form.attr("hidden", needsSignIn ? "" : undefined).on("submit", submitForm)
+			const form = h.form
+				.key("automation-draft")
+				.attrs({
+					hidden: needsSignIn || attachmentSignIn ? "" : undefined,
+					inert: attachmentSignIn ? "" : undefined,
+				})
+				.on("submit", submitForm)
 			return h.div.attrs(sx(styles.form)).children(
 				needsSignIn ? recovery : null,
+				attachmentSignIn
+					? AttachmentSignIn(h, {
+							authenticated: Message.AttachmentAuthenticated(),
+							dismiss: Message.DismissAttachmentSignIn(),
+						})
+					: null,
 				form.children(
 					needsSignIn ? null : recovery,
 					h.fieldset
@@ -937,6 +968,7 @@ export const AutomationForm = Html.component({
 													ContextEditor(h, {
 														props: {
 															workspace,
+															attachmentRecovery: model.attachmentRecovery,
 															servers,
 															tools: state.agent?.replies_only ? null : state.agent?.tools,
 															credentials,

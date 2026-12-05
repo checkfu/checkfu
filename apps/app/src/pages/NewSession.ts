@@ -59,6 +59,7 @@ import { parseSessionTestAccounts, SessionTestAccounts } from "../agent-test-set
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
+import { AttachmentRecovery, AttachmentSignIn, finishAttachmentSignIn } from "./AttachmentSignIn.ts"
 
 const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
@@ -238,6 +239,7 @@ const Model = Schema.Struct({
 	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
 	choosingFile: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
+	attachmentRecovery: AttachmentRecovery,
 	saving: Schema.Boolean,
 	signInRequired: Schema.Boolean,
 	attempt: Schema.NullOr(StartAttempt),
@@ -286,6 +288,9 @@ const Message = UiSchema.TaggedEnum({
 	ToggleFiles: {},
 	FileSelected: { id: Schema.String },
 	UploadBlocked: { blocked: Schema.Boolean },
+	AttachmentSignInRequired: { key: Schema.String },
+	AttachmentAuthenticated: {},
+	DismissAttachmentSignIn: {},
 	RetryCredentials: {},
 	RetryVaults: {},
 	MoreVaults: {},
@@ -747,6 +752,7 @@ const SessionForm = Html.component({
 			filePath: null,
 			choosingFile: false,
 			uploadBlocked: false,
+			attachmentRecovery: null,
 			saving: false,
 			signInRequired: false,
 			attempt: null,
@@ -946,6 +952,7 @@ const SessionForm = Html.component({
 			FileSelected: ($, { id }) =>
 				$.evolve({
 					uploadBlocked: false,
+					attachmentRecovery: null,
 					choosingFile: false,
 					workspace: {
 						...$.model.workspace,
@@ -954,7 +961,21 @@ const SessionForm = Html.component({
 							: [...$.model.workspace.resources, attachment(id)],
 					},
 				}),
-			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
+			UploadBlocked: ($, { blocked }) =>
+				$.evolve({
+					uploadBlocked: blocked,
+					attachmentRecovery: blocked ? $.model.attachmentRecovery : null,
+				}),
+			AttachmentSignInRequired: ($, { key }) =>
+				$.evolve({ attachmentRecovery: { key, phase: "sign-in" } }),
+			AttachmentAuthenticated: ($) =>
+				$.evolve({
+					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "ready"),
+				}),
+			DismissAttachmentSignIn: ($) =>
+				$.evolve({
+					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
+				}),
 			MoreVaults: ($) => $.loadMore("vaults"),
 			RetryVaults: ($) =>
 				valueOf($.queries.vaults)?.more._tag === "Failed"
@@ -1250,7 +1271,10 @@ const SessionForm = Html.component({
 			}
 			const formId = "create-session"
 			const form = h.form.attr("id", formId)
-			return h.div.attrs(sx(styles.form)).children(
+			const attachmentSignIn = model.attachmentRecovery?.phase === "sign-in"
+			const editorAttrs = attachmentSignIn ? { hidden: "", inert: "" } : sx(styles.form)
+			const draftRegion = h.div.key("session-draft")
+			const editor = draftRegion.attrs(editorAttrs).children(
 				model.receipt === null
 					? null
 					: Callout(h, "info", [
@@ -1298,7 +1322,11 @@ const SessionForm = Html.component({
 					(attrs) => [
 						Textarea(h, { invalid: info.taskError !== undefined })
 							.ref(TaskField)
-							.attrs({ ...attrs, rows: "4", placeholder: "Describe what you want the agent to do" })
+							.attrs({
+								...attrs,
+								rows: "4",
+								placeholder: "Describe what you want the agent to do",
+							})
 							.disabled(blocked)
 							.value(model.task)
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
@@ -1393,10 +1421,11 @@ const SessionForm = Html.component({
 										openMemory: Message.OpenMemory(),
 									}),
 									WorkspaceFileUpload(h, {
-										props: "attachment",
+										props: { mode: "attachment", attachmentRecovery: model.attachmentRecovery },
 										onEmit: {
 											Uploaded: ({ id }) => Message.FileSelected({ id }),
 											Blocked: ({ blocked }) => Message.UploadBlocked({ blocked }),
+											SignInRequired: Message.AttachmentSignInRequired,
 										},
 									}),
 									Button(h, { size: "sm", variant: "outline" })
@@ -1477,6 +1506,15 @@ const SessionForm = Html.component({
 									),
 								),
 						),
+			)
+			return h.div.children(
+				attachmentSignIn
+					? AttachmentSignIn(h, {
+							authenticated: Message.AttachmentAuthenticated(),
+							dismiss: Message.DismissAttachmentSignIn(),
+						})
+					: null,
+				editor,
 			)
 		},
 	})
