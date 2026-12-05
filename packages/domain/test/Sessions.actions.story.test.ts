@@ -1056,6 +1056,7 @@ it.effect("publishes a result only for its authorized call and only once", () =>
 	const publish = (target: typeof session, mcp = true) =>
 		new PublishMcpToolResult({
 			session_id: target.id,
+			confirmation_id: toolConfirmationId(target.id, toolUseId),
 			turn: 1,
 			model_request_start_id: requestId,
 			result: {

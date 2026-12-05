@@ -1,5 +1,5 @@
 diff --git a/lib/Workers/Sources/Rolldown.js b/lib/Workers/Sources/Rolldown.js
-index 4bbfece..6d48633 100644
+index 4bbfece49e9424185d75f7cbd2be348b43ad895f..6d486331a7b1eb5764464e2382c5a3502d35ad8f 100644
 --- a/lib/Workers/Sources/Rolldown.js
 +++ b/lib/Workers/Sources/Rolldown.js
 @@ -1,6 +1,7 @@
@@ -21,7 +21,7 @@ index 4bbfece..6d48633 100644
   */
  export const makeRolldownSource = (options) => {
      const bundleOptions = (ctx) => ({
-@@ -217,13 +218,18 @@ export const makeRolldownSource = (options) => {
+@@ -217,9 +218,14 @@ export const makeRolldownSource = (options) => {
      });
      return bundleSource({
          build: (ctx) => Effect.gen(function* () {
@@ -39,17 +39,11 @@ index 4bbfece..6d48633 100644
          watch: (ctx) => Effect.gen(function* () {
              const bundler = yield* WorkerBundle;
              return bundler.watch(bundleOptions(ctx));
-         }),
-     });
- };
--//# sourceMappingURL=Rolldown.js.map
-\ No newline at end of file
-+//# sourceMappingURL=Rolldown.js.map
 diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
-index ee8229f..d1da386 100644
+index 3de377acae89134e9e30bf5a9e483cdbbf1511d2..898494772c63975cdc89229b28dda8ad2f17df09 100644
 --- a/lib/Workers/WorkerProvider.js
 +++ b/lib/Workers/WorkerProvider.js
-@@ -3872,6 +3872,19 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3939,6 +3939,19 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
                              urlHostname(u).startsWith(`${workerName}.`))
                          : undefined;
              const urlStable = newUrl !== undefined && newUrl === output.url;
@@ -69,7 +63,7 @@ index ee8229f..d1da386 100644
              // `durableObjectNamespaces` maps each hosted DO class name to the
              // namespace id Cloudflare assigned it. Those ids are permanent for
              // the lifetime of a (worker, class) pair, so the map only changes
-@@ -3886,10 +3899,9 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3953,10 +3966,9 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
              // bound resource on every deploy. Class names are structural (not the
              // namespace id), so this comparison holds even when `newBindings` is
              // otherwise unresolved.
@@ -82,7 +76,7 @@ index ee8229f..d1da386 100644
              const doNamespacesStable = oldWorkerName === workerName &&
                  newDoClassNames.length === oldDoClassNames.length &&
                  newDoClassNames.every((name, i) => name === oldDoClassNames[i]);
-@@ -3911,11 +3923,9 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3985,11 +3997,9 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
                  // `stripEffects` keeps plain data only, so it drops the hook
                  // functions and RegExp filters of `build` plugins. Hashing
                  // builds the bundle, which needs them as written.
@@ -96,7 +90,7 @@ index ee8229f..d1da386 100644
                  // The immutable script ID is always stable across an update —
                  // except the healing update above, where its value is about to
                  // change from the legacy shape to the real ID (downstream
-@@ -3952,6 +3962,20 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -4026,6 +4036,20 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
                              ? { namespace: resolveNamespaceName(props.namespace) }
                              : undefined),
                          ...(props.main !== undefined ? { main: "<source>" } : undefined),
@@ -117,20 +111,7 @@ index ee8229f..d1da386 100644
                          ...(props.assets
                              ? {
                                  assets: {
-@@ -4553,10 +4577,8 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
-             const had = hostedClasses(existingSettings?.bindings, [], name);
-             /** Upload the Worker without the Durable Object classes in `dropped`. */
-             const upload = (dropped, settings) => Effect.gen(function* () {
--                // The build planned with every class: build again without the ones this upload
--                // deletes, which Cloudflare refuses while the code still exports them. A class
--                // the Worker never had stays in the build as an export nothing binds, so a
--                // Worker with nothing left to retire builds once.
-+                // Sources using the legacy cache key also need a fresh build when
-+                // deleting an existing class. Rolldown keys the generated entry separately.
-                 if ([...dropped].some((className) => had.has(className))) {
-                     const artifacts = yield* Effect.serviceOption(Artifacts);
-                     if (Option.isSome(artifacts))
-@@ -4958,6 +4980,9 @@ const hostedClasses = (settingsBindings, bindings, scriptName) => {
+@@ -5048,6 +5072,9 @@ const hostedClasses = (settingsBindings, bindings, scriptName) => {
          !("scriptName" in binding && binding.scriptName && binding.scriptName !== scriptName)
          ? [binding.className]
          : []));
@@ -140,15 +121,8 @@ index ee8229f..d1da386 100644
      for (const item of bindings.flatMap((binding) => binding.data.bindings ?? []))
          if (item.type === "durable_object_namespace" &&
              "renamedFrom" in item &&
-@@ -5348,4 +5373,4 @@ const validateWorkerTags = (scriptName, tags, alchemyTagCount) => Effect.gen(fun
-         }
-     }
- });
--//# sourceMappingURL=WorkerProvider.js.map
-\ No newline at end of file
-+//# sourceMappingURL=WorkerProvider.js.map
 diff --git a/src/Workers/Sources/Rolldown.ts b/src/Workers/Sources/Rolldown.ts
-index e0320ab..4a10c25 100644
+index e0320ab1776cc3950f266627a6a2b32e40f49311..4a10c2559aa0c0155d3adceab020406525c11a2e 100644
 --- a/src/Workers/Sources/Rolldown.ts
 +++ b/src/Workers/Sources/Rolldown.ts
 @@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
@@ -189,10 +163,10 @@ index e0320ab..4a10c25 100644
        Effect.gen(function* () {
          const bundler = yield* WorkerBundle;
 diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
-index b82db48..6a38dd9 100644
+index e9f32a0a6be6fd087340e530fc65bad6fdc4eb9f..6a20fda52c6f1db25ad938b7f330d494b2a30aaf 100644
 --- a/src/Workers/WorkerProvider.ts
 +++ b/src/Workers/WorkerProvider.ts
-@@ -4952,6 +4952,20 @@ export const LiveWorkerProvider = () =>
+@@ -5032,6 +5032,20 @@ export const LiveWorkerProvider = () =>
                    )
                  : undefined;
            const urlStable = newUrl !== undefined && newUrl === output.url;
@@ -213,7 +187,7 @@ index b82db48..6a38dd9 100644
            // `durableObjectNamespaces` maps each hosted DO class name to the
            // namespace id Cloudflare assigned it. Those ids are permanent for
            // the lifetime of a (worker, class) pair, so the map only changes
-@@ -4966,15 +4980,12 @@ export const LiveWorkerProvider = () =>
+@@ -5046,15 +5060,12 @@ export const LiveWorkerProvider = () =>
            // bound resource on every deploy. Class names are structural (not the
            // namespace id), so this comparison holds even when `newBindings` is
            // otherwise unresolved.
@@ -231,7 +205,7 @@ index b82db48..6a38dd9 100644
            const doNamespacesStable =
              oldWorkerName === workerName &&
              newDoClassNames.length === oldDoClassNames.length &&
-@@ -5000,13 +5011,14 @@ export const LiveWorkerProvider = () =>
+@@ -5088,13 +5099,14 @@ export const LiveWorkerProvider = () =>
                // `stripEffects` keeps plain data only, so it drops the hook
                // functions and RegExp filters of `build` plugins. Hashing
                // builds the bundle, which needs them as written.
@@ -252,7 +226,7 @@ index b82db48..6a38dd9 100644
                accountId,
              ))
            ) {
-@@ -5046,6 +5058,19 @@ export const LiveWorkerProvider = () =>
+@@ -5134,6 +5146,19 @@ export const LiveWorkerProvider = () =>
                    ? { namespace: resolveNamespaceName(props.namespace) }
                    : undefined),
                  ...(props.main !== undefined ? { main: "<source>" } : undefined),
@@ -272,20 +246,7 @@ index b82db48..6a38dd9 100644
                  ...(props.assets
                    ? {
                        assets: {
-@@ -5785,10 +5810,8 @@ export const LiveWorkerProvider = () =>
-           /** Upload the Worker without the Durable Object classes in `dropped`. */
-           const upload = (dropped: ReadonlySet<string>, settings: typeof existingSettings) =>
-             Effect.gen(function* () {
--              // The build planned with every class: build again without the ones this upload
--              // deletes, which Cloudflare refuses while the code still exports them. A class
--              // the Worker never had stays in the build as an export nothing binds, so a
--              // Worker with nothing left to retire builds once.
-+              // Sources using the legacy cache key also need a fresh build when
-+              // deleting an existing class. Rolldown keys the generated entry separately.
-               if ([...dropped].some((className) => had.has(className))) {
-                 const artifacts = yield* Effect.serviceOption(Artifacts);
-                 if (Option.isSome(artifacts)) yield* artifacts.value.delete("build");
-@@ -6349,6 +6372,13 @@ const hostedClasses = (
+@@ -6454,6 +6479,13 @@ const hostedClasses = (
          : [],
      ),
    );
@@ -299,157 +260,3 @@ index b82db48..6a38dd9 100644
    for (const item of bindings.flatMap((binding) => binding.data.bindings ?? []))
      if (
        item.type === "durable_object_namespace" &&
-diff --git a/lib/Workers/LocalWorkerProvider.js b/lib/Workers/LocalWorkerProvider.js
---- a/lib/Workers/LocalWorkerProvider.js
-+++ b/lib/Workers/LocalWorkerProvider.js
-@@ -84,6 +84,27 @@
-         ...lanAddresses.map((address) => `http://${address}:${port}`),
-     ];
- });
-+const isHostedBinding = (binding, name) => binding.type === "durable_object_namespace" &&
-+    (!binding.scriptName || binding.scriptName === name);
-+// A local stage should not create a Durable Object class merely to retire it.
-+const absentRetiringClasses = (name, bindings, previous) => {
-+    const retiring = bindings.flatMap(({ data }) => data?.retiringClasses ?? []);
-+    if (retiring.length === 0)
-+        return new Set();
-+    // Older state may have saved the Worker's identity without its namespaces.
-+    if (previous && (previous.workerName === undefined ||
-+        (previous.workerName === name && previous.durableObjectNamespaces == null)))
-+        return new Set();
-+    const known = new Set(Object.keys(previous?.workerName === name ? previous.durableObjectNamespaces : {}));
-+    for (const binding of bindings.flatMap(({ data }) => data?.bindings ?? [])) {
-+        if (isHostedBinding(binding, name) &&
-+            (binding.transferredFrom !== undefined || known.has(binding.renamedFrom)))
-+            known.add(binding.className);
-+    }
-+    return new Set(retiring.map(({ className }) => className).filter((className) => !known.has(className)));
-+};
-+const isOmittedRetiringBinding = (binding, name, absent) => isHostedBinding(binding, name) &&
-+    absent.has(binding.className);
- export const LocalWorkerProvider = () => LocalProvider.make(Worker, LOCAL_PROVIDERS_URL, Effect.gen(function* () {
-     const runtimeBase = process.cwd();
-     const dotAlchemy = yield* dotAlchemyDirectory;
-@@ -255,9 +276,13 @@
-      * reconciles drive restarts through the `workerRestarts` hook — they
-      * are runtime wiring observed at start, not desired-state config.
-      */
--    const resolveConfig = Effect.fn(function* ({ id, fqn, news, bindings, }) {
--        const props = news;
--        const name = yield* createWorkerName(id, props.name);
-+    const resolveConfig = Effect.fn(function* ({ id, fqn, news, bindings, }, output) {
-+        const name = yield* createWorkerName(id, news.name);
-+        const absent = absentRetiringClasses(name, bindings, output);
-+        const props = absent.size === 0 || news.exports === undefined
-+            ? news
-+            : { ...news, exports: Object.fromEntries(Object.entries(news.exports)
-+                .filter(([className]) => !absent.has(className))) };
-         const compatibility = getCompatibility(props);
-         const bindingDescriptors = [];
-         const durableObjectNamespaces = {};
-@@ -282,10 +307,10 @@
-             if (data.env)
-                 Object.assign(boundEnv, data.env);
-             for (const binding of data.bindings ?? []) {
--                if (binding.type === "durable_object_namespace" &&
--                    // The `durableObjectNamespaces` property is only used to declare DOs in this worker.
--                    // Otherwise, it's a cross-worker durable object binding, which cloudflare-runtime handles automatically.
--                    (!binding.scriptName || binding.scriptName === name)) {
-+                if (isOmittedRetiringBinding(binding, name, absent))
-+                    continue;
-+                // Cross-worker Durable Object bindings are handled by cloudflare-runtime.
-+                if (isHostedBinding(binding, name)) {
-                     // Reuse the existing namespace id if it was provided, otherwise generate a new one.
-                     // `workerd` uses this for the object's storage path, so it must be safe to use as a file name.
-                     const namespaceId = binding.namespaceId ?? encodeURIComponent(`${name}-${binding.className}`);
-@@ -1154,9 +1179,12 @@
-         stables: ({ output, config }) => Effect.succeed(output?.workerName === config.name ? ["workerName"] : undefined),
-         precreate: Effect.fn(function* ({ id, fqn, news, bindings }) {
-             const name = yield* createWorkerName(id, news.name);
-+            const absent = absentRetiringClasses(name, bindings, undefined);
-             const durableObjectNamespaces = {};
-             for (const { data } of bindings) {
-                 for (const binding of data?.bindings ?? []) {
-+                    if (isOmittedRetiringBinding(binding, name, absent))
-+                        continue;
-                     if (binding.type === "durable_object_namespace") {
-                         // Only classes this Worker hosts get a namespace, as in the
-                         // live provider's `getDurableObjectBindings`. A cross-script
-diff --git a/src/Workers/LocalWorkerProvider.ts b/src/Workers/LocalWorkerProvider.ts
---- a/src/Workers/LocalWorkerProvider.ts
-+++ b/src/Workers/LocalWorkerProvider.ts
-@@ -128,2 +128,40 @@
-
-+const isHostedBinding = (
-+  binding: WorkerBinding,
-+  name: string,
-+): binding is Extract<WorkerBinding, { type: "durable_object_namespace" }> =>
-+  binding.type === "durable_object_namespace" &&
-+  (!binding.scriptName || binding.scriptName === name);
-+
-+// A local stage should not create a Durable Object class merely to retire it.
-+const absentRetiringClasses = (
-+  name: string,
-+  bindings: LocalProvider.LocalProviderInput<Worker>["bindings"],
-+  previous: Worker["Attributes"] | undefined,
-+): ReadonlySet<string> => {
-+  const retiring = bindings.flatMap(({ data }) => data?.retiringClasses ?? []);
-+  if (retiring.length === 0) return new Set();
-+  // Older state may have saved the Worker's identity without its namespaces.
-+  if (previous && (previous.workerName === undefined ||
-+      (previous.workerName === name && previous.durableObjectNamespaces == null))) {
-+    return new Set();
-+  }
-+  const known = new Set(Object.keys(
-+    previous?.workerName === name ? previous.durableObjectNamespaces ?? {} : {},
-+  ));
-+  for (const binding of bindings.flatMap(({ data }) => data?.bindings ?? [])) {
-+    if (isHostedBinding(binding, name) && (binding.transferredFrom !== undefined ||
-+        (binding.renamedFrom !== undefined && known.has(binding.renamedFrom)))) {
-+      known.add(binding.className);
-+    }
-+  }
-+  return new Set(retiring.map(({ className }) => className).filter((className) => !known.has(className)));
-+};
-+
-+const isOmittedRetiringBinding = (
-+  binding: WorkerBinding,
-+  name: string,
-+  absent: ReadonlySet<string>,
-+) => isHostedBinding(binding, name) && absent.has(binding.className);
-+
- export const LocalWorkerProvider = () =>
-@@ -336,5 +374,10 @@
-         bindings,
--      }: LocalProvider.LocalProviderInput<Worker>) {
--        const props = news as WorkerProps;
--        const name = yield* createWorkerName(id, props.name);
-+      }: LocalProvider.LocalProviderInput<Worker>, output: Worker["Attributes"] | undefined) {
-+        const desired = news as WorkerProps;
-+        const name = yield* createWorkerName(id, desired.name);
-+        const absent = absentRetiringClasses(name, bindings, output);
-+        const props = absent.size === 0 || desired.exports === undefined
-+          ? desired
-+          : { ...desired, exports: Object.fromEntries(Object.entries(desired.exports)
-+              .filter(([className]) => !absent.has(className))) };
-         const compatibility = getCompatibility(props);
-@@ -365,8 +408,5 @@
-           for (const binding of data.bindings ?? []) {
--            if (
--              binding.type === "durable_object_namespace" &&
--              // The `durableObjectNamespaces` property is only used to declare DOs in this worker.
--              // Otherwise, it's a cross-worker durable object binding, which cloudflare-runtime handles automatically.
--              (!binding.scriptName || binding.scriptName === name)
--            ) {
-+            if (isOmittedRetiringBinding(binding, name, absent)) continue;
-+            // Cross-worker Durable Object bindings are handled by cloudflare-runtime.
-+            if (isHostedBinding(binding, name)) {
-               // Reuse the existing namespace id if it was provided, otherwise generate a new one.
-@@ -1476,2 +1516,3 @@
-           const name = yield* createWorkerName(id, news.name);
-+          const absent = absentRetiringClasses(name, bindings, undefined);
-           const durableObjectNamespaces: Record<string, string> = {};
-@@ -1479,2 +1520,3 @@
-             for (const binding of data?.bindings ?? []) {
-+              if (isOmittedRetiringBinding(binding, name, absent)) continue;
-               if (binding.type === "durable_object_namespace") {

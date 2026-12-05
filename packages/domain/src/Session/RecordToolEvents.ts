@@ -121,10 +121,14 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 				if (record.result.mcp !== true) {
 					return
 				}
-				const command = yield* validCommand(
-					PublishMcpToolResult.makeEffect({ ...request, result: record.result }),
-				)
 				const callId = toolConfirmationId(args.session_id, record.result.tool_use_id)
+				const command = yield* validCommand(
+					PublishMcpToolResult.makeEffect({
+						...request,
+						confirmation_id: callId,
+						result: record.result,
+					}),
+				)
 				const call = yield* confirmations.get(ToolConfirmation.ref(callId))
 				if (!canPublishMcpResult(call, command)) {
 					return
@@ -141,7 +145,7 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 				yield* publish.send(command, {
 					commandId: toolResultCommandId(JSON.stringify([callId, requestId])),
 				})
-			}),
+			}).pipe(Effect.catchTag("CommandIdReused", () => Effect.void)),
 		{ discard: true },
 	).pipe(
 		Effect.catchTag(

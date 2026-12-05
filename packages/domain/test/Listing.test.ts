@@ -153,7 +153,9 @@ describe("ListResources", () => {
 				archivedSession,
 				archivedAutomation,
 				deletedArtifact,
-			]
+			].map(({ stream, version, sig }) =>
+				sig === undefined ? { stream, version } : { stream, version, sig },
+			)
 
 			const list = (input: Partial<ListingFilter> & Pick<ListingFilter, "kind">) =>
 				domain

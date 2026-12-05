@@ -1458,10 +1458,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? Effect.void
 								: Effect.gen(function* () {
 										const fingerprint = yield* eventBatchFingerprint(digest, [item])
-										const claim = yield* sessions.send(
-											new ClaimIdempotencyKey({ session_id: id, fingerprint }),
-											sendOptions,
-										)
+										const claim = yield* sessions
+											.send(new ClaimIdempotencyKey({ session_id: id, fingerprint }), sendOptions)
+											.pipe(Effect.catchTag("CommandIdReused", () => eventConflict))
 										yield* verifyIdempotencyClaim(
 											claim.events,
 											"idempotency_key.claimed",
@@ -1562,6 +1561,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 													sessions
 														.send(new SendUserInterrupt({ session_id: id }), sendOptions)
 														.pipe(
+															Effect.catchTag("CommandIdReused", () => eventConflict),
 															Effect.flatMap((receipt) =>
 																receipt.events.some((event) => event._tag === "user.interrupt")
 																	? Effect.succeed({
@@ -1580,6 +1580,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 															sendOptions,
 														)
 														.pipe(
+															Effect.catchTag("CommandIdReused", () => eventConflict),
 															Effect.flatMap((receipt) => {
 																const committed = receipt.events.find(
 																	(event) => event._tag === "user.message",
