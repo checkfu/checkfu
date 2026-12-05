@@ -1881,6 +1881,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -1960,6 +1968,11 @@ const automationsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
 			),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the automation. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -2324,6 +2337,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -2403,6 +2424,13 @@ const automationsUpdateCommand = CommandMake(
 		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
 			FlagWithDescription(
 				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+			),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -5550,6 +5578,14 @@ const vaultsCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -5566,6 +5602,11 @@ const vaultsCredentialsCreateCommand = CommandMake(
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable credential name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the credential. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -5766,6 +5807,14 @@ const vaultsCredentialsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -5779,6 +5828,13 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Updated credential name, or null to clear it"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},

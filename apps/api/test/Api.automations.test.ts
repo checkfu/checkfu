@@ -2372,6 +2372,55 @@ describe("Automations API", () => {
 			}),
 		))
 
+	it("keeps an automation's metadata and patches it key by key", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const body = {
+					name: "Tagged report",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Write the report."),
+				}
+				const plain = yield* call<{ metadata: unknown }>(apiFetch, "POST", "/v1/automations", body)
+				expect(plain.body.metadata).toEqual({})
+				const created = yield* call<{ id: string; revision: number; metadata: unknown }>(
+					apiFetch,
+					"POST",
+					"/v1/automations",
+					{ ...body, metadata: { a: "1", ticket: "OPS-1" } },
+				)
+				expect(created.status).toBe(201)
+				expect(created.body.metadata).toEqual({ a: "1", ticket: "OPS-1" })
+				const path = `/v1/automations/${created.body.id}`
+				expect((yield* call<{ metadata: unknown }>(apiFetch, "GET", path)).body.metadata).toEqual({
+					a: "1",
+					ticket: "OPS-1",
+				})
+
+				const patched = yield* call<{ revision: number; metadata: unknown }>(
+					apiFetch,
+					"POST",
+					path,
+					{ metadata: { a: null, b: "2" } },
+				)
+				expect(patched.status).toBe(200)
+				expect(patched.body.metadata).toEqual({ b: "2", ticket: "OPS-1" })
+				expect(patched.body.revision).toBe(created.body.revision + 1)
+
+				const tooMany = Object.fromEntries(
+					Array.from({ length: 17 }, (_, index) => [`k${index}`, "v"]),
+				)
+				expect((yield* call(apiFetch, "POST", path, { metadata: tooMany })).status).toBe(400)
+
+				const cleared = yield* call<{ metadata: unknown }>(apiFetch, "POST", path, {
+					metadata: null,
+				})
+				expect(cleared.status).toBe(200)
+				expect(cleared.body.metadata).toEqual({})
+			}),
+		))
+
 	it("updates the fields it is given, keeps the rest, and runs later sessions with the update", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

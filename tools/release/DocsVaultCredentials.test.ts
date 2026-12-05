@@ -50,6 +50,7 @@ const vault = {
 	id: "vlt_docs_example",
 	type: "vault",
 	display_name: "Support tools",
+	metadata: {},
 	custody: { storing: 0, held: 0, erasing: 0 },
 }
 const auth = {
@@ -81,6 +82,7 @@ globalThis.fetch = async (input, init) => {
 			type: "vault_credential",
 			vault_id: vault.id,
 			display_name: null,
+			metadata: {},
 			auth,
 			custody: "held",
 		}, { status: 201 })

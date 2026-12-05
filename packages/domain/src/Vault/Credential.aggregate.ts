@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
+import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
 import {
 	EMPTY_RESOURCE_TIMESTAMPS,
 	millisOf,
@@ -29,6 +30,7 @@ export const CredentialState = Schema.Struct({
 	auth: Schema.String.check(Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH)),
 	previous: Schema.String,
 	custody: Schema.Literals(["", "storing", "held", "erasing", "erased"]),
+	metadata: StoredResourceMetadata,
 	...resourceTimestampFields,
 })
 export type CredentialState = typeof CredentialState.Type
@@ -81,6 +83,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 		auth: "",
 		previous: "",
 		custody: "",
+		metadata: EMPTY_RESOURCE_METADATA,
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	events: [
@@ -173,13 +176,16 @@ export class Credential extends Domain.Aggregate("Credential", {
 						auth: e.auth,
 						previous: e.previous,
 						custody: "storing" as const,
+						metadata: e.metadata,
 						created_at: millisOf(envelope),
 						updated_at: millisOf(envelope),
 						archived_at: null,
 					}
 				: state,
-		"vault_credential.renamed": (state, _e, envelope) =>
-			state.status === "active" ? { ...state, updated_at: millisOf(envelope) } : state,
+		"vault_credential.renamed": (state, e, envelope) =>
+			state.status === "active"
+				? { ...state, metadata: e.metadata ?? state.metadata, updated_at: millisOf(envelope) }
+				: state,
 		"vault_credential.rotated": (state, _e, envelope) =>
 			state.status === "active" ? { ...state, updated_at: millisOf(envelope) } : state,
 		"vault_credential.secret_stored": (state) =>

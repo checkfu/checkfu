@@ -29,6 +29,7 @@ const AutomationConfiguration = {
 	text: MessageText,
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+	metadata: Schema.optionalKey(Schema.String),
 }
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {

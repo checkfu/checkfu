@@ -3315,6 +3315,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the automation.",
+						},
 					},
 					required: ["name", "agent", "environment_id", "initial_events"],
 					additionalProperties: false,
@@ -4048,6 +4061,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							enum: ["refuse", "wait"],
 							description:
 								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 						},
 					},
 					additionalProperties: false,

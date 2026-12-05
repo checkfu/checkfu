@@ -41,6 +41,7 @@ const client = new Checkfu({
 				harness: "pi",
 				mcp_servers: [],
 				tools: [],
+				metadata: {},
 				version: 1,
 				name: "Node Smoke",
 				model: { id: "gpt-6.2-sol" },

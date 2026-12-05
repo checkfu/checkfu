@@ -139,7 +139,9 @@ export const draftOf = ({
 		toolOrder: (agent.tools ?? []).map(toolKey),
 		system: agent.system,
 		description: agent.description,
-		...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+		...(input.metadata === undefined || Object.keys(input.metadata).length === 0
+			? {}
+			: { metadata: input.metadata }),
 		servers: (agent.mcp_servers ?? []).map(({ name, url }) => {
 			const toolset = (agent.tools ?? []).flatMap((tool) =>
 				tool.type === "mcp_toolset" && tool.mcp_server_name === name ? [tool] : [],

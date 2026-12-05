@@ -123,7 +123,10 @@ const createCredential = (
 	call: Call,
 	vaultId: string,
 	mcp_server_url = GITHUB,
-	extra: { readonly display_name?: string | null } = {},
+	extra: {
+		readonly display_name?: string | null
+		readonly metadata?: Readonly<Record<string, string>>
+	} = {},
 ) =>
 	call("POST", `/v1/vaults/${vaultId}/credentials`, {
 		auth: {
@@ -386,6 +389,7 @@ describe("Vaults", () => {
 					"custody",
 					"display_name",
 					"id",
+					"metadata",
 					"type",
 					"updated_at",
 				])
@@ -529,6 +533,48 @@ describe("Vaults", () => {
 				)
 				expect(untouched.status).toBe(200)
 				expect(vaults.secretOf(credential.id)).toBe(ROTATED)
+			}),
+		)
+	})
+
+	it("keeps a credential's metadata and patches it key by key", async () => {
+		const { run } = world()
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				expect(vault).toMatchObject({ metadata: {} })
+				const created = yield* createCredential(call, vault.id, GITHUB, {
+					metadata: { a: "1", tenant: "acme" },
+				})
+				expect(created.status).toBe(201)
+				const credential = created.body as CredentialBody & { readonly metadata: unknown }
+				expect(credential.metadata).toEqual({ a: "1", tenant: "acme" })
+				const path = `/v1/vaults/${vault.id}/credentials/${credential.id}`
+				expect((yield* call("GET", path)).body).toMatchObject({
+					metadata: { a: "1", tenant: "acme" },
+				})
+
+				const patched = yield* call("POST", path, { metadata: { a: null, b: "2" } })
+				expect(patched.status).toBe(200)
+				expect(patched.body).toMatchObject({
+					display_name: null,
+					metadata: { b: "2", tenant: "acme" },
+				})
+				expect((yield* call("GET", path)).body).toMatchObject({
+					metadata: { b: "2", tenant: "acme" },
+				})
+
+				const tooMany = Object.fromEntries(
+					Array.from({ length: 17 }, (_, index) => [`k${index}`, "v"]),
+				)
+				expect((yield* call("POST", path, { metadata: tooMany })).status).toBe(400)
+
+				const cleared = yield* call("POST", path, { metadata: null })
+				expect(cleared.status).toBe(200)
+				expect(cleared.body).toMatchObject({ metadata: {} })
+
+				const plain = yield* createCredential(call, vault.id, "https://other.example/mcp")
+				expect(plain.body).toMatchObject({ metadata: {} })
 			}),
 		)
 	})

@@ -1134,7 +1134,7 @@ describe("YAML projects", () => {
 						action: "update",
 						id: environmentId,
 					})
-					expect(JSON.parse((yield* getEnvironment()).stdout)).not.toHaveProperty("metadata")
+					expect(JSON.parse((yield* getEnvironment()).stdout).metadata).toEqual({})
 					const automationId = unchanged[2]?.id ?? ""
 					const priorLock = yield* fs.readFileString(lockFile)
 					const priorSource = yield* fs.readFileString(automationFile)

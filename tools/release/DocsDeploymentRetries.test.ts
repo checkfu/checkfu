@@ -61,7 +61,7 @@ globalThis.fetch = async (input, init) => {
 		assert.equal(body.environment_id, common.environment_id)
 		return Response.json({
 			...common, ...resources,
-			id: record.id, type: "automation", name: body.name, description: null, agent,
+			id: record.id, type: "automation", name: body.name, description: null, agent, metadata: {},
 			status: "active", revision: 1, pause_reason: null, custom_tools: "refuse",
 			vault_ids: [], initial_events: body.initial_events,
 			schedule: body.schedule ?? null, run_count: 0, last_run_at: null, upcoming_runs_at: [],
@@ -83,7 +83,7 @@ globalThis.fetch = async (input, init) => {
 		...common, ...resources, id: path.split("/").at(-1), type: "session", status: "idle",
 		title: null, turn: 0, usage: { input_tokens: 0, output_tokens: 0 },
 		agent: { type: "agent", ...agent, name: "Report writer", harness: "pi", model: { id: "fixture" }, system: null,
-			description: null, mcp_servers: [], tools: [] },
+			description: null, mcp_servers: [], tools: [], metadata: {} },
 	})
 }
 await import(process.argv[2]!)

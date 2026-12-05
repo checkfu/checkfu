@@ -91,7 +91,7 @@ export const Agent = Schema.Struct({
 		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
 	),
 	tools: Schema.Array(Schema.Union([McpToolset, CustomTool, OpenApiToolset])),
-	metadata: Schema.optionalKey(ResourceMetadata),
+	metadata: ResourceMetadata,
 	created_at: Schema.String,
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),

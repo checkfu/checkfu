@@ -65,7 +65,9 @@ import * as Predicate from "effect/Predicate"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { CheckfuApi } from "./Api.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import type {
 	Automation as AutomationResource,
 	AutomationRunFirstTurn,
@@ -102,10 +104,12 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 		last_scheduled_run_at: _lastScheduledRunAt,
 		upcoming,
 		session_inputs,
+		metadata,
 		...rest
 	} = snapshot
 	return {
 		...rest,
+		...resourceMetadataFields(metadata),
 		...sessionInputsOfSnapshot(session_inputs),
 		agent: { id: agent_id, version: agent_version },
 		initial_events: [{ type: "user.message" as const, content: [{ type: "text" as const, text }] }],
@@ -525,6 +529,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				text: yield* textOf(payload.initial_events),
 				schedule: payload.schedule ?? null,
 				...(yield* storedSessionInputs(inputs)),
+				...(payload.metadata === undefined
+					? {}
+					: { metadata: encodeResourceMetadata(payload.metadata) }),
 			}
 			const identity = yield* createIdentity(digest, random, {
 				resource: "automation",
@@ -642,7 +649,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						inputs,
 					)
 				}
+				const metadata =
+					payload.metadata === undefined
+						? current.metadata
+						: yield* applyMetadataPatch(current.metadata, payload.metadata)
 				const content_changed = [
+					metadata !== current.metadata,
 					next.name !== current.name,
 					next.description !== current.description,
 					next.text !== current.text,
@@ -654,6 +666,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						expected_revision: current.revision,
 						...next,
 						...(yield* storedSessionInputs(inputs)),
+						...(metadata === current.metadata ? {} : { metadata }),
 						content_changed,
 					}),
 				)

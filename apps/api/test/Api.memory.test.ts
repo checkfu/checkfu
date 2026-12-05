@@ -139,6 +139,7 @@ describe("Memory stores", () => {
 					type: "memory_store",
 					name: "User Preferences",
 					description: "Per-user preferences.",
+					metadata: {},
 					created_at: expect.any(String),
 					updated_at: store.created_at,
 					archived_at: null,

@@ -32,6 +32,7 @@ const AT = "2026-11-24T00:00:00.000Z"
 
 const agent: JsonAgent = {
 	type: "agent",
+	metadata: {},
 	harness: "pi",
 	id: "agent_1",
 	version: 1,
@@ -49,6 +50,7 @@ const agent: JsonAgent = {
 const vault = (id: string): JsonVault => ({
 	id,
 	type: "vault",
+	metadata: {},
 	display_name: `Vault ${id}`,
 	custody: { storing: 0, held: 1, erasing: 0 },
 	created_at: AT,
@@ -59,6 +61,7 @@ const vault = (id: string): JsonVault => ({
 const credential = (id: string, vaultId: string): JsonVaultCredential => ({
 	id,
 	type: "vault_credential",
+	metadata: {},
 	vault_id: vaultId,
 	display_name: `Credential ${id}`,
 	auth: {
@@ -74,6 +77,7 @@ const credential = (id: string, vaultId: string): JsonVaultCredential => ({
 
 const notes: JsonMemoryStore = {
 	type: "memory_store",
+	metadata: {},
 	id: "mstore_notes",
 	name: "Notes",
 	description: "",

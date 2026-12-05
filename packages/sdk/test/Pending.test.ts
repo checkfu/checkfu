@@ -276,6 +276,7 @@ describe("waitForPending", () => {
 				return Response.json({
 					id: "auto_1",
 					type: "automation",
+					metadata: {},
 					name: target === 3 || polls === 1 ? "Morning report" : "Updated report",
 					description: null,
 					agent: { id: "agent_1", version: 1 },
@@ -474,6 +475,7 @@ const settledEnvironment = {
 	description: null,
 	version: 2,
 	config: { type: "cloud", networking: { type: "unrestricted" } },
+	metadata: {},
 	created_at: new Date(pollStart).toISOString(),
 	updated_at: new Date(pollStart).toISOString(),
 	archived_at: null,

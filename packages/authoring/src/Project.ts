@@ -36,6 +36,7 @@ type SavedAutomation = Pick<
 	| "mcp_server_credentials"
 	| "machine_credentials"
 	| "custom_tools"
+	| "metadata"
 >
 
 export const automationSessionDefaults = {
@@ -61,6 +62,7 @@ export const savedAutomationDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
+	metadata,
 }: SavedAutomation) => ({
 	kind: "automation" as const,
 	body: {
@@ -75,6 +77,7 @@ export const savedAutomationDefinition = ({
 		...unlessEmpty("mcp_server_credentials", mcp_server_credentials),
 		...unlessEmpty("machine_credentials", machine_credentials),
 		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
+		...(Object.keys(metadata).length === 0 ? {} : { metadata }),
 	},
 })
 
@@ -90,6 +93,7 @@ export const automationProjectDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
+	metadata,
 }: CreateAutomationBody) => ({
 	kind: "automation" as const,
 	body: {
@@ -123,5 +127,6 @@ export const automationProjectDefinition = ({
 		...(custom_tools === undefined || custom_tools === automationSessionDefaults.custom_tools
 			? {}
 			: { custom_tools }),
+		...(metadata === undefined || Object.keys(metadata).length === 0 ? {} : { metadata }),
 	},
 })

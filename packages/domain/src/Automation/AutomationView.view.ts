@@ -7,6 +7,7 @@ import { AutomationSessionInputsText, NonNegativeInt } from "./AutomationTypes.t
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
@@ -24,6 +25,7 @@ export const AutomationViewState = Schema.Struct({
 		Schema.Struct({ activation: NonNegativeInt, scheduled_at: NonNegativeInt }),
 	),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+	metadata: StoredResourceMetadata,
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
@@ -38,7 +40,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 			)
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 7,
+	version: 8,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -66,6 +68,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						text: e.text,
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
+						metadata: e.metadata,
 						status: "active" as const,
 						pause_reason: null,
 						runs: 0,
@@ -105,6 +108,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						environment_id: e.environment_id,
 						text: e.text,
 						schedule: e.schedule,
+						metadata: e.metadata ?? state.metadata,
 						activation: e.activation,
 						revision: e.revision,
 						...(e.rescheduled && state.upcoming[0] !== undefined

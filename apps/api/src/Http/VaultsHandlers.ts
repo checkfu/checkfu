@@ -91,8 +91,12 @@ const authorization = (encoded: string) =>
 		onSome: Effect.succeed,
 	})
 
-const exposed = (snapshot: CredentialViewSnapshot) =>
-	Effect.map(authorization(snapshot.auth), (auth) => ({ ...snapshot, auth }))
+const exposed = ({ metadata, ...snapshot }: CredentialViewSnapshot) =>
+	Effect.map(authorization(snapshot.auth), (auth) => ({
+		...snapshot,
+		auth,
+		...resourceMetadataFields(metadata),
+	}))
 
 const unsupportedCredentialFormat = reject(
 	406,
@@ -468,6 +472,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						return yield* reject(400, refused)
 					}
 					const display_name = payload.display_name ?? null
+					const metadata =
+						payload.metadata === undefined ? undefined : encodeResourceMetadata(payload.metadata)
 					yield* checkCredentialFormat(format, auth)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault_credential",
@@ -478,6 +484,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							vault_id: params.vault_id,
 							auth,
 							display_name,
+							...(metadata === undefined ? {} : { metadata }),
 							token: yield* sha256Json(digest, ["vault_credential.token", Redacted.value(token)]),
 						},
 					})
@@ -490,6 +497,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								auth: encodeCredentialAuth(auth),
 								display_name,
 								url_claim: yield* credentialClaimId(params.vault_id, id, auth),
+								...(metadata === undefined ? {} : { metadata }),
 							}),
 							identity.options,
 						)
@@ -585,6 +593,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						const committed = yield* requireCredential(vault_id, id)
 						yield* checkCredentialFormat(format, yield* authorization(committed.auth))
 					}
+					const metadata =
+						payload.metadata === undefined
+							? undefined
+							: yield* applyMetadataPatch(
+									(yield* requireCredential(vault_id, id)).metadata,
+									payload.metadata,
+								)
 					let earlier: ReadonlyArray<{ readonly stream: string; readonly version: number }> = []
 					if (token !== undefined) {
 						const committed = yield* requireCredential(vault_id, id)
@@ -634,8 +649,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						new UpdateCredential({
 							vault_id,
 							credential_id: id,
-							changes:
-								payload.display_name === undefined ? {} : { display_name: payload.display_name },
+							changes: {
+								...(payload.display_name === undefined
+									? {}
+									: { display_name: payload.display_name }),
+								...(metadata === undefined ? {} : { metadata }),
+							},
 						}),
 					)
 					const result = yield* credentialAfter(vault_id, id, latest(earlier, receipt.commits))

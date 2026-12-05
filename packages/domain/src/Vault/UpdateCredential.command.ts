@@ -9,7 +9,8 @@ import { VaultNotFound } from "./VaultNotFound.rejection.ts"
 import { CredentialDisplayName } from "./VaultTypes.ts"
 
 export class CredentialRenamed extends Domain.Event("vault_credential.renamed", {
-	display_name: Schema.NullOr(Schema.String),
+	display_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	metadata: Schema.optionalKey(Schema.String),
 }) {}
 
 export class UpdateCredential extends Domain.Command("UpdateCredential", {
@@ -18,6 +19,7 @@ export class UpdateCredential extends Domain.Command("UpdateCredential", {
 		credential_id: CredentialId,
 		changes: Schema.Struct({
 			display_name: Schema.optionalKey(Schema.NullOr(CredentialDisplayName)),
+			metadata: Schema.optionalKey(Schema.String),
 		}),
 	},
 	events: [CredentialRenamed],

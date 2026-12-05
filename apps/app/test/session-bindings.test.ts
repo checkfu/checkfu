@@ -22,6 +22,7 @@ const servers: JsonAgent["mcp_servers"] = [
 
 const agent: JsonAgent = {
 	type: "agent",
+	metadata: {},
 	harness: "pi",
 	id: "agent_1",
 	version: 3,
@@ -39,6 +40,7 @@ const agent: JsonAgent = {
 const vault = (id: string, archived = false): JsonVault => ({
 	id,
 	type: "vault",
+	metadata: {},
 	display_name: `Vault ${id}`,
 	custody: { storing: 0, held: 0, erasing: 0 },
 	created_at: AT,
@@ -49,6 +51,7 @@ const vault = (id: string, archived = false): JsonVault => ({
 const credential = (id: string, vaultId: string, url: string): JsonVaultCredential => ({
 	id,
 	type: "vault_credential",
+	metadata: {},
 	vault_id: vaultId,
 	display_name: `Credential ${id}`,
 	auth: {

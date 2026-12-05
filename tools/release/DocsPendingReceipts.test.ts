@@ -25,6 +25,7 @@ const client = new Checkfu({
 			name: "Workspace",
 			description: null,
 			config: { type: "cloud", networking: { type: "unrestricted" } },
+			metadata: {},
 			created_at: at,
 			updated_at: at,
 			archived_at: reads === 1 ? null : at,

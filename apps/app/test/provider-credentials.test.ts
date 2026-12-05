@@ -28,6 +28,7 @@ const useSavedCredential = async ({
 	const date = "2026-11-30T00:00:00.000Z"
 	const current: JsonAgent = {
 		type: "agent",
+		metadata: {},
 		harness: "pi",
 		id: "agent_fixture",
 		name: "Reports",

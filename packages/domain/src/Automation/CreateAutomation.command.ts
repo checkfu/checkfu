@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { MessageText, ResourceId } from "../Session/SessionTypes.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
 import { AutomationId } from "./Automation.id.ts"
@@ -21,6 +22,7 @@ export class AutomationCreated extends Domain.Event("automation.created", {
 	text: MessageText,
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+	metadata: StoredResourceMetadata,
 }) {}
 
 export class AutomationAlreadyExists extends Domain.Rejection(
@@ -40,6 +42,7 @@ export class CreateAutomation extends Domain.Command("CreateAutomation", {
 		text: MessageText,
 		schedule: Schema.NullOr(AutomationSchedule),
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AutomationCreated],
 	rejects: [AutomationAlreadyExists],

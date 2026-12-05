@@ -25,6 +25,7 @@ const agent = (
 	>,
 ): JsonAgent => ({
 	type: "agent",
+	metadata: {},
 	harness: "pi",
 	id: "agent_1",
 	version,
