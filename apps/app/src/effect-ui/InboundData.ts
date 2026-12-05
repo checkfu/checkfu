@@ -1,3 +1,4 @@
+import { InboundBindingType } from "@checkfu/sdk/AutomationTriggers"
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest, checkfu } from "../api.ts"
@@ -5,7 +6,7 @@ import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { pageBindings } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
-export const InboundSource = Schema.Literals(["webhook", "discord", "github", "linear", "notion"])
+export const InboundSource = InboundBindingType
 export const InboundEndpoint = Schema.Struct({
 	id: Schema.String,
 	type: InboundSource,

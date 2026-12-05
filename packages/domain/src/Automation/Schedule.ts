@@ -1,7 +1,7 @@
-import * as Boolean from "effect/Boolean"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
+import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
 
 export const UPCOMING_FIRINGS = 5
 
@@ -75,22 +75,50 @@ const parseInZone = (
 		Option.filter(() => hasADate(expression)),
 	)
 
-type CronSchedule = { readonly expression: string; readonly timezone: string }
+export const onceTime = (at: string): number => {
+	const calendar = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d{1,3})?Z$/u.exec(at)?.[1]
+	if (calendar === undefined) {
+		return 0
+	}
+	const ms = Date.parse(at)
+	return Number.isFinite(ms) && ms > 0 && new Date(ms).toISOString().slice(0, 19) === calendar
+		? ms
+		: 0
+}
 
-export const sameSchedule = (a: CronSchedule | null, b: CronSchedule | null): boolean =>
-	a === null ? b === null : b !== null && a.expression === b.expression && a.timezone === b.timezone
+export const automationScheduleFields = (schedule: AutomationSchedule | null) => ({
+	schedule_expression: schedule?.type === "cron" ? schedule.expression : "",
+	schedule_timezone: schedule?.type === "cron" ? schedule.timezone : "",
+	schedule_once_at: schedule?.type === "once" ? onceTime(schedule.at) : 0,
+})
+
+export const sameSchedule = (a: AutomationSchedule | null, b: AutomationSchedule | null): boolean =>
+	a?.type === b?.type && !changesSchedule(a, automationScheduleFields(b))
 
 export const changesSchedule = (
-	schedule: CronSchedule | null,
-	current: { readonly schedule_expression: string; readonly schedule_timezone: string },
-): boolean =>
-	Boolean.some([
-		(schedule?.expression ?? "") !== current.schedule_expression,
-		(schedule?.timezone ?? "") !== current.schedule_timezone,
-	])
+	schedule: AutomationSchedule | null,
+	current: {
+		readonly schedule_expression: string
+		readonly schedule_timezone: string
+		readonly schedule_once_at?: number
+	},
+): boolean => {
+	const fields = automationScheduleFields(schedule)
+	return (
+		fields.schedule_expression !== current.schedule_expression ||
+		fields.schedule_timezone !== current.schedule_timezone ||
+		fields.schedule_once_at !== (current.schedule_once_at ?? 0)
+	)
+}
 
 export const isUsableSchedule = (expression: string, timezone: string): boolean =>
 	Option.isSome(parseInZone(expression, timezone))
+
+export const isUsableAutomationSchedule = (schedule: AutomationSchedule | null): boolean =>
+	schedule === null ||
+	(schedule.type === "once"
+		? onceTime(schedule.at) > 0
+		: isUsableSchedule(schedule.expression, schedule.timezone))
 
 export const upcomingOccurrences = (
 	expression: string,

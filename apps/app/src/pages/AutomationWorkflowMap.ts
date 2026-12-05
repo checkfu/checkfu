@@ -1,0 +1,326 @@
+import { branchExits } from "@checkfu/domain/Automation/WorkflowLoop"
+import { AutomationNode } from "@checkfu/sdk/Schemas"
+import { Description, DescriptionList } from "@checkfu/ui/collection"
+import { ui } from "@checkfu/ui/layout-styles"
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
+import * as stylex from "@stylexjs/stylex"
+
+const CARD_WIDTH = 164
+const CARD_HEIGHT = 52
+const COLUMN_PITCH = 230
+const ROW_PITCH = 76
+const PADDING = 18
+
+const styles = stylex.create({
+	frame: {
+		overflow: "auto",
+		maxHeight: "24rem",
+		maxWidth: "min(100%, 44rem)",
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+	},
+	map: { position: "relative", marginInline: "auto" },
+	lines: { position: "absolute", inset: 0, pointerEvents: "none", color: color.focus },
+	taken: { color: color.blue },
+	card: {
+		position: "absolute",
+		boxSizing: "border-box",
+		display: "flex",
+		flexDirection: "column",
+		justifyContent: "center",
+		alignItems: "flex-start",
+		gap: space.xs,
+		paddingInline: space.md,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.md,
+		textAlign: "start",
+		backgroundColor: color.background,
+		color: color.foreground,
+	},
+	button: { cursor: "pointer" },
+	selected: { borderColor: color.foreground, boxShadow: `0 0 0 1px ${color.foreground}` },
+	visited: { backgroundColor: color.blueSurface, borderColor: color.blue },
+	id: {
+		maxWidth: "100%",
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+		whiteSpace: "nowrap",
+		fontFamily: font.mono,
+	},
+	type: { color: color.mutedText },
+	preview: { display: "grid", gap: space.md, minWidth: 0 },
+	step: {
+		display: "grid",
+		gap: space.sm,
+		borderInlineStart: `2px solid ${color.border}`,
+		paddingInlineStart: space.lg,
+	},
+	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+})
+
+const nodeLabel: Record<AutomationRunStep["type"], string> = {
+	agent: "Agent",
+	if: "Condition",
+	decide: "Decision",
+	http: "HTTP request",
+	tool: "Tool call",
+	code: "Script",
+	each: "For each",
+	run: "Run automation",
+	wait: "Wait",
+	approve: "Approval",
+	end: "End",
+}
+
+export const mapTargets = (node: typeof AutomationNode.Encoded) => {
+	if ((node.type !== "if" && node.type !== "decide") || node.repeat === undefined) {
+		return { targets: [...new Set(workflowTargets(node).filter((target) => target !== null))] }
+	}
+	const branches =
+		node.type === "if"
+			? [
+					...node.cases.map(({ then }, index) => [`case_${index + 1}`, then] as const),
+					["else", node.else] as const,
+				]
+			: Object.entries(node.then)
+	const repeat = branches.find(([name]) => name === node.repeat?.exit)?.[1]
+	const forward = [
+		...branches.filter(([name]) => name !== node.repeat?.exit).map(([, target]) => target),
+		node.repeat.exhausted,
+	]
+	return {
+		targets: [...new Set(forward.filter((target) => target !== null))],
+		...(repeat === undefined || repeat === null ? {} : { repeat }),
+	}
+}
+
+export interface WorkflowMapNode {
+	readonly id: string
+	readonly label?: string
+	readonly type: AutomationRunStep["type"]
+	readonly targets: ReadonlyArray<string>
+	readonly repeat?: string
+}
+
+const placeNodes = (nodes: ReadonlyArray<WorkflowMapNode>) => {
+	const incoming = new Map(nodes.map(({ id }) => [id, 0]))
+	const depth = new Map(nodes.map(({ id }) => [id, 0]))
+	const byId = new Map(nodes.map((node) => [node.id, node]))
+	for (const { targets } of nodes) {
+		for (const target of targets) {
+			const count = incoming.get(target)
+			if (count !== undefined) {
+				incoming.set(target, count + 1)
+			}
+		}
+	}
+	const ready = nodes.filter(({ id }) => incoming.get(id) === 0)
+	for (const node of ready) {
+		for (const target of node.targets) {
+			const child = byId.get(target)
+			if (child === undefined) {
+				continue
+			}
+			depth.set(target, Math.max(depth.get(target) ?? 0, (depth.get(node.id) ?? 0) + 1))
+			const count = (incoming.get(target) ?? 0) - 1
+			incoming.set(target, count)
+			if (count === 0) {
+				ready.push(child)
+			}
+		}
+	}
+	const columns = Map.groupBy(nodes, ({ id }) => depth.get(id) ?? 0)
+	const rows = Math.max(1, ...Array.from(columns.values(), (column) => column.length))
+	const width = Math.max(0, ...columns.keys()) * COLUMN_PITCH + CARD_WIDTH + PADDING * 2
+	const height = (rows - 1) * ROW_PITCH + CARD_HEIGHT + PADDING * 2
+	const cards = Array.from(columns.entries()).flatMap(([column, members]) =>
+		members.map((node, row) => ({
+			...node,
+			x: PADDING + column * COLUMN_PITCH,
+			y: PADDING + (row + (rows - members.length) / 2) * ROW_PITCH,
+		})),
+	)
+	return { cards, width, height }
+}
+
+export function automationWorkflowMap<M>(
+	h: Html.H<M>,
+	nodes: ReadonlyArray<WorkflowMapNode>,
+	selected: string,
+	select: ((id: string) => M) | undefined,
+	steps: ReadonlyArray<AutomationRunStep>,
+) {
+	const { cards, width, height } = placeNodes(nodes)
+	const endpoints = new Map(cards.map((card) => [card.id, card]))
+	const visited = new Map(steps.map(({ node, exit }) => [node, exit]))
+	const taken = new Set(steps.slice(1).map(({ node }, index) => `${steps[index]?.node}/${node}`))
+	return h.div
+		.attrs({ ...sx(styles.frame), role: "region", "aria-label": "Workflow map", tabindex: "0" })
+		.children(
+			h.div.attrs({ ...sx(styles.map), style: `width:${width}px;height:${height}px` }).children(
+				h.svg
+					.attrs({
+						...sx(styles.lines),
+						"aria-hidden": "true",
+						width: String(width),
+						height: String(height),
+					})
+					.children(
+						cards.flatMap((from) =>
+							[
+								...from.targets.map((target) => ({ target, loop: false })),
+								...(from.repeat === undefined ? [] : [{ target: from.repeat, loop: true }]),
+							].flatMap(({ target, loop }) => {
+								const to = endpoints.get(target)
+								if (to === undefined) {
+									return []
+								}
+								const x = from.x + CARD_WIDTH
+								const y1 = from.y + CARD_HEIGHT / 2
+								const y2 = to.y + CARD_HEIGHT / 2
+								const bend = (x + to.x) / 2
+								return [
+									h.path.key(`${from.id}/${target}/${loop ? "loop" : "forward"}`).attrs({
+										...sx(taken.has(`${from.id}/${target}`) ? styles.taken : undefined),
+										d: loop
+											? `M ${from.x + CARD_WIDTH / 2} ${from.y} C ${from.x + CARD_WIDTH / 2} ${from.y - 16} ${to.x + CARD_WIDTH / 2} ${to.y - 16} ${to.x + CARD_WIDTH / 2} ${to.y}`
+											: `M ${x} ${y1} C ${bend} ${y1} ${bend} ${y2} ${to.x} ${y2}`,
+										fill: "none",
+										stroke: "currentColor",
+										"stroke-width": "2",
+										...(loop ? { "stroke-dasharray": "4 4" } : {}),
+									}),
+								]
+							}),
+						),
+					),
+				cards.map((card) => {
+					const attrs = {
+						...sx(
+							styles.card,
+							select === undefined ? undefined : styles.button,
+							visited.has(card.id) ? styles.visited : undefined,
+							card.id === selected ? styles.selected : undefined,
+						),
+						style: `width:${CARD_WIDTH}px;height:${CARD_HEIGHT}px;left:${card.x}px;top:${card.y}px`,
+						title: card.label ?? card.id,
+					}
+					const contents = [
+						h.strong.attrs(sx(styles.id)).children(card.label ?? card.id),
+						h.small.attrs(sx(styles.type)).children(visited.get(card.id) ?? nodeLabel[card.type]),
+					]
+					return select === undefined
+						? h.div.key(card.id).attrs(attrs).children(contents)
+						: h.button
+								.key(card.id)
+								.attrs({ ...attrs, type: "button", "aria-pressed": String(card.id === selected) })
+								.on("click", select(card.id))
+								.children(contents)
+				}),
+			),
+		)
+}
+
+export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) => {
+	const trace = steps.map((step, index) => ({ ...step, node: `${step.node}/${index}` }))
+	return automationWorkflowMap(
+		h,
+		trace.map(({ node, type, visit }, index) => {
+			const next = trace[index + 1]
+			const name = steps[index]?.node ?? node
+			return {
+				id: node,
+				type,
+				label: visit === undefined ? name : `${name} · ${visit}`,
+				targets: next === undefined ? [] : [next.node],
+			}
+		}),
+		"",
+		undefined,
+		trace,
+	)
+}
+
+const decodeNode = Schema.decodeUnknownOption(AutomationNode)
+
+function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | undefined) {
+	if (raw === undefined) {
+		return null
+	}
+	const rawView = h.pre.attrs(sx(styles.detail)).children(JSON.stringify(raw, null, 2))
+	const decoded = decodeNode(raw)
+	if (decoded._tag === "None" || (decoded.value.type !== "if" && decoded.value.type !== "decide")) {
+		return h.section
+			.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) })
+			.children(h.strong.children(id), rawView)
+	}
+	const node = decoded.value
+	const paths = branchExits(node).map(({ name, target }) => ({
+		label:
+			node.type !== "if"
+				? name
+				: name === "else"
+					? "Otherwise"
+					: node.cases.length === 1
+						? "Match"
+						: `Match ${name.slice("case_".length)}`,
+		target,
+		repeats: node.repeat?.exit === name,
+	}))
+	if (node.repeat !== undefined) {
+		paths.push({ label: "At repeat limit", target: node.repeat.exhausted, repeats: false })
+	}
+	return h.section.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) }).children(
+		h.strong.children(id),
+		h.section.attr("aria-label", "Branch paths").children(
+			DescriptionList(
+				h,
+				paths.flatMap(({ label, target, repeats }) =>
+					Description(h, label, [
+						target === null ? "End workflow" : h.code.attrs(sx(ui.codeSmall)).children(target),
+						repeats ? h.span.attrs(sx(ui.hint)).children(" · Repeats") : null,
+					]),
+				),
+			),
+		),
+		h.details.children(h.summary.children("Step JSON"), rawView),
+	)
+}
+
+const MapMessage = UiSchema.TaggedEnum({ Selected: { node: Schema.String } })
+
+export const AutomationWorkflowPreviewMap = Html.component({
+	name: "AutomationWorkflowPreviewMap",
+	props: Schema.Struct({
+		selected: Schema.String,
+		definition: WorkflowOverview.fields.definition,
+	}),
+	model: Schema.Null,
+	message: MapMessage,
+	events: MapMessage,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) => {
+		const { selected, definition } = h.props
+		const nodes = Object.entries(definition.nodes).flatMap(([id, raw]) => {
+			const node = decodeNode(raw)
+			return node._tag === "None" ? [] : [{ id, type: node.value.type, ...mapTargets(node.value) }]
+		})
+		return h.div.attrs(sx(styles.preview)).children(
+			automationWorkflowMap(h, nodes, selected, (node) => MapMessage.Selected({ node }), []),
+			selectedStep(h, selected, definition.nodes[selected]),
+		)
+	},
+})

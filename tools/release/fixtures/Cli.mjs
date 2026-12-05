@@ -30,12 +30,34 @@ const fails = async (args, exitCode, message, body) =>
 		assert.match(error.stderr, message)
 		return true
 	})
-const get = async (path) => {
-	const response = await fetch(`${baseUrl}/v1/${path}`, {
+const fetchResource = (path) =>
+	fetch(`${baseUrl}/v1/${path}`, {
 		headers: { Authorization: `Bearer ${apiKey}` },
 	})
+const get = async (path) => {
+	const response = await fetchResource(path)
 	assert.equal(response.status, 200, path)
 	return response.json()
+}
+const waitForRun = async (id, status, node) => {
+	const path = `automation_runs/${id}`
+	const deadline = Date.now() + 15_000
+	while (Date.now() < deadline) {
+		const response = await fetchResource(path)
+		if (response.status === 200) {
+			const run = await response.json()
+			if (run.status === status && (node === undefined || run.wait?.node === node)) {
+				return run
+			}
+		} else {
+			await response.body?.cancel()
+			assert.equal(response.status, 503, path)
+		}
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
+	}
+	assert.fail(`${path} never reached ${status}${node === undefined ? "" : ` at ${node}`}`)
 }
 const listed = async (args, id) => {
 	for (let attempt = 0; attempt < 100; attempt++) {
@@ -421,6 +443,122 @@ assert.equal(recorded.error, null)
 assert.deepEqual(recorded.trigger, { type: "manual" })
 assert.ok(recorded.session_id)
 assert.ok((await run(["automations", "archive", ...onDemandId])).archived_at)
+
+// Drive the saved graph with the packaged CLI. Read the resulting state through HTTP.
+const graph = {
+	start: "gate",
+	nodes: {
+		gate: {
+			type: "decide",
+			input: "{{trigger.body.item}}",
+			question: { type: "yes_no", ask: "Keep this item?" },
+			then: { yes: "review", no: null, unsure: null },
+		},
+		review: {
+			type: "approve",
+			message: "Review the result",
+			then: { approved: "release", declined: null, timed_out: null },
+		},
+		release: {
+			type: "wait",
+			until: { signal: "ready", timeout: 90 },
+			then: { out: "done", timed_out: null },
+		},
+		done: { type: "end", result: "Released {{trigger.body.item}}" },
+	},
+}
+const input = { item: "keep" }
+assert.deepEqual(await run(["automations", "test-tools"], graph), { checked: 0, problems: [] })
+const workflowPreview = await run(["automations", "test"], { ...graph, trigger: { body: input } })
+assert.equal(workflowPreview.verdict, "waiting")
+assert.equal(workflowPreview.steps[0].exit, "yes")
+
+const workflow = await run(["automations", "create"], {
+	...graph,
+	name: "CLI gated workflow",
+	agent: agent.id,
+	environment_id: environment.id,
+	initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+})
+const workflowId = ["--automation-id", workflow.id]
+const startWorkflow = () =>
+	run(["automations", "run-with-input", ...workflowId, "--idempotency-key", "workflow-input"], {
+		input,
+	})
+const original = await startWorkflow()
+assert.deepEqual(await startWorkflow(), original)
+assert.equal((await waitForRun(original.id, "waiting", "review")).wait.kind, "approval")
+const originalId = ["--automation-run-id", original.id]
+assert.deepEqual(await run(["automation-runs", "delivery", ...originalId]), {
+	source: "manual",
+	event: null,
+	body: input,
+})
+assert.deepEqual(
+	await run(["automation-runs", "resolve-approval", ...originalId], {
+		node: "review",
+		resolution: "approved",
+	}),
+	{ run_id: original.id, resolution: "approved" },
+)
+const waiting = await waitForRun(original.id, "waiting", "release")
+const signal = await run(["automation-runs", "signal-token", ...originalId])
+assert.equal(signal.node, "release")
+assert.equal(typeof signal.token, "string")
+assert.equal(JSON.stringify(waiting).includes(signal.token), false)
+assert.deepEqual(await run(["automation-runs", "resume", ...originalId], signal), {
+	run_id: original.id,
+	resolution: "received",
+})
+const released = await waitForRun(original.id, "succeeded")
+assert.equal(released.result, "Released keep")
+assert.equal(JSON.stringify(released).includes(signal.token), false)
+
+const gate = ["--node", "gate"]
+assert.deepEqual(
+	await run([
+		"automation-runs",
+		"label-decision",
+		...originalId,
+		...gate,
+		"--expected-exit",
+		"yes",
+	]),
+	{ run_id: original.id, node: "gate", expected_exit: "yes" },
+)
+const calibration = await run(["automations", "calibration", ...workflowId, ...gate])
+assert.equal(calibration.samples, 1)
+assert.equal(calibration.ignored, 0)
+assert.deepEqual(calibration, await get(`automations/${workflow.id}/nodes/gate/calibration`))
+assert.deepEqual(await run(["automations", "clear-decision-labels", ...workflowId, ...gate]), {
+	cleared: true,
+})
+assert.equal((await get(`automations/${workflow.id}/nodes/gate/calibration`)).samples, 0)
+
+const rerun = () =>
+	run([
+		"automation-runs",
+		"rerun",
+		...originalId,
+		"--start",
+		"release",
+		"--idempotency-key",
+		"workflow-replay",
+	])
+const replay = await rerun()
+assert.deepEqual(await rerun(), replay)
+assert.equal((await waitForRun(replay.id, "waiting", "release")).rerun_of, original.id)
+assert.deepEqual(
+	await run(["automation-runs", "cancel", "--automation-run-id", replay.id, "--node", "release"]),
+	{ run_id: replay.id, resolution: "cancelled" },
+)
+assert.equal((await waitForRun(replay.id, "cancelled")).rerun_of, original.id)
+assert.deepEqual(await run(["automation-runs", "delete-delivery", ...originalId]), {
+	deleted: true,
+})
+assert.equal((await fetchResource(`automation_runs/${original.id}/delivery`)).status, 404)
+assert.equal((await fetchResource(`automation_runs/${replay.id}/delivery`)).status, 200)
+assert.equal((await get(`automations/${workflow.id}`)).run_count, 2)
 
 const webhook = await run(["webhooks", "create"], {
 	url: "https://hooks.example.com/checkfu",

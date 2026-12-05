@@ -20,7 +20,7 @@ interface InboundService {
 	readonly create: (id: string, input: InboundBindingInput) => Effect.Effect<InboundBinding | null>
 	readonly setup: (id: string) => Effect.Effect<InboundSetup | null>
 	readonly confirm: (id: string, token: string) => Effect.Effect<boolean>
-	readonly setSigningSecret: (id: string, token: string) => Effect.Effect<boolean>
+	readonly setSigningSecret: (id: string, token: string) => Effect.Effect<boolean | "invalid">
 	readonly revoke: (id: string) => Effect.Effect<void>
 	readonly receive: (
 		id: string,

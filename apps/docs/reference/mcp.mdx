@@ -72,6 +72,21 @@ To create an Agent, call `agents_createAgent` with these arguments.
 
 A successful call returns the API's JSON response in `structuredContent`. A failed call returns `isError: true` with the [error envelope](/reference/errors) as text. Results over 200,000 characters fail: reads return `invalid_request_error`, and writes return `response_too_large` (the write itself was accepted).
 
+## Workflow runs
+
+Use `automations_testAutomation` to preview a graph with sample input. For a saved workflow, call `automations_runWithInput` with its automation ID in `path` and the trigger value in `body.input`. Reuse the same `idempotency_key` and arguments to retry the request.
+
+Read the run using `automationRuns_retrieve`, or list pending approvals with `automationRuns_list` and `query: { status: "waiting", wait_kind: "approval" }`. When a run is waiting for approval, use its returned ID and current `wait.node` with `automationRuns_resolveApproval`.
+
+```json
+{
+	"path": { "automation_run_id": "arun_auto_review_1" },
+	"body": { "node": "review", "resolution": "approved", "visit": 2 }
+}
+```
+
+Pass `wait.visit` when the run reports a repeated visit. Signal waits use a one-time token from the SDK or HTTP API. MCP excludes these token operations. [Automation workflows](/concepts/automations)
+
 ## Operations with no tool
 
 | Operation                                                      | Instead                                                                                                                                |

@@ -14,7 +14,12 @@ it.skipIf(!required && !chrome)(
 	"configures signed endpoints in Chrome, follows a delivered run, rotates a signing secret, and revokes delivery",
 	{
 		timeout: 420_000,
-		tags: ["acceptance", "browser-inbound-delivery", "browser-inbound-native-credentials"],
+		tags: [
+			"acceptance",
+			"browser-inbound-delivery",
+			"browser-inbound-native-credentials",
+			"browser-workflow-native-account-events",
+		],
 	},
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
@@ -363,6 +368,67 @@ it.skipIf(!required && !chrome)(
 							prompt,
 							prompt,
 						])
+						const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+							method: "POST",
+							headers: { "idempotency-key": crypto.randomUUID() },
+							body: {
+								name: "Stripe checkout workflow",
+								agent: agent.id,
+								environment_id: environment.id,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Record checkout" }] },
+								],
+								start: "done",
+								nodes: {
+									done: { type: "end", result: "{{trigger.event}} {{trigger.body.data.marker}}" },
+								},
+							},
+						})
+						expect(created.status).toBe(201)
+						await go(`/integrations?source=stripe&automation=${created.body.id}`)
+						await click("Create endpoint")
+						await contains("Stripe endpoint created")
+						const stripeEndpoint = await until(
+							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							"the Stripe endpoint URL",
+						)
+						await click("Done")
+						await contains("Stripe signing secret")
+						const stripeSecret = "whsec_" + randomBytes(32).toString("hex")
+						await fill('input[name="signing_secret"]', stripeSecret)
+						await click("Save secret")
+						await contains("Replace signing secret")
+						const checkout = JSON.stringify({
+							id: "evt_" + randomBytes(10).toString("hex"),
+							type: "checkout.session.completed",
+							data: { marker: "fixture checkout" },
+						})
+						const time = String(Math.floor(Date.now() / 1000))
+						const signature = createHmac("sha256", stripeSecret)
+							.update(time + ".")
+							.update(checkout)
+							.digest("hex")
+						for (let attempt = 0; attempt < 2; attempt++) {
+							const delivery = await fetch(stripeEndpoint, {
+								method: "POST",
+								body: checkout,
+								headers: { "stripe-signature": `t=${time},v1=${signature}` },
+								signal,
+							})
+							expect(delivery.status, await delivery.text()).toBe(200)
+						}
+						await expect
+							.poll(() => api.apiJson(`/v1/automations/${created.body.id}/runs`), {
+								timeout: 30_000,
+							})
+							.toMatchObject({
+								status: 200,
+								body: {
+									data: [
+										{ status: "succeeded", result: "checkout.session.completed fixture checkout" },
+									],
+								},
+							})
 					}),
 				TEST_API_KEY,
 				baseUrl,

@@ -5,11 +5,13 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
+import { RequestAutomationPoll } from "./AutomationPoll.command.ts"
 import { SCHEDULE_EXHAUSTED } from "./AutomationTypes.ts"
 import { AutomationView } from "./AutomationView.view.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
-import { FireAutomation } from "./FireAutomation.command.ts"
+import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
+import { automationPollKey, decodeAutomationPolling } from "./Polling.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
@@ -25,6 +27,7 @@ const armEvents = [
 	AutomationUnpaused,
 	AutomationUpdated,
 	AutomationFired,
+	AutomationScheduleFiringOmitted,
 	AutomationPaused,
 	AutomationArchived,
 ] as const
@@ -41,6 +44,31 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 	return Effect.fn(function* ({ source, state, event }: ArmTrigger) {
 		if (state === null) {
 			return
+		}
+		if (
+			state.status === "active" &&
+			(event._tag === "automation.created" ||
+				event._tag === "automation.updated" ||
+				event._tag === "automation.unpaused")
+		) {
+			const polling = decodeAutomationPolling(state.polling)
+			if (polling !== undefined && state.polling_started_at !== undefined) {
+				const { revision, activation } = state
+				const scheduled_at =
+					DateTime.toEpochMillis(state.polling_started_at) + polling.every_seconds * 1000
+				yield* automations.schedule(
+					new RequestAutomationPoll({
+						automation_id: source.id,
+						revision,
+						activation,
+						scheduled_at,
+					}),
+					{
+						at: DateTime.makeUnsafe(scheduled_at),
+						commandId: automationPollKey(revision, activation, scheduled_at),
+					},
+				)
+			}
 		}
 		const next = state.upcoming[0]
 		const unschedule = (key: string) =>
@@ -68,7 +96,7 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			}
 			return
 		}
-		if (event._tag === "automation.fired" && event.trigger === "manual") {
+		if (event._tag === "automation.fired" && event.trigger !== "schedule") {
 			return
 		}
 		if (event._tag === "automation.updated" && !event.rescheduled) {
@@ -77,12 +105,15 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 		const current = yield* automations.get(source.id)
 		if (
 			current.status !== "active" ||
-			current.schedule_expression === "" ||
+			(current.schedule_expression === "" && (current.schedule_once_at ?? 0) === 0) ||
 			current.activation !== state.activation
 		) {
 			return
 		}
 		if (next === undefined) {
+			if (state.polling !== undefined || state.platform_triggers !== undefined) {
+				return
+			}
 			yield* automations.send(
 				new SuspendAutomation({
 					automation_id: source.id,
@@ -92,14 +123,17 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			)
 			return
 		}
-		if (next <= current.last_scheduled_at) {
+		const scheduled_at = state.schedule.type === "once" ? (current.schedule_once_at ?? 0) : next
+		const retry_at = current.schedule_retry_at === 0 ? undefined : current.schedule_retry_at
+		if (scheduled_at <= current.last_scheduled_at || next !== (retry_at ?? scheduled_at)) {
 			return
 		}
 		yield* automations.schedule(
 			new FireAutomation({
 				automation_id: source.id,
 				activation: state.activation,
-				scheduled_at: next,
+				scheduled_at,
+				...(retry_at === undefined ? {} : { retry_at }),
 			}),
 			{ at: DateTime.makeUnsafe(next), commandId: nextFiringKey(state.activation, next) },
 		)

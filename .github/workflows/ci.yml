@@ -224,6 +224,8 @@ jobs:
             timeout: 16
           - name: coding-cli-yaml
             evidence: coding-cli-yaml
+          - name: automation-workflows
+            evidence: workflow-workerd
           - name: sandboxes
             evidence: ""
             args: >-
@@ -251,6 +253,9 @@ jobs:
               --exclude test/workerd/SandboxMount.workerd.ts
               --exclude test/workerd/ApiRoles.workerd.ts
               --exclude test/workerd/SessionAdmission.workerd.ts
+              --exclude test/workerd/WorkflowTools.workerd.ts
+              --exclude test/workerd/AutomationWorkflows.workerd.ts
+              --exclude test/workerd/AutomationWorkflowRestarts.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -344,7 +349,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|harness-automations|harness-connections|provider-turns|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|harness-automations|harness-connections|provider-turns|coding-sdk-mcp|coding-cli-yaml|workflow-workerd|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

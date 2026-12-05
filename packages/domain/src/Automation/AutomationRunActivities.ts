@@ -1,0 +1,173 @@
+import type * as Effect from "effect/Effect"
+import type { SessionId } from "@checkfu/sdk/Schemas"
+import { AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
+import { Activity, DurableDeferred } from "effect/workflow"
+import { NonNegativeInt } from "./AutomationTypes.ts"
+import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
+import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
+import { WorkflowCodeRefused } from "./WorkflowCode.external.ts"
+import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
+import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
+import { AutomationChildOutcome } from "./WorkflowChild.ts"
+import { AutomationExecutionStop } from "./AutomationRunLifecycle.command.ts"
+
+const JudgmentAnswer = Schema.Struct({
+	probabilities: Schema.Array(Schema.Finite),
+	input_tokens: Schema.optionalKey(NonNegativeInt),
+})
+
+export const AutomationAgentCompletion = Schema.Struct({
+	exit: Schema.Literals(["done", "needs_action", "error"]),
+	output: Schema.optionalKey(Schema.String),
+	error: Schema.optionalKey(Schema.Struct({ type: Schema.String, message: Schema.String })),
+})
+
+const AgentOpening = Schema.Union([
+	Schema.Struct({ opened: Schema.Literal(true) }),
+	Schema.Struct({
+		opened: Schema.Literal(false),
+		error_type: Schema.String,
+		message: Schema.String,
+		unrecoverable: Schema.Boolean,
+	}),
+])
+
+export const AutomationStepStart = Schema.Struct({
+	at: NonNegativeInt,
+	stop: Schema.NullOr(Schema.Literals(["cancelled", "timed_out"])),
+})
+export type AutomationStepStart = typeof AutomationStepStart.Type
+
+export const AUTOMATION_RUN_ACTIVITIES = {
+	askDecision: { name: "ask-decision", success: JudgmentAnswer, error: JudgmentRefused },
+	askCriteria: { name: "ask-criteria", success: JudgmentBatchAnswer, error: JudgmentRefused },
+	reviseAgent: { name: "revise-agent", success: Schema.NullOr(NonNegativeInt) },
+	sendHttp: { name: "http-request", success: Schema.Json, error: WorkflowHttpRefused },
+	runCode: { name: "execute-code", success: Schema.Json, error: WorkflowCodeRefused },
+	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
+	openWait: { name: "open-wait", success: Schema.Void },
+	openAgent: { name: "open-agent", success: AgentOpening },
+	openChild: { name: "open-child", success: Schema.NullOr(ResourceId) },
+	openExecution: { name: "open-execution", success: Schema.Boolean },
+	closeExecution: { name: "close-execution", success: AutomationExecutionStop },
+	startStep: { name: "start-step", success: AutomationStepStart },
+	finishStep: { name: "finish-step", success: AutomationRunStep },
+	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
+	stopChild: { name: "stop-child", success: Schema.Void },
+	stopDelegation: { name: "stop-delegation", success: Schema.Void },
+	recordResult: { name: "record-run-result", success: Schema.Void },
+} as const
+
+export const askDecision = <R>(
+	node: string,
+	execute: Effect.Effect<typeof JudgmentAnswer.Type, JudgmentRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.askDecision,
+		name: `${AUTOMATION_RUN_ACTIVITIES.askDecision.name}/${node}`,
+		execute,
+	})
+
+export const recordRunResult = <R>(execute: Effect.Effect<void, never, R>) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute })
+
+export const askWorkflowCriteria = <R>(
+	node: string,
+	attempt: number,
+	execute: Effect.Effect<JudgmentBatchAnswer, JudgmentRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.askCriteria,
+		name: `ask-criteria/${node}/${attempt}`,
+		execute,
+	})
+
+export const reviseWorkflowAgent = <R>(
+	node: string,
+	attempt: number,
+	execute: Effect.Effect<number | null, never, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.reviseAgent,
+		name: `revise-agent/${node}/${attempt}`,
+		execute,
+	})
+
+export const sendWorkflowHttp = <R>(
+	node: string,
+	execute: Effect.Effect<Schema.Json, typeof WorkflowHttpRefused.Type, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.sendHttp, name: `http-request/${node}`, execute })
+
+export const automationWaitSignal = (node: string) =>
+	DurableDeferred.make(`wait-resolution/${node}`, { success: AutomationWaitResolution })
+
+export const automationCancelSignal = DurableDeferred.make("cancel-run", { success: Schema.Void })
+
+export const openRunExecution = <R>(execute: Effect.Effect<boolean, never, R>) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openExecution, execute })
+
+export const closeRunExecution = <R>(
+	execute: Effect.Effect<typeof AutomationExecutionStop.Type, never, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.closeExecution, execute })
+
+export const startRunStep = <R>(
+	position: number,
+	execute: Effect.Effect<AutomationStepStart, never, R>,
+) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.startStep, name: `start-step/${position}`, execute })
+
+export const finishRunStep = <R>(
+	position: number,
+	execute: Effect.Effect<AutomationRunStep, never, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.finishStep,
+		name: `finish-step/${position}`,
+		execute,
+	})
+
+export const automationChildSignal = (node: string) =>
+	DurableDeferred.make(`child-completion/${node}`, { success: AutomationChildOutcome })
+
+export const openWorkflowChild = <R>(
+	node: string,
+	execute: Effect.Effect<string | null, never, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openChild, name: `open-child/${node}`, execute })
+
+export const stopWorkflowChild = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopChild, name: `stop-child/${node}`, execute })
+
+export const stopWorkflowDelegation = <R>(execute: Effect.Effect<void, never, R>) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopDelegation, execute })
+
+export const executeWorkflowCode = <R>(
+	node: string,
+	execute: Effect.Effect<Schema.Json, WorkflowCodeRefused, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.runCode, name: `execute-code/${node}`, execute })
+
+export const callWorkflowTool = <R>(
+	node: string,
+	execute: Effect.Effect<Schema.Json, WorkflowToolRefused, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.callTool, name: `call-tool/${node}`, execute })
+
+export const automationAgentSignal = (session: SessionId, turn = 1) =>
+	DurableDeferred.make(
+		turn === 1 ? `agent-completion/${session}` : `agent-completion/${session}/${turn}`,
+		{ success: AutomationAgentCompletion },
+	)
+
+export const startWorkflowAgent = <R>(
+	node: string,
+	execute: Effect.Effect<typeof AgentOpening.Type, never, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openAgent, name: `open-agent/${node}`, execute })
+
+export const interruptWorkflowAgent = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.interruptAgent,
+		name: `interrupt-agent/${node}`,
+		execute,
+	})
+
+export const openRunWait = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openWait, name: `open-wait/${node}`, execute })
