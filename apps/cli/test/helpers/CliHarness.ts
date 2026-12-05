@@ -502,10 +502,12 @@ export const makeTestServer = (
 							result.stdout === undefined || typeof result.stdout === "string"
 								? Stream.make(new TextEncoder().encode(result.stdout ?? ""))
 								: result.stdout
+						const exitCode = ChildProcessSpawner.ExitCode(result.exitCode)
 						return Effect.succeed(
 							ChildProcessSpawner.makeHandle({
 								pid: ChildProcessSpawner.ProcessId(1),
-								exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
+								exitCode: Effect.succeed(exitCode),
+								exitStatus: Effect.succeed({ _tag: "Exited", code: exitCode }),
 								isRunning: Effect.succeed(false),
 								kill: () => Effect.void,
 								stdin: Sink.drain,
