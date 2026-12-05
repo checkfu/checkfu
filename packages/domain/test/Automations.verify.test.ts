@@ -131,7 +131,6 @@ describe("Automations Z3 formal verification", () => {
 						appendSkillHistory,
 						pinnedAgentSkills,
 					],
-					opaqueWitnesses: [onceWitness],
 					lock: "./Automations.verify.lock.json",
 					require: { proved: PROVED },
 				})

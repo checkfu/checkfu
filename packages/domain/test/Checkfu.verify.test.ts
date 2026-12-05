@@ -733,10 +733,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 25_000,
-				decisionPathLimits: new Map<Domain.Decision.Any, number>([
-					[UpdateAutomationDecision, 16_384],
-					[OpenAutomationSessionDecision, 16_384],
-				]),
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
