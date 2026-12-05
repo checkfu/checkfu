@@ -828,7 +828,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_listAgents",
 		title: "List agents",
 		description:
-			"List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true.",
+			"List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true.",
 		method: "GET",
 		path: "/v1/agents",
 		readOnly: true,
@@ -854,7 +854,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						include_archived: {
 							type: "boolean",
@@ -2417,7 +2417,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_listArtifacts",
 		title: "List artifacts",
 		description:
-			"List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
+			"List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
 		method: "GET",
 		path: "/v1/artifacts",
 		readOnly: true,
@@ -2443,7 +2443,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 					},
 					required: [],
@@ -3405,7 +3405,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_listAutomations",
 		title: "List automations",
 		description:
-			"List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
+			"List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
 		method: "GET",
 		path: "/v1/automations",
 		readOnly: true,
@@ -3431,7 +3431,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						include_archived: {
 							type: "boolean",
@@ -3456,7 +3456,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_listRuns",
 		title: "List automation runs",
 		description:
-			"List the runs of an automation that have started or failed, oldest first by default",
+			"List the runs of an automation that have started or failed, newest first by default",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/runs",
 		readOnly: true,
@@ -4335,7 +4335,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "environments_listEnvironments",
 		title: "List environments",
 		description:
-			"List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
+			"List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
 		method: "GET",
 		path: "/v1/environments",
 		readOnly: true,
@@ -4361,7 +4361,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						include_archived: {
 							type: "boolean",
@@ -4638,7 +4638,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "files_listFiles",
 		title: "List files",
 		description:
-			"List files in creation order, oldest first by default. Deleted files never appear.",
+			"List files in creation order, newest first by default. Deleted files never appear.",
 		method: "GET",
 		path: "/v1/files",
 		readOnly: true,
@@ -4664,7 +4664,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						filename: {
 							type: "string",
@@ -5077,7 +5077,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "memoryStores_listMemoryStores",
 		title: "List memory stores",
 		description:
-			"List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
+			"List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
 		method: "GET",
 		path: "/v1/memory_stores",
 		readOnly: true,
@@ -5103,7 +5103,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						include_archived: {
 							type: "boolean",
@@ -6901,7 +6901,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "vaults_listCredentials",
 		title: "List credentials",
 		description:
-			"List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true.",
+			"List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true.",
 		method: "GET",
 		path: "/v1/vaults/{vault_id}/credentials",
 		readOnly: true,
@@ -6940,7 +6940,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						include_archived: {
 							type: "boolean",
@@ -6959,7 +6959,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "vaults_listVaults",
 		title: "List vaults",
 		description:
-			"List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true.",
+			"List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true.",
 		method: "GET",
 		path: "/v1/vaults",
 		readOnly: true,
@@ -6985,7 +6985,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						include_archived: {
 							type: "boolean",
@@ -7338,7 +7338,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "webhooks_listWebhooks",
 		title: "List webhooks",
 		description:
-			"List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear.",
+			"List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear.",
 		method: "GET",
 		path: "/v1/webhooks",
 		readOnly: true,
@@ -7364,7 +7364,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
 						id: {
 							type: "string",

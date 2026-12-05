@@ -2116,7 +2116,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -3030,7 +3030,7 @@
 						}
 					}
 				},
-				"description": "List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true.",
+				"description": "List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true.",
 				"summary": "List agents",
 				"x-forge-group-name": "agents",
 				"x-forge-method-name": "list",
@@ -13366,7 +13366,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -13944,7 +13944,7 @@
 						}
 					}
 				},
-				"description": "List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
+				"description": "List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
 				"summary": "List environments",
 				"x-forge-group-name": "environments",
 				"x-forge-method-name": "list",
@@ -32864,7 +32864,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -33705,7 +33705,7 @@
 						}
 					}
 				},
-				"description": "List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
+				"description": "List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
 				"summary": "List automations",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "list",
@@ -39522,7 +39522,7 @@
 						}
 					}
 				},
-				"description": "List the runs of an automation that have started or failed, oldest first by default",
+				"description": "List the runs of an automation that have started or failed, newest first by default",
 				"summary": "List automation runs",
 				"x-forge-group-name": "automations.runs",
 				"x-forge-method-name": "list",
@@ -42159,7 +42159,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					}
@@ -42707,7 +42707,7 @@
 						}
 					}
 				},
-				"description": "List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
+				"description": "List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
 				"summary": "List artifacts",
 				"x-forge-group-name": "artifacts",
 				"x-forge-method-name": "list",
@@ -51760,7 +51760,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -52246,7 +52246,7 @@
 						}
 					}
 				},
-				"description": "List files in creation order, oldest first by default. Deleted files never appear.",
+				"description": "List files in creation order, newest first by default. Deleted files never appear.",
 				"summary": "List files",
 				"x-forge-group-name": "files",
 				"x-forge-method-name": "list",
@@ -54122,7 +54122,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -54514,7 +54514,7 @@
 						}
 					}
 				},
-				"description": "List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true.",
+				"description": "List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true.",
 				"summary": "List vaults",
 				"x-forge-group-name": "vaults",
 				"x-forge-method-name": "list",
@@ -57201,7 +57201,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -57641,7 +57641,7 @@
 						}
 					}
 				},
-				"description": "List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true.",
+				"description": "List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true.",
 				"summary": "List credentials",
 				"x-forge-group-name": "vaults.credentials",
 				"x-forge-method-name": "list",
@@ -60384,7 +60384,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -60868,7 +60868,7 @@
 						}
 					}
 				},
-				"description": "List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear.",
+				"description": "List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear.",
 				"summary": "List webhooks",
 				"x-forge-group-name": "webhooks",
 				"x-forge-method-name": "list",
@@ -66656,7 +66656,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort order by creation: desc (newest first, the default) or asc"
 						},
 						"required": false
 					},
@@ -67106,7 +67106,7 @@
 						}
 					}
 				},
-				"description": "List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
+				"description": "List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
 				"summary": "List memory stores",
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "list",

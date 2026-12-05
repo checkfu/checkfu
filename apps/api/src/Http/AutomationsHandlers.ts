@@ -732,7 +732,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const page = yield* automationRuns.list(Automation.ref(id), {
 						...(after === undefined ? {} : { after }),
 						take: query.limit ?? 50,
-						order: query.order ?? "asc",
+						order: query.order ?? "desc",
 					})
 					const runs = yield* Effect.forEach(page.entries, (entry) => runResource(id, entry), {
 						concurrency: 8,

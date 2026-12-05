@@ -352,15 +352,15 @@ describe("Vaults", () => {
 						}),
 					)
 
-				expect(names(yield* listed(""))).toEqual(["First", "Third"])
-				expect(names(yield* listed("?order=desc"))).toEqual(["Third", "First"])
-				expect(names(yield* listed("?include_archived=true"))).toEqual(["First", "Second", "Third"])
+				expect(names(yield* listed(""))).toEqual(["Third", "First"])
+				expect(names(yield* listed("?order=asc"))).toEqual(["First", "Third"])
+				expect(names(yield* listed("?include_archived=true"))).toEqual(["Third", "Second", "First"])
 
 				const page = yield* listed("?limit=1")
-				expect(names(page)).toEqual(["First"])
+				expect(names(page)).toEqual(["Third"])
 				expect(page.next_page).not.toBeNull()
 				const next = yield* listed(`?limit=1&page=${encodeURIComponent(page.next_page ?? "")}`)
-				expect(names(next)).toEqual(["Third"])
+				expect(names(next)).toEqual(["First"])
 				expect(first.id).not.toBe(third.id)
 
 				expect((yield* call("GET", "/v1/vaults?page=not-a-cursor")).status).toBe(400)
@@ -984,7 +984,7 @@ describe("Vaults", () => {
 				expect(vaults.calls.filter((entry) => entry.operation === "put")).toHaveLength(
 					MAX_VAULT_CREDENTIALS,
 				)
-				const listed = yield* listCredentials(call, vault.id, "", MAX_VAULT_CREDENTIALS)
+				const listed = yield* listCredentials(call, vault.id, "?order=asc", MAX_VAULT_CREDENTIALS)
 				expect(listed.data.map(({ id }) => id)).toEqual(held.map(({ id }) => id))
 				expect(
 					((yield* call("GET", `/v1/vaults/${vault.id}`)).body as VaultBody).custody.held,

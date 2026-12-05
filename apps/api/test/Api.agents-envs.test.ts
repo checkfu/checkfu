@@ -170,7 +170,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 								(response) => read<Resource>(response, 201),
 							)
 						const list = (name?: string, page?: string, includeArchived = false) => {
-							const query = new URLSearchParams({ limit: "1" })
+							const query = new URLSearchParams({ limit: "1", order: "asc" })
 							if (name !== undefined) {
 								query.set("name", name)
 							}

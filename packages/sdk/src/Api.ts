@@ -2421,7 +2421,7 @@ const resourceListQuery = {
 	limit: Schema.optionalKey(ListLimitFromString),
 	order: Schema.optionalKey(
 		Schema.Literals(["asc", "desc"]).annotate({
-			description: "Sort order by creation: asc (oldest first, the default) or desc",
+			description: "Sort order by creation: desc (newest first, the default) or asc",
 		}),
 	),
 	include_archived: Schema.optionalKey(
@@ -2952,7 +2952,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "List agents")
 			.annotate(
 				OpenApi.Description,
-				"List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true.",
+				"List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -3096,7 +3096,7 @@ const Environments = HttpApiGroup.make("environments")
 			.annotate(OpenApi.Summary, "List environments")
 			.annotate(
 				OpenApi.Description,
-				"List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
+				"List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "environments",
@@ -3716,7 +3716,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automations")
 			.annotate(
 				OpenApi.Description,
-				"List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
+				"List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -3866,7 +3866,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs")
 			.annotate(
 				OpenApi.Description,
-				"List the runs of an automation that have started or failed, oldest first by default",
+				"List the runs of an automation that have started or failed, newest first by default",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations.runs",
@@ -4050,7 +4050,7 @@ const Files = HttpApiGroup.make("files")
 			.annotate(OpenApi.Summary, "List files")
 			.annotate(
 				OpenApi.Description,
-				"List files in creation order, oldest first by default. Deleted files never appear.",
+				"List files in creation order, newest first by default. Deleted files never appear.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "files",
@@ -4184,7 +4184,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "List artifacts")
 			.annotate(
 				OpenApi.Description,
-				"List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
+				"List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -4570,7 +4570,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Summary, "List vaults")
 			.annotate(
 				OpenApi.Description,
-				"List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true.",
+				"List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults",
@@ -4683,7 +4683,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Summary, "List credentials")
 			.annotate(
 				OpenApi.Description,
-				"List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true.",
+				"List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.credentials",
@@ -4815,7 +4815,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			.annotate(OpenApi.Summary, "List memory stores")
 			.annotate(
 				OpenApi.Description,
-				"List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
+				"List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
@@ -5066,7 +5066,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 			.annotate(OpenApi.Summary, "List webhooks")
 			.annotate(
 				OpenApi.Description,
-				"List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear.",
+				"List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "webhooks",

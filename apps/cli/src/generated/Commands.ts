@@ -295,7 +295,7 @@ const agentsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -312,7 +312,7 @@ const agentsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true.",
+		"List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true.",
 	),
 )
 
@@ -783,14 +783,14 @@ const artifactsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 	},
 	(flags) => invokeGeneratedOperation(artifactsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
+		"List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear.",
 	),
 )
 
@@ -2048,7 +2048,7 @@ const automationsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -2064,7 +2064,7 @@ const automationsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
+		"List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
 	),
 )
 
@@ -2481,7 +2481,7 @@ const automationsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the runs of an automation that have started or failed, oldest first by default",
+		"List the runs of an automation that have started or failed, newest first by default",
 	),
 )
 
@@ -2758,7 +2758,7 @@ const environmentsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -2775,7 +2775,7 @@ const environmentsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(environmentsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
+		"List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear.",
 	),
 )
 
@@ -2985,7 +2985,7 @@ const filesListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		filename: FlagString("filename").pipe(
@@ -2996,7 +2996,7 @@ const filesListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(filesListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List files in creation order, oldest first by default. Deleted files never appear.",
+		"List files in creation order, newest first by default. Deleted files never appear.",
 	),
 )
 
@@ -3524,7 +3524,7 @@ const memoryStoresListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -3535,7 +3535,7 @@ const memoryStoresListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
+		"List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear.",
 	),
 )
 
@@ -5379,7 +5379,7 @@ const vaultsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -5390,7 +5390,7 @@ const vaultsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true.",
+		"List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true.",
 	),
 )
 
@@ -5684,7 +5684,7 @@ const vaultsCredentialsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -5695,7 +5695,7 @@ const vaultsCredentialsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true.",
+		"List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true.",
 	),
 )
 
@@ -5958,7 +5958,7 @@ const webhooksListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
 		id: FlagString("id").pipe(
@@ -5971,7 +5971,7 @@ const webhooksListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(webhooksListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear.",
+		"List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear.",
 	),
 )
 
