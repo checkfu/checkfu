@@ -19,6 +19,9 @@ const MessageBlock = Schema.Struct({
 export const UserMessageContent = Schema.Array(MessageBlock).check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+	Schema.makeFilter((blocks) => blocks.length > 1 || (blocks[0]?.text.length ?? 0) > 0, {
+		expected: "a text block that is not empty, or several blocks",
+	}),
 
 	Schema.makeFilter(
 		(blocks) =>
