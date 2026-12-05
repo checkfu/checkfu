@@ -10,6 +10,159 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"starts an Automation with the reviewed Environment and keeps a draft when the linked Environment is archived",
+	{ timeout: 90_000, tags: ["acceptance", "browser-environment-automation-handoff"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room workspace" }),
+						)
+						const other = await owner.waitForPending(
+							await owner.environments.create({ name: "Review workspace" }),
+						)
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Reading list assistant", model: "gpt-4o-mini" }),
+						)
+						const draft = (id: string) =>
+							`/automations/new?${new URLSearchParams({ environment: id })}`
+						const name = "Review the weekly reading list"
+						const task = "Check the reading list for missing entries."
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const click = (name: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("main a, main button")].some(control => {
+										if (control.matches(":disabled") || control.textContent.trim() !== ${JSON.stringify(name)}) return false
+										control.click()
+										return true
+									})`),
+										name,
+									)
+								const fill = async (id: string, text: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+										const input = document.getElementById(${JSON.stringify(id)})
+										if (!input || input.disabled) return false
+										input.focus()
+										return document.activeElement === input
+									})()`),
+										id,
+									)
+									await send("Input.insertText", { text })
+								}
+								const selected = (id: string, label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+										const choice = document.getElementById("workspace-environment")
+										return choice?.value === ${JSON.stringify(id)} && choice.selectedOptions[0]?.textContent === ${JSON.stringify(label)}
+									})()`),
+										`the ${label} Environment in the draft`,
+									)
+								const createReady = () =>
+									evaluate<boolean>(`[...document.querySelectorAll("main button")]
+									.some(button => button.textContent.trim() === "Create automation" && !button.disabled)`)
+
+								await send("Page.navigate", { url: `${origin}/environments/${environment.id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Use in new automation")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname + location.search === ${JSON.stringify(draft(environment.id))}`,
+										),
+									"the linked Automation draft",
+								)
+								await selected(environment.id, environment.name)
+								await fill("automation-name", name)
+								await fill("automation-message", task)
+								expect((await owner.automations.list()).data).toEqual([])
+								expect((await owner.sessions.list()).data).toEqual([])
+								await click("Create automation")
+								const automation = await until(
+									async () =>
+										(await owner.automations.list()).data.find((item) => item.name === name),
+									"the Automation saved from the Environment",
+								)
+								expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+									environment_id: environment.id,
+									agent: { id: agent.id, version: agent.version },
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
+								})
+								expect((await owner.sessions.list()).data).toEqual([])
+								await click("Run now")
+								const run = await until(
+									async () =>
+										(await owner.automations.runs.list(automation.id)).data.find(
+											(item) => item.session_id !== null,
+										),
+									"the Session started by the Automation",
+								)
+								assert.ok(run.session_id)
+								expect(await owner.sessions.retrieve(run.session_id)).toMatchObject({
+									environment_id: environment.id,
+									agent: { id: agent.id, version: agent.version },
+								})
+
+								await owner.environments.archive(other.id, { version: other.version })
+								await send("Page.navigate", { url: origin + draft(other.id) })
+								await fill("automation-name", "An unsaved review")
+								await fill("automation-message", task)
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector("main")?.innerText.includes(
+									"The selected environment is no longer available. Choose another."
+								)`),
+									"the archived Environment is refused in the draft",
+								)
+								expect(await createReady()).toBe(false)
+								expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([
+									automation.id,
+								])
+								await evaluate(`(() => {
+									const choice = document.getElementById("workspace-environment")
+									choice.value = ${JSON.stringify(environment.id)}
+									choice.dispatchEvent(new Event("change", { bubbles: true }))
+								})()`)
+								await selected(environment.id, environment.name)
+								await until(createReady, "the reviewed replacement enables the existing draft")
+								expect(
+									await evaluate<string>(`document.getElementById("automation-message").value`),
+								).toBe(task)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"opens the Automation blocking an Environment or Agent archive and resolves the Environment dependency",
 	{ timeout: 60_000, tags: ["acceptance", "browser-environment-archive"] },
 	async () => {
@@ -231,7 +384,8 @@ it.skipIf(!required && !chrome)(
 									expect(moved).toMatchObject({ environment_id: replacement.id, status: "paused" })
 									expect(
 										await evaluate<boolean>(
-											`[...document.querySelectorAll('main a')].some(link => link.textContent.trim() === 'Start session')`,
+											`[...document.querySelectorAll('main a')].some(link =>
+												['Start session', 'Use in new automation'].includes(link.textContent.trim()))`,
 										),
 									).toBe(false)
 
