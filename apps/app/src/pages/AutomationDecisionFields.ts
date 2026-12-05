@@ -78,7 +78,7 @@ export function decisionExitLabel(type: AutomationQuestion["type"], exit: string
 	}
 }
 
-const confidenceText = (value: number | undefined) => {
+export const confidenceText = (value: number | undefined) => {
 	if (value === undefined) {
 		return ""
 	}
