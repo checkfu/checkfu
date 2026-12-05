@@ -30,9 +30,9 @@ export const showInvalidInitialRoute = (
 	resolves: (href: string) => boolean,
 ): boolean => {
 	const { pathname, search, hash } = window.location
-	let validPath = true
+	let validPath: boolean
 	try {
-		decodeURI(pathname)
+		validPath = decodeURI(pathname).startsWith("/")
 	} catch {
 		validPath = false
 	}
