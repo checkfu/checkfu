@@ -453,7 +453,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Save a model key and MCP credential in Chrome, configure a Linear automation, and read the exact issue after OAuth expiry and duplicate delivery",
 		surfaces: ["ui", "api"],
 		boundary:
-			"Chrome and native API, Connection and harness Workers, a stateful Linear GraphQL emulator with a signed native delivery and independent issue read, and controlled model and OAuth MCP services",
+			"Chrome and native API, Connection and harness Workers use a stateful Linear emulator with signed delivery and an independent issue read. The Run shows the Automation task from the admitted Session, while an independent transcript read confirms the incoming event was a separate message.",
 		notApplicable:
 			"This journey uses dashboard controls for credential setup and transcript navigation",
 	},
@@ -2293,7 +2293,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow a live Automation result and keep its original outcome when the linked Session continues",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome automatically rereads the same Run after a temporary startup error without starting another run. It follows a tool pause through completion and recovers from a stale Run response. The original reply is still shown after later Session turns fail and succeed and the reply read is retried. Independent events confirm the request uses the original completion boundary. A second run stays failed after its follow-up succeeds and links to the exact failed turn.",
+			"Chrome rereads the same Run after a temporary error without starting another run, follows a tool pause, and recovers from a stale Run response. It reads the original task only when requested and keeps that task and reply after the Automation changes and later Session turns run. Independent events confirm the original start and completion boundaries. A second run keeps its exact failure after its follow-up succeeds.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},

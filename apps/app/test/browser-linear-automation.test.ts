@@ -293,18 +293,41 @@ it.skipIf(!required && !chrome)(
 									{ tool: "get_issue", arguments: { id: issue.id } },
 								])
 								const runs = await api.apiJson<{
-									readonly data: ReadonlyArray<{ readonly id: string }>
+									readonly data: ReadonlyArray<{ readonly id: string; readonly run: number }>
 								}>(`/v1/automations/${automation}/runs`)
 								expect(runs.body.data.map(({ id }) => id)).toEqual([receipt.run_id])
+								const [run] = runs.body.data
+								assert.ok(run)
 								expect(model.requests[0]?.authorization).toBe(`Bearer ${modelKey}`)
 								expect(model.requests[0]?.lastUserText).toContain(startingMessage)
 								expect(model.requests[0]?.lastUserText).toContain("Issue.create")
 								expect(
 									model.requests.map((request) => request.lastUserText).join("\n"),
 								).not.toContain(rawDescription)
-								expect(JSON.stringify(await api.listAllEvents(receipt.session_id))).not.toContain(
-									rawDescription,
+								const transcript = await api.listAllEvents(receipt.session_id)
+								expect(JSON.stringify(transcript)).not.toContain(rawDescription)
+								const start = transcript.find(
+									(event) => event.type === "session.status_running" && event.turn === 1,
 								)
+								assert.ok(start)
+								expect(
+									transcript
+										.filter((event) => event.type === "user.message" && event.seq < start.seq)
+										.map((event) => event.content?.map(({ text }) => text).join("\n")),
+								).toEqual([
+									expect.stringContaining(`Linear issue ID: ${issue.id}`),
+									startingMessage,
+								])
+								await go(`/automations/${automation}/runs/${run.run}`)
+								await click("Original task", "summary")
+								const originalTask = await until(
+									() =>
+										evaluate<string>(
+											`document.querySelector('[aria-label="Original task"] [tabindex="0"]')?.textContent`,
+										),
+									"the Run's original task after an incoming event",
+								)
+								expect(originalTask).toBe(startingMessage)
 							},
 							{ arguments: fixture.browserArguments },
 						)
