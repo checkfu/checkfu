@@ -30,12 +30,14 @@ export const sessionPath = (
 		from,
 		request,
 		review,
+		tool,
 		turn,
 	}: {
 		details?: boolean | undefined
 		from?: string | undefined
 		request?: number | undefined
 		review?: string | undefined
+		tool?: number | undefined
 		turn?: number | undefined
 	},
 ) => {
@@ -43,9 +45,13 @@ export const sessionPath = (
 		details: details === true ? "true" : undefined,
 		from,
 		review,
+		tool,
 		turn,
 		request: turn === undefined ? undefined : request,
 	})
+	if (tool !== undefined) {
+		return withAnchor(href, sessionToolAnchor(tool))
+	}
 	if (turn === undefined) {
 		return href
 	}
@@ -54,6 +60,7 @@ export const sessionPath = (
 		: `${href}#${sessionRequestAnchor(request)}`
 }
 
+export const sessionToolAnchor = (seq: number) => `session-tool-${seq}`
 export const sessionRequestAnchor = (seq: number) => `session-request-${seq}`
 export const sessionHistoryAnchor = (id: string) => `session-history-${id}`
 

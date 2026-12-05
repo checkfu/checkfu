@@ -1,3 +1,4 @@
+import { CopyButton } from "@checkfu/ui/clipboard"
 import type { Tone } from "@checkfu/ui/chip-styles"
 import { Chip } from "@checkfu/ui/collection"
 import { Button, Callout, Input, Textarea } from "@checkfu/ui/controls"
@@ -42,6 +43,7 @@ const styles = stylex.create({
 		fontSize: font.control,
 		paddingBottom: { default: null, ":open": space.lg },
 	},
+	linked: { borderColor: color.blue },
 	summary: {
 		display: "flex",
 		flexWrap: "wrap",
@@ -154,12 +156,15 @@ function answerReceipt<M>(h: Html.H<M>, answer: ToolCall["answer"]): View.Conten
 	}
 }
 
+const Location = Schema.Struct({ id: Schema.String, href: Schema.String, selected: Schema.Boolean })
+
 function toolCard<M>(
 	h: Html.H<M>,
 	call: ToolCall,
 	elapsed: number | undefined,
 	answer: AnswerView<M> | undefined,
 	focus: boolean,
+	location: typeof Location.Type | undefined,
 ) {
 	const status =
 		call.outcome?.unconfirmed === true
@@ -177,13 +182,27 @@ function toolCard<M>(
 			: call.askedFirst
 				? "Elapsed, including approval"
 				: "Recorded elapsed"
+	const selected = location?.selected === true
+	const copyLink =
+		location === undefined
+			? null
+			: h.div.children(
+					CopyButton(h, {
+						props: {
+							value: location.href,
+							label: `Copy link to ${call.name} tool call`,
+							link: true,
+						},
+					}),
+				)
 	return h.details
-		.attr("open", waiting ? "" : undefined)
-		.attrs(sx(styles.card))
+		.attr("id", location?.id)
+		.attr("open", waiting || selected ? "" : undefined)
+		.attrs(sx(styles.card, selected && styles.linked))
 		.children(
 			h.summary
-				.attrs(sx(styles.summary))
-				.onMount(FocusOnMount({ enabled: focus }))
+				.attrs({ "aria-current": selected ? "location" : undefined, ...sx(styles.summary) })
+				.onMount(FocusOnMount({ enabled: focus || selected }))
 				.children(
 					h.span.attrs(sx(ui.code)).children(call.name),
 					call.server === undefined
@@ -236,6 +255,7 @@ function toolCard<M>(
 								outcome.text || "(empty)",
 								outcome.truncated,
 							),
+					copyLink,
 				),
 		)
 }
@@ -268,6 +288,7 @@ export const SessionToolCall = Html.component({
 	props: Schema.Struct({
 		call: Tool,
 		focus: Schema.optionalKey(Schema.Boolean),
+		location: Schema.optionalKey(Location),
 		elapsed: Schema.NullOr(Schema.Finite),
 		answer: Schema.NullOr(Answer),
 	}),
@@ -292,5 +313,6 @@ export const SessionToolCall = Html.component({
 						send: (kind) => Interaction.Requested({ kind }),
 					},
 			h.props.focus === true,
+			h.props.location,
 		),
 })
