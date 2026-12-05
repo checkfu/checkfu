@@ -75,6 +75,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await click("Title and spend limit", "summary")
 								await fill("#session-title", "Reading room notes")
 								await fill("#session-task", task)
 

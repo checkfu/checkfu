@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -658,6 +658,7 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								const page = await evaluate<number>("performance.timeOrigin")
+								await openSessionOptions(evaluate)
 								await fill("#session-title", title)
 								await fill("#session-task", prompt)
 								await click("Start session")
@@ -2256,28 +2257,63 @@ it.skipIf(!required && !chrome)(
 									"the empty Sessions page and its single New session action",
 								)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
+								const toggleOptions = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const summary = document.querySelector("#session-options > summary")
+												summary?.focus()
+												return summary != null && document.activeElement === summary
+											})()`),
+										"keyboard focus on the Session options",
+									)
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+										text: "\r",
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Enter",
+										code: "Enter",
+									})
+								}
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector("#session-options")?.open === false &&
+											!document.querySelector("#session-title") &&
+											!document.querySelector("#session-start-spend-limit") &&
+											document.querySelector("#session-setup-agent")?.getClientRects().length > 0`),
+									"first-run workspace setup with optional Session settings closed",
+								)
+								await toggleOptions()
 								await fill("session-title", title)
 								await fill("session-task", prompt)
 								await fill("session-start-spend-limit", "invalid limit")
 								await fill("session-setup-agent", "Reading list helper")
+								await click("Browse models")
+								await fill("session-setup-model", "lab/no-matching-reading-model")
 								await until(
 									() =>
-										evaluate<boolean>(`(() => {
-											const input = document.getElementById("session-setup-model")
-											if (!input || input.disabled) return false
-											input.focus()
-											return document.activeElement === input
-										})()`),
-									"the Model picker",
+										evaluate<boolean>(`document.querySelector("#session-setup-models")?.innerText.includes("No matching models") &&
+											document.querySelector("#session-setup-model")?.value === "lab/no-matching-reading-model"`),
+									"an unmatched model ID that stays editable",
 								)
-								modelId = await until(
+								expect(await owner.agents.list().then(({ data }) => data)).toEqual([])
+								const [catalogModel] = (await owner.models.list({ limit: 1 })).data
+								assert.ok(catalogModel)
+								modelId = catalogModel.id
+								await fill("session-setup-model", modelId.slice(0, -1))
+								await click(modelId)
+								await until(
 									() =>
-										evaluate<string | null>(
-											`document.querySelector("#session-setup-models option")?.value ?? null`,
-										),
-									"a model offered by the production catalog",
+										evaluate<boolean>(`document.querySelector("#session-setup-models")?.hidden &&
+											document.activeElement?.id === "session-setup-model" &&
+											document.activeElement.value === ${JSON.stringify(modelId)}`),
+									"the selected catalog model with focus restored",
 								)
-								await fill("session-setup-model", modelId)
 								await fill("session-setup-instructions", instructions)
 								await click("Create agent")
 								await until(
@@ -2316,15 +2352,32 @@ it.skipIf(!required && !chrome)(
 								expect(environmentWrites).toBe(1)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
 								await click("Check change")
+								await toggleOptions()
 								await until(
 									() =>
-										evaluate<boolean>(`[...document.querySelectorAll("button")].some(
-										button => button.textContent.trim() === "Start session" && button.disabled
-									)`),
-									"the invalid spend limit to block the start",
+										evaluate<boolean>(`!document.querySelector("#session-start-spend-limit") &&
+											document.querySelector("#session-options > summary")?.textContent.includes("Enter a valid spend limit") &&
+											[...document.querySelectorAll("button")].some(
+												button => button.textContent.trim() === "Start session" && button.disabled
+											)`),
+									"the collapsed invalid spend limit to remain visible and block the start",
 								)
 								expect((await owner.sessions.list()).data).toEqual([])
+								await toggleOptions()
+								await until(
+									() =>
+										evaluate<boolean>(`document.getElementById("session-title")?.value === ${JSON.stringify(title)} &&
+											document.getElementById("session-start-spend-limit")?.value === "invalid limit"`),
+									"retained title and spend limit after reopening",
+								)
 								await fill("session-start-spend-limit", ".05")
+								await toggleOptions()
+								await until(
+									() =>
+										evaluate<boolean>(`!document.querySelector("#session-start-spend-limit") &&
+											document.querySelector("#session-options > summary")?.textContent.includes("Limit $0.05")`),
+									"the collapsed configured spend limit",
+								)
 								await click("Start session")
 								try {
 									await until(

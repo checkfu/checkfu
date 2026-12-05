@@ -43,11 +43,31 @@ const styles = stylex.create({
 	},
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", gap: space.md },
+	modelResults: {
+		display: "grid",
+		maxBlockSize: "12rem",
+		overflowY: "auto",
+		listStyle: "none",
+		margin: 0,
+		padding: 0,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.md,
+	},
+	modelOption: {
+		width: "100%",
+		height: "auto",
+		minHeight: "2.75rem",
+		justifyContent: "start",
+		textAlign: "start",
+		whiteSpace: "normal",
+		overflowWrap: "anywhere",
+	},
 })
 
 const Kind = Schema.Literals(["agent", "environment"])
 const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
+const ModelId = Html.ref("SessionResourceSetup.model", "input")
 const CreateTrigger = Html.ref("SessionResourceSetup.create", "button")
 const CheckTrigger = Html.ref("SessionResourceSetup.check", "button")
 const SignIn = Component.lazy("SessionSetupSignIn", () =>
@@ -64,6 +84,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedCredential: { credential: ModelCredential },
 	ChangedInstructions: { instructions: Schema.String },
 	FindModels: {},
+	SelectedModel: { model: Schema.String },
 	MoreModels: {},
 	RetryModels: {},
 	RefreshModelKeys: {},
@@ -171,6 +192,7 @@ export const SessionResourceSetup = Html.component({
 		credential: ModelCredential,
 		instructions: Schema.String,
 		finding: Schema.Boolean,
+		modelSearch: Schema.String,
 		pending: Schema.Boolean,
 		submission: Schema.NullOr(Submission),
 		receipt: Schema.NullOr(Schema.String),
@@ -189,7 +211,7 @@ export const SessionResourceSetup = Html.component({
 		models: {
 			query: ListModels,
 			args: ({ model, props }) =>
-				props.kind === "agent" && model.finding ? { search: model.model.trim() } : undefined,
+				props.kind === "agent" && model.finding ? { search: model.modelSearch } : undefined,
 			dropPrevious: true,
 			debounce: "150 millis",
 		},
@@ -203,6 +225,7 @@ export const SessionResourceSetup = Html.component({
 				credential: null,
 				instructions: "",
 				finding: false,
+				modelSearch: "",
 				pending: false,
 				submission: null,
 				receipt: null,
@@ -216,15 +239,22 @@ export const SessionResourceSetup = Html.component({
 		},
 		update: {
 			ChangedName: ($, { name }) => $.evolve({ name }),
-			ChangedModel: ($, { model }) => $.evolve({ model, finding: true }),
+			ChangedModel: ($, { model }) => $.evolve({ model, modelSearch: model.trim() }),
 			ChangedCredential: ($, { credential }) => $.evolve({ credential }),
 			ChangedInstructions: ($, { instructions }) => $.evolve({ instructions }),
-			FindModels: ($) => $.evolve({ finding: true }),
+			FindModels: ($) =>
+				$.model.finding
+					? $.evolve({ finding: false })
+					: $.evolve({ finding: true, modelSearch: "" }).run(
+							HtmlCommand.focus(ModelId, () => Component.noop),
+						),
+			SelectedModel: ($, { model }) =>
+				$.evolve({ model, finding: false }).run(HtmlCommand.focus(ModelId, () => Component.noop)),
 			MoreModels: ($) => $.loadMore("models"),
 			RetryModels: ($) =>
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
-					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
+					: $.run(RefreshModels.make({ search: $.model.modelSearch })),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			AddCredential: ($) => $.evolve({ addingCredential: true }),
 			CredentialAdded: ($, { id }) =>
@@ -306,6 +336,7 @@ export const SessionResourceSetup = Html.component({
 				model,
 				credential,
 				instructions,
+				finding,
 				pending,
 				submission,
 				receipt,
@@ -338,8 +369,39 @@ export const SessionResourceSetup = Html.component({
 			const blocked = pending || receipt !== null
 			const unresolved = submission?.outcomeUnknown === true && !blocked
 			const suggestions = valueOf(h.queries.models)
-			const modelsFailed =
-				errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
+			const modelsFailed = errorOf(h.queries.models) !== undefined
+			const retryModels = Button(h, { variant: "outline", size: "sm" })
+				.on("click", Message.RetryModels())
+				.children("Retry model suggestions")
+			const modelResults = !finding
+				? null
+				: modelsFailed
+					? Callout(h, "error", ["Could not load model suggestions. ", retryModels])
+					: suggestions === undefined
+						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading models…")
+						: suggestions.items.length === 0
+							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("No matching models.")
+							: [
+									h.ul
+										.attrs({ "aria-label": "Model suggestions", ...sx(styles.modelResults) })
+										.children(
+											suggestions.items.map(({ id }) =>
+												h.li.key(id).children(
+													Button(h, { variant: "ghost", size: "sm", style: styles.modelOption })
+														.on("click", Message.SelectedModel({ model: id }))
+														.children(id),
+												),
+											),
+										),
+									suggestions.more._tag === "End"
+										? null
+										: suggestions.more._tag === "Failed"
+											? retryModels
+											: Button(h, { variant: "ghost", size: "sm" })
+													.disabled(suggestions.more._tag === "Loading")
+													.on("click", Message.MoreModels())
+													.children("Load more models"),
+								]
 			return h.form
 				.attrs(sx(styles.form))
 				.on("submit", Message.Create())
@@ -388,22 +450,30 @@ export const SessionResourceSetup = Html.component({
 										{
 											id: "session-setup-model",
 											label: "Model",
-											description:
-												"Choose a suggestion or enter a model ID configured for this deployment.",
+											description: "Enter a model ID or browse this deployment’s catalog.",
 										},
 										(attrs) => [
 											Input(h, { style: ui.code })
-												.attrs({
-													...attrs,
-													required: "",
-													autocomplete: "off",
-													list: "session-setup-models",
-												})
+												.ref(ModelId)
+												.attrs({ ...attrs, required: "", autocomplete: "off" })
 												.value(model)
-												.on("focus", Message.FindModels())
 												.on("input", ({ value }) => Message.ChangedModel({ model: value })),
+											h.div.children(
+												Button(h, { variant: "outline", size: "sm" })
+													.attrs({
+														"aria-expanded": finding ? "true" : "false",
+														"aria-controls": "session-setup-models",
+													})
+													.on("click", Message.FindModels())
+													.children(finding ? "Close model catalog" : "Browse models"),
+											),
 										],
 									)
+								: null,
+							agent
+								? h.div
+										.attrs({ id: "session-setup-models", hidden: finding ? undefined : "" })
+										.children(modelResults)
 								: null,
 							agent
 								? ModelCredentialField(h, {
@@ -438,28 +508,6 @@ export const SessionResourceSetup = Html.component({
 										],
 									)
 								: null,
-							agent
-								? h.datalist
-										.attr("id", "session-setup-models")
-										.children(
-											suggestions?.items.map(({ id }) => h.option.key(id).attr("value", id)),
-										)
-								: null,
-							!agent
-								? null
-								: modelsFailed
-									? Callout(h, "error", [
-											"Could not load model suggestions. ",
-											Button(h, { variant: "outline", size: "sm" })
-												.on("click", Message.RetryModels())
-												.children("Retry"),
-										])
-									: suggestions === undefined || suggestions.more._tag === "End"
-										? null
-										: Button(h, { variant: "ghost", size: "sm" })
-												.disabled(suggestions.more._tag === "Loading")
-												.on("click", Message.MoreModels())
-												.children("Load more models"),
 						),
 					error === null ? null : Callout(h, "error", [error]),
 					unresolved

@@ -254,6 +254,20 @@ export const enterDashboardKey = async (
 }
 
 type ChromeTab = Awaited<ReturnType<typeof openDevtools>>
+
+export const openSessionOptions = (evaluate: ChromeTab["evaluate"]) =>
+	until(
+		() =>
+			evaluate<boolean>(`(() => {
+				const details = document.querySelector("#session-options")
+				const summary = details?.querySelector("summary")
+				if (!summary) return false
+				if (!details.open) summary.click()
+				return true
+			})()`),
+		"the Session options",
+	)
+
 interface DebugPage {
 	readonly type: string
 	readonly url: string
