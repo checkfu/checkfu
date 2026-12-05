@@ -5,9 +5,9 @@ import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { Schema } from "effect"
+import { Component, Subscription, UiSchema } from "@effect/ui"
+import { Html, HtmlCommand } from "@effect/ui/html"
+import { Schema, Stream } from "effect"
 import { WorkflowAgentIdentity, WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
 import { agentPaths, workflowAgentChecks, WorkflowAgentVersion } from "./WorkflowAgentStep.ts"
 import * as stylex from "@stylexjs/stylex"
@@ -32,6 +32,12 @@ const CARD_HEIGHT = 52
 const COLUMN_PITCH = 230
 const ROW_PITCH = 76
 const PADDING = 18
+const WorkflowCard = Html.ref("AutomationWorkflowMap.card", "button")
+export const revealWorkflowCard = (node: string) =>
+	HtmlCommand.scrollIntoView(WorkflowCard.at(node), () => Component.noop, {
+		block: "nearest",
+		inline: "nearest",
+	})
 
 const styles = stylex.create({
 	frame: {
@@ -268,6 +274,7 @@ export function automationWorkflowMap<M>(
 						? h.div.key(card.id).attrs(attrs).children(contents)
 						: h.button
 								.key(card.id)
+								.ref(WorkflowCard.at(card.id))
 								.attrs({ ...attrs, type: "button", "aria-pressed": String(card.id === selected) })
 								.on("click", select(card.id))
 								.children(contents)
@@ -451,6 +458,10 @@ function selectedStep<M>(
 }
 
 const MapMessage = UiSchema.TaggedEnum({ Selected: { node: Schema.String } })
+const PreviewMessage = UiSchema.TaggedEnum({
+	Selected: { node: Schema.String },
+	Reveal: { node: Schema.String },
+})
 
 export const AutomationWorkflowPreviewMap = Html.component({
 	name: "AutomationWorkflowPreviewMap",
@@ -460,12 +471,23 @@ export const AutomationWorkflowPreviewMap = Html.component({
 		agent: WorkflowAgentIdentity,
 	}),
 	model: Schema.Null,
-	message: MapMessage,
+	message: PreviewMessage,
 	events: MapMessage,
 	restore: false,
 }).make({
 	init: () => null,
-	update: ($, message) => $.emit(message),
+	subscriptions: ({ props: { selected, definition } }) =>
+		selected === definition.start
+			? []
+			: [
+					Subscription.make("selected-workflow-card", selected, () =>
+						Stream.succeed(PreviewMessage.Reveal({ node: selected })),
+					),
+				],
+	update: {
+		Selected: ($, { node }) => $.emit(MapMessage.Selected({ node })),
+		Reveal: ($, { node }) => $.run(revealWorkflowCard(node)),
+	},
 	view: (h) => {
 		const { selected, definition, agent } = h.props
 		const nodes = Object.entries(definition.nodes).flatMap(([id, raw]) => {
@@ -473,7 +495,7 @@ export const AutomationWorkflowPreviewMap = Html.component({
 			return node._tag === "None" ? [] : [{ id, type: node.value.type, ...mapTargets(node.value) }]
 		})
 		return h.div.attrs(sx(styles.preview)).children(
-			automationWorkflowMap(h, nodes, selected, (node) => MapMessage.Selected({ node }), []),
+			automationWorkflowMap(h, nodes, selected, (node) => PreviewMessage.Selected({ node }), []),
 			selectedStep(h, selected, definition.nodes[selected], agent),
 		)
 	},

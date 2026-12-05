@@ -220,6 +220,29 @@ it.skipIf(!required && !chrome)(
 										})
 										await text("When the signal arrives")
 										await text("package_ready")
+										const selectionVisible = () =>
+											evaluate<boolean>(`(() => {
+													const map = document.querySelector('[aria-label="Workflow map"]')
+													const selected = map?.querySelector('button[aria-pressed="true"]')
+													if (selected?.title !== "wait_2") return false
+													const card = selected.getBoundingClientRect()
+													const frame = map.getBoundingClientRect()
+													return card.left >= frame.left && card.right <= frame.right
+												})()`)
+										await until(selectionVisible, "the saved selection visible in the map")
+										await click("Edit workflow")
+										await until(
+											() =>
+												evaluate<boolean>(
+													"document.getElementById('workflow-wait_2-signal')?.value === 'package_ready'",
+												),
+											"the saved signal open for editing",
+										)
+										await until(
+											selectionVisible,
+											"the selection visible after reopening the editor",
+										)
+										await click("Cancel")
 										await click("Run now")
 										const first = await until(
 											async () =>

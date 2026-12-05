@@ -108,12 +108,17 @@ it.skipIf(!required && !chrome)(
 								const selected = (id: string) =>
 									until(
 										() =>
-											evaluate<boolean>(`document.activeElement?.matches('[aria-label="Selected workflow node"] h3') === true &&
-										document.activeElement.textContent.trim() === ${JSON.stringify(id)} &&
-										[...document.querySelectorAll('[aria-label="Workflow map"] button')].some(button =>
-											button.title === ${JSON.stringify(id)} && button.getAttribute("aria-pressed") === "true")
-									`),
-										`selection and focus on the inserted ${id} step`,
+											evaluate<boolean>(`(() => {
+								const map = document.querySelector('[aria-label="Workflow map"]')
+								const button = map?.querySelector('button[aria-pressed="true"]')
+								if (button?.title !== ${JSON.stringify(id)}) return false
+								const card = button.getBoundingClientRect()
+								const frame = map.getBoundingClientRect()
+								return card.left >= frame.left && card.right <= frame.right &&
+									document.activeElement?.matches('[aria-label="Selected workflow node"] h3') === true &&
+									document.activeElement.textContent.trim() === ${JSON.stringify(id)}
+								})()`),
+										`the inserted ${id} step is visible in the map and focused in the editor`,
 									)
 								await send("Emulation.setDeviceMetricsOverride", {
 									width: 390,
