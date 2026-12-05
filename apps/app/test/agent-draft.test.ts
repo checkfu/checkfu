@@ -15,6 +15,7 @@ import {
 	withServer,
 } from "../src/agent-draft.ts"
 import type { AgentDraft, ServerDraft } from "../src/agent-draft.ts"
+import { Draft } from "../src/effect-ui/AgentData.ts"
 
 const savedTools = Schema.decodeUnknownSync(Schema.Array(AgentTool))
 
@@ -312,7 +313,8 @@ describe("agent drafts", () => {
 			configs: [{ name: "bash" as const, enabled: false }],
 		}
 		const saved = agent(1, { tools: [builtins, lookup] })
-		const draft = { ...draftOf(saved), name: "Renamed" }
+		const decoded = Schema.decodeUnknownSync(Draft)
+		const draft = decoded({ ...draftOf(saved), name: "Renamed" })
 		expect(editSourceBody(draft).tools).toEqual([builtins, lookup])
 		expect(changesFrom(saved, draft)).toEqual({ name: "Renamed" })
 		const moved = {
