@@ -114,18 +114,29 @@ index 688d4d4da38c687ffc17785ba24ccd0d0f53fe93..9d8888a4599d0f0347f6da2235dce0bf
          // A solver remembers what it was told to declare, so each query gets its own.
          const answer = yield* Effect.acquireUseRelease(call("z3 failed", text, () => {
 diff --git a/lib/Prove/internal/Symbolic.js b/lib/Prove/internal/Symbolic.js
-index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779b8b310e5 100644
 --- a/lib/Prove/internal/Symbolic.js
 +++ b/lib/Prove/internal/Symbolic.js
-@@ -63,6 +63,7 @@ const checksOf = (ast) => {
+@@ -16,6 +16,10 @@
+  * What a check of a `BigDecimal` says, which its schema gives only as words:
+  * `a value greater than 1.5`.
+  */
++const LOWER_IDENTIFIER = /^[a-z][a-z0-9_]*$/u;
++const LOWER_IDENTIFIER_REGEX =
++  '(re.++ (re.range "a" "z") (re.* (re.union (re.range "a" "z") (re.range "0" "9") (str.to_re "_"))))';
++
+ const DECIMAL_BOUNDS = [
+     [/^a value greater than or equal to (\S+)$/, [">="]],
+     [/^a value greater than (\S+)$/, [">"]],
+@@ -63,6 +67,8 @@
          multiples: [],
          minLength: 0,
          maxLength: undefined,
 +        pathSegment: false,
++        lowerIdentifier: false,
          decimals: [],
          unread: [],
      };
-@@ -129,6 +130,18 @@ const checksOf = (ast) => {
+@@ -129,6 +135,25 @@
                      else
                          miss();
                      break;
@@ -137,6 +148,13 @@ index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779
 +                    ) {
 +                        made.pathSegment = true;
 +                        made.minLength = Math.max(made.minLength, 1);
++                    } else if (
++                        ast._tag === "String" &&
++                        payload.source === LOWER_IDENTIFIER.source &&
++                        (payload.flags === "" || payload.flags === "u")
++                    ) {
++                        made.lowerIdentifier = true;
++                        made.minLength = Math.max(made.minLength, 1);
 +                    } else {
 +                        miss();
 +                    }
@@ -144,10 +162,11 @@ index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779
                  case "isMaxLength":
                      if (sized && typeof payload.maxLength === "number")
                          made.maxLength = Math.min(made.maxLength ?? Infinity, payload.maxLength);
-@@ -154,6 +167,14 @@ const checkFormulas = (checks, sort, text) => sort === "String"
+@@ -154,6 +179,15 @@
      ? [
          ...(checks.minLength > 0 ? [`(>= (str.len ${text}) ${checks.minLength})`] : []),
          ...(checks.maxLength === undefined ? [] : [`(<= (str.len ${text}) ${checks.maxLength})`]),
++        ...(checks.lowerIdentifier ? [`(str.in_re ${text} ${LOWER_IDENTIFIER_REGEX})`] : []),
 +        ...(checks.pathSegment
 +            ? [
 +                `(not (= ${text} ${Smt.string(".").text}))`,
@@ -159,18 +178,60 @@ index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779
      ]
      : [
          ...checks.decimals.map((entry) => `(${entry.operator} ${text} ${Brands.realOf(entry.bound).text})`),
-@@ -178,6 +199,10 @@ const within = (checks, value) => checks.decimals.every((entry) => entry.operato
+@@ -178,6 +212,11 @@
              : BigDecimal.isLessThanOrEqualTo(value, entry.bound));
  /** Whether a string the code wrote passes the checks. */
  const long = (checks, length) => length >= checks.minLength && (checks.maxLength === undefined || length <= checks.maxLength);
 +const stringFits = (checks, value) =>
 +  long(checks, value.length) &&
++  (!checks.lowerIdentifier || LOWER_IDENTIFIER.test(value)) &&
 +  (!checks.pathSegment || (value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\")));
 +
  /** Whether a property may be left out of its object. */
  const isOptional = (ast) => ast.context?.isOptional === true;
  const isOption = (ast) => ast._tag === "Declaration" && representationOf(ast.annotations)?.id === `${ID}Option`;
-@@ -634,7 +659,7 @@ export const assumeFits = (value, ast, run) => {
+@@ -479,6 +518,24 @@
+ const listOf = (elements, rest) => ({ _tag: "Arrays", elements, rest });
+ /** The type side of a schema: what `decide` and `evolve` see. */
+ export const typeOf = (schema) => Schema.isSchema(schema) ? Schema.toType(schema).ast : undefined;
++// Indexed inputs still have no symbolic operations. Their schema is kept for replay.
++const indexedInputs = new WeakMap();
++const emptyRecordAccepted = new WeakMap();
++const hasEmptyRecordMember = (ast) => {
++    const known = emptyRecordAccepted.get(ast);
++    if (known !== undefined) {
++        return known;
++    }
++    let accepts = false;
++    try {
++        accepts = Schema.is(Schema.make(ast))({});
++    }
++    catch {
++        // A schema requiring an effect cannot supply a synchronous replay input.
++    }
++    emptyRecordAccepted.set(ast, accepts);
++    return accepts;
++};
+ /**
+  * Every value a schema allows, as one symbolic value: an input constant per
+  * leaf, with the schema's bounds assumed. A union is a choice the run makes.
+@@ -528,8 +585,13 @@
+         case "Void":
+             return Value.undef;
+         case "Objects": {
+-            if (ast.indexSignatures.length > 0)
+-                return { _tag: "Opaque", what: name };
++            if (ast.indexSignatures.length > 0) {
++                const opaque = { _tag: "Opaque", what: name };
++                if (ast.propertySignatures.length === 0) {
++                    indexedInputs.set(opaque, ast);
++                }
++                return opaque;
++            }
+             const fields = {};
+             for (const property of ast.propertySignatures) {
+                 const key = String(property.name);
+@@ -634,7 +696,7 @@
      if (value._tag === "Num" || value._tag === "Big")
          return passes(checks, value.value);
      if (value._tag === "Str")
@@ -179,7 +240,7 @@ index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779
      if (value._tag !== "Term" || value.term.sort === "Bool")
          return true;
      if (checks.integer && value.term.sort === "Real")
-@@ -669,7 +694,7 @@ export const fits = (value, ast, run) => {
+@@ -669,7 +731,7 @@
          case "String": {
              const checks = checksOf(ast);
              if (value._tag === "Str")
@@ -188,6 +249,21 @@ index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779
              return value._tag === "Term" && sort === "String"
                  ? all(checkFormulas(checks, "String", value.term.text))
                  : "false";
+@@ -1057,8 +1119,12 @@
+                 }
+                 return out;
+             }
+-            case "Opaque":
+-                return { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` };
++            case "Opaque": {
++                const ast = indexedInputs.get(v);
++                return ast !== undefined && hasEmptyRecordMember(ast)
++                    ? {}
++                    : { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` };
++            }
+             case "Applied": {
+                 // The real function, on the arguments the solver found.
+                 const args = v.args.map(build);
 diff --git a/src/Explore.ts b/src/Explore.ts
 index b245ec002956a507d2c0cb3597ab81991cb85ac4..c3cb3053fc64f2add9d081dd58b797a61f241371 100644
 --- a/src/Explore.ts
@@ -302,18 +378,29 @@ index 88bb606ffd9ac59fd5e244db04b399bf8aa7d9ee..a9b8419116de8e93ede358e4fc4a22d3
  
      // A solver remembers what it was told to declare, so each query gets its own.
 diff --git a/src/Prove/internal/Symbolic.ts b/src/Prove/internal/Symbolic.ts
-index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da517062a263be3 100644
 --- a/src/Prove/internal/Symbolic.ts
 +++ b/src/Prove/internal/Symbolic.ts
-@@ -31,6 +31,7 @@ interface Checks {
+@@ -31,6 +31,8 @@
    /** The least and the most a string's or a list's length may be. */
    minLength: number;
    maxLength: number | undefined;
 +  pathSegment: boolean;
++  lowerIdentifier: boolean;
    /** The bounds of a decimal, each as the comparison it is. */
    readonly decimals: Array<{
      readonly operator: ">" | ">=" | "<" | "<=";
-@@ -83,6 +84,8 @@ interface Representation {
+@@ -44,6 +46,10 @@
+  * What a check of a `BigDecimal` says, which its schema gives only as words:
+  * `a value greater than 1.5`.
+  */
++const LOWER_IDENTIFIER = /^[a-z][a-z0-9_]*$/u;
++const LOWER_IDENTIFIER_REGEX =
++  '(re.++ (re.range "a" "z") (re.* (re.union (re.range "a" "z") (re.range "0" "9") (str.to_re "_"))))';
++
+ const DECIMAL_BOUNDS: ReadonlyArray<readonly [RegExp, ReadonlyArray<">" | ">=" | "<" | "<=">]> = [
+   [/^a value greater than or equal to (\S+)$/, [">="]],
+   [/^a value greater than (\S+)$/, [">"]],
+@@ -83,6 +89,8 @@
      readonly divisor?: unknown;
      readonly minLength?: unknown;
      readonly maxLength?: unknown;
@@ -321,16 +408,17 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
 +    readonly flags?: unknown;
    } | null;
  }
-
-@@ -112,6 +115,7 @@ const checksOf = (ast: SchemaAST.AST): Checks => {
+ 
+@@ -112,6 +120,8 @@
      multiples: [],
      minLength: 0,
      maxLength: undefined,
 +    pathSegment: false,
++    lowerIdentifier: false,
      decimals: [],
      unread: [],
    };
-@@ -179,6 +183,18 @@ const checksOf = (ast: SchemaAST.AST): Checks => {
+@@ -179,6 +189,25 @@
              made.minLength = Math.max(made.minLength, payload.minLength);
            else miss();
            break;
@@ -342,6 +430,13 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
 +          ) {
 +            made.pathSegment = true;
 +            made.minLength = Math.max(made.minLength, 1);
++          } else if (
++            ast._tag === "String" &&
++            payload.source === LOWER_IDENTIFIER.source &&
++            (payload.flags === "" || payload.flags === "u")
++          ) {
++            made.lowerIdentifier = true;
++            made.minLength = Math.max(made.minLength, 1);
 +          } else {
 +            miss();
 +          }
@@ -349,10 +444,11 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
          case "isMaxLength":
            if (sized && typeof payload.maxLength === "number")
              made.maxLength = Math.min(made.maxLength ?? Infinity, payload.maxLength);
-@@ -206,6 +222,14 @@ const checkFormulas = (checks: Checks, sort: Sort, text: string): ReadonlyArray<
+@@ -206,6 +235,15 @@
      ? [
          ...(checks.minLength > 0 ? [`(>= (str.len ${text}) ${checks.minLength})`] : []),
          ...(checks.maxLength === undefined ? [] : [`(<= (str.len ${text}) ${checks.maxLength})`]),
++        ...(checks.lowerIdentifier ? [`(str.in_re ${text} ${LOWER_IDENTIFIER_REGEX})`] : []),
 +        ...(checks.pathSegment
 +          ? [
 +            `(not (= ${text} ${Smt.string(".").text}))`,
@@ -364,18 +460,60 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
        ]
      : [
          ...checks.decimals.map(
-@@ -243,6 +267,10 @@ const within = (checks: Checks, value: BigDecimal.BigDecimal): boolean =>
+@@ -242,6 +280,11 @@
+ /** Whether a string the code wrote passes the checks. */
  const long = (checks: Checks, length: number): boolean =>
    length >= checks.minLength && (checks.maxLength === undefined || length <= checks.maxLength);
-
++
 +const stringFits = (checks: Checks, value: string): boolean =>
 +  long(checks, value.length) &&
++  (!checks.lowerIdentifier || LOWER_IDENTIFIER.test(value)) &&
 +  (!checks.pathSegment || (value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\")));
-+
+ 
  /** Whether a property may be left out of its object. */
  const isOptional = (ast: SchemaAST.AST): boolean =>
-   (ast as { readonly context?: { readonly isOptional?: boolean } }).context?.isOptional === true;
-@@ -744,7 +772,7 @@ export const assumeFits = (value: V, ast: SchemaAST.AST, run: Run): boolean => {
+@@ -597,6 +640,25 @@
+ export const typeOf = (schema: unknown): SchemaAST.AST | undefined =>
+   Schema.isSchema(schema) ? Schema.toType(schema).ast : undefined;
+ 
++// Indexed inputs still have no symbolic operations. Their schema is kept for replay.
++const indexedInputs = new WeakMap<V, SchemaAST.Objects>();
++const emptyRecordAccepted = new WeakMap<SchemaAST.Objects, boolean>();
++
++const hasEmptyRecordMember = (ast: SchemaAST.Objects): boolean => {
++  const known = emptyRecordAccepted.get(ast);
++  if (known !== undefined) {
++    return known;
++  }
++  let accepts = false;
++  try {
++    accepts = Schema.is(Schema.make(ast))({});
++  } catch {
++    // A schema requiring an effect cannot supply a synchronous replay input.
++  }
++  emptyRecordAccepted.set(ast, accepts);
++  return accepts;
++};
++
+ /**
+  * Every value a schema allows, as one symbolic value: an input constant per
+  * leaf, with the schema's bounds assumed. A union is a choice the run makes.
+@@ -643,7 +705,13 @@
+     case "Void":
+       return Value.undef;
+     case "Objects": {
+-      if (ast.indexSignatures.length > 0) return { _tag: "Opaque", what: name };
++      if (ast.indexSignatures.length > 0) {
++        const opaque = { _tag: "Opaque", what: name } as const;
++        if (ast.propertySignatures.length === 0) {
++          indexedInputs.set(opaque, ast);
++        }
++        return opaque;
++      }
+       const fields: Record<string, V> = {};
+       for (const property of ast.propertySignatures) {
+         const key = String(property.name);
+@@ -744,7 +812,7 @@
    if (ast._tag !== "Number" && ast._tag !== "BigInt" && ast._tag !== "String") return true;
    const checks = checksOf(ast);
    if (value._tag === "Num" || value._tag === "Big") return passes(checks, value.value);
@@ -384,7 +522,7 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
    if (value._tag !== "Term" || value.term.sort === "Bool") return true;
    if (checks.integer && value.term.sort === "Real") run.assume(`(is_int ${value.term.text})`);
    for (const formula of checkFormulas(checks, value.term.sort, value.term.text))
-@@ -776,7 +804,7 @@ export const fits = (value: V, ast: SchemaAST.AST, run?: Run): string => {
+@@ -776,7 +844,7 @@
    switch (ast._tag) {
      case "String": {
        const checks = checksOf(ast);
@@ -393,6 +531,21 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
        return value._tag === "Term" && sort === "String"
          ? all(checkFormulas(checks, "String", value.term.text))
          : "false";
+@@ -1167,8 +1235,12 @@
+         }
+         return out;
+       }
+-      case "Opaque":
+-        return { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` } as Unbuildable;
++      case "Opaque": {
++        const ast = indexedInputs.get(v);
++        return ast !== undefined && hasEmptyRecordMember(ast)
++          ? {}
++          : { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` } as Unbuildable;
++      }
+       case "Applied": {
+         // The real function, on the arguments the solver found.
+         const args = v.args.map(build);
 diff --git a/lib/Cloudflare/Backfill.d.ts b/lib/Cloudflare/Backfill.d.ts
 index 7698fd20fa9da394ee119a049138155dba231730..b2ae57ba9a8d33716d1f13a63d7dbb2b2b368fe9 100644
 --- a/lib/Cloudflare/Backfill.d.ts
