@@ -1,12 +1,14 @@
 import { ArtifactsWithContent } from "./ArtifactContent.ts"
 import { secret } from "./Secret.ts"
 import { Files } from "./FileTransfer.ts"
+import { Webhooks } from "./Webhooks.ts"
 import type { MemorySnapshot, MemoryStoreSnapshot } from "./Schemas.ts"
 import type { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as ManagedRuntime from "effect/ManagedRuntime"
 import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type {
@@ -117,6 +119,8 @@ export interface CheckfuOptions {
 	readonly logLevel?: LogLevel | undefined
 	readonly logger?: Logger | undefined
 	readonly autoIdempotencyKey?: boolean | undefined
+	/** Signing secret `webhooks.unwrap` verifies with. Defaults to `CHECKFU_WEBHOOK_SECRET`. */
+	readonly webhookSecret?: string | undefined
 }
 
 const CheckfuProcessEnvSchema = Schema.Struct({
@@ -126,6 +130,7 @@ const CheckfuProcessEnvSchema = Schema.Struct({
 				Schema.Struct({
 					CHECKFU_API_KEY: Schema.optional(Schema.String),
 					CHECKFU_BASE_URL: Schema.optional(Schema.String),
+					CHECKFU_WEBHOOK_SECRET: Schema.optional(Schema.String),
 				}),
 			),
 		}),
@@ -133,7 +138,9 @@ const CheckfuProcessEnvSchema = Schema.Struct({
 })
 const decodeCheckfuProcessEnv = Schema.decodeUnknownOption(CheckfuProcessEnvSchema)
 
-const readEnvVar = (name: "CHECKFU_API_KEY" | "CHECKFU_BASE_URL"): string | undefined => {
+const readEnvVar = (
+	name: "CHECKFU_API_KEY" | "CHECKFU_BASE_URL" | "CHECKFU_WEBHOOK_SECRET",
+): string | undefined => {
 	const decoded = decodeCheckfuProcessEnv(globalThis)
 	if (Option.isNone(decoded)) {
 		return undefined
@@ -158,6 +165,7 @@ interface ResolvedCheckfuOptions {
 	readonly logLevel: LogLevel | undefined
 	readonly logger: Logger | undefined
 	readonly autoIdempotencyKey: boolean
+	readonly webhookSecret: string | undefined
 }
 
 const preNormalizedOptions = new WeakSet<CheckfuOptions>()
@@ -229,6 +237,7 @@ const resolveConstructorOptions = (
 		logLevel: options?.logLevel,
 		logger: options?.logger,
 		autoIdempotencyKey: options?.autoIdempotencyKey ?? true,
+		webhookSecret: options?.webhookSecret ?? readEnvVar("CHECKFU_WEBHOOK_SECRET"),
 	}
 }
 
@@ -258,6 +267,8 @@ export class Checkfu extends PromiseResources {
 	override readonly artifacts: ArtifactsWithContent
 	/** Generated file methods plus hand-written `upload` and `content` (see FileTransfer.ts). */
 	override readonly files: Files
+	/** Generated webhook methods plus hand-written `unwrap` and `verifySignature` (see Webhooks.ts). */
+	override readonly webhooks: Webhooks
 	readonly baseURL: string
 	readonly #config: ResolvedCheckfuOptions
 	readonly #dispose: () => Promise<void>
@@ -288,6 +299,11 @@ export class Checkfu extends PromiseResources {
 		)
 		super(promiseRuntime)
 		this.files = new Files(promiseRuntime)
+		const webhookSecret = resolved.webhookSecret?.trim() ?? ""
+		this.webhooks = new Webhooks(
+			promiseRuntime,
+			webhookSecret.length > 0 ? Option.some(Redacted.make(webhookSecret)) : Option.none(),
+		)
 		this.artifacts = new ArtifactsWithContent(promiseRuntime)
 		this.#config = resolved
 		this.baseURL = resolved.baseURL
@@ -311,6 +327,7 @@ export class Checkfu extends PromiseResources {
 			logLevel: overrides.logLevel ?? this.#config.logLevel,
 			logger: overrides.logger ?? this.#config.logger,
 			autoIdempotencyKey: overrides.autoIdempotencyKey ?? this.#config.autoIdempotencyKey,
+			webhookSecret: overrides.webhookSecret ?? this.#config.webhookSecret ?? "",
 		}
 		if (overrides.baseURL === undefined) {
 			preNormalizedOptions.add(nextOptions)

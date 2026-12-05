@@ -82,6 +82,7 @@ The SDK exports its Promise client at `@checkfu/sdk` and its Effect client at bo
 | `fetchOptions`       | none                                             | Extra `RequestInit` fields for every request, such as `keepalive` or `dispatcher`. |
 | `logLevel`           | `"warn"`                                         | `"debug"`, `"info"`, `"warn"`, `"error"`, or `"off"`.                              |
 | `logger`             | `console`                                        | An object with `debug`, `info`, `warn`, and `error` methods.                       |
+| `webhookSecret`      | `CHECKFU_WEBHOOK_SECRET`                         | Signing secret for `client.webhooks.unwrap` and `verifySignature`.                 |
 
 Retries log at `info` and each request and response line logs at `debug`. Logs never include headers. The client never follows redirects. `client.withOptions({ ... })` returns a copy with updated options (wrapped in an `Effect` on the Effect client). Call `client.close()` to dispose of the Promise client's runtime.
 
@@ -215,9 +216,9 @@ A few request body/query IDs (`ArtifactId`, `FileId`, `VaultId`, `PublicationAdd
 | Helper                                              | What it does                                                                         |
 | :-------------------------------------------------- | :----------------------------------------------------------------------------------- |
 | `verifyWebhookSignature(body, headers, { secret })` | Verifies the signature and timestamp on the raw body.                                |
-| `unwrapWebhookEvent(body, headers, { secret })`     | Verifies the signature and decodes event types known to the installed SDK.           |
+| `unwrapWebhookEvent(body, headers, { secret })`     | Verifies the signature and returns the event, including types newer than the SDK.    |
 | `foldSessionEvents`                                 | Reduces a Session's events to its turn state.                                        |
 | `outstandingCalls`                                  | Lists a Session's unanswered tool calls.                                             |
 | `accumulateSessionEvent`                            | Builds a live message preview. See [Live previews](/reference/events#live-previews). |
 
-For wildcard Webhooks, follow the [receiver example](/guides/receive-webhooks) to verify deliveries and dispatch the types you handle. Use `unwrapWebhookEvent` when your subscription selects specific types supported by the SDK you installed.
+On a client, `client.webhooks.unwrap(body, headers)` and `client.webhooks.verifySignature(body, headers)` use the `webhookSecret` option or `CHECKFU_WEBHOOK_SECRET`. See the [receiver example](/guides/receive-webhooks).
