@@ -2,7 +2,7 @@
 	"$schema": "https://unpkg.com/knip@6/schema.json",
 	"workspaces": {
 		".": {
-			"entry": ["alchemy.run.ts", "examples/*/worker.mjs"]
+			"entry": ["alchemy.run.ts"]
 		},
 		"apps/api": {
 			"entry": ["test/workerd/*.stack.ts"]
