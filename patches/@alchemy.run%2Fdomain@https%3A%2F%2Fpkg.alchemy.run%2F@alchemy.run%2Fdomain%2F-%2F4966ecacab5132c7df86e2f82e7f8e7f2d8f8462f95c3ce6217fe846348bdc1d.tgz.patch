@@ -1691,7 +1691,65 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              }),
          ]));
          /** The run of a saga under a key, if a policy has started or signalled one. */
-@@ -1448,10 +1531,41 @@
+@@ -1371,11 +1454,17 @@
+             return undefined;
+         };
+         const keyOf = (target) => target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
++        const deferredNames = new WeakMap();
+         const signalOf = (deferred) => {
+-            const name = deferred?._tag === "Host"
+-                ? deferred.value?.name
+-                : undefined;
+-            return typeof name === "string" ? name : undefined;
++            if (deferred?._tag !== "Host")
++                return undefined;
++            if (typeof deferred.value === "object" && deferred.value !== null) {
++                const modeled = deferredNames.get(deferred.value);
++                if (modeled !== undefined)
++                    return modeled;
++            }
++            const name = deferred.value?.name;
++            return typeof name === "string" ? Value.str(name) : undefined;
+         };
+         /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
+         const signal = (saga, key, deferred, value, site) => {
+@@ -1391,20 +1480,21 @@
+                     key,
+                     input: undefined,
+                     journal: new Map(),
+-                    signals: new Map([[name, value]]),
++                    signals: [[name, value]],
+                     waiting: undefined,
+                     done: false,
+                 });
+                 return Effect.succeed(Value.undef);
+             }
+-            if (entry.done || entry.signals.has(name))
++            if (entry.done || entry.signals.some(([signalName]) => same(signalName, name)))
+                 return Effect.succeed(Value.undef);
++            const resumes = entry.waiting !== undefined && same(entry.waiting, name);
+             sequence.sagas[index] = {
+                 ...entry,
+-                signals: new Map([...entry.signals, [name, value]]),
+-                waiting: entry.waiting === name ? undefined : entry.waiting,
++                signals: [...entry.signals, [name, value]],
++                waiting: resumes ? undefined : entry.waiting,
+             };
+-            if (entry.waiting === name)
++            if (resumes)
+                 sequence.queue.push({ resume: index });
+             return Effect.succeed(Value.undef);
+         };
+@@ -1428,7 +1518,7 @@
+                     key: existing?.key ?? key,
+                     input,
+                     journal: new Map(),
+-                    signals: existing?.signals ?? new Map(),
++                    signals: existing?.signals ?? [],
+                     waiting: undefined,
+                     done: false,
+                 };
+@@ -1448,10 +1538,41 @@
                  }),
              }),
          ]));
@@ -1733,7 +1791,39 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              const decision = decisions.find((decision) => decision.cls === host);
              if (decision)
                  return Value.obj({
-@@ -1679,15 +1793,15 @@
+@@ -1546,6 +1667,13 @@
+                 });
+             }));
+         });
++        interpreter.hooks.models.set("effect/workflow:DurableDeferred.make", ([name], site) => {
++            if (name === undefined || textOf(name) === undefined)
++                return Effect.fail(Value.notTranslated(site, "makes a durable signal without a known name"));
++            const deferred = {};
++            deferredNames.set(deferred, name);
++            return Effect.succeed({ _tag: "Host", name: "DurableDeferred", value: deferred });
++        });
+         interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
+             const name = signalOf(deferred);
+             if (name === undefined)
+@@ -1554,7 +1682,7 @@
+                 const frame = working;
+                 if (!frame)
+                     return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
+-                const value = frame.signals.get(name);
++                const value = frame.signals.find(([signalName]) => same(signalName, name))?.[1];
+                 if (value)
+                     return Effect.succeed(value);
+                 frame.waiting = name;
+@@ -1624,7 +1752,7 @@
+                 sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
+                 sequence.endings.push({
+                     saga: saga.name,
+-                    ending: `waits for ${frame.waiting}`,
++                    ending: `waits for ${frame.waiting?._tag === "Str" ? frame.waiting.value : Symbolic.show(frame.waiting ?? Value.undef)}`,
+                     at: sequence.trail.length,
+                 });
+             }
+@@ -1679,15 +1807,15 @@
                  // Reactions that wait at the same time run in no set order: this one may go last.
                  // One is moved after each command a caller sends, so the orders tried grow with
                  // the reactions, not with every way to shuffle them.
@@ -1755,7 +1845,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  if (options.faults.reorder &&
                      !sequence.moved &&
                      !trigger.deferred &&
-@@ -1720,6 +1834,7 @@
+@@ -1720,6 +1848,7 @@
                          state: trigger.state ?? Value.undef,
                          envelope: Value.obj({
                              id: trigger.id,
@@ -1823,7 +1913,27 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  }
  
  interface SagaClass {
-@@ -527,6 +544,8 @@
+@@ -420,15 +437,17 @@
+   | { readonly _tag: "Failure"; readonly rejection: V };
+ 
+ /** One run of a saga, by its key. */
++type SagaSignal = readonly [name: V, value: V];
++
+ interface SagaRun {
+   readonly saga: SagaImpl;
+   readonly key: V;
+   /** `undefined` until a policy starts the run: a signal can come first. */
+   readonly input: V | undefined;
+   readonly journal: ReadonlyMap<string, Journaled>;
+-  readonly signals: ReadonlyMap<string, V>;
++  readonly signals: ReadonlyArray<SagaSignal>;
+   /** The signal the run stopped to wait for. */
+-  readonly waiting: string | undefined;
++  readonly waiting: V | undefined;
+   readonly done: boolean;
+ }
+ 
+@@ -527,6 +546,8 @@
    readonly key: V;
    /** `undefined` once the view deleted the key. */
    readonly state: V | undefined;
@@ -1832,7 +1942,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  }
  
  /** A call to an external system: the answer is an input the solver picks. */
-@@ -547,8 +566,14 @@
+@@ -547,8 +568,14 @@
    readonly resume: number;
  }
  
@@ -1847,7 +1957,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    /** What the event came from, as the policy is given it: a ref, or a view's key. */
    readonly source: V;
    /** The id of what the event came from. */
-@@ -668,6 +693,20 @@
+@@ -668,6 +695,20 @@
      : value?._tag === "Term" && value.term.sort === "String"
        ? value.term.text
        : undefined;
@@ -1868,7 +1978,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  
  /**
   * The key an `AI.Process` declared by name carries. Nothing of
-@@ -908,28 +947,54 @@
+@@ -908,28 +949,54 @@
      });
    }
  
@@ -1944,7 +2054,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    });
  
    const policies: Array<PolicyImpl> = [];
-@@ -954,7 +1019,7 @@
+@@ -954,7 +1021,7 @@
          on: cls.definition.on,
          module: handler.module,
          node: handler.node,
@@ -1953,7 +2063,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
        });
    }
    const sagas: Array<SagaImpl> = [];
-@@ -1045,11 +1110,12 @@
+@@ -1045,11 +1112,12 @@
        .filter((name) => !rules.possible.includes(name))
        .map((name) => `${model.modelName}.${name}`),
    );
@@ -1969,7 +2079,22 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ),
    );
    for (let grew = true; grew;) {
-@@ -1591,6 +1657,7 @@
+@@ -1435,12 +1503,12 @@
+           /** Names the run: the commands its steps send get ids from it. */
+           readonly id: string;
+           readonly journal: Map<string, Journaled>;
+-          readonly signals: ReadonlyMap<string, V>;
++          readonly signals: ReadonlyArray<SagaSignal>;
+           /** What to run when the run ends, last registered first. */
+           readonly finalizers: Array<V>;
+           /** Rejections already reported as a failure. */
+           readonly flagged: Set<V>;
+-          waiting: string | undefined;
++          waiting: V | undefined;
+         }
+       | undefined;
+     let stopped: Value.Stop | undefined;
+@@ -1591,6 +1659,7 @@
        state: V,
        event: V,
        at: number,
@@ -1977,7 +2102,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ) => Eval<void> = Effect.fnUntraced(function* (
        view: ViewImpl,
        origin: unknown,
-@@ -1598,6 +1665,7 @@
+@@ -1598,6 +1667,7 @@
        state: V,
        event: V,
        at: number,
@@ -1985,7 +2110,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ) {
        const site: Site = { module: view.definition.module, node: view.definition.node };
        const tag = tagOf(event);
-@@ -1607,6 +1675,7 @@
+@@ -1607,6 +1677,7 @@
        const entry = sequence.trail[at]!;
        const envelope = Value.obj({
          id: idOf(source) ?? Value.undef,
@@ -1993,7 +2118,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          at: entry.inputs.now,
          commandId: entry.inputs.commandId,
          correlationId: entry.inputs.commandId,
-@@ -1634,7 +1703,13 @@
+@@ -1634,7 +1705,13 @@
          if (evolve) {
            const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
            after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
@@ -2008,7 +2133,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            if (where < 0) sequence.views.push(next);
            else sequence.views[where] = next;
          }
-@@ -1863,6 +1938,7 @@
+@@ -1863,6 +1940,7 @@
            ...sent,
          });
          for (const [nth, event] of applied.events.entries()) {
@@ -2016,7 +2141,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
            for (const policy of policies)
              if (policy.from === agg.cls && policy.on.includes(cls))
-@@ -1872,6 +1948,7 @@
+@@ -1872,6 +1950,7 @@
                  id: instance.id,
                  event,
                  parent: at,
@@ -2024,7 +2149,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
                  key: `${at}/${nth}/${policy.name}`,
                });
            for (const view of located.views)
-@@ -1883,6 +1960,7 @@
+@@ -1883,6 +1962,7 @@
                  Value.undef,
                  event,
                  at,
@@ -2032,7 +2157,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
                );
          }
          return applied;
-@@ -2056,7 +2134,8 @@
+@@ -2056,7 +2136,8 @@
          for (const part of parts) {
            const instance = sequence.instances[part.instance]!;
            const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
@@ -2042,7 +2167,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
              const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
              for (const policy of policies)
                if (policy.from === part.agg.cls && policy.on.includes(cls))
-@@ -2066,12 +2145,13 @@
+@@ -2066,12 +2147,13 @@
                    id: instance.id,
                    event,
                    parent: at,
@@ -2057,7 +2182,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            }
          }
          return applied;
-@@ -2296,9 +2376,38 @@
+@@ -2296,9 +2378,38 @@
            unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
              Effect.succeed(effect(() => unschedule(agg, target, id, site))),
            ),
@@ -2099,7 +2224,65 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            ),
          }),
        ]),
-@@ -2428,9 +2537,50 @@
+@@ -2311,12 +2422,15 @@
+     };
+     const keyOf = (target: V | undefined): V | undefined =>
+       target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
+-    const signalOf = (deferred: V | undefined): string | undefined => {
+-      const name =
+-        deferred?._tag === "Host"
+-          ? (deferred.value as { readonly name?: unknown } | null)?.name
+-          : undefined;
+-      return typeof name === "string" ? name : undefined;
++    const deferredNames = new WeakMap<object, V>();
++    const signalOf = (deferred: V | undefined): V | undefined => {
++      if (deferred?._tag !== "Host") return undefined;
++      if (typeof deferred.value === "object" && deferred.value !== null) {
++        const modeled = deferredNames.get(deferred.value);
++        if (modeled !== undefined) return modeled;
++      }
++      const name = (deferred.value as { readonly name?: unknown } | null)?.name;
++      return typeof name === "string" ? Value.str(name) : undefined;
+     };
+ 
+     /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
+@@ -2341,19 +2455,21 @@
+           key,
+           input: undefined,
+           journal: new Map(),
+-          signals: new Map([[name, value]]),
++          signals: [[name, value]],
+           waiting: undefined,
+           done: false,
+         });
+         return Effect.succeed(Value.undef);
+       }
+-      if (entry.done || entry.signals.has(name)) return Effect.succeed(Value.undef);
++      if (entry.done || entry.signals.some(([signalName]) => same(signalName, name)))
++        return Effect.succeed(Value.undef);
++      const resumes = entry.waiting !== undefined && same(entry.waiting, name);
+       sequence.sagas[index] = {
+         ...entry,
+-        signals: new Map([...entry.signals, [name, value]]),
+-        waiting: entry.waiting === name ? undefined : entry.waiting,
++        signals: [...entry.signals, [name, value]],
++        waiting: resumes ? undefined : entry.waiting,
+       };
+-      if (entry.waiting === name) sequence.queue.push({ resume: index });
++      if (resumes) sequence.queue.push({ resume: index });
+       return Effect.succeed(Value.undef);
+     };
+ 
+@@ -2397,7 +2513,7 @@
+           key: existing?.key ?? key,
+           input,
+           journal: new Map(),
+-          signals: existing?.signals ?? new Map(),
++          signals: existing?.signals ?? [],
+           waiting: undefined,
+           done: false,
+         };
+@@ -2428,9 +2544,50 @@
        ]),
      );
  
@@ -2150,7 +2333,39 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
        const decision = decisions.find((decision) => decision.cls === host);
        if (decision)
          return Value.obj({
-@@ -2711,16 +2861,16 @@
+@@ -2535,6 +2692,13 @@
+         }),
+       );
+     });
++    interpreter.hooks.models.set("effect/workflow:DurableDeferred.make", ([name], site) => {
++      if (name === undefined || textOf(name) === undefined)
++        return Effect.fail(Value.notTranslated(site, "makes a durable signal without a known name"));
++      const deferred = {};
++      deferredNames.set(deferred, name);
++      return Effect.succeed<V>({ _tag: "Host", name: "DurableDeferred", value: deferred });
++    });
+     interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
+       const name = signalOf(deferred);
+       if (name === undefined)
+@@ -2546,7 +2710,7 @@
+           const frame = working;
+           if (!frame)
+             return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
+-          const value = frame.signals.get(name);
++          const value = frame.signals.find(([signalName]) => same(signalName, name))?.[1];
+           if (value) return Effect.succeed(value);
+           frame.waiting = name;
+           // Nothing that handles a failure handles a saga that is waiting.
+@@ -2650,7 +2814,7 @@
+         sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
+         sequence.endings.push({
+           saga: saga.name,
+-          ending: `waits for ${frame.waiting}`,
++          ending: `waits for ${frame.waiting?._tag === "Str" ? frame.waiting.value : Symbolic.show(frame.waiting ?? Value.undef)}`,
+           at: sequence.trail.length,
+         });
+       } else {
+@@ -2711,16 +2875,16 @@
          // Reactions that wait at the same time run in no set order: this one may go last.
          // One is moved after each command a caller sends, so the orders tried grow with
          // the reactions, not with every way to shuffle them.
@@ -2173,7 +2388,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          if (
            options.faults.reorder &&
            !sequence.moved &&
-@@ -2760,6 +2910,7 @@
+@@ -2760,6 +2924,7 @@
                      state: trigger.state ?? Value.undef,
                      envelope: Value.obj({
                        id: trigger.id,
