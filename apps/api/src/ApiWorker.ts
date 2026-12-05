@@ -217,10 +217,12 @@ export const ApiWorkerLive = Layer.mergeAll(
 	Layer.provideMerge(SecureRandom.layerWebCrypto),
 )
 
+const apiPublicDir = import.meta.url.endsWith(".ts") ? "../public" : "../../public"
+
 export const API_WORKER_PROPS = {
 	...TURN_WORKER_PROPS,
 	main: import.meta.url,
-	assets: fileURLToPath(new URL("../public", import.meta.url)),
+	assets: fileURLToPath(new URL(apiPublicDir, import.meta.url)),
 } satisfies Cloudflare.WorkerProps
 
 export const apiWorkerProps = Effect.gen(function* () {

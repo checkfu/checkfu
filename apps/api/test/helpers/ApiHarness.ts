@@ -1125,10 +1125,12 @@ export const makePiDurableTestLayer = (
 	}
 }
 
+const openApiJsonPath = import.meta.url.endsWith(".ts")
+	? "../../public/openapi.json"
+	: "../../../public/openapi.json"
+
 export const openApiDocument = <Document>(): Document =>
-	JSON.parse(
-		readFileSync(new URL("../../public/openapi.json", import.meta.url), "utf8"),
-	) as Document
+	JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as Document
 
 export const sendRequest = (
 	fetchEffect: Effect.Effect<
