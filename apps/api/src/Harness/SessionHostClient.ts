@@ -8,11 +8,24 @@ import { ConnectionCallFailed, ConnectionExecutor } from "../Connection/Credenti
 import { harnessCall } from "../HarnessCall.ts"
 import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
 import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
+import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 import { putSecretArguments } from "./SessionHostCalls.ts"
+
+export const CloudflareDecisionGatewayLive = Layer.effect(
+	CloudflareDecisionGateway,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			available: harnessCall(Effect.suspend(() => harness.cloudflareDecisionAvailable())),
+			dispatch: (model, input) =>
+				harnessCall(Effect.suspend(() => harness.dispatchCloudflareDecision(model, input))),
+		}
+	}),
+)
 
 export const SessionWorkspacesLive = Layer.effect(
 	SessionWorkspaces,

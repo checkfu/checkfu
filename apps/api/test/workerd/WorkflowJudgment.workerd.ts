@@ -7,12 +7,13 @@ import { expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { boundNames, startAlchemyDev, TEST_CLOUDFLARE_AI_KEY, userMessage } from "./WorkerdStack.ts"
 
 const startJudgmentProvider = async (respond: (body: string) => object) => {
 	const calls: Array<{
 		readonly endpoint: string | Array<string> | undefined
 		readonly authorization: string | undefined
+		readonly gateway: string | Array<string> | undefined
 		readonly body: string
 	}> = []
 	const provider = createServer((request, response) => {
@@ -21,6 +22,7 @@ const startJudgmentProvider = async (respond: (body: string) => object) => {
 				calls.push({
 					endpoint: request.headers["x-fixture-provider-url"],
 					authorization: request.headers.authorization,
+					gateway: request.headers["cf-aig-gateway-id"],
 					body,
 				})
 				response
@@ -48,20 +50,27 @@ const startJudgmentProvider = async (respond: (body: string) => object) => {
 	}
 }
 
+const fixtureStack = "ProviderCredentialsFixture"
+const cloudflareGateway = {
+	account: "00000000000000000000000000000001",
+	gateway: "decision-fixture",
+}
 const startJudgmentWorker = (
 	provider: string,
 	model: string,
 	signal: AbortSignal,
 	stage?: string,
 	origin = "https://api.typesafe.ai",
+	useCloudflareGateway = false,
 ) =>
 	startAlchemyDev(model, provider, stage, {
 		oauthProviderUrl: provider,
 		oauthProviderOrigin: origin,
+		...(useCloudflareGateway ? { cloudflareDecisionGateway: cloudflareGateway } : {}),
 		signal,
 		fixture: {
 			config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
-			stack: "ProviderCredentialsFixture",
+			stack: fixtureStack,
 			worker: "ApiWorker",
 			harness: true,
 		},
@@ -69,43 +78,74 @@ const startJudgmentWorker = (
 
 it.for([
 	{
+		label: "typesafe credential's Worker",
 		credentialProvider: "typesafe",
 		origin: "https://api.typesafe.ai",
 		endpoint: "/v1/systemone",
 		model: "jev",
 	},
 	{
+		label: "openrouter credential's Worker",
 		credentialProvider: "openrouter",
 		origin: "https://openrouter.ai",
 		endpoint: "/api/alpha/decisions",
 		model: "fixture/decision-small:free",
 	},
+	{
+		label: "Cloudflare gateway from the harness Worker",
+		credentialProvider: null,
+		origin: "https://api.cloudflare.com",
+		endpoint: `/client/v4/accounts/${cloudflareGateway.account}/ai/run`,
+		model: "cloudflare-ai-gateway/typesafe/jev-1.14.0",
+	},
 ] as const)(
-	"routes a saved workflow decision through the $credentialProvider credential's Worker",
+	"routes a saved workflow decision through the $label",
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ credentialProvider, origin, endpoint, model }, { signal }) => {
-		const provider = await startJudgmentProvider(() => ({
+		const gateway = credentialProvider === null
+		const answer = {
 			answers: { answer: { type: "noul", noul: 0.96 } },
 			usage: { input_tokens: 7 },
-		}))
+		}
+		const provider = await startJudgmentProvider(() =>
+			gateway
+				? { success: true, result: { state: "The service is down.", result: answer } }
+				: answer,
+		)
 		const { calls } = provider
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startJudgmentWorker(provider.url, provider.url, signal, undefined, origin)
+			worker = await startJudgmentWorker(
+				provider.url,
+				provider.url,
+				signal,
+				undefined,
+				origin,
+				gateway,
+			)
 			const { apiJson, apiFetch, createResource, pollResourceReady } = piSessionHelpers({
 				baseUrl: () => worker?.baseUrl ?? "",
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const key = "stored-decision-fixture"
+			const key = gateway ? TEST_CLOUDFLARE_AI_KEY : "stored-decision-fixture"
 			const id = "pcrd_00000000000000000000000000000003"
 			const credential = `/v1/provider_credentials/${id}`
-			const stored = await apiFetch(credential, {
-				method: "PUT",
-				body: { provider: credentialProvider, display_name: "Workflow fixture", key },
-			})
-			expect(stored.status).toBe(200)
-			expect(await stored.text()).not.toContain(key)
+			if (gateway) {
+				expect(boundNames(worker.stage, "ApiWorker", fixtureStack)).not.toContain(
+					"CLOUDFLARE_AI_API_KEY",
+				)
+				expect(boundNames(worker.stage, "PiHarnessWorker", fixtureStack)).toContain(
+					"CLOUDFLARE_AI_API_KEY",
+				)
+			} else {
+				const stored = await apiFetch(credential, {
+					method: "PUT",
+					body: { provider: credentialProvider, display_name: "Workflow fixture", key },
+				})
+				expect(stored.status).toBe(200)
+				expect(await stored.text()).not.toContain(key)
+			}
 
 			const agent = await createResource("/v1/agents", { name: "Review", model: "gpt-4o-mini" })
 			const environment = await createResource("/v1/environments", { name: "Review" })
@@ -122,7 +162,7 @@ it.for([
 						triage: {
 							type: "decide",
 							model,
-							provider_credential_id: id,
+							...(gateway ? {} : { provider_credential_id: id }),
 							input: "{{trigger.body.summary}}",
 							question: { type: "yes_no", ask: "Is this an incident?" },
 							then: { yes: "page", no: null, unsure: null, error: "triage" },
@@ -155,22 +195,31 @@ it.for([
 				return (await read()).body
 			}
 			const accepted = await run()
+			expect(calls).toHaveLength(1)
 			expect(accepted).toMatchObject({
 				session_id: null,
 				result: "Page the team",
 				steps: [{ node: "triage", exit: "yes", probability: 0.96 }, { node: "page" }],
 			})
-			expect(calls).toHaveLength(1)
 			expect(calls[0]).toMatchObject({
 				endpoint: `${origin}${endpoint}`,
 				authorization: `Bearer ${key}`,
 			})
-			expect(JSON.parse(calls[0]?.body ?? "")).toMatchObject({
-				model,
-				state: "The service is down.",
-			})
 			expect(calls[0]?.body).not.toContain("Never send")
 			expect(JSON.stringify(accepted)).not.toContain(key)
+			const body: unknown = JSON.parse(calls[0]?.body ?? "")
+			if (gateway) {
+				expect(calls[0]?.gateway).toBe(cloudflareGateway.gateway)
+				expect(body).toEqual({
+					model: "typesafe/jev-1.14.0",
+					input: {
+						state: "The service is down.",
+						questions: { answer: { type: "noul", instructions: "Is this an incident?" } },
+					},
+				})
+				return
+			}
+			expect(body).toMatchObject({ model, state: "The service is down." })
 
 			expect((await apiFetch(credential, { method: "DELETE" })).status).toBe(204)
 			const refused = await run()

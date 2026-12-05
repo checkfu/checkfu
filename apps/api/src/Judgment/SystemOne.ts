@@ -19,7 +19,11 @@ import {
 	SYSTEM_ONE_URL,
 } from "../Connection/ProviderCredentialRegistry.ts"
 import { harnessCall } from "../HarnessCall.ts"
-import { CLOUDFLARE_DECISION_MESSAGE, cloudflareDecisionTransport } from "./CloudflareDecision.ts"
+import {
+	CLOUDFLARE_DECISION_MESSAGE,
+	CloudflareDecisionGateway,
+} from "./CloudflareDecisionGateway.ts"
+import type { CloudflareDecisionInput } from "./CloudflareDecisionGateway.ts"
 
 export const SYSTEM_ONE_KEY_ENV = "TYPESAFE_API_KEY"
 export const SYSTEM_ONE_KEY_MESSAGE = `Set ${SYSTEM_ONE_KEY_ENV} on the deployment to use decide nodes.`
@@ -88,11 +92,6 @@ const criteriaOf = (question: AutomationQuestion) => {
 export const systemOneRequest = (model: string, state: string, question: AutomationQuestion) =>
 	JSON.stringify({ model, state, questions: { [ANSWER]: criteriaOf(question) } })
 
-export interface SystemOneInput {
-	readonly state: string
-	readonly questions: Readonly<Record<string, ReturnType<typeof criteriaOf>>>
-}
-
 const aligned = (names: ReadonlyArray<string>, given: Readonly<Record<string, number>>) => {
 	const probabilities = names.map((name) => given[name])
 	const total = probabilities.reduce<number>((sum, value) => sum + (value ?? 0), 0)
@@ -160,7 +159,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 		const key = yield* Effect.orDie(optionalSecret(SYSTEM_ONE_KEY_ENV))
 		const network = yield* SystemOneNetwork
 		const registry = yield* ProviderCredentialRegistry
-		const cloudflare = yield* cloudflareDecisionTransport
+		const cloudflare = yield* CloudflareDecisionGateway
 		const post = (url: string, headers: HeadersInit, body: string) =>
 			Effect.tryPromise({
 				try: async (signal) => {
@@ -181,7 +180,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			})
 		const send = (
 			model: string,
-			input: SystemOneInput,
+			input: CloudflareDecisionInput,
 			id: ProviderCredentialId | undefined,
 		): Effect.Effect<
 			{ readonly status: number; readonly text: string },
@@ -198,33 +197,12 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 						),
 					)
 				}
-				if (cloudflare === null) {
-					return Effect.fail(refused(JUDGMENT_UNAVAILABLE, CLOUDFLARE_DECISION_MESSAGE, true))
-				}
-				if (cloudflare._tag === "Binding") {
-					return Effect.tryPromise({
-						try: async () => ({
-							status: 200,
-							text: JSON.stringify(
-								await cloudflare.binding.run(gatewayModel, input, {
-									gateway: { id: cloudflare.gateway },
-								}),
-							),
-						}),
-						catch: (): typeof RETRYABLE => RETRYABLE,
-					}).pipe(
-						Effect.timeout(`${SYSTEM_ONE_ATTEMPT_TIMEOUT_MS} millis`),
-						Effect.mapError((): typeof RETRYABLE => RETRYABLE),
-					)
-				}
-				return post(
-					cloudflare.url,
-					{
-						authorization: `Bearer ${Redacted.value(cloudflare.key)}`,
-						"content-type": "application/json",
-						"cf-aig-gateway-id": cloudflare.gateway,
-					},
-					JSON.stringify({ model: gatewayModel, input }),
+				return cloudflare.dispatch(gatewayModel, input).pipe(
+					Effect.mapError((): typeof RETRYABLE => RETRYABLE),
+					Effect.filterOrFail(
+						(response) => response !== null,
+						() => refused(JUDGMENT_UNAVAILABLE, CLOUDFLARE_DECISION_MESSAGE, true),
+					),
 				)
 			}
 			const body = JSON.stringify({ model, ...input })

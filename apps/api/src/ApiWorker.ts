@@ -1,4 +1,5 @@
 import {
+	CloudflareDecisionGatewayLive,
 	ConnectionExecutorLive,
 	CustomToolFaultsLive,
 	OpenApiImporterLive,
@@ -45,8 +46,6 @@ import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { optionalSecret } from "./Secrets.ts"
-import { cloudflareDecisionEnv } from "./Judgment/CloudflareDecision.ts"
-import { piHarnessAiBindingProps } from "./Pi/PiModels.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
 import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
@@ -159,7 +158,11 @@ const CheckfuLive = Checkfu.layer(
 		Layer.provide(
 			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
 		),
-		Layer.provide(SystemOneJudgmentLive.pipe(Layer.provide(ProviderCredentialRegistryLive))),
+		Layer.provide(
+			SystemOneJudgmentLive.pipe(
+				Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
+			),
+		),
 		Layer.provide(AutomationHttpLive),
 		Layer.provide(AutomationCodeLive),
 		Layer.provide(AutomationToolLive),
@@ -199,6 +202,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	CustomToolFaultsLive,
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
+	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
 	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
@@ -241,8 +245,6 @@ export const apiWorkerProps = Effect.gen(function* () {
 		...(yield* apiCustomHarnessEnv),
 		...customCatalogProps.env,
 		...webhookEgressProps.env,
-		...(yield* cloudflareDecisionEnv),
-		...(yield* piHarnessAiBindingProps).env,
 		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
 	}
 	return {

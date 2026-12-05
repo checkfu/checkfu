@@ -5,6 +5,8 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { expect, it, vi } from "vitest"
+import { makeCloudflareDecisionGateway } from "../src/Judgment/CloudflareDecision.ts"
+import { CloudflareDecisionGateway } from "../src/Judgment/CloudflareDecisionGateway.ts"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../src/Judgment/SystemOne.ts"
 import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
@@ -14,6 +16,7 @@ const systemOne = (
 	env: Readonly<Record<string, string>> = {},
 ) =>
 	SystemOneJudgmentLive.pipe(
+		Layer.provide(Layer.effect(CloudflareDecisionGateway, makeCloudflareDecisionGateway(network))),
 		Layer.provide([
 			Layer.succeed(SystemOneNetwork, network),
 			ConfigProvider.layer(

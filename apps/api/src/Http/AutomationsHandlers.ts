@@ -159,8 +159,8 @@ import {
 } from "../Judgment/SystemOne.ts"
 import {
 	CLOUDFLARE_DECISION_MESSAGE,
-	cloudflareDecisionTransport,
-} from "../Judgment/CloudflareDecision.ts"
+	CloudflareDecisionGateway,
+} from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
 import {
 	AutomationToolCatalog,
@@ -506,10 +506,16 @@ const requireJudgment = (graph: AutomationGraph) =>
 				code: ERROR_CODES.decisionModelUnavailable,
 			})
 		}
-		if (gatewayDecisions.length > 0 && (yield* cloudflareDecisionTransport) === null) {
-			return yield* reject(400, CLOUDFLARE_DECISION_MESSAGE, {
-				code: ERROR_CODES.decisionModelUnavailable,
-			})
+		if (gatewayDecisions.length > 0) {
+			const gateway = yield* CloudflareDecisionGateway
+			const available = yield* gateway.available.pipe(
+				Effect.catch(() => reject(503, "The decision gateway could not be reached.")),
+			)
+			if (!available) {
+				return yield* reject(400, CLOUDFLARE_DECISION_MESSAGE, {
+					code: ERROR_CODES.decisionModelUnavailable,
+				})
+			}
 		}
 		const needsDeploymentKey = decisions.some(
 			({ credential, gatewayModel }) => credential === undefined && gatewayModel === undefined,

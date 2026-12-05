@@ -7,12 +7,11 @@ import {
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import type * as Schema from "effect/Schema"
-import type { SystemOneInput } from "./SystemOne.ts"
+import { SYSTEM_ONE_ATTEMPT_TIMEOUT_MS } from "../Connection/ProviderCredentialRegistry.ts"
 import { optionalSecret } from "../Secrets.ts"
-
-export const CLOUDFLARE_DECISION_MESSAGE =
-	"Configure a Cloudflare AI Gateway for this deployment to use its decision models."
+import type { CloudflareDecisionInput } from "./CloudflareDecisionGateway.ts"
 
 const optionalString = (name: string) =>
 	Config.option(Config.String(name)).pipe(
@@ -27,16 +26,10 @@ const settings = Effect.gen(function* () {
 	return { gateway, account, key }
 }).pipe(Effect.orDie)
 
-export const cloudflareDecisionEnv = Effect.map(settings, ({ gateway, account, key }) => ({
-	...(gateway === null ? {} : { [CLOUDFLARE_GATEWAY_ID_ENV]: gateway }),
-	...(account === null || key === null ? {} : { [CLOUDFLARE_ACCOUNT_ID_ENV]: account }),
-	...(key === null ? {} : { [CLOUDFLARE_AI_API_KEY_ENV]: key }),
-}))
-
 interface CloudflareDecisionBinding {
 	run(
 		model: string,
-		input: SystemOneInput,
+		input: CloudflareDecisionInput,
 		options: { readonly gateway: { readonly id: string } },
 	): Promise<Schema.Json>
 }
@@ -49,7 +42,7 @@ const decisionBinding = (env: unknown): CloudflareDecisionBinding | null =>
 		? env.AI
 		: null
 
-export const cloudflareDecisionTransport = Effect.gen(function* () {
+const cloudflareDecisionTransport = Effect.gen(function* () {
 	const { gateway, account, key } = yield* settings
 	if (gateway === null) {
 		return null
@@ -68,3 +61,46 @@ export const cloudflareDecisionTransport = Effect.gen(function* () {
 	const binding = decisionBinding(Option.getOrUndefined(env))
 	return binding === null ? null : { _tag: "Binding" as const, binding, gateway }
 })
+
+export const makeCloudflareDecisionGateway = (network: typeof fetch) =>
+	Effect.gen(function* () {
+		const transport = yield* cloudflareDecisionTransport
+		return {
+			available: Effect.succeed(transport !== null),
+			dispatch: (model: string, input: CloudflareDecisionInput) => {
+				if (transport === null) {
+					return Effect.succeed(null)
+				}
+				return Effect.tryPromise({
+					try: async (signal) => {
+						if (transport._tag === "Binding") {
+							const result = await transport.binding.run(model, input, {
+								gateway: { id: transport.gateway },
+							})
+							return { status: 200, text: JSON.stringify(result) }
+						}
+						const response = await network(transport.url, {
+							method: "POST",
+							redirect: "manual",
+							headers: {
+								authorization: `Bearer ${Redacted.value(transport.key)}`,
+								"content-type": "application/json",
+								"cf-aig-gateway-id": transport.gateway,
+							},
+							body: JSON.stringify({ model, input }),
+							signal,
+						})
+						if (response.status !== 200) {
+							await response.body?.cancel().catch(() => undefined)
+							return { status: response.status, text: "" }
+						}
+						return { status: 200, text: await response.text() }
+					},
+					catch: () => "network" as const,
+				}).pipe(
+					Effect.timeout(`${SYSTEM_ONE_ATTEMPT_TIMEOUT_MS} millis`),
+					Effect.orElseSucceed(() => ({ status: 503, text: "" })),
+				)
+			},
+		}
+	})

@@ -19,6 +19,8 @@ export default SessionHostWorker.make(
 			createProviderCredential: unavailable,
 			revokeProviderCredential: unavailable,
 			dispatchJudgment: unavailable,
+			cloudflareDecisionAvailable: () => Effect.succeed(false),
+			dispatchCloudflareDecision: unavailable,
 			recoverTurn: unavailable,
 			closeUnsubmittedTurn: unavailable,
 			runTurn: unavailable,
