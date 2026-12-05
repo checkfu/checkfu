@@ -1,9 +1,10 @@
 import * as Domain from "@alchemy.run/domain"
+import { AutomationSnapshot as PublicAutomationSnapshot } from "@checkfu/sdk/Schemas"
 import {
 	AutomationSchedule,
-	AutomationSnapshot as PublicAutomationSnapshot,
-} from "@checkfu/sdk/Schemas"
-import { AutomationSessionInputsText, NonNegativeInt } from "./AutomationTypes.ts"
+	AutomationSessionInputsText,
+	NonNegativeInt,
+} from "./AutomationTypes.ts"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
@@ -20,7 +21,7 @@ import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
 import { AutomationRunSkipped } from "./RouteAutomationRun.command.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
-import { UPCOMING_FIRINGS, upcomingOccurrences, automationScheduleFields } from "./Schedule.ts"
+import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
@@ -52,8 +53,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 	}
 	const after = DateTime.toEpochMillis(at)
 	if (schedule.type === "once") {
-		const scheduled = automationScheduleFields(schedule).schedule_once_at
-		return scheduled > after ? [scheduled] : []
+		return schedule.at > after ? [schedule.at] : []
 	}
 	return upcomingOccurrences(schedule.expression, schedule.timezone, after, UPCOMING_FIRINGS)
 }
