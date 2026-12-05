@@ -1,4 +1,4 @@
-import { PageHeader } from "@checkfu/ui/collection"
+import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
