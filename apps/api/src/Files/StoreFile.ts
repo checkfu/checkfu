@@ -56,6 +56,7 @@ export const makeStoreFile = Effect.gen(function* () {
 					: undefined,
 			)
 			.pipe(
+				Effect.catchTag("CommandIdReused", Effect.die),
 				Effect.map((reserved): number | null => reserved.reply.reservation),
 				Effect.catchTag("FileAlreadyExists", () => Effect.succeed(null)),
 			)
@@ -108,6 +109,7 @@ export const makeStoreFile = Effect.gen(function* () {
 					Effect.catchTags({
 						FileReservationLapsed: () => Effect.succeed(busy),
 						FileAlreadyExists: () => Effect.succeed(null),
+						CommandIdReused: () => Effect.succeed(null),
 						FileOriginIncomplete: (refused) => Effect.die(refused),
 					}),
 				)

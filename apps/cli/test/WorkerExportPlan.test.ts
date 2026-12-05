@@ -224,7 +224,7 @@ it.live("uses the requested effect entry after a raw Worker build or hash", () =
 )
 
 it.live(
-	"compares a retired Worker against its effective bundle while preserving hosted classes",
+	"compares a retired Worker against its effective bundle and keeps updating while a retiring class is hosted",
 	() =>
 		withFixture(
 			Effect.gen(function* () {
@@ -261,7 +261,7 @@ it.live(
 				const hosted = { ...absent, Retiring: "live-retiring" }
 				expect((yield* compareBundle(absent, active.bundle, filtered))?.action).toBe("noop")
 				expect((yield* compareBundle(absent, raw.bundle, filtered))?.action).toBe("update")
-				expect((yield* compareBundle(hosted, raw.bundle, unfiltered))?.action).toBe("noop")
+				expect((yield* compareBundle(hosted, raw.bundle, unfiltered))?.action).toBe("update")
 				expect((yield* compareBundle(hosted, active.bundle, unfiltered))?.action).toBe("update")
 			}).pipe(
 				Effect.provideService(

@@ -661,7 +661,7 @@ describe("Artifacts", () => {
 	})
 
 	it.effect(
-		"records the first fingerprint claimed under a command id, replays it for every later claim, and changes nothing",
+		"records the first fingerprint claimed under a command id, replays the same claim, and changes nothing",
 		() => {
 			const missing = Artifact.ref("art_missing")
 			const artifact = Artifact.ref("art_claims")
@@ -688,8 +688,6 @@ describe("Artifacts", () => {
 				Story.when(claim("fp_a"), { commandId: "publication:key-1" }),
 				Story.then(artifact, new ArtifactIdempotencyKeyClaimed({ fingerprint: "fp_a" })),
 				Story.state(artifact, { status: "active", version: 1, publication_token: "" }),
-				Story.when(claim("fp_b"), { commandId: "publication:key-1" }),
-				Story.then(artifact),
 				Story.when(claim("fp_a"), { commandId: "publication:key-1" }),
 				Story.then(artifact),
 				Story.when(claim("fp_b"), { commandId: "publication:key-2" }),

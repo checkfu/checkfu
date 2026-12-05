@@ -9,14 +9,14 @@
 			"tools/*"
 		],
 		"catalog": {
-			"@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
-			"@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
-			"@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
+			"@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/df2bf58cea546607155cfef1066044df9e8f104d99fcabd7fb047a4f76b1d2ca.tgz",
+			"@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/fa77b6aba54ed9e5bb83fd51e45538be728a829a820ffdd5f4a62ba4bf510a6f.tgz",
+			"@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/0af671cc12548cdcdc007f4edc7cbfed7284620c03f32de90170e81138175c73.tgz",
 			"@checkfu/harnesses": "0.0.17",
 			"@checkfu/integrations": "0.0.2",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",
-			"@distilled.cloud/cloudflare": "https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/55b682d9ade478c8eaa1642d38571da6487a1e0949085cc4bda60f8fb948b290.tgz",
+			"@distilled.cloud/cloudflare": "https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/cdcf724c6c34898a4c003d8ebe4ec602be6c20f1a4cf65c1e02e01d0137369ed.tgz",
 			"@earendil-works/chord": "1.7.0",
 			"@earendil-works/pi-ai": "1.7.0",
 			"@earendil-works/pi-codemode": "1.7.0",
@@ -35,7 +35,7 @@
 			"@modelcontextprotocol/client": "2.4.0",
 			"@types/node": "26.6.6",
 			"agents": "https://pkg.pr.new/agents@015ae2611e43a894b6137f8d15d941804cf22c19",
-			"alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
+			"alchemy": "https://pkg.alchemy.run/alchemy/-/f42a36628cb7094591f746b43d2668617e20c460347d18687f484dcbe7940a37.tgz",
 			"effect": "4.2.0",
 			"fast-check": "4.9.0",
 			"modern-tar": "0.8.6",
@@ -82,17 +82,18 @@
 	},
 	"devDependencies": {
 		"@cloudflare/oxlint-config": "0.1.0",
-		"@effect/tsgo": "0.73.2",
+		"@effect/tsgo": "0.74.4",
 		"knip": "6.49.0",
 		"lefthook": "2.2.2",
 		"oxfmt": "0.79.0",
 		"oxlint": "1.94.0",
-		"oxlint-tsgolint": "7.0.2007",
+		"oxlint-tsgolint": "7.0.2009",
 		"tsrs": "0.25.0-ts7.1.0-beta",
 		"turbo": "2.11.13",
 		"typescript": "catalog:"
 	},
 	"overrides": {
+		"@cloudflare/workers-types": "5.20261202.1",
 		"@opencode/util": {
 			"glob": "14.0.6",
 			"minimatch": "11.0.9"
@@ -105,9 +106,8 @@
 	},
 	"packageManager": "bun@1.4.2",
 	"patchedDependencies": {
-		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz.patch",
-		"@alchemy.run/cloudflare@https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz": "patches/@alchemy.run%2Fcloudflare@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fcloudflare%2F-%2Fe1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz.patch",
-		"alchemy@https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz": "patches/alchemy@https%3A%2F%2Fpkg.alchemy.run%2Falchemy%2F-%2F58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz.patch"
+		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/0af671cc12548cdcdc007f4edc7cbfed7284620c03f32de90170e81138175c73.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F0af671cc12548cdcdc007f4edc7cbfed7284620c03f32de90170e81138175c73.tgz.patch",
+		"@alchemy.run/cloudflare@https://pkg.alchemy.run/@alchemy.run/cloudflare/-/df2bf58cea546607155cfef1066044df9e8f104d99fcabd7fb047a4f76b1d2ca.tgz": "patches/@alchemy.run%2Fcloudflare@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fcloudflare%2F-%2Fdf2bf58cea546607155cfef1066044df9e8f104d99fcabd7fb047a4f76b1d2ca.tgz.patch"
 	},
 	"trustedDependencies": [
 		"esbuild"

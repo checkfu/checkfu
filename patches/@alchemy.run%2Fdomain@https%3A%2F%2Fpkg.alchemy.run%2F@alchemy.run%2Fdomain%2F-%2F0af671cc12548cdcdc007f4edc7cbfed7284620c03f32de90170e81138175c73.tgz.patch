@@ -1,0 +1,233 @@
+diff --git a/lib/Cloudflare/Backfill.d.ts b/lib/Cloudflare/Backfill.d.ts
+index 7698fd20fa9da394ee119a049138155dba231730..ab36975d0228e84a1fc7e96b9603fc625748f42b 100644
+--- a/lib/Cloudflare/Backfill.d.ts
++++ b/lib/Cloudflare/Backfill.d.ts
+@@ -6,6 +6,8 @@ import type { Progress } from "../Backfill.ts";
+ export interface BackfillProps {
+     /** The Domain's Worker: a run starts once the Worker carrying its Workflow is deployed. */
+     scriptName: string;
++    /** Orders the backfill after the Worker deployment without changing its targets. */
++    workerVersion?: string | undefined;
+     /** The Workflow, hosted by the Domain's Worker, that starts the runs and waits for them. */
+     workflowName: string;
+     /**
+diff --git a/lib/Cloudflare/Backfill.js b/lib/Cloudflare/Backfill.js
+index 9612a6707e92f4b442d07a45ccd6dff5ef8afb7e..56fa1374864c143cd20c6fe3ea2a6d068f49c862 100644
+--- a/lib/Cloudflare/Backfill.js
++++ b/lib/Cloudflare/Backfill.js
+@@ -1,6 +1,6 @@
+ import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
+ import * as workflows from "@distilled.cloud/cloudflare/workflows";
+-import { isResolved } from "alchemy/Diff";
++import { havePropsChanged, isResolved } from "alchemy/Diff";
+ import * as ProviderLayer from "alchemy/Local/ProviderLayer";
+ import * as Provider from "alchemy/Provider";
+ import { Resource } from "alchemy/Resource";
+@@ -128,12 +128,13 @@ export const describeProgress = (run) => {
+ const BackfillLive = () => Provider.succeed(Backfill, {
+     stables: ["accountId", "workflowName"],
+     diff: Effect.fn(function* ({ olds, news }) {
+-        if (!isResolved(news))
+-            return { action: "update" };
+-        const changed = olds.workflowName !== news.workflowName ||
+-            [...olds.targets].sort().join("|") !== [...(news.targets ?? [])].sort().join("|");
+-        if (changed)
++        const { workerVersion: _oldVersion, ...previous } = olds;
++        const { workerVersion: _newVersion, ...desired } = news;
++        if (!isResolved(desired)) {
+             return { action: "update" };
++        }
++        const changed = havePropsChanged({ ...previous, targets: [...previous.targets].sort() }, { ...desired, targets: [...desired.targets].sort() });
++        return { action: changed ? "update" : "noop" };
+     }),
+     // The runs are the state, and they live on Cloudflare: what was recorded stands
+     // until a deploy changes the targets (an instance Workflows has since dropped
+diff --git a/lib/Cloudflare/index.js b/lib/Cloudflare/index.js
+index 090206d011c761feb138ccd94fbe85bf942e0cc0..25ba2f93bbc41714a0e9299f84e8315dee49c779 100644
+--- a/lib/Cloudflare/index.js
++++ b/lib/Cloudflare/index.js
+@@ -295,6 +295,7 @@ oneClass, retention) => Layer.unwrap(Effect.gen(function* () {
+                 const worker = yield* CloudflareWorker;
+                 yield* BackfillRun(named(modelName, "DomainBackfillRun"), {
+                     scriptName: worker.workerName,
++                    workerVersion: worker.versionId,
+                     workflowName: backfill.workflowName,
+                     targets: [...targets],
+                     plans: plansOf(targets),
+diff --git a/lib/DurableObjects.js b/lib/DurableObjects.js
+index 890df5e721af230e045470908a04f47cdce66a24..558a407996be45b4093ea3124d95cbcfbe9fc345 100644
+--- a/lib/DurableObjects.js
++++ b/lib/DurableObjects.js
+@@ -1571,15 +1571,19 @@ const aggregateObject = Effect.fn(function* (kit, net, model, planOf, random, pe
+             }
+             const token = yield* random.uuidV4();
+             const at = "at" in due ? due.at : (yield* Clock.currentTimeMillis) + due.afterMillis;
+-            yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
+-            yield* state.storage.put(`scheduled:${name}`, token);
+-            // An instance that has only scheduled a command holds data too: it keeps its
+-            // key and is listed in the directory, like one that has committed.
+-            yield* listAfterCommit(runtime.jobs, id);
+-            yield* timers.schedule(name, {
+-                at,
+-                payload: { id, command, meta, token, name },
+-            });
++            yield* state.storage.transaction(
++              Effect.gen(function* () {
++                yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
++                yield* state.storage.put(`scheduled:${name}`, token);
++                // An instance that has only scheduled a command holds data too: it keeps its
++                // key and is listed in the directory, like one that has committed.
++                yield* listAfterCommit(runtime.jobs, id);
++                yield* timers.schedule(name, {
++                    at,
++                    payload: { id, command, meta, token, name },
++                });
++              }),
++            );
+             return { at };
+         }).pipe(exclusively, reportDefects),
+         unschedule: (name) => Effect.gen(function* () {
+diff --git a/lib/Explore.js b/lib/Explore.js
+index 0b89fbc560ed9f5fb105c3c73d1650acdc449600..9ac1ef342c827374021f1429e6c50876b50545aa 100644
+--- a/lib/Explore.js
++++ b/lib/Explore.js
+@@ -19,6 +19,7 @@ import * as Path from "effect/Path";
+ import * as ModelSearch from "./Explore/internal/ModelSearch.js";
+ import * as Script from "./Explore/internal/Script.js";
+ import * as Search from "./Explore/internal/Search.js";
++import * as Check from "./Prove/internal/Check.js";
+ import * as Interpreter from "./Prove/internal/Interpreter.js";
+ import * as Paths from "./Prove/internal/Paths.js";
+ import * as Smt from "./Prove/internal/Smt.js";
+@@ -54,6 +55,7 @@ const reportModel = (model, options) => Effect.gen(function* () {
+     const loader = yield* Source.loader(options);
+     const solver = yield* Smt.solver;
+     const interpreter = Interpreter.make(loader, new Value.Run([]));
++    interpreter.current.feasible = Check.feasible(solver);
+     loader.adopt(model);
+     const located = yield* ModelSearch.locate(loader, interpreter, model, file, options.implemented);
+     if (located.missing.length > 0)
+@@ -93,6 +95,7 @@ const reportAggregate = (aggregate, options) => Effect.gen(function* () {
+     const { loader, definition } = yield* Paths.load(aggregate, options.source, options);
+     const solver = yield* Smt.solver;
+     const interpreter = Interpreter.make(loader, new Value.Run([]));
++    interpreter.current.feasible = Check.feasible(solver);
+     const depth = options.depth ?? 3;
+     const found = yield* Search.search(solver, interpreter, aggregate, definition, {
+         depth,
+diff --git a/src/Cloudflare/Backfill.ts b/src/Cloudflare/Backfill.ts
+index 92b3b9b9784920b5cbd4c84f0c9427861150509d..d3e8e2c48ebb37b84f8d27d9c9512cb684172a64 100644
+--- a/src/Cloudflare/Backfill.ts
++++ b/src/Cloudflare/Backfill.ts
+@@ -1,6 +1,6 @@
+ import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
+ import * as workflows from "@distilled.cloud/cloudflare/workflows";
+-import { isResolved } from "alchemy/Diff";
++import { havePropsChanged, isResolved } from "alchemy/Diff";
+ import * as ProviderLayer from "alchemy/Local/ProviderLayer";
+ import * as Provider from "alchemy/Provider";
+ import { Resource } from "alchemy/Resource";
+@@ -13,6 +13,8 @@ import type { Progress } from "../Backfill.ts";
+ export interface BackfillProps {
+   /** The Domain's Worker: a run starts once the Worker carrying its Workflow is deployed. */
+   scriptName: string;
++  /** Orders the backfill after the Worker deployment without changing its targets. */
++  workerVersion?: string | undefined;
+   /** The Workflow, hosted by the Domain's Worker, that starts the runs and waits for them. */
+   workflowName: string;
+   /**
+@@ -239,11 +241,16 @@ const BackfillLive = () =>
+   Provider.succeed(Backfill, {
+     stables: ["accountId", "workflowName"],
+     diff: Effect.fn(function* ({ olds, news }) {
+-      if (!isResolved(news)) return { action: "update" } as const;
+-      const changed =
+-        olds.workflowName !== news.workflowName ||
+-        [...olds.targets].sort().join("|") !== [...(news.targets ?? [])].sort().join("|");
+-      if (changed) return { action: "update" } as const;
++      const { workerVersion: _oldVersion, ...previous } = olds;
++      const { workerVersion: _newVersion, ...desired } = news;
++      if (!isResolved(desired)) {
++        return { action: "update" } as const;
++      }
++      const changed = havePropsChanged(
++        { ...previous, targets: [...previous.targets].sort() },
++        { ...desired, targets: [...desired.targets].sort() },
++      );
++      return { action: changed ? "update" : "noop" } as const;
+     }),
+     // The runs are the state, and they live on Cloudflare: what was recorded stands
+     // until a deploy changes the targets (an instance Workflows has since dropped
+diff --git a/src/Cloudflare/index.ts b/src/Cloudflare/index.ts
+index 0014efcf5a245cc42ae565aa8199f23b012f4d66..d8f8319cdd2247dea01cc1fc6697383e14075a15 100644
+--- a/src/Cloudflare/index.ts
++++ b/src/Cloudflare/index.ts
+@@ -511,6 +511,7 @@ const cloudflareHost = (
+                 const worker = yield* CloudflareWorker;
+                 yield* BackfillRun(named(modelName, "DomainBackfillRun"), {
+                   scriptName: worker.workerName as unknown as string,
++                  workerVersion: worker.versionId,
+                   workflowName: backfill.workflowName as string,
+                   targets: [...targets],
+                   plans: plansOf(targets) as Record<
+diff --git a/src/DurableObjects.ts b/src/DurableObjects.ts
+index efcc1ebdf4497f9c6e614a59198341d7730f1f10..13ecf299a5bf86308e7eb4ea04886adb07d28df7 100644
+--- a/src/DurableObjects.ts
++++ b/src/DurableObjects.ts
+@@ -2230,15 +2230,19 @@ const aggregateObject = Effect.fn(function* (
+         }
+         const token = yield* random.uuidV4();
+         const at = "at" in due ? due.at : (yield* Clock.currentTimeMillis) + due.afterMillis;
+-        yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
+-        yield* state.storage.put(`scheduled:${name}`, token);
+-        // An instance that has only scheduled a command holds data too: it keeps its
+-        // key and is listed in the directory, like one that has committed.
+-        yield* listAfterCommit(runtime.jobs, id);
+-        yield* timers.schedule(name, {
+-          at,
+-          payload: { id, command, meta, token, name },
+-        });
++        yield* state.storage.transaction(
++          Effect.gen(function* () {
++            yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
++            yield* state.storage.put(`scheduled:${name}`, token);
++            // An instance that has only scheduled a command holds data too: it keeps its
++            // key and is listed in the directory, like one that has committed.
++            yield* listAfterCommit(runtime.jobs, id);
++            yield* timers.schedule(name, {
++              at,
++              payload: { id, command, meta, token, name },
++            });
++          }),
++        );
+         return { at };
+       }).pipe(exclusively, reportDefects),
+     unschedule: (name: string) =>
+diff --git a/src/Explore.ts b/src/Explore.ts
+index 677ba25cbf54d5382633350720d7cbeb8b805d91..0403b1d1f1b9dbfef6cbcd22b48d927c7a19e329 100644
+--- a/src/Explore.ts
++++ b/src/Explore.ts
+@@ -25,6 +25,7 @@ import type { Found, Move, Story } from "./Explore/internal/Search.ts";
+ import * as Search from "./Explore/internal/Search.ts";
+ import type * as Implemented from "./Implemented.ts";
+ import type * as Model from "./Model.ts";
++import * as Check from "./Prove/internal/Check.ts";
+ import * as Interpreter from "./Prove/internal/Interpreter.ts";
+ import * as Paths from "./Prove/internal/Paths.ts";
+ import * as Smt from "./Prove/internal/Smt.ts";
+@@ -236,6 +237,7 @@ const reportModel = (
+     const loader = yield* Source.loader(options);
+     const solver = yield* Smt.solver;
+     const interpreter = Interpreter.make(loader, new Value.Run([]));
++    interpreter.current.feasible = Check.feasible(solver);
+     loader.adopt(model);
+     const located = yield* ModelSearch.locate(
+       loader,
+@@ -297,6 +299,7 @@ const reportAggregate = (
+     const { loader, definition } = yield* Paths.load(aggregate, options.source, options);
+     const solver = yield* Smt.solver;
+     const interpreter = Interpreter.make(loader, new Value.Run([]));
++    interpreter.current.feasible = Check.feasible(solver);
+     const depth = options.depth ?? 3;
+     const found = yield* Search.search(solver, interpreter, aggregate, definition, {
+       depth,
