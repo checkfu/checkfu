@@ -1,0 +1,342 @@
+import { Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { Component } from "@effect/ui"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import type { AsyncResult } from "effect/reactivity"
+import { artifactSearch } from "../artifact-search.ts"
+import navigationIcons from "../dashboard-navigation.svg?no-inline"
+import type { CatalogKind } from "../pages/Catalog.ts"
+import { hrefWith } from "./Navigation.ts"
+import { DashboardRoute } from "./routes.ts"
+import type { CoreRoute } from "./routes.ts"
+
+const Sessions = Component.lazy("Sessions", () =>
+	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
+)
+const SessionDetail = Component.lazy("SessionDetail", () =>
+	import("../pages/SessionDetail.ts").then(({ SessionDetail }) => SessionDetail),
+)
+const NewSession = Component.lazy("NewSession", () =>
+	import("../pages/NewSession.ts").then(({ NewSession }) => NewSession),
+)
+const NewAutomation = Component.lazy("NewAutomation", () =>
+	import("../pages/NewAutomation.ts").then(({ NewAutomation }) => NewAutomation),
+)
+const MountAutomationDraft = Component.lazy("MountAutomationDraft", () =>
+	import("../pages/MountAutomationDraft.ts").then(
+		({ MountAutomationDraft }) => MountAutomationDraft,
+	),
+)
+const Automation = Component.lazy("Automation", () =>
+	import("../pages/Automation.ts").then(({ Automation }) => Automation),
+)
+const AutomationRun = Component.lazy("AutomationRun", () =>
+	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
+)
+const Catalog = Component.lazy("Catalog", () =>
+	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
+)
+const Integrations = Component.lazy("Integrations", () =>
+	import("../pages/Integrations.ts").then(({ Integrations }) => Integrations),
+)
+const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
+	import("../pages/IntegrationCatalog.ts").then(({ IntegrationCatalog }) => IntegrationCatalog),
+)
+const Webhooks = Component.lazy("Webhooks", () =>
+	import("../pages/Webhooks.ts").then(({ Webhooks }) => Webhooks),
+)
+const CreateResource = Component.lazy("CreateResource", () =>
+	import("../pages/CreateResource.ts").then(({ CreateResource }) => CreateResource),
+)
+const Memory = Component.lazy("Memory", () =>
+	import("../pages/Memory.ts").then(({ MemoryScreen }) => MemoryScreen),
+)
+const Vaults = Component.lazy("Vaults", () =>
+	import("../pages/VaultsIndex.ts").then(({ VaultsIndex }) => VaultsIndex),
+)
+const VaultDetail = Component.lazy("VaultDetail", () =>
+	import("../pages/VaultDetail.ts").then(({ VaultDetail }) => VaultDetail),
+)
+const FileLibrary = Component.lazy("FileLibrary", () =>
+	import("../pages/FileLibrary.ts").then(({ FileLibrary }) => FileLibrary),
+)
+const NewArtifact = Component.lazy("NewArtifact", () =>
+	import("../pages/NewArtifact.ts").then(({ NewArtifact }) => NewArtifact),
+)
+export const CoreArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
+	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
+)
+const AgentDetail = Component.lazy("AgentDetail", () =>
+	import("../pages/Agent.ts").then(({ AgentPage }) => AgentPage),
+)
+const NewAgent = Component.lazy("NewAgent", () =>
+	import("../pages/NewAgent.ts").then(({ NewAgent }) => NewAgent),
+)
+const EnvironmentDetail = Component.lazy("EnvironmentDetail", () =>
+	import("../pages/Environment.ts").then(({ EnvironmentPage }) => EnvironmentPage),
+)
+const NewEnvironment = Component.lazy("NewEnvironment", () =>
+	import("../pages/NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),
+)
+
+export interface SidebarEntry {
+	readonly href: string
+	readonly destination?: string
+	readonly title: string
+	readonly icon?: string
+}
+
+export interface SidebarGroup {
+	readonly label: string
+	readonly entries: ReadonlyArray<SidebarEntry>
+}
+
+const sidebar: ReadonlyArray<SidebarEntry> = [
+	{ href: "/sessions", title: "Sessions" },
+	{ href: "/agents", title: "Agents" },
+	{ href: "/environments", title: "Environments" },
+	{ href: "/automations", title: "Automations" },
+	{ href: "/files", title: "Files" },
+	{ href: "/artifacts", title: "Artifacts" },
+	{ href: "/memory-stores", title: "Memory" },
+	{ href: "/vaults", title: "Vaults" },
+	{
+		href: "/integrations",
+		destination: hrefWith("/integrations", { view: "catalog" }),
+		title: "Integrations",
+	},
+	{ href: "/webhooks", title: "Webhooks" },
+]
+
+export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
+	{ label: "Work", entries: sidebar.slice(0, 4) },
+	{ label: "Resources", entries: sidebar.slice(4, 8) },
+	{ label: "Connections", entries: sidebar.slice(8) },
+]
+
+export const coreSectionFor = (path: string): SidebarEntry | undefined =>
+	sidebar.find(({ href }) => path === href || path.startsWith(`${href}/`))
+
+export const corePageTitle = (route: CoreRoute): string | undefined =>
+	route._tag === "NewAutomation"
+		? "New automation"
+		: coreSectionFor(DashboardRoute.printPath(route))?.title
+
+export const navigationIcon = <M>(h: Html.H<M>, name: string) =>
+	h.svg
+		.attrs({
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.8",
+			"stroke-linejoin": "round",
+			"stroke-linecap": "round",
+			"aria-hidden": "true",
+			...sx(ui.icon),
+		})
+		.children(h.use.attr("href", navigationIcons + "#" + name))
+
+const kindByRoute = {
+	Agents: "agents",
+	Environments: "environments",
+	Automations: "automations",
+	Artifacts: "artifacts",
+	Memory: "memory-stores",
+} as const satisfies Record<string, CatalogKind>
+
+const readRouteNumber = (raw: string | undefined): number | undefined => {
+	if (raw === undefined) {
+		return undefined
+	}
+	try {
+		const value: unknown = JSON.parse(raw)
+		return typeof value === "number" ? value : undefined
+	} catch {
+		return undefined
+	}
+}
+
+export const coreArtifactLocation = (route: CoreRoute) =>
+	route._tag === "ArtifactDetail"
+		? {
+				id: route.params.id,
+				...artifactSearch({
+					version: readRouteNumber(route.search.version),
+					path: route.search.path,
+				}),
+			}
+		: null
+
+export interface CoreRouteRenderOptions<M> {
+	readonly fallback: (result: AsyncResult.AsyncResult<unknown, unknown>) => View.Content<M>
+	readonly signedOut: boolean
+	readonly onChangedOperation: (event: { readonly pending: boolean }) => M
+}
+
+export const renderCoreRoute = <M>(
+	h: Html.H<M>,
+	route: CoreRoute,
+	{ fallback, signedOut, onChangedOperation }: CoreRouteRenderOptions<M>,
+) => {
+	switch (route._tag) {
+		case "Integrations": {
+			const { view, category, q, setup, ...destination } = route.search
+			return view === "catalog"
+				? IntegrationCatalog(h, { props: { category, q, setup }, fallback })
+				: Integrations(h, {
+						key: JSON.stringify([destination.source, destination.automation]),
+						props: destination,
+						fallback,
+					})
+		}
+		case "Webhooks":
+			return Webhooks(h, {
+				key: "directory",
+				props: { _tag: "Directory", signedOut },
+				onEmit: { ChangedOperation: onChangedOperation },
+				fallback,
+			})
+		case "Webhook":
+			return Webhooks(h, {
+				key: route.params.endpoint,
+				props: { _tag: "Endpoint", ...route.params, signedOut },
+				onEmit: { ChangedOperation: onChangedOperation },
+				fallback,
+			})
+		case "WebhookDelivery":
+			return Webhooks(h, {
+				key: `${route.params.endpoint}/${route.params.delivery}`,
+				props: { _tag: "Delivery", ...route.params },
+				fallback,
+			})
+		case "Files":
+			return FileLibrary(h, { props: route.search, fallback })
+		case "NewArtifact":
+			return NewArtifact(h, { key: route.search.file ?? "", props: route.search, fallback })
+		case "ArtifactDetail":
+			return null
+		case "NewAgent":
+			return NewAgent(h, {
+				props: route.search,
+				onEmit: { ChangedCreate: onChangedOperation },
+				fallback,
+			})
+		case "AgentDetail": {
+			const { version: rawVersion, view, connection, ...sessions } = route.search
+			const version = readRouteNumber(rawVersion)
+			if (
+				rawVersion !== undefined &&
+				(version === undefined || !Number.isSafeInteger(version) || version < 1)
+			) {
+				return Callout(h, "error", ["Agent version must be a positive integer."])
+			}
+			return AgentDetail(h, {
+				key: JSON.stringify([route.params.id, version, connection]),
+				props: {
+					id: route.params.id,
+					...(version === undefined ? {} : { version }),
+					...(view === "sessions" ? { sessions } : {}),
+					...(connection === undefined ? {} : { connection }),
+				},
+				fallback,
+			})
+		}
+		case "Environment":
+			return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
+		case "NewEnvironment":
+			return NewEnvironment(h, {
+				props: {},
+				onEmit: {
+					ChangedCreate: onChangedOperation,
+					Created: () => undefined,
+					Cancelled: () => undefined,
+				},
+				fallback,
+			})
+		case "Vaults": {
+			const { page, ...search } = route.search
+			return Vaults(h, { props: page === undefined ? search : { ...search, page }, fallback })
+		}
+		case "VaultDetail":
+			return VaultDetail(h, {
+				key: JSON.stringify([route.params.vaultId, route.search.connector, route.search.server]),
+				props: { ...route.params, ...route.search },
+				fallback,
+			})
+		case "NewVault":
+			return CreateResource(h, {
+				key: "vaults",
+				props: { kind: "vaults", ...route.search },
+				onEmit: { ChangedCreate: onChangedOperation },
+				fallback,
+			})
+		case "NewMemoryStore":
+			return CreateResource(h, {
+				key: "memory-stores",
+				props: { kind: "memory-stores" },
+				onEmit: { ChangedCreate: onChangedOperation },
+				fallback,
+			})
+		case "MemoryStore":
+		case "MemoryEntry":
+			return Memory(h, {
+				key: DashboardRoute.printPath(route),
+				props: { ...route.params, ...route.search },
+				fallback,
+			})
+		case "NewSession":
+			return NewSession(h, { key: route.search.from_session, props: route.search, fallback })
+		case "NewAutomation": {
+			const { from_session, source, environment: _environment, ...mountSetup } = route.search
+			if (Object.keys(mountSetup).length > 0) {
+				return MountAutomationDraft(h, {
+					key: JSON.stringify(route.search),
+					props: {
+						...mountSetup,
+						hasOtherSource: !!from_session || source !== undefined,
+					},
+					fallback,
+				})
+			}
+			return NewAutomation(h, {
+				key: JSON.stringify(route.search),
+				props: route.search,
+				fallback,
+			})
+		}
+		case "Automation":
+			return Automation(h, {
+				key: route.params.id,
+				props: { ...route.params, ...route.search },
+				fallback,
+			})
+		case "AutomationRun":
+			return AutomationRun(h, { props: { ...route.params, ...route.search }, fallback })
+		case "SessionDetail":
+			return SessionDetail(h, {
+				key: route.params.sessionId,
+				props: {
+					...route.params,
+					...route.search,
+					details: route.search.details === "true",
+				},
+				fallback,
+			})
+		case "Sessions":
+			return Sessions(h, { props: route.search, fallback })
+		default: {
+			const { page, ...search } = route.search
+			return Catalog(h, {
+				key: route._tag,
+				props: {
+					kind: kindByRoute[route._tag],
+					...search,
+					...(page === undefined ? {} : { page }),
+				},
+				fallback,
+			})
+		}
+	}
+}

@@ -22,7 +22,7 @@ const browserRuntime = (id: string) => {
 	return (
 		(/node_modules\/(?:@effect\/ui|effect|@stylexjs\/stylex)\//u.test(path) &&
 			!/node_modules\/effect\/dist\/http-api\//u.test(path)) ||
-		/\/(?:src\/(?:api|effect-ui\/(?:Navigation|Dashboard|routes))|src\/(?:CredentialRepresentation|Fetch)|generated\/OperationBindings)\.[tj]s$/u.test(
+		/\/(?:src\/(?:api|effect-ui\/(?:Navigation|Dashboard|CoreDashboard|routes))|src\/(?:CredentialRepresentation|Fetch)|generated\/OperationBindings)\.[tj]s$/u.test(
 			path,
 		) ||
 		/\/compact-dashboard\/(?:controls|control-styles|layout-styles|tokens\.stylex|sx)\.ts$/u.test(
