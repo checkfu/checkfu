@@ -164,7 +164,7 @@ describe("Automation alarms", () => {
 		},
 		{
 			title: "keeps an omitted one-time occurrence pending at its original instant",
-			schedule: { type: "once", at: alarmAt },
+			schedule: { type: "once", at: scheduled_at },
 			omission: { retry_at: scheduled_at + 60_000 },
 			state: { last_scheduled_at: 0, schedule_retry_at: scheduled_at + 60_000 },
 		},

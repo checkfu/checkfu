@@ -89,7 +89,9 @@ import {
 	UPCOMING_FIRINGS,
 	firingsAhead,
 	isUsableAutomationSchedule,
+	publicSchedule,
 	sameSchedule,
+	scheduleFromPublic,
 	upcomingOccurrences,
 } from "@checkfu/domain/Automation/Schedule"
 import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.command"
@@ -221,12 +223,15 @@ const automationResource = (
 		platform_triggers,
 		polling,
 		polling_started_at: _pollingStartedAt,
+		schedule: domainSchedule,
 		...rest
 	} = snapshot
+	const schedule = publicSchedule(domainSchedule)
 	const poll = decodeAutomationPolling(polling)
 	const platform = decodePlatformAutomationConfig(platform_triggers)
 	return {
 		...rest,
+		schedule,
 		...resourceMetadataFields(metadata),
 		...sessionInputsOfSnapshot(session_inputs),
 		...graphOfSnapshot(graph),
@@ -234,7 +239,7 @@ const automationResource = (
 		...(poll === undefined ? {} : { polling: poll }),
 		triggers: {
 			manual: true,
-			schedule: snapshot.schedule,
+			schedule,
 			platform,
 			polling: poll !== undefined,
 			incoming,
@@ -1430,7 +1435,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const onceAt = state.schedule_once_at ?? 0
 				const schedule =
 					onceAt > 0
-						? { type: "once" as const, at: DateTime.formatIso(recordedAt(onceAt)) }
+						? { type: "once" as const, at: onceAt }
 						: state.schedule_expression === ""
 							? null
 							: {
@@ -1661,7 +1666,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_version,
 				environment_id,
 				text,
-				schedule: payload.schedule ?? null,
+				schedule: scheduleFromPublic(payload.schedule ?? null),
 				...stored,
 				...(payload.metadata === undefined
 					? {}
@@ -1768,7 +1773,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						: requestedSchedule === null
 							? null
 							: requestedSchedule.type === "once"
-								? requestedSchedule
+								? scheduleFromPublic(requestedSchedule)
 								: {
 										type: "cron" as const,
 										expression: requestedSchedule.expression ?? currentCron?.expression ?? "",
