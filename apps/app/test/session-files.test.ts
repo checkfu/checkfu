@@ -106,7 +106,7 @@ afterEach(() => {
 
 it.each([
 	{ result: none, text: "No files saved yet." },
-	{ result: { ...saved, files: [] }, text: "No saved files are available." },
+	{ result: { ...saved, files: [] }, text: "No files available from turn 3" },
 	{ result: saved, text: "Saved in turn 3" },
 ])("shows the saved-file result for $text", async ({ result, text }) => {
 	stubApi(() => ({ body: result }))
@@ -200,8 +200,8 @@ it("bounds background capture reads, keeps prior bytes visible and allows manual
 		await flush(async () => {
 			await vi.advanceTimersByTimeAsync(0)
 		})
-		expect(page.container.textContent).toContain("Saved in turn 4")
-		expect(page.container.textContent).toContain("No saved files are available.")
+		expect(page.container.textContent).toContain("No files available from turn 4")
+		expect(page.container.textContent).not.toContain("Saved in turn 4")
 		expect(sent.map(({ path: target }) => target)).toEqual(
 			Array.from({ length: bounded + 1 }, () => path),
 		)
@@ -268,7 +268,7 @@ it("uses HEAD before a native download and handles failed checks independently",
 		await waitFor(() => expect(downloads).toEqual([{ href: url, suggested: "" }]))
 		await download()
 		await waitFor(() =>
-			expect(page.container.textContent).toContain("No saved files are available."),
+			expect(page.container.textContent).toContain("No files available from turn 3"),
 		)
 		expect(page.container.textContent).toContain("résumé.csv is no longer available.")
 		expect(downloads).toHaveLength(1)

@@ -509,13 +509,18 @@ function captureSummary(
 	output: JsonSessionOutputs | Capture,
 	position: "latest" | "history",
 ) {
-	const label = output.status === "saved" ? "Saved" : "Capture skipped"
 	const history = position === "history"
+	const emptyCapture = output.status === "saved" && output.files.length === 0
+	const label =
+		output.status === "saved" ? (emptyCapture ? "No files available" : "Saved") : "Capture skipped"
+	const summary = history
+		? `Turn ${output.turn} · ${label}`
+		: `${label} ${emptyCapture ? "from" : "in"} turn ${output.turn}`
 	return h.div.attrs(sx(styles.stack)).children(
 		h.p
 			.attrs(sx(ui.hint))
 			.children(
-				history ? `Turn ${output.turn} · ${label}` : `${label} in turn ${output.turn}`,
+				summary,
 				output.recorded_at === null
 					? null
 					: [
@@ -526,15 +531,15 @@ function captureSummary(
 						],
 			),
 		output.reason === null ? null : h.p.attrs(sx(ui.body)).children(output.reason),
-		output.files.length > 0
-			? null
-			: h.p
+		output.status === "skipped" && output.files.length === 0
+			? h.p
 					.attrs(sx(ui.hint))
 					.children(
 						history
 							? "No saved files are available for this capture."
 							: "No saved files are available.",
-					),
+					)
+			: null,
 		output.skipped.length === 0
 			? null
 			: h.ul

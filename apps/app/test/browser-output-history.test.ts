@@ -404,7 +404,8 @@ it.skipIf(!required && !chrome)(
 										await until(
 											() =>
 												evaluate<boolean>(
-													`Boolean(${old}) && ${old}.querySelector('ul, a, button, pre') === null`,
+													`${old}?.innerText.includes("Turn 1 · No files available")
+													&& ${old}.querySelector('ul, a, button, pre') === null`,
 												),
 											"the retained capture with its deleted file and preview removed",
 										)
@@ -417,13 +418,20 @@ it.skipIf(!required && !chrome)(
 										)
 										expect(Buffer.from(await owner.files.bytes(latest.id)).toString()).toBe(newest)
 										await owner.files.delete(latest.id)
+										expect(await owner.sessions.outputs.retrieve(session.id)).toMatchObject({
+											turn: lastTurn,
+											status: "saved",
+											files: [],
+										})
 										await click("Refresh history")
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
 													const files = document.querySelector('section[aria-label="Files"]');
 													const transcript = document.querySelector('[aria-label="Session transcript"]');
-													return files?.innerText.includes('No saved files are available.')
+													return files?.innerText.includes('No files available from turn ${lastTurn}')
+														&& !files.innerText.includes('Saved in turn ${lastTurn}')
+														&& document.querySelector('[aria-label="Output capture from turn ${lastTurn}"]')?.innerText.includes('Turn ${lastTurn} · No files available')
 														&& ![...(transcript?.querySelectorAll('button') ?? [])]
 															.some(button => button.textContent.trim() === "View files")
 														&& Boolean(document.querySelector('[aria-label="Output capture from turn 2"] [aria-label="Download result.html"]'));
