@@ -379,6 +379,8 @@ it.skipIf(!required && !chrome)(
 									3500,
 								)
 							await focusedStep("if_1")
+							await click("Remove")
+							await click("Keep step")
 							await click("Show map")
 							await addStepBeforeAgent("yes_no")
 							await focusedStep("decide_1")
@@ -393,8 +395,9 @@ it.skipIf(!required && !chrome)(
 										remove.click();
 										return true;
 									})()`),
-								"remove the newly selected question directly in the map",
+								"review removal of the newly selected question in the map",
 							)
+							await click("Remove step")
 							await focusedStep("Start agent")
 							await until(
 								() =>

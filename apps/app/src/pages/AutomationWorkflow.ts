@@ -1,6 +1,7 @@
 import { automationWritesFor } from "../resource-writes-api.ts"
 import { MAX_AUTOMATION_NODE_ID_LENGTH } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import type { JsonAutomation } from "@checkfu/sdk/client"
 import {
 	AutomationComparison,
 	AutomationGraph as AutomationGraphCodec,
@@ -32,7 +33,13 @@ import { attemptAutomationWrite, automationScopeChanged } from "../automation-wr
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
-import { simpleChain, successor, WorkflowAgentIdentity } from "../workflow-overview.ts"
+import {
+	describeWorkflow,
+	simpleChain,
+	successor,
+	WorkflowAgentIdentity,
+	WorkflowRevision,
+} from "../workflow-overview.ts"
 import {
 	approvalPaths,
 	automationWorkflowMap,
@@ -74,7 +81,6 @@ import {
 	workflowStepLabels,
 	stepPlacements,
 	insertStep,
-	repointSimpleStep,
 } from "./WorkflowInsertion.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
@@ -129,6 +135,8 @@ const Sample = Schema.Struct({
 })
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
+const RemoveStepButton = Html.ref("AutomationWorkflow.removeStep", "button")
+const RemovalHeading = Html.ref("AutomationWorkflow.removalHeading", "h4")
 const BranchHeading = Html.ref("AutomationWorkflow.branchHeading", "h4")
 const ComparisonInput = Html.ref("AutomationWorkflow.comparisonInput", "input")
 const BranchFocus = Schema.Struct({
@@ -158,6 +166,14 @@ const SavedRevision = Schema.Struct({
 	revision: Schema.Finite,
 	yaml: Schema.String,
 	prompt: Schema.String,
+})
+const RemovalTarget = Schema.NullOr(Schema.String)
+const RemovalReview = Schema.Struct({
+	id: Schema.String,
+	draft: Schema.String,
+	choices: Schema.Array(RemovalTarget),
+	target: RemovalTarget,
+	problem: Schema.NullOr(Schema.String),
 })
 const Message = UiSchema.TaggedEnum({
 	Close: {},
@@ -190,7 +206,12 @@ const Message = UiSchema.TaggedEnum({
 	},
 	EditCriterion: { id: Schema.String, edit: CriterionEdit },
 	ClearCriterion: { id: Schema.String },
-	Remove: { id: Schema.String },
+	ReviewRemoval: { id: Schema.String },
+	RemovalReviewed: { review: RemovalReview },
+	ChooseRemovalTarget: { target: Schema.String },
+	KeepStep: { id: Schema.String },
+	ConfirmRemoval: {},
+	Removed: { id: Schema.String, graph: AutomationGraph, target: RemovalTarget },
 	Reference: { reference: Schema.String },
 	Submit: { action: Action },
 	Loaded: { source: Sample },
@@ -199,7 +220,7 @@ const Message = UiSchema.TaggedEnum({
 	ToolsChecked: { result: ToolCheck },
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
-	Saved: {},
+	Saved: { snapshot: Schema.optionalKey(WorkflowRevision) },
 	ReviewSave: { resource: SavedRevision, scope: Schema.String },
 	SaveFailed: {
 		error: Schema.NullOr(Schema.String),
@@ -255,6 +276,16 @@ const stepTimeout = (raw: string, limit: number) => {
 	return /^[0-9]+$/u.test(value) && seconds > 0 && seconds <= limit ? seconds : undefined
 }
 
+const workflowRevisionOf = (automation: JsonAutomation): typeof WorkflowRevision.Type => ({
+	revision: automation.revision,
+	prompt: messageOf(automation),
+	agent: automation.agent,
+	workflow: describeWorkflow({
+		start: automation.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+		nodes: automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+	}),
+})
+
 class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkflow", {
 	args: {
 		action: Action,
@@ -304,7 +335,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 								}),
 					}
 					if (Object.keys(changes).length === 0) {
-						return Message.Saved()
+						return Message.Saved({})
 					}
 					const outcome = await attemptAutomationWrite(
 						saveScope,
@@ -312,8 +343,8 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						async (client) => {
 							const writes = automationWritesFor(client, signal)
 							try {
-								await writes.update(id, { ...changes, revision })
-								return null
+								const updated = await writes.update(id, { ...changes, revision })
+								return { saved: workflowRevisionOf(updated) }
 							} catch (error) {
 								if (
 									!(error instanceof ApiError) ||
@@ -336,25 +367,28 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 										canonicalJson(latest.nodes) === canonicalJson(changes.nodes)) &&
 									(changes.initial_events === undefined || messageOf(latest) === prompt)
 								) {
-									return null
+									return { saved: workflowRevisionOf(latest) }
 								}
 								const { automationGraphYaml } = await import("@checkfu/authoring/document")
 								return {
-									revision: latest.revision,
-									yaml: automationGraphYaml({
-										start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-										nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-									}),
-									prompt: messageOf(latest),
+									conflict: {
+										revision: latest.revision,
+										yaml: automationGraphYaml({
+											start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+											nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+										}),
+										prompt: messageOf(latest),
+									},
 								}
 							}
 						},
 						{ keepScopeAfterSignOut: true },
 					)
 					if (outcome._tag === "Saved") {
-						return outcome.value === null
-							? Message.Saved()
-							: Message.ReviewSave({ resource: outcome.value, scope: outcome.scope })
+						const { saved, conflict } = outcome.value
+						return conflict === undefined
+							? Message.Saved({ snapshot: saved })
+							: Message.ReviewSave({ resource: conflict, scope: outcome.scope })
 					}
 					const recovery = isSignedOut(outcome.error)
 						? "signed-out"
@@ -398,27 +432,50 @@ class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
 	)
 }
 
+const removalDraft = (graph: Graph, prompt: string) => canonicalJson([graph, prompt])
+
+class PlanRemoval extends Command.Service<PlanRemoval>()("dashboard/PlanWorkflowRemoval", {
+	args: {
+		graph: AutomationGraph,
+		prompt: Schema.String,
+		id: Schema.String,
+		target: Schema.optionalKey(RemovalTarget),
+	},
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ graph, prompt, id, target }) =>
+		Effect.promise(async () => {
+			try {
+				const { planWorkflowRemoval } = await import("./WorkflowRemoval.ts")
+				const plan = planWorkflowRemoval(graph, id, prompt)
+				const selected = plan.choices.find((choice) => choice.target === target)
+				if (selected !== undefined) {
+					return Message.Removed({ id, graph: selected.graph, target: selected.target })
+				}
+				return Message.RemovalReviewed({
+					review: {
+						id,
+						draft: removalDraft(graph, prompt),
+						choices: plan.choices.map((choice) => choice.target),
+						target: plan.choices.length === 1 ? (plan.choices[0]?.target ?? null) : "",
+						problem: plan.problem,
+					},
+				})
+			} catch (error) {
+				return Message.Failed({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+const withoutStep = <T>(drafts: Readonly<Record<string, T>>, id: string) => {
+	const { [id]: _discarded, ...other } = drafts
+	return other
+}
+
 const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string | null) => {
 	const selected = value ?? (options[0]?.kind === "agent" ? "agent" : "")
 	return options.find((option) => option.value === selected)
-}
-
-const removeStep = (graph: Graph, id: string) => {
-	const node = graph.nodes[id]
-	const next = node === undefined ? undefined : successor(node)
-	return next === undefined
-		? undefined
-		: {
-				selected: next,
-				graph: {
-					start: graph.start === id ? next : graph.start,
-					nodes: Object.fromEntries(
-						Object.entries(graph.nodes)
-							.filter(([name]) => name !== id)
-							.map(([name, existing]) => [name, repointSimpleStep(existing, id, next)]),
-					),
-				},
-			}
 }
 
 const triggerPaths = (root: Schema.Json) => {
@@ -1297,7 +1354,10 @@ function stepFields(
 	return []
 }
 
-const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { selected: Schema.String } })
+const Events = UiSchema.TaggedEnum({
+	Closed: {},
+	Saved: { selected: Schema.String, snapshot: Schema.optionalKey(WorkflowRevision) },
+})
 const AutomationWorkflow = Html.component({
 	name: "AutomationWorkflow",
 	props: Schema.Struct({
@@ -1326,6 +1386,7 @@ const AutomationWorkflow = Html.component({
 		source: Schema.NullOr(Schema.String),
 		baseSource: Schema.NullOr(Schema.String),
 		confirmDiscard: Schema.Boolean,
+		removalReview: Schema.NullOr(RemovalReview),
 		sample: Schema.String,
 		sampleMeta: Sample,
 		preview: Schema.NullOr(Outcome),
@@ -1368,6 +1429,7 @@ const AutomationWorkflow = Html.component({
 				source: null,
 				baseSource: null,
 				confirmDiscard: false,
+				removalReview: null,
 				sample: "{}",
 				sampleMeta: { body: null },
 				preview: null,
@@ -1434,7 +1496,7 @@ const AutomationWorkflow = Html.component({
 			KeepEditing: ($) => $.evolve({ confirmDiscard: false }),
 			Discard: ($) => $.emit(Events.Closed()),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
-			SelectNode: ($, { node }) => $.evolve({ selected: node }),
+			SelectNode: ($, { node }) => $.evolve({ selected: node, removalReview: null }),
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
@@ -1700,14 +1762,73 @@ const AutomationWorkflow = Html.component({
 						: HtmlCommand.focus(NewCriterionInput.at(id), () => Component.noop),
 				)
 			},
-			Remove: ($, { id }) => {
-				const step = $.model.busy ? undefined : removeStep($.model.graph, id)
-				const { [id]: _draft, ...decisionConfidenceDrafts } = $.model.decisionConfidenceDrafts
-				return step === undefined
-					? $.model
-					: $.evolve({ ...step, decisionConfidenceDrafts, preview: null, toolCheck: null }).run(
-							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
-						)
+			ReviewRemoval: ($, { id }) => {
+				const { busy, graph, prompt, source } = $.model
+				if (busy || source !== null || !Object.hasOwn(graph.nodes, id)) {
+					return $.model
+				}
+				return $.evolve({ selected: id, busy: true, error: null, removalReview: null }).run(
+					PlanRemoval.make({ graph, prompt, id }),
+				)
+			},
+			RemovalReviewed: ($, { review }) =>
+				$.model.selected !== review.id
+					? $.evolve({ busy: false })
+					: $.evolve({ busy: false, removalReview: review }).run(
+							HtmlCommand.focus(RemovalHeading, () => Component.noop),
+						),
+			ChooseRemovalTarget: ($, { target }) => {
+				const review = $.model.removalReview
+				return review !== null && (target === "" || review.choices.includes(target))
+					? $.evolve({ removalReview: { ...review, target } })
+					: $.model
+			},
+			KeepStep: ($, { id }) =>
+				$.evolve({ removalReview: null }).run(
+					HtmlCommand.focus(RemoveStepButton.at(id), () => Component.noop),
+				),
+			ConfirmRemoval: ($) => {
+				const { busy, graph, prompt, selected, removalReview } = $.model
+				if (
+					busy ||
+					removalReview === null ||
+					removalReview.id !== selected ||
+					removalReview.draft !== removalDraft(graph, prompt) ||
+					!removalReview.choices.includes(removalReview.target)
+				) {
+					return $.model
+				}
+				return $.evolve({ busy: true }).run(
+					PlanRemoval.make({ graph, prompt, id: selected, target: removalReview.target }),
+				)
+			},
+			Removed: ($, { id, target, graph }) => {
+				const selected = target ?? graph.start
+				const {
+					invalidTimeouts,
+					invalidWaitSignals,
+					invalidScripts,
+					decisionConfidenceDrafts,
+					criterionDrafts,
+				} = $.model
+				return $.evolve({
+					graph,
+					selected,
+					busy: false,
+					error: null,
+					preview: null,
+					toolCheck: null,
+					stepInsertPosition: null,
+					removalReview: null,
+					invalidTimeouts: withoutStep(invalidTimeouts, id),
+					invalidWaitSignals: withoutStep(invalidWaitSignals, id),
+					invalidScripts: withoutStep(invalidScripts, id),
+					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
+					criterionDrafts: withoutStep(criterionDrafts, id),
+				}).run(
+					revealWorkflowCard(selected),
+					HtmlCommand.focus(StepHeading.at(selected), () => Component.noop),
+				)
 			},
 			Reference: ($, { reference }) =>
 				$.evolve({ prompt: $.model.prompt + reference, preview: null }),
@@ -1793,7 +1914,13 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
-			Saved: ($) => $.emit(Events.Saved({ selected: $.model.selected })),
+			Saved: ($, { snapshot }) =>
+				$.emit(
+					Events.Saved({
+						selected: $.model.selected,
+						...(snapshot === undefined ? {} : { snapshot }),
+					}),
+				),
 			ReviewSave: ($, { resource, scope }) =>
 				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
 			SaveFailed: ($, { error, scope, recovery }) =>
@@ -1835,16 +1962,88 @@ const AutomationWorkflow = Html.component({
 					.disabled(disabled)
 					.on("click", message)
 					.children(label)
+			const review = model.removalReview
+			const removal =
+				review?.id === selected && review.draft === removalDraft(graph, model.prompt)
+					? review
+					: null
+			const removesFirstStep = removal?.id === graph.start
 			const stepHeader = (id: string, node: Node) =>
 				h.div.attrs(sx(styles.row)).children(
 					h.h3
 						.ref(StepHeading.at(id))
 						.attrs({ tabindex: "-1", ...sx(ui.label, ui.fill) })
 						.children(node.type === "agent" && order !== null ? "Start agent" : id),
-					order === null || node.type === "agent"
+					Object.keys(graph.nodes).length < 2 || (node.type === "agent" && order !== null)
 						? null
-						: button("Remove", Message.Remove({ id })).attr("aria-label", `Remove ${id}`),
+						: button("Remove", Message.ReviewRemoval({ id }))
+								.ref(RemoveStepButton.at(id))
+								.attrs({
+									"aria-label": `Remove ${id}`,
+									"aria-expanded": String(removal?.id === id),
+								}),
 				)
+			const removalPanel =
+				removal === null
+					? null
+					: h.section
+							.attrs({ "aria-labelledby": "workflow-removal-heading", ...sx(styles.branch) })
+							.children(
+								h.h4
+									.ref(RemovalHeading)
+									.attrs({ id: "workflow-removal-heading", tabindex: "-1", ...sx(ui.label) })
+									.children(`Remove ${removal.id}?`),
+								removal.choices.length > 1
+									? Field(
+											h,
+											{
+												id: `workflow-${removal.id}-reconnect`,
+												label: removesFirstStep
+													? "Start workflow at"
+													: "Reconnect incoming paths to",
+											},
+											(attrs) => [
+												Select(h)
+													.attrs(attrs)
+													.value(removal.target ?? "")
+													.disabled(model.busy)
+													.on("change", ({ value }) =>
+														Message.ChooseRemovalTarget({ target: value }),
+													)
+													.children(
+														h.option.attr("value", "").children("Select a step"),
+														removal.choices.map((target) =>
+															h.option
+																.key(target ?? "")
+																.attr("value", target ?? "")
+																.children(target),
+														),
+													),
+											],
+										)
+									: removal.choices.length === 1
+										? h.p
+												.attrs(sx(ui.controlHint))
+												.children(
+													removal.target === null
+														? "Incoming paths will end at their previous steps."
+														: removesFirstStep
+															? `The workflow will start at ${removal.target}.`
+															: `Incoming paths will continue at ${removal.target}.`,
+												)
+										: Callout(h, "error", [
+												removal.problem ?? "Reconnect the workflow before removing this step.",
+											]),
+								h.div.attrs(sx(styles.row)).children(
+									button("Keep step", Message.KeepStep({ id: removal.id })),
+									removal.choices.length === 0
+										? null
+										: Button(h, { size: "sm", variant: "destructive" })
+												.disabled(model.busy || !removal.choices.includes(removal.target))
+												.on("click", Message.ConfirmRemoval())
+												.children("Remove step"),
+								),
+							)
 			const decisionDestination = (id: string, node: DecisionNode, exit: string) => {
 				const repeats = node.repeat?.exit === exit
 				return workflowDestination(
@@ -2161,6 +2360,7 @@ const AutomationWorkflow = Html.component({
 												.attrs({ "aria-label": "Selected workflow node", ...sx(styles.node) })
 												.children(
 													stepHeader(selected, selectedNode),
+													removalPanel,
 													mapFields(selected, selectedNode),
 												),
 								]
@@ -2174,6 +2374,7 @@ const AutomationWorkflow = Html.component({
 													.attrs(sx(styles.node))
 													.children(
 														stepHeader(id, node),
+														id === selected ? removalPanel : null,
 														...stepFields(h, id, node, fields, model.busy, editDecision),
 													)
 									}),
@@ -2325,7 +2526,7 @@ const AutomationWorkflow = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([Submit.layer, Load.layer, AgentCredentials.layer]))
+	.pipe(Component.provide([Submit.layer, Load.layer, PlanRemoval.layer, AgentCredentials.layer]))
 
 const decodeGraph = Schema.decodeUnknownOption(AutomationGraph)
 
@@ -2357,7 +2558,7 @@ export const AutomationWorkflowEditor = Html.component({
 					props: { ...props, graph: graph.value },
 					onEmit: {
 						Closed: () => Events.Closed(),
-						Saved: ({ selected }) => Events.Saved({ selected }),
+						Saved: ({ _tag, ...receipt }) => Events.Saved(receipt),
 					},
 				})
 			: h.div.children(

@@ -78,6 +78,12 @@ export const WorkflowOverview = Schema.Struct({
 	order: Schema.NullOr(Schema.Array(Schema.String)),
 	nodes: Schema.Array(OverviewNode),
 })
+export const WorkflowRevision = Schema.Struct({
+	revision: Schema.Finite,
+	prompt: Schema.String,
+	agent: WorkflowAgentIdentity,
+	workflow: WorkflowOverview,
+})
 const decodeDefinition = Schema.decodeUnknownSync(WorkflowDefinition)
 
 export const describeWorkflow = (graph: Graph): typeof WorkflowOverview.Type => {

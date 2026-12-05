@@ -6,7 +6,7 @@ import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { WorkflowAgentIdentity, WorkflowOverview } from "../workflow-overview.ts"
+import { WorkflowAgentIdentity, WorkflowOverview, WorkflowRevision } from "../workflow-overview.ts"
 
 const Editor = Component.lazy("AutomationWorkflowEditor", () =>
 	import("./AutomationWorkflow.ts").then(
@@ -37,7 +37,7 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	Edit: {},
 	Closed: {},
-	Saved: { selected: Schema.String },
+	Saved: { selected: Schema.String, snapshot: Schema.optionalKey(WorkflowRevision) },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
 })
@@ -60,6 +60,7 @@ export const AutomationWorkflowPanel = Html.component({
 		editing: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,
+		saved: Schema.NullOr(WorkflowRevision),
 	}),
 	message: Message,
 	events: Events,
@@ -69,16 +70,22 @@ export const AutomationWorkflowPanel = Html.component({
 		editing: props.startEditing,
 		map: false,
 		selected: props.workflow.start,
+		saved: null,
 	}),
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
 		Closed: ($) => $.evolve({ editing: false }),
-		Saved: ($, { selected }) => $.evolve({ editing: false, selected }).emit(Events.Saved()),
+		Saved: ($, { selected, snapshot }) =>
+			$.evolve({ editing: false, selected, saved: snapshot ?? $.model.saved }).emit(Events.Saved()),
 		ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 		SelectNode: ($, { node }) => $.evolve({ selected: node }),
 	},
 	view: (h, model) => {
-		const { workflow, ...props } = h.props
+		const latest = h.props
+		const { workflow, ...props } =
+			model.saved !== null && model.saved.revision > latest.revision
+				? { ...latest, ...model.saved }
+				: latest
 		const { definition, nodes, order } = workflow
 		const selected = Object.hasOwn(definition.nodes, model.selected)
 			? model.selected
@@ -88,7 +95,7 @@ export const AutomationWorkflowPanel = Html.component({
 				props: { ...props, definition, map: model.map, selected },
 				onEmit: {
 					Closed: () => Message.Closed(),
-					Saved: ({ selected }) => Message.Saved({ selected }),
+					Saved: ({ _tag, ...receipt }) => Message.Saved(receipt),
 				},
 				fallback: () => h.p.attr("role", "status").children("Loading workflow editor…"),
 			})
