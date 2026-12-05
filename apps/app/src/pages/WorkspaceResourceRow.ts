@@ -370,7 +370,7 @@ function resourceFields<M>(
 			text(
 				h,
 				`${id}-instructions`,
-				"Instructions",
+				"Memory instructions",
 				draft.instructions,
 				(instructions) => change({ ...draft, instructions }),
 				{ description: "How this session should use the store." },
