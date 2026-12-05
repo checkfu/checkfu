@@ -71,6 +71,9 @@ const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
+const SessionSetupHeading = Component.lazy("SessionSetupHeading", () =>
+	import("./SessionSetupHeading.ts").then(({ SessionSetupHeading }) => SessionSetupHeading),
+)
 const SessionOptions = Component.lazy("SessionOptions", () =>
 	import("./SessionOptions.ts").then(({ SessionOptions }) => SessionOptions),
 )
@@ -1200,9 +1203,10 @@ const SessionForm = Html.component({
 				)
 			const setupChoice = (kind: Kind) => {
 				const optional = model.inlineSetup === kind
+				const otherCreated = kind === "agent" ? model.createdEnvironment : model.createdAgent
 				return SessionResourceSetup(h, {
 					key: kind,
-					props: { kind, optional },
+					props: { kind, optional, focusNext: !optional && otherCreated !== null },
 					onEmit: {
 						Started: ({ kind }) => Message.StartSetup({ kind }),
 						Refused: ({ kind }) => Message.RefusedSetup({ kind }),
@@ -1321,7 +1325,11 @@ const SessionForm = Html.component({
 								.attrs(sx(styles.fields))
 								.disabled(blocked)
 								.children(
-									h.h2.attrs(sx(ui.medium)).children("Workspace"),
+									model.createdAgent === null && model.createdEnvironment === null
+										? h.h2.attrs(sx(ui.medium)).children("Workspace")
+										: SessionSetupHeading(h, {
+												fallback: () => h.h2.attrs(sx(ui.medium)).children("Workspace"),
+											}),
 									choice("agent", agents, id, props.agents),
 									checkingAgent && agents.some((item) => item.id === id)
 										? h.p

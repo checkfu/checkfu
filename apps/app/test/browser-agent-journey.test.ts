@@ -17,6 +17,7 @@ import {
 	until,
 	withChrome,
 } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -2107,6 +2108,7 @@ it.skipIf(!required && !chrome)(
 					const agentWrites: Array<{ key: string; body: unknown }> = []
 					let environmentId: string | undefined
 					let environmentWrites = 0
+					const releaseEnvironment = Promise.withResolvers<void>()
 					let sessionId: string | undefined
 					let sessionWrites = 0
 					const dashboardFetch: typeof fetch = async (input, init) => {
@@ -2132,6 +2134,7 @@ it.skipIf(!required && !chrome)(
 							const real = await apiFetch(request)
 							expect(real.ok).toBe(true)
 							environmentId = ((await real.clone().json()) as { id: string }).id
+							await releaseEnvironment.promise
 							return real
 						}
 						if (request.method === "POST" && path === "/v1/sessions") {
@@ -2158,6 +2161,12 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
 								const click = (label: string) =>
 									until(
 										() =>
@@ -2168,6 +2177,34 @@ it.skipIf(!required && !chrome)(
 											})`),
 										label,
 									)
+								const pressEnter = async () => {
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+										text: "\r",
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+									})
+								}
+								const submitWithKeyboard = async (label: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+										const button = [...document.querySelectorAll('main button')].find(button =>
+											button.textContent.trim() === ${JSON.stringify(label)} && !button.disabled);
+										button?.focus();
+										return button != null && document.activeElement === button;
+									})()`),
+										`focus on ${label}`,
+									)
+									await pressEnter()
+								}
 								const fill = async (id: string, value: string) => {
 									await until(
 										() =>
@@ -2237,18 +2274,7 @@ it.skipIf(!required && !chrome)(
 											})()`),
 										"keyboard focus on the Session options",
 									)
-									await send("Input.dispatchKeyEvent", {
-										type: "keyDown",
-										key: "Enter",
-										code: "Enter",
-										windowsVirtualKeyCode: 13,
-										text: "\r",
-									})
-									await send("Input.dispatchKeyEvent", {
-										type: "keyUp",
-										key: "Enter",
-										code: "Enter",
-									})
+									await pressEnter()
 								}
 								await until(
 									() =>
@@ -2314,10 +2340,39 @@ it.skipIf(!required && !chrome)(
 									),
 								).toBe(instructions)
 								expect(agentWrites).toEqual([agentWrites[0], agentWrites[0]])
-								await click("Retry creating agent")
+								await submitWithKeyboard("Retry creating agent")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.textContent === "Create your first environment"`,
+										),
+									"keyboard focus on the next required setup step after saving the Agent",
+								)
 								await fill("session-setup-environment", "Reading list workspace")
-								await click("Create environment")
-								await until(() => environmentId, "the created Environment")
+								await submitWithKeyboard("Create environment")
+								try {
+									await until(
+										() => environmentId,
+										"the Environment committed behind the held response",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('main button')].some(button =>
+										button.textContent.trim() === "Creating environment…" && button.disabled &&
+										button.closest("form").getAttribute("aria-busy") === "true")`),
+										"the visible pending Environment save",
+									)
+									expect((await owner.sessions.list()).data).toEqual([])
+								} finally {
+									releaseEnvironment.resolve()
+								}
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.textContent === "Workspace" && !document.querySelector("#session-setup-environment")`,
+										),
+									"keyboard focus on the saved Workspace choices after Environment setup",
+								)
 								expect(environmentWrites).toBe(1)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
 								await toggleOptions()
@@ -2462,6 +2517,80 @@ it.skipIf(!required && !chrome)(
 					}
 				})
 			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"keeps focus in the Task while Environment setup finishes in the background",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const release = Promise.withResolvers<void>()
+						try {
+							await owner.agents.create({ name: "Reading list helper", model: "gpt-4o-mini" })
+							const forward: typeof fetch = async (input, init) => {
+								const request = new Request(input, init)
+								const response = await apiFetch(request)
+								if (
+									request.method === "POST" &&
+									new URL(request.url).pathname === "/v1/environments"
+								) {
+									expect(response.ok).toBe(true)
+									await release.promise
+								}
+								return response
+							}
+							await withDashboard(forward, (origin) =>
+								withChrome(chrome, async (browser) => {
+									const { send, evaluate } = browser
+									const { click, fill, text } = connectionControls(browser)
+									const task = "Keep the original reading order."
+									await send("Page.navigate", { url: origin + "/sessions/new" })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Create environment")
+									try {
+										await text("Creating environment…")
+										await fill("#session-task", task)
+									} finally {
+										release.resolve()
+									}
+									await until(
+										() =>
+											evaluate<boolean>(`!document.getElementById("session-setup-environment") &&
+							document.querySelector('main h2[tabindex="-1"]')?.textContent === "Workspace"`),
+										"the Workspace choices after setup handoff",
+									)
+									const focus = await evaluate<string>(
+										"new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.activeElement.id))))",
+									)
+									expect(focus).toBe("session-task")
+									expect(
+										await evaluate<string>(`document.getElementById("session-task").value`),
+									).toBe(task)
+									await click("Start session")
+									await text("Echo: " + task)
+									expect((await owner.sessions.list()).data).toHaveLength(1)
+								}),
+							)
+						} finally {
+							release.resolve()
+							await owner.close()
+						}
+					})
+				}),
+			),
 		)
 	},
 )
