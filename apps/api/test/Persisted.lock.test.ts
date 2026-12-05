@@ -204,6 +204,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 				[
 					"abortTurn",
 					"answerCall",
+					"checkpointWorkspace",
 					"closeUnsubmittedTurn",
 					"confirmMcpAuthorization",
 					"createProviderCredential",

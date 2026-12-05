@@ -33,6 +33,10 @@ export const SessionWorkspacesLive = Layer.effect(
 				harnessCall(Effect.suspend(() => harness.interruptWorkspace(sessionId, token))).pipe(
 					Effect.withSpan("SessionWorkspaces.interruptWorkspace"),
 				),
+			checkpointWorkspace: (sessionId, token) =>
+				harnessCall(Effect.suspend(() => harness.checkpointWorkspace(sessionId, token))).pipe(
+					Effect.withSpan("SessionWorkspaces.checkpointWorkspace"),
+				),
 			listOutputs: (sessionId, turn) =>
 				harnessCall(Effect.suspend(() => harness.listOutputs(sessionId, turn))).pipe(
 					Effect.withSpan("SessionWorkspaces.listOutputs"),

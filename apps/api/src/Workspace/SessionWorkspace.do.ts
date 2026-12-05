@@ -150,6 +150,7 @@ export interface SessionWorkspaceShape {
 	>
 	readonly enter: (token: TurnToken) => Effect.Effect<boolean>
 	readonly interrupt: (token: TurnToken) => Effect.Effect<void>
+	readonly checkpoint: (token: TurnToken) => Effect.Effect<void>
 	readonly runTool: (
 		call: WorkspaceToolCall,
 		token: TurnToken,
@@ -687,6 +688,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					interrupt: (token: TurnToken): Effect.Effect<void> =>
 						Effect.sync(() => {
 							fence.interrupt(token)
+						}),
+					checkpoint: (token: TurnToken) =>
+						Effect.promise(async () => {
+							if (storage.kv.get(DISCARDED) !== true) {
+								await fence.run(token, async (signal) => {
+									await machine.settledSetup()
+									if (!signal.aborted) {
+										await machine.checkpoint()
+									}
+								})
+							}
 						}),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {

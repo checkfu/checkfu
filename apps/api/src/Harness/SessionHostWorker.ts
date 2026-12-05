@@ -101,6 +101,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
 			interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
+			checkpointWorkspace: (sessionId, token) =>
+				Effect.orDie(workspace(sessionId).checkpoint(token)),
 			discardWorkspace: (sessionId) => Effect.orDie(workspace(sessionId).discard(sessionId)),
 			readSkill: (markdown) => Effect.promise(() => readSkill(markdown)),
 			fetch: yield* sandboxEgress((sessionId, request) =>

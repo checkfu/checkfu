@@ -23,6 +23,10 @@ export interface SessionWorkspacesService {
 		sessionId: string,
 		token: TurnToken,
 	) => Effect.Effect<void, HarnessCallFailed>
+	readonly checkpointWorkspace: (
+		sessionId: string,
+		token: TurnToken,
+	) => Effect.Effect<void, HarnessCallFailed>
 	readonly listOutputs: (
 		sessionId: string,
 		turn: number,
