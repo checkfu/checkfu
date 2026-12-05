@@ -118,11 +118,16 @@ const withDiagnostics = async (
 		location: () => string,
 	) => Promise<void>,
 ) => {
+	const returnHref = "/sessions"
 	const page = await mountView(`/sessions/${props.session.id}`, (container) =>
-		BrowserHost.mountEffect(SessionDiagnostics, props, container),
+		BrowserHost.mountEffect(SessionDiagnostics, { ...props, returnHref }, container),
 	)
 	try {
-		await check(page.container, page.root.setProps, () => page.location().url)
+		await check(
+			page.container,
+			(next) => page.root.setProps({ ...next, returnHref }),
+			() => page.location().url,
+		)
 	} finally {
 		await page.unmount()
 	}
