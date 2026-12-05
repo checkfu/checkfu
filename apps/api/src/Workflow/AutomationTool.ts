@@ -1,4 +1,8 @@
-import { WorkflowTool, WorkflowToolRefused } from "@checkfu/domain/Automation/WorkflowTool.external"
+import {
+	WorkflowTool,
+	WorkflowToolRefused,
+	workflowToolOutcomeUnconfirmed,
+} from "@checkfu/domain/Automation/WorkflowTool.external"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
 import type { AutomationToolNode, AutomationGraph } from "@checkfu/sdk/Schemas"
 import {
@@ -154,9 +158,12 @@ export const makeAutomationTool = (
 				request.arguments,
 				callId,
 			),
-		).pipe(Effect.mapError(() => failed))
+		).pipe(Effect.mapError(() => workflowToolOutcomeUnconfirmed))
 		const answer = Option.getOrUndefined(decodeToolCall(response))
-		if (answer?.ok !== true || answer.isError) {
+		if (answer === undefined || (answer.ok === false && answer.unconfirmed === true)) {
+			return yield* Effect.fail(workflowToolOutcomeUnconfirmed)
+		}
+		if (!answer.ok || answer.isError) {
 			return yield* Effect.fail(failed)
 		}
 		return answer.structuredContent ?? answer.content
