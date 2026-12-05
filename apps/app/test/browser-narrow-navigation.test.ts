@@ -119,6 +119,22 @@ it.skipIf(!required && !chrome)(
 								"Webhooks reached with the keyboard",
 							)
 							expect((await geometry()).accountVisible).toBe(true)
+
+							await evaluate<void>(
+								`document.querySelector('nav[aria-label="Main"] a[href="/agents"]').focus()`,
+							)
+							await key("Enter", 13)
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === "/agents" &&
+									document.querySelector("main h1")?.textContent === "Agents"`),
+								"the Agents page after keyboard navigation on desktop",
+							)
+							expect(await evaluate<string>("document.activeElement.id")).toBe("dashboard-main")
+							await key("Tab", 9)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"New agent",
+							)
 						}),
 					),
 				)
