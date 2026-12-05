@@ -17,6 +17,7 @@ import {
 } from "../effect-ui/AgentData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+import { FocusSetupHeading } from "./SessionSetupHeading.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
 import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
@@ -151,6 +152,7 @@ export const SessionResourceSetup = Html.component({
 	props: Schema.Struct({
 		kind: Kind,
 		optional: Schema.Boolean,
+		focusNext: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
 		name: Schema.String,
@@ -287,7 +289,7 @@ export const SessionResourceSetup = Html.component({
 				addingCredential,
 			},
 		) => {
-			const { kind, optional } = h.props
+			const { kind, optional, focusNext } = h.props
 			if (signInRequired) {
 				return SignIn(h, {
 					props: {
@@ -342,10 +344,14 @@ export const SessionResourceSetup = Html.component({
 													.children("Load more models"),
 								]
 			return h.form
-				.attrs(sx(styles.form))
+				.attrs({ "aria-busy": pending ? "true" : undefined, ...sx(styles.form) })
 				.on("submit", Message.Create())
 				.children(
-					h.h2.attrs(sx(ui.label)).children(optional ? `New ${kind}` : `Create your first ${kind}`),
+					h.h2
+						.key(focusNext === true ? "next-step" : "heading")
+						.attrs({ tabindex: focusNext === true ? "-1" : undefined, ...sx(ui.label) })
+						.onMount(FocusSetupHeading({ enabled: focusNext === true }))
+						.children(optional ? `New ${kind}` : `Create your first ${kind}`),
 					h.fieldset
 						.attrs(sx(styles.fields))
 						.disabled(blocked || unresolved)
@@ -437,7 +443,13 @@ export const SessionResourceSetup = Html.component({
 						Button(h, { type: "submit" })
 							.ref(CreateTrigger)
 							.disabled(blocked || name.trim() === "" || (agent && model.trim() === ""))
-							.children(unresolved ? `Retry creating ${kind}` : `Create ${kind}`),
+							.children(
+								pending
+									? `Creating ${kind}…`
+									: unresolved
+										? `Retry creating ${kind}`
+										: `Create ${kind}`,
+							),
 						optional
 							? Button(h, { type: "button", variant: "outline" })
 									.disabled(blocked || unresolved)
