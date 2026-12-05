@@ -1,3 +1,4 @@
+import { getCurrentTools } from "@earendil-works/pi-ai"
 import type {
 	Api,
 	AssistantMessage,
@@ -26,15 +27,12 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
+import { MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
-import {
-	MAX_PUBLIC_TOOL_NAME_LENGTH,
-	assignToolNames,
-} from "@checkfu/harnesses/internal/Pi/PiToolNames"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -106,7 +104,6 @@ const BIG = "x".repeat(20_000)
 const CAPPED_BLOCK = "x".repeat(16_382)
 
 const LONG_TOOL = `publish_${"very_".repeat(60)}long`
-const LONG_TOOL_NAMES = assignToolNames([{ prefix: "mcp__docs__", name: LONG_TOOL }])[0]!
 
 let held: Promise<void> = Promise.resolve()
 
@@ -167,8 +164,15 @@ const script = async (model: Model<Api>, context: TranscriptContext) => {
 			return answer(model, [call("same-id", "mcp__docs__deploy", { target: "x" })], "toolUse")
 		case "search":
 			return answer(model, [call("c1", "mcp__docs__search", { query: "q" })], "toolUse")
-		case "long":
-			return answer(model, [call("c1", LONG_TOOL_NAMES.model, {})], "toolUse")
+		case "long": {
+			const tool = getCurrentTools(context.messages).find(({ description }) =>
+				description.startsWith(LONG_TOOL),
+			)
+			if (tool === undefined) {
+				throw new Error("The model was not offered the long MCP tool.")
+			}
+			return answer(model, [call("c1", tool.name, {})], "toolUse")
+		}
 		case "custom":
 			return answer(model, [call("c1", "lookup_order", { order: "42" })], "toolUse")
 		case "big":
@@ -657,7 +661,7 @@ it.each(["stuck", "advanced", "interrupted"] as const)(
 
 describe("tool calls that wait on an answer", () => {
 	it("asks about a tool whose name is longer than a call's name may be, under a name that fits, and runs it once allowed", async () => {
-		expect(LONG_TOOL.length).toBeGreaterThan(MAX_PUBLIC_TOOL_NAME_LENGTH)
+		expect(LONG_TOOL.length).toBeGreaterThan(MAX_IDENTIFIER_LENGTH)
 		await world((call) =>
 			Effect.gen(function* () {
 				const id = yield* session(call)
@@ -666,10 +670,10 @@ describe("tool calls that wait on an answer", () => {
 				const use = find(paused, "agent.mcp_tool_use")
 				expect(use).toMatchObject({
 					mcp_server_name: "docs",
-					name: LONG_TOOL_NAMES.public,
+					name: expect.stringMatching(/^publish_/u),
 					evaluated_permission: "ask",
 				})
-				expect(use.name?.length).toBeLessThanOrEqual(MAX_PUBLIC_TOOL_NAME_LENGTH)
+				expect(use.name?.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH)
 				expect(idles(paused).at(-1)).toMatchObject({
 					stop_reason: { type: "requires_action", event_ids: [use.id] },
 				})
