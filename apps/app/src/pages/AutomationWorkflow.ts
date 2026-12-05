@@ -102,6 +102,17 @@ import {
 	mcpNodeOf,
 	workflowMcpFields,
 } from "./WorkflowMcpEditor.ts"
+import {
+	ActionGuardDraft,
+	GuardQuestion,
+	actionGuardDraftOf,
+	actionGuardFields,
+	actionGuardOf,
+	canGuard,
+	invalidActionGuard,
+	withActionGuard,
+} from "./WorkflowActionGuard.ts"
+import type { GuardedAction } from "./WorkflowActionGuard.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -220,6 +231,8 @@ const Message = UiSchema.TaggedEnum({
 	FocusHttp: { id: Schema.String, field: Schema.Literals(["url", "headers"]) },
 	McpDraftEdited: { id: Schema.NullOr(Schema.String), draft: McpDraft },
 	CancelMcpDraft: {},
+	EditActionGuard: { id: Schema.String, draft: ActionGuardDraft },
+	RemoveActionGuard: { id: Schema.String },
 	WaitMode: { id: Schema.String, mode: Schema.Literals(["delay", "signal"]) },
 	WaitSignal: { id: Schema.String, value: Schema.String },
 	FocusWaitSignal: { id: Schema.String },
@@ -1070,6 +1083,7 @@ function scriptFields(
 	invalidTimeout: string | undefined,
 	invalidSource: string | undefined,
 	busy: boolean,
+	guardFields: ReturnType<typeof actionGuardFields<Message>>,
 ) {
 	const error =
 		invalidSource === undefined
@@ -1101,9 +1115,7 @@ function scriptFields(
 			],
 		),
 		stepTimeoutField(h, id, node, invalidTimeout, busy),
-		node.guard === undefined
-			? null
-			: h.p.attrs(sx(ui.controlHint)).children("Decision guard: ", node.guard.ask),
+		guardFields,
 		h.div.attrs({ role: "group", "aria-label": "Script outcomes", ...sx(styles.row) }).children(
 			scriptPaths.map(([exit, label, endLabel]) => {
 				const target = node.then[exit]
@@ -1427,6 +1439,7 @@ const AutomationWorkflow = Html.component({
 		httpDrafts: Schema.Record(Schema.String, HttpDraft),
 		mcpDrafts: Schema.Record(Schema.String, McpDraft),
 		newMcp: Schema.NullOr(McpDraft),
+		guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 		stepInsertKind: WorkflowStepKind,
@@ -1455,7 +1468,9 @@ const AutomationWorkflow = Html.component({
 		credentials: {
 			query: AgentCredentials,
 			args: ({ model }) =>
-				Object.values(model.graph.nodes).some((node) => node.type === "decide") ? {} : undefined,
+				Object.values(model.graph.nodes).some((node) => node.type === "decide" || canGuard(node))
+					? {}
+					: undefined,
 		},
 	},
 	restore: false,
@@ -1473,6 +1488,7 @@ const AutomationWorkflow = Html.component({
 				httpDrafts: {},
 				mcpDrafts: {},
 				newMcp: null,
+				guardDrafts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
 				stepInsertKind: "if",
@@ -1510,6 +1526,7 @@ const AutomationWorkflow = Html.component({
 					httpDrafts: {},
 					mcpDrafts: {},
 					newMcp: null,
+					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					stepInsertKind: "if",
@@ -1537,6 +1554,7 @@ const AutomationWorkflow = Html.component({
 					httpDrafts,
 					mcpDrafts,
 					newMcp,
+					guardDrafts,
 					decisionConfidenceDrafts,
 					criterionDrafts,
 				} = $.model
@@ -1549,6 +1567,7 @@ const AutomationWorkflow = Html.component({
 					invalidHttpStep(graph, httpDrafts) !== undefined ||
 					invalidMcpStep(mcpDrafts) !== undefined ||
 					newMcp !== null ||
+					invalidActionGuard(guardDrafts) !== undefined ||
 					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
 					? $.evolve({ confirmDiscard: true })
@@ -1558,6 +1577,46 @@ const AutomationWorkflow = Html.component({
 			Discard: ($) => $.emit(Events.Closed()),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 			SelectNode: ($, { node }) => $.evolve({ selected: node, removalReview: null }),
+			EditActionGuard: ($, { id, draft }) => {
+				const { graph, guardDrafts, busy } = $.model
+				const node = graph.nodes[id]
+				if (busy || !canGuard(node)) {
+					return $.model
+				}
+				const guard = actionGuardOf(draft)
+				const change = $.evolve({
+					guardDrafts: { ...guardDrafts, [id]: draft },
+					graph:
+						guard === undefined
+							? graph
+							: {
+									...graph,
+									nodes: { ...graph.nodes, [id]: withActionGuard(node, guard) },
+								},
+					preview: null,
+					toolCheck: null,
+					error: null,
+				})
+				return node.guard === undefined && guardDrafts[id] === undefined
+					? change.run(HtmlCommand.focus(GuardQuestion.at(id), () => Component.noop))
+					: change
+			},
+			RemoveActionGuard: ($, { id }) => {
+				const { graph, guardDrafts, busy } = $.model
+				const node = graph.nodes[id]
+				return busy || !canGuard(node)
+					? $.model
+					: $.evolve({
+							guardDrafts: withoutStep(guardDrafts, id),
+							graph: {
+								...graph,
+								nodes: { ...graph.nodes, [id]: withActionGuard(node, undefined) },
+							},
+							preview: null,
+							toolCheck: null,
+							error: null,
+						})
+			},
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
@@ -1970,6 +2029,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: withoutStep(invalidScripts, id),
 					httpDrafts: withoutStep($.model.httpDrafts, id),
 					mcpDrafts: withoutStep($.model.mcpDrafts, id),
+					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
 				}).run(
@@ -1998,6 +2058,7 @@ const AutomationWorkflow = Html.component({
 						invalidHttpStep($.model.graph, $.model.httpDrafts) !== undefined) ||
 					($.model.source === null &&
 						(invalidMcpStep($.model.mcpDrafts) !== undefined || $.model.newMcp !== null)) ||
+					($.model.source === null && invalidActionGuard($.model.guardDrafts) !== undefined) ||
 					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
 						undefined ||
 					(action === "save" && $.model.saveRecovery === "scope-changed")
@@ -2058,6 +2119,7 @@ const AutomationWorkflow = Html.component({
 					httpDrafts: {},
 					mcpDrafts: {},
 					newMcp: null,
+					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					stepInsertKind: "if",
@@ -2127,6 +2189,7 @@ const AutomationWorkflow = Html.component({
 			const invalidHttp =
 				model.source === null ? invalidHttpStep(graph, model.httpDrafts) : undefined
 			const incompleteMcp = model.source === null ? invalidMcpStep(model.mcpDrafts) : undefined
+			const invalidGuard = model.source === null ? invalidActionGuard(model.guardDrafts) : undefined
 			const addingMcp = model.stepInsertKind === "mcp"
 			const mcp = model.newMcp === null ? undefined : mcpNodeOf(model.newMcp)
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
@@ -2137,6 +2200,7 @@ const AutomationWorkflow = Html.component({
 				invalidScript !== undefined ||
 				invalidHttp !== undefined ||
 				incompleteMcp !== undefined ||
+				invalidGuard !== undefined ||
 				(model.source === null && model.newMcp !== null) ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
@@ -2144,6 +2208,17 @@ const AutomationWorkflow = Html.component({
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
 				isDecisionCredentialProvider(provider),
 			)
+			const editGuard = (id: string, node: GuardedAction) =>
+				actionGuardFields(
+					h,
+					id,
+					model.guardDrafts[id] ??
+						(node.guard === undefined ? undefined : actionGuardDraftOf(node.guard)),
+					credentials,
+					model.busy,
+					(draft) => Message.EditActionGuard({ id, draft }),
+					Message.RemoveActionGuard({ id }),
+				)
 			const button = (label: string, message: Message, disabled = model.busy) =>
 				Button(h, { size: "sm", variant: "outline" })
 					.disabled(disabled)
@@ -2306,6 +2381,7 @@ const AutomationWorkflow = Html.component({
 						model.invalidTimeouts[id],
 						model.invalidScripts[id],
 						model.busy,
+						editGuard(id, node),
 					)
 				}
 				if (node.type === "http") {
@@ -2322,9 +2398,7 @@ const AutomationWorkflow = Html.component({
 							(text) => Message.HttpHeaders({ id, text }),
 							(method) => Message.HttpMethod({ id, method }),
 						),
-						node.guard === undefined
-							? null
-							: h.p.attrs(sx(ui.controlHint)).children("Decision guard: ", node.guard.ask),
+						editGuard(id, node),
 						h.div
 							.attrs({ role: "group", "aria-label": "HTTP outcomes", ...sx(styles.row) })
 							.children(
@@ -2354,9 +2428,7 @@ const AutomationWorkflow = Html.component({
 						...workflowMcpFields(h, `workflow-${id}`, draft, model.busy, (draft) =>
 							Message.McpDraftEdited({ id, draft }),
 						),
-						node.guard === undefined
-							? null
-							: h.p.attrs(sx(ui.controlHint)).children("Decision guard: ", node.guard.ask),
+						editGuard(id, node),
 						h.div
 							.attrs({ role: "group", "aria-label": "Tool outcomes", ...sx(styles.row) })
 							.children(
@@ -2492,6 +2564,12 @@ const AutomationWorkflow = Html.component({
 						: Callout(h, "error", [
 								"Complete the server, credential, tool name and arguments before saving or testing. ",
 								button(`Open ${incompleteMcp}`, Message.SelectNode({ node: incompleteMcp })),
+							]),
+					invalidGuard === undefined || invalidGuard === selected
+						? null
+						: Callout(h, "error", [
+								"Complete the decision guard before saving or testing. ",
+								button(`Open ${invalidGuard}`, Message.SelectNode({ node: invalidGuard })),
 							]),
 					invalidConfidence === undefined || !showMap || invalidConfidence === selected
 						? null

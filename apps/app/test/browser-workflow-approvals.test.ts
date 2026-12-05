@@ -10,6 +10,7 @@ import {
 	WorkflowHttpInTest,
 } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -27,6 +28,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 					const release = Promise.withResolvers<void>()
 					const entered = Promise.withResolvers<void>()
 					let dispatched = 0
+					const judged: Array<string> = []
 					const { apiFetch } = yield* makeTestServer.pipe(
 						Effect.provideService(
 							WorkflowHttpInTest,
@@ -45,16 +47,21 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 						Effect.provideService(
 							JudgmentNetworkInTest,
 							guarded
-								? async () =>
-										Response.json({
+								? async (input, init) => {
+										const body = await new Request(input, init).text()
+										judged.push(body)
+										return Response.json({
 											answers: {
 												answer: {
 													type: "choice",
-													probabilities: { run: 0.41, review: 0.38, refuse: 0.21 },
+													probabilities: body.includes("Restricted item")
+														? { run: 0.01, review: 0.01, refuse: 0.98 }
+														: { run: 0.41, review: 0.38, refuse: 0.21 },
 												},
 											},
 											usage: { input_tokens: 27 },
 										})
+									}
 								: null,
 						),
 						Effect.provideService(IsSupportedAgentModel, () => true),
@@ -92,8 +99,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 													type: "http",
 													method: "GET",
 													url: "https://example.com/catalog",
-													guard: { ask: "Approve the catalog entry?" },
-													then: { out: "publish", error: null, refused: null },
+													then: { out: "publish", error: "rejected" },
 												}
 											: {
 													type: "approve",
@@ -102,10 +108,79 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 													then: { approved: "publish", declined: null, timed_out: null },
 												},
 										publish: { type: "end", result: "Approved: {{trigger.body.title}}" },
+										...(guarded ? { rejected: { type: "end" as const, result: "Not sent" } } : {}),
 									},
 								},
 								{ idempotencyKey: "catalog-approval" },
 							)
+							if (guarded) {
+								await withDashboard(apiFetch, (origin) =>
+									withChrome(chrome, async (browser) => {
+										const { send, evaluate } = browser
+										const { click, choose, fill, text } = connectionControls(browser)
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 850,
+											deviceScaleFactor: 1,
+											mobile: true,
+										})
+										await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await click("Sign in")
+										await click("Edit workflow")
+										await click("Add decision guard")
+										await text("Enter a decision question before saving.")
+										expect(
+											await evaluate<boolean>(`(() => {
+											const section = document.querySelector('[aria-label="Decision guard"]');
+											return section.scrollWidth <= section.clientWidth + 1 && section.getBoundingClientRect().right <= innerWidth;
+										})()`),
+										).toBe(true)
+										await fill("#workflow-review-guard-question", "May this catalog entry be sent?")
+										await fill("#workflow-review-guard-confidence", "110")
+										await text("Enter a percentage above 0 and up to 100.")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Save workflow' && button.disabled)`,
+												),
+											"blocking an invalid guard",
+										)
+										await fill("#workflow-review-guard-confidence", "80")
+										await choose("workflow-review-refused", "rejected")
+										await fill("#workflow-sample", '{"title":"Sample catalog entry"}')
+										await click("Test workflow")
+										await text("Would send HTTP request")
+										expect(judged).toHaveLength(1)
+										expect(judged[0]).toContain("May this catalog entry be sent?")
+										expect(dispatched).toBe(0)
+										await click("Save workflow")
+										await expect
+											.poll(() => sdk.automations.retrieve(automation.id))
+											.toMatchObject({
+												revision: automation.revision + 1,
+												nodes: {
+													review: {
+														guard: { ask: "May this catalog entry be sent?", sure_at: 0.8 },
+														then: { refused: "rejected" },
+													},
+												},
+											})
+									}),
+								)
+								const refused = await sdk.automations.runWithInput(automation.id, {
+									input: { title: "Restricted item" },
+								})
+								await expect
+									.poll(() => sdk.automationRuns.retrieve(refused.id))
+									.toMatchObject({
+										status: "succeeded",
+										result: "Not sent",
+										steps: [{ node: "review", exit: "refused" }, { node: "rejected" }],
+									})
+								expect(judged).toHaveLength(2)
+								expect(dispatched).toBe(0)
+							}
 							const other = await sdk.automations.runWithInput(automation.id, {
 								input: { title: "Field Notes" },
 							})
