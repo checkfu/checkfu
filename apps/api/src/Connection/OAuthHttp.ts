@@ -93,9 +93,12 @@ export const refreshOAuthTokens = async (
 	}
 	const endpoint = oauthEndpoint(profile.token_endpoint)
 	oauthEndpoint(profile.issuer)
-	oauthEndpoint(profile.resource)
+	if (profile.resource !== null) {
+		oauthEndpoint(profile.resource)
+	}
 	oauthEndpoint(profile.authorization_endpoint)
 	const approved = new Set(oauthScopes(grant.scope))
+	const scopeBound = profile.supplied !== true || approved.size > 0
 	const { refreshAuthorization } = await import("@modelcontextprotocol/client")
 	let sentAt = options.now()
 	let dispatched = false
@@ -113,7 +116,7 @@ export const refreshOAuthTokens = async (
 			...(profile.client_secret === null ? {} : { client_secret: profile.client_secret }),
 		},
 		refreshToken: grant.refresh_token,
-		resource: profile.resource,
+		...(profile.resource === null ? {} : { resource: profile.resource }),
 		scope: grant.scope,
 		fetchFn: async (input, init) => {
 			const url = oauthEndpoint(
@@ -138,7 +141,7 @@ export const refreshOAuthTokens = async (
 	})
 	if (
 		tokens.token_type.toLowerCase() !== "bearer" ||
-		oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope))
+		(scopeBound && oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope)))
 	) {
 		throw new Error("The authorization server changed the approved grant.")
 	}

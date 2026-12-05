@@ -14,6 +14,8 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import type { CredentialAccess } from "../Api.ts"
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
+import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 
 export class ConnectionCallFailed extends Schema.TaggedError<
 	ConnectionCallFailed,
@@ -27,6 +29,17 @@ export interface ConnectionExecutorService {
 		secret: HeldSecret,
 		mode: PutMode,
 	) => Effect.Effect<PutOutcome, ConnectionCallFailed>
+	readonly putOAuth: (
+		vaultId: string,
+		credentialId: string,
+		auth: CredentialAuth,
+		grant: SuppliedOAuthGrant,
+		mode: PutMode,
+	) => Effect.Effect<PutOutcome, ConnectionCallFailed>
+	readonly oauthSummary: (
+		vaultId: string,
+		credentialId: string,
+	) => Effect.Effect<SuppliedOAuthSummary, ConnectionCallFailed>
 	readonly erase: (
 		vaultId: string,
 		credentialId: string,

@@ -1,8 +1,9 @@
 import { vaultProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { tokenProblem } from "@checkfu/sdk/CredentialTarget"
+import { BEARER_SEND, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import { bearerCredentialTarget } from "@checkfu/sdk/CredentialRepresentation"
-import type { ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
+import type { OAuthTokens, ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
 import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
 import { ArchiveVault } from "@checkfu/domain/Vault/ArchiveVault.command"
@@ -24,6 +25,7 @@ import type { CredentialViewSnapshot } from "@checkfu/domain/Vault/CredentialVie
 import {
 	CredentialAuthText,
 	decodeCredentialAuth,
+	decodeStoredCredentialAuth,
 	encodeCredentialAuth,
 } from "@checkfu/domain/Vault/VaultTypes"
 import { DeleteCredential } from "@checkfu/domain/Vault/DeleteCredential.command"
@@ -43,6 +45,7 @@ import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
 import type { VaultSnapshot } from "@checkfu/domain/Vault/VaultView.view"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
 import * as Redacted from "effect/Redacted"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -52,6 +55,9 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
+import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
+import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
+import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
 import { makeVaultListers } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import {
@@ -92,15 +98,76 @@ const exposed = ({ metadata, ...snapshot }: CredentialViewSnapshot) =>
 	Effect.map(authorization(snapshot.auth), (auth) => ({
 		...snapshot,
 		auth,
+		oauth: Option.exists(
+			decodeStoredCredentialAuth(snapshot.auth),
+			(kind) => kind.type === "mcp_oauth",
+		),
 		...resourceMetadataFields(metadata),
 	}))
 
-const renderCredential = ({ auth, ...credential }: ScopedVaultCredential): VaultCredential => {
-	const target = bearerCredentialTarget(auth)
-	return target === undefined
-		? { ...credential, auth }
-		: { ...credential, auth: { type: "static_bearer", mcp_server_url: target } }
+type ExposedCredential = ScopedVaultCredential & { readonly oauth: boolean }
+
+const publicHttps = (value: string, field: string) => {
+	try {
+		return Effect.succeed(oauthEndpoint(value).href)
+	} catch {
+		return reject(400, `${field} must be an HTTPS URL on a public host.`)
+	}
 }
+
+const requestedScopes = (value: string) => {
+	try {
+		return Effect.succeed(oauthScopes(value).join(" "))
+	} catch {
+		return reject(400, "refresh.scope must be space-separated OAuth scopes.")
+	}
+}
+
+const suppliedGrant = (server_url: string, tokens: OAuthTokens) =>
+	Effect.gen(function* () {
+		const unusable = tokenProblem(BEARER_SEND, Redacted.value(tokens.access_token))
+		if (unusable !== undefined) {
+			return yield* reject(400, unusable)
+		}
+		const refresh = tokens.refresh ?? null
+		let refreshGrant: SuppliedOAuthGrant["refresh"] = null
+		if (refresh !== null) {
+			const clientSecret =
+				refresh.client_secret === undefined || refresh.client_secret === null
+					? null
+					: Redacted.value(refresh.client_secret)
+			if ((refresh.token_endpoint_auth === "none") !== (clientSecret === null)) {
+				return yield* reject(
+					400,
+					refresh.token_endpoint_auth === "none"
+						? "Leave out refresh.client_secret when refresh.token_endpoint_auth is none."
+						: `refresh.token_endpoint_auth ${refresh.token_endpoint_auth} needs refresh.client_secret.`,
+				)
+			}
+			const scope = yield* requestedScopes(refresh.scope ?? "")
+			refreshGrant = {
+				refresh_token: Redacted.value(refresh.refresh_token),
+				token_endpoint: yield* publicHttps(refresh.token_endpoint, "refresh.token_endpoint"),
+				client_id: refresh.client_id,
+				client_secret: clientSecret,
+				client_auth: refresh.token_endpoint_auth,
+				scope,
+				resource:
+					refresh.resource === undefined || refresh.resource === null
+						? null
+						: yield* publicHttps(refresh.resource, "refresh.resource"),
+			}
+		}
+		return {
+			server_url,
+			access_token: Redacted.value(tokens.access_token),
+			expires_at:
+				tokens.expires_at === undefined || tokens.expires_at === null
+					? null
+					: DateTime.toEpochMillis(tokens.expires_at),
+			refresh: refreshGrant,
+		} satisfies SuppliedOAuthGrant
+	})
 
 export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) =>
 	Effect.gen(function* () {
@@ -121,6 +188,50 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const list = yield* makeVaultListers
+		const connections = yield* ConnectionExecutor
+
+		const renderCredential = ({ auth, oauth, ...credential }: ExposedCredential) =>
+			Effect.gen(function* () {
+				const target = bearerCredentialTarget(auth)
+				if (target === undefined) {
+					return { ...credential, auth } satisfies VaultCredential
+				}
+				if (!oauth) {
+					return { ...credential, auth: { type: "static_bearer" as const, mcp_server_url: target } }
+				}
+				const summary =
+					credential.custody === "held" || credential.custody === "storing"
+						? yield* connections
+								.oauthSummary(credential.vault_id, credential.id)
+								.pipe(
+									Effect.catchTag("ConnectionCallFailed", () =>
+										reject(503, "Credential storage is unavailable. Try again."),
+									),
+								)
+						: null
+				const refresh = summary?.refresh ?? null
+				return {
+					...credential,
+					auth: {
+						type: "mcp_oauth" as const,
+						mcp_server_url: target,
+						expires_at:
+							summary === null || summary.expires_at === null
+								? null
+								: recordedAt(summary.expires_at),
+						refresh:
+							refresh === null
+								? null
+								: {
+										token_endpoint: refresh.token_endpoint,
+										client_id: refresh.client_id,
+										token_endpoint_auth: refresh.client_auth,
+										scope: refresh.scope === "" ? null : refresh.scope,
+										resource: refresh.resource,
+									},
+					},
+				}
+			})
 
 		const requireVault = (id: VaultId) =>
 			Effect.gen(function* () {
@@ -447,10 +558,32 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			.handle("createCredential", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					yield* requireVault(params.vault_id)
-					const { token, ...auth } = payload.auth
-					const refused = tokenProblem(auth.send, Redacted.value(token))
-					if (refused !== undefined) {
-						return yield* reject(400, refused)
+					const input = payload.auth
+					let auth: CredentialAuth
+					let stored_auth: typeof CredentialAuthText.Type
+					let supplied: SuppliedOAuthGrant | null = null
+					let secret: string
+					if (input.type === "mcp_oauth") {
+						supplied = yield* suppliedGrant(input.mcp_server_url, input)
+						auth = {
+							type: "static_secret",
+							scope: { match: "exact", targets: [input.mcp_server_url] },
+							send: BEARER_SEND,
+						}
+						stored_auth = encodeCredentialAuth({
+							type: "mcp_oauth",
+							mcp_server_url: input.mcp_server_url,
+						})
+						secret = JSON.stringify(supplied)
+					} else {
+						const { token, ...scoped } = input
+						const refused = tokenProblem(scoped.send, Redacted.value(token))
+						if (refused !== undefined) {
+							return yield* reject(400, refused)
+						}
+						auth = scoped
+						stored_auth = encodeCredentialAuth(scoped)
+						secret = Redacted.value(token)
 					}
 					const display_name = payload.display_name ?? null
 					const metadata =
@@ -462,10 +595,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						scope: [params.vault_id],
 						body: {
 							vault_id: params.vault_id,
-							auth,
+							auth:
+								supplied === null
+									? auth
+									: { type: "mcp_oauth", mcp_server_url: supplied.server_url },
 							display_name,
 							...(metadata === undefined ? {} : { metadata }),
-							token: yield* sha256Json(digest, ["vault_credential.token", Redacted.value(token)]),
+							token: yield* sha256Json(digest, ["vault_credential.token", secret]),
 						},
 					})
 					const id = CredentialId.make(identity.id)
@@ -474,7 +610,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							new CreateCredential({
 								vault_id: params.vault_id,
 								credential_id: id,
-								auth: encodeCredentialAuth(auth),
+								auth: stored_auth,
 								display_name,
 								url_claim: yield* credentialClaimId(params.vault_id, id, auth),
 								...(metadata === undefined ? {} : { metadata }),
@@ -496,27 +632,35 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 										: reusedKey,
 							}),
 						)
-					yield* secrets
-						.put({
-							vault_id: params.vault_id,
-							credential_id: id,
-							secret: token,
-							auth,
-							mode: "create",
-						})
-						.pipe(
-							inRuntime,
-							Effect.catchTag("CredentialSecretsUnavailable", () =>
-								reject(
-									503,
-									`Credential ${id} was created, but its token was not stored. Send the token again: ${
-										identity.options === undefined
-											? "update the credential with it"
-											: "retry this request with the same Idempotency-Key"
-									}.`,
-								),
+					const put =
+						supplied === null
+							? secrets.put({
+									vault_id: params.vault_id,
+									credential_id: id,
+									secret: Redacted.make(secret),
+									auth,
+									mode: "create",
+								})
+							: connections
+									.putOAuth(params.vault_id, id, auth, supplied, "create")
+									.pipe(
+										Effect.catchTag("ConnectionCallFailed", () =>
+											Effect.fail({ _tag: "CredentialSecretsUnavailable" as const }),
+										),
+									)
+					yield* put.pipe(
+						inRuntime,
+						Effect.catchTag("CredentialSecretsUnavailable", () =>
+							reject(
+								503,
+								`Credential ${id} was created, but its token was not stored. Send the token again: ${
+									identity.options === undefined
+										? "update the credential with it"
+										: "retry this request with the same Idempotency-Key"
+								}.`,
 							),
-						)
+						),
+					)
 					const confirmed = yield* stored(params.vault_id, id)
 					const result = yield* credentialAfter(
 						params.vault_id,
@@ -529,7 +673,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						404,
 						`Credential ${id} was deleted after creation committed.`,
 					)
-					return renderCredential(yield* exposed(snapshot))
+					return yield* renderCredential(yield* exposed(snapshot))
 				}).pipe(handled),
 			)
 			.handle("listCredentials", ({ params, query }) =>
@@ -545,13 +689,16 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								return yield* readCredential(credentialId)
 							}),
 					)
-					return { ...page, data: page.data.map(renderCredential) }
+					return {
+						...page,
+						data: yield* Effect.forEach(page.data, renderCredential, { concurrency: 8 }),
+					}
 				}).pipe(handled),
 			)
 			.handle("getCredential", ({ params }) =>
 				Effect.gen(function* () {
 					yield* requireCredential(params.vault_id, params.credential_id)
-					return renderCredential(yield* readCredential(params.credential_id))
+					return yield* renderCredential(yield* readCredential(params.credential_id))
 				}).pipe(handled),
 			)
 			.handle("updateCredential", ({ params, payload }) =>
@@ -559,6 +706,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const vault_id = params.vault_id
 					const id = params.credential_id
 					const token = payload.token
+					const oauth = payload.oauth
 					const metadata =
 						payload.metadata === undefined
 							? undefined
@@ -567,7 +715,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 									payload.metadata,
 								)
 					let earlier: ReadonlyArray<{ readonly stream: string; readonly version: number }> = []
-					if (token !== undefined) {
+					if (token !== undefined || oauth !== undefined) {
 						const committed = yield* requireCredential(vault_id, id)
 						if (committed.custody !== "held" && committed.custody !== "storing") {
 							return yield* new CredentialArchivedError({ credential_id: id })
@@ -576,24 +724,50 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						if ((yield* vaults.get(vault_id)).status !== "active") {
 							return yield* new VaultArchivedError({ vault_id })
 						}
-						const unusable = tokenProblem(storedAuth.send, Redacted.value(token))
-						if (unusable !== undefined) {
-							return yield* reject(400, unusable)
+						const isOAuth = Option.exists(
+							decodeStoredCredentialAuth(committed.auth),
+							(kind) => kind.type === "mcp_oauth",
+						)
+						if (isOAuth !== (oauth !== undefined)) {
+							return yield* reject(
+								400,
+								isOAuth
+									? "Replace the tokens of an mcp_oauth credential with auth.access_token."
+									: "Only an mcp_oauth credential takes OAuth tokens.",
+							)
 						}
-						const put = yield* secrets
-							.put({
+						let replacement
+						if (token !== undefined) {
+							const unusable = tokenProblem(storedAuth.send, Redacted.value(token))
+							if (unusable !== undefined) {
+								return yield* reject(400, unusable)
+							}
+							replacement = secrets.put({
 								vault_id,
 								credential_id: id,
 								secret: token,
 								auth: storedAuth,
 								mode: "replace",
 							})
-							.pipe(
-								inRuntime,
-								Effect.catchTag("CredentialSecretsUnavailable", () =>
-									reject(503, "Credential storage is unavailable. Send the token again."),
-								),
-							)
+						} else if (oauth !== undefined) {
+							const target = storedAuth.scope.targets[0] ?? ""
+							const grant = yield* suppliedGrant(target, oauth)
+							replacement = connections
+								.putOAuth(vault_id, id, storedAuth, grant, "replace")
+								.pipe(
+									Effect.catchTag("ConnectionCallFailed", () =>
+										Effect.fail({ _tag: "CredentialSecretsUnavailable" as const }),
+									),
+								)
+						} else {
+							return yield* reject(400, "Send a replacement token.")
+						}
+						const put = yield* replacement.pipe(
+							inRuntime,
+							Effect.catchTag("CredentialSecretsUnavailable", () =>
+								reject(503, "Credential storage is unavailable. Send the token again."),
+							),
+						)
 						if (put.refused !== null) {
 							return yield* reject(409, `Credential ${id} no longer holds a secret.`)
 						}
@@ -629,7 +803,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						payload.display_name,
 					)
 					const snapshot = yield* present(result, 404, `Credential ${id} not found.`)
-					return renderCredential(yield* exposed(snapshot))
+					return yield* renderCredential(yield* exposed(snapshot))
 				}).pipe(handled),
 			)
 			.handle("deleteCredential", ({ params }) =>
@@ -662,7 +836,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					)
 					const confirmed = yield* revoked(params.vault_id, id)
 					const result = yield* erasedCredential(params.vault_id, id, confirmed)
-					return renderCredential(result)
+					return yield* renderCredential(result)
 				}).pipe(handled),
 			)
 	}),

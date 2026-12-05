@@ -34,6 +34,9 @@ export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/C
 	defaultValue: () => fetch,
 })
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
+import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
+import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
 
 export const runAttemptExpiryAlarm = (
@@ -248,6 +251,25 @@ const makeConnection = connectionInit.pipe(
 				mode: PutMode,
 			): Effect.Effect<PutOutcome> =>
 				Effect.promise(() => connection().put(credentialId, secret, mode)),
+			putOAuthSecret: (
+				credentialId: string,
+				auth: CredentialAuth,
+				grant: SuppliedOAuthGrant,
+				mode: PutMode,
+			): Effect.Effect<PutOutcome> =>
+				Effect.promise(async () => {
+					const outcome = supplyOAuthGrant(sql, credentialId, auth, grant, mode, {
+						encryption: encryption(),
+						replaced: (id) => attempts().erased(id),
+					})
+					if (mode === "replace" && outcome.refused === null) {
+						changed(credentialId)
+						await mcp().drop(credentialId)
+					}
+					return outcome
+				}),
+			oauthSummary: (credentialId: string): Effect.Effect<SuppliedOAuthSummary> =>
+				Effect.sync(() => suppliedOAuthSummary(grants().read(credentialId))),
 			eraseSecret: (credentialId: string): Effect.Effect<void> =>
 				Effect.promise(() => connection().erase(credentialId)),
 			seal: (): Effect.Effect<void> => Effect.promise(() => connection().seal()),

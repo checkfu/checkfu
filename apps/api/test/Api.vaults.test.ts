@@ -30,7 +30,10 @@ import {
 import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
-import type { BearerCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
+import type {
+	BearerCredentialAuth,
+	OAuthCredentialAuth,
+} from "@checkfu/sdk/CredentialRepresentation"
 
 const TOKEN = "tok_live_SECRET_do_not_leak_4f9a"
 const ROTATED = "tok_live_ROTATED_do_not_leak_77c1"
@@ -53,7 +56,7 @@ interface CredentialBody {
 	readonly id: string
 	readonly type: string
 	readonly vault_id: string
-	readonly auth: CredentialAuth | BearerCredentialAuth
+	readonly auth: CredentialAuth | BearerCredentialAuth | OAuthCredentialAuth
 	readonly display_name: string | null
 	readonly custody: "storing" | "held" | "erasing" | "erased"
 	readonly archived_at: string | null
@@ -331,6 +334,127 @@ describe("Vaults", () => {
 				})
 				expect(transcript.join("\n")).not.toContain(TOKEN)
 				expect(transcript.join("\n")).not.toContain(ROTATED)
+			}),
+		)
+	})
+
+	it("stores OAuth tokens for one MCP server write-only, returns their expiry and refresh settings, and replaces them", async () => {
+		const { run, vaults, transcript, logs } = world()
+		const ACCESS = "oauth_access_SECRET_do_not_leak_91b2"
+		const REFRESH = "oauth_refresh_SECRET_do_not_leak_5d0e"
+		const CLIENT_SECRET = "oauth_client_SECRET_do_not_leak_c3a8"
+		const NEXT_ACCESS = "oauth_access_ROTATED_do_not_leak_0f61"
+		const target = "https://mcp.oauth.example/mcp"
+		const refresh = {
+			refresh_token: REFRESH,
+			token_endpoint: "https://auth.oauth.example/token",
+			client_id: "checkfu-client",
+			client_secret: CLIENT_SECRET,
+			token_endpoint_auth: "client_secret_basic",
+			scope: "tools:read tools:write",
+		}
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const path = `/v1/vaults/${vault.id}/credentials`
+				const created = yield* call("POST", path, {
+					auth: {
+						type: "mcp_oauth",
+						mcp_server_url: target,
+						access_token: ACCESS,
+						expires_at: "2030-01-01T00:00:00.000Z",
+						refresh,
+					},
+				})
+				const auth = {
+					type: "mcp_oauth",
+					mcp_server_url: target,
+					expires_at: "2030-01-01T00:00:00.000Z",
+					refresh: {
+						token_endpoint: refresh.token_endpoint,
+						client_id: refresh.client_id,
+						token_endpoint_auth: "client_secret_basic",
+						scope: "tools:read tools:write",
+						resource: null,
+					},
+				}
+				expect(created).toMatchObject({ status: 201, body: { auth, custody: "held" } })
+				const id = (created.body as CredentialBody).id
+				expect(yield* call("GET", `${path}/${id}`)).toMatchObject({ status: 200, body: { auth } })
+				expect(vaults.grantOf(id)).toMatchObject({
+					type: "held",
+					grant: {
+						lifecycle: { phase: "ready" },
+						access_token: ACCESS,
+						refresh_token: REFRESH,
+						expires_at: Date.parse("2030-01-01T00:00:00.000Z"),
+						profile: { server_url: target, client_secret: CLIENT_SECRET, supplied: true },
+					},
+				})
+				expect(vaults.secretOf(id)).not.toBe(ACCESS)
+				const listed = yield* listCredentials(call, vault.id, "", 1)
+				expect(listed.data.find((credential) => credential.id === id)?.auth).toEqual(auth)
+
+				expect(
+					(yield* call("POST", path, {
+						auth: { type: "mcp_oauth", mcp_server_url: target, access_token: ACCESS },
+					})).status,
+				).toBe(409)
+				for (const unsafe of [
+					{ ...refresh, token_endpoint: "http://auth.oauth.example/token" },
+					{ ...refresh, token_endpoint: "https://127.0.0.1/token" },
+					{ ...refresh, token_endpoint: "https://localhost/token" },
+					{ ...refresh, resource: "https://internal.localhost/mcp" },
+					{ ...refresh, token_endpoint_auth: "none" },
+					{ ...refresh, client_secret: null },
+				]) {
+					expect(
+						yield* call("POST", path, {
+							auth: {
+								type: "mcp_oauth",
+								mcp_server_url: "https://other.oauth.example/mcp",
+								access_token: ACCESS,
+								refresh: unsafe,
+							},
+						}),
+					).toMatchObject({ status: 400 })
+				}
+
+				expect((yield* call("POST", `${path}/${id}`, { token: NEXT_ACCESS })).status).toBe(400)
+				const rotated = yield* call("POST", `${path}/${id}`, {
+					auth: { type: "mcp_oauth", access_token: NEXT_ACCESS },
+				})
+				expect(rotated).toMatchObject({
+					status: 200,
+					body: {
+						id,
+						auth: { type: "mcp_oauth", mcp_server_url: target, expires_at: null, refresh: null },
+					},
+				})
+				expect(vaults.grantOf(id)).toMatchObject({
+					type: "held",
+					grant: { access_token: NEXT_ACCESS, refresh_token: null, expires_at: null },
+				})
+
+				const staticCredential = (yield* createCredential(call, vault.id)).body as CredentialBody
+				expect(
+					(yield* call("POST", `${path}/${staticCredential.id}`, {
+						auth: { type: "mcp_oauth", access_token: NEXT_ACCESS },
+					})).status,
+				).toBe(400)
+				expect(vaults.secretOf(staticCredential.id)).toBe(TOKEN)
+
+				expect(yield* call("POST", `${path}/${id}/archive`)).toMatchObject({
+					status: 200,
+					body: {
+						auth: { type: "mcp_oauth", mcp_server_url: target, expires_at: null, refresh: null },
+						custody: "erased",
+					},
+				})
+				const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
+				for (const secret of [ACCESS, REFRESH, CLIENT_SECRET, NEXT_ACCESS]) {
+					expect(written).not.toContain(secret)
+				}
 			}),
 		)
 	})

@@ -29,12 +29,13 @@ const PrivateText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLengt
 export const OAuthProfile = Schema.Struct({
 	server_url: PrivateText,
 	issuer: PrivateText,
-	resource: PrivateText,
+	resource: Schema.NullOr(PrivateText),
 	authorization_endpoint: PrivateText,
 	token_endpoint: PrivateText,
 	client_id: PrivateText,
 	client_secret: Schema.NullOr(PrivateText),
 	client_auth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
+	supplied: Schema.optionalKey(Schema.Literal(true)),
 })
 export type OAuthProfile = typeof OAuthProfile.Type
 

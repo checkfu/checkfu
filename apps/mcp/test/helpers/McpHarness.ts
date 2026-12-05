@@ -105,9 +105,11 @@ export const makeTestServer = Effect.gen(function* () {
 		VaultsHandlersLive.pipe(Layer.provide(listingStore), Layer.provide(WebhookEventsNoop)),
 	).pipe(
 		Layer.provideMerge(CredentialSecretsLive),
-		Layer.provide(
+		Layer.provideMerge(
 			makeConnectionExecutorLayer({
 				put: () => Effect.succeed({ refused: null }),
+				putOAuth: () => Effect.succeed({ refused: null }),
+				oauthSummary: () => Effect.succeed(null),
 				erase: () => Effect.void,
 				seal: () => Effect.void,
 			}),

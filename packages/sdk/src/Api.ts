@@ -1417,8 +1417,78 @@ const LegacyBearerAuthInput = Schema.Struct({
 		}),
 	)
 
+export const OAuthTokenEndpointAuth = Schema.Literals([
+	"none",
+	"client_secret_basic",
+	"client_secret_post",
+]).annotate({ description: "How the client authenticates at the token endpoint" })
+export type OAuthTokenEndpointAuth = typeof OAuthTokenEndpointAuth.Type
+
+const OAuthEndpointInput = Schema.String.check(
+	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
+	Schema.isPattern(/^https:\/\//u, { expected: "an https:// URL" }),
+	Schema.makeFilter((input) => URL.canParse(input) || "a URL that can be parsed"),
+)
+
+const OAuthRefreshInput = Schema.Struct({
+	refresh_token: CredentialSecret.annotate({ description: "Refresh token. Never returned." }),
+	token_endpoint: OAuthEndpointInput.annotate({
+		description: "HTTPS token endpoint of the authorization server",
+	}),
+	client_id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)).annotate({
+		description: "OAuth client ID used to refresh",
+	}),
+	client_secret: Schema.optionalKey(
+		Schema.NullOr(CredentialSecret).annotate({
+			description:
+				"OAuth client secret. Required unless token_endpoint_auth is none. Never returned.",
+		}),
+	),
+	token_endpoint_auth: OAuthTokenEndpointAuth,
+	scope: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMaxLength(8192))).annotate({
+			description:
+				"Space-separated scopes to request on refresh. When set, a refresh that grants any other scope is refused.",
+		}),
+	),
+	resource: Schema.optionalKey(
+		Schema.NullOr(OAuthEndpointInput).annotate({
+			description: "Resource indicator sent with each refresh",
+		}),
+	),
+}).annotate({ description: "How Checkfu refreshes the access token" })
+
+const OAuthTokensInput = {
+	access_token: CredentialSecret.annotate({
+		description: "Access token sent as a bearer token to the MCP server. Never returned.",
+	}),
+	expires_at: Schema.optionalKey(
+		Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description:
+				"When the access token expires. After this time Checkfu refreshes it before use.",
+		}),
+	),
+	refresh: Schema.optionalKey(
+		Schema.NullOr(OAuthRefreshInput).annotate({
+			description: "Refresh settings. Without them the credential stops working at expires_at.",
+		}),
+	),
+}
+
+const OAuthCredentialAuthInput = Schema.Struct({
+	type: Schema.Literal("mcp_oauth"),
+	mcp_server_url: McpServerUrlInput,
+	...OAuthTokensInput,
+}).annotate({
+	description:
+		"OAuth tokens for one MCP server URL. Checkfu refreshes the access token before it expires and after the server rejects it.",
+})
+
+const OAuthTokens = Schema.Struct(OAuthTokensInput)
+export type OAuthTokens = typeof OAuthTokens.Type
+
 export const CreateCredentialBody = Schema.Struct({
-	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput]),
+	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput, OAuthCredentialAuthInput]),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Human-readable credential name",
@@ -1434,6 +1504,7 @@ const UpdateCredentialFields = Schema.Struct({
 	token: Schema.optionalKey(
 		CredentialSecret.annotate({ description: "Replacement token. Never returned." }),
 	),
+	oauth: Schema.optionalKey(OAuthTokens),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Updated credential name, or null to clear it",
@@ -1445,16 +1516,24 @@ const UpdateCredentialFields = Schema.Struct({
 		}),
 	),
 })
+const { oauth: _oauth, ...UpdateCredentialInputFields } = UpdateCredentialFields.fields
 export const UpdateCredentialBody = Schema.Struct({
-	...UpdateCredentialFields.fields,
+	...UpdateCredentialInputFields,
 	auth: Schema.optionalKey(
-		Schema.Struct({
-			type: Schema.Literal("static_bearer"),
-			token: Schema.optionalKey(Schema.NullOr(CredentialSecret)),
-		}).annotate({
-			description: "Earlier form of a bearer token update",
-			"x-forge-sensitive": true,
-		}),
+		Schema.Union([
+			Schema.Struct({
+				type: Schema.Literal("static_bearer"),
+				token: Schema.optionalKey(Schema.NullOr(CredentialSecret)),
+			}).annotate({
+				description: "Earlier form of a bearer token update",
+				"x-forge-sensitive": true,
+			}),
+			Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokensInput }).annotate({
+				description:
+					"Replacement OAuth tokens and refresh settings for an mcp_oauth credential. They replace all earlier tokens.",
+				"x-forge-sensitive": true,
+			}),
+		]),
 	),
 })
 	.check(
@@ -1468,10 +1547,18 @@ export const UpdateCredentialBody = Schema.Struct({
 	.pipe(
 		Schema.decodeTo(Schema.toType(UpdateCredentialFields), {
 			decode: SchemaGetter.transform(({ auth, token, ...update }) => {
+				if (auth?.type === "mcp_oauth") {
+					const { type: _type, ...oauth } = auth
+					return { ...update, oauth }
+				}
 				const replacement = token ?? auth?.token ?? undefined
 				return replacement === undefined ? update : { ...update, token: replacement }
 			}),
-			encode: SchemaGetter.transform((update) => update),
+			encode: SchemaGetter.transform(({ oauth, ...update }) =>
+				oauth === undefined
+					? update
+					: { ...update, auth: { type: "mcp_oauth" as const, ...oauth } },
+			),
 		}),
 	)
 export type UpdateCredentialBody = typeof UpdateCredentialBody.Type
@@ -1490,7 +1577,31 @@ export const BearerCredentialResource = Schema.Struct({
 	}),
 }).annotate({ identifier: "BearerVaultCredential" })
 
-export const CredentialResponse = Schema.Union([BearerCredentialResource, CredentialResource])
+export const OAuthCredentialResource = Schema.Struct({
+	...CredentialSnapshot.fields,
+	auth: Schema.Struct({
+		type: Schema.Literal("mcp_oauth"),
+		mcp_server_url: McpServerUrl,
+		expires_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description: "When the current access token expires, or null when unknown",
+		}),
+		refresh: Schema.NullOr(
+			Schema.Struct({
+				token_endpoint: Schema.String,
+				client_id: Schema.String,
+				token_endpoint_auth: OAuthTokenEndpointAuth,
+				scope: Schema.NullOr(Schema.String),
+				resource: Schema.NullOr(Schema.String),
+			}),
+		).annotate({ description: "Refresh settings, or null when the token is not refreshed" }),
+	}),
+}).annotate({ identifier: "OAuthVaultCredential" })
+
+export const CredentialResponse = Schema.Union([
+	BearerCredentialResource,
+	OAuthCredentialResource,
+	CredentialResource,
+])
 export type VaultCredential = typeof CredentialResponse.Type
 
 export const VaultDeleted = Schema.Struct({

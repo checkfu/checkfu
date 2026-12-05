@@ -147,7 +147,7 @@ const VaultsLive = Vaults.layer(
 	},
 ).pipe(
 	Layer.provideMerge(CredentialSecretsLive),
-	Layer.provide(ConnectionExecutorLive),
+	Layer.provideMerge(ConnectionExecutorLive),
 	Layer.provide(PlacedDurableObjects),
 )
 
