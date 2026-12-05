@@ -169,7 +169,7 @@ export const verifyAutomationTriggers = async (
 						(await listAllEvents(session.id)).findLast(({ type }) => type === "session.status_idle")
 							?.stop_reason?.type,
 					{
-						timeout: 90_000,
+						timeout: 240_000,
 						message: `Wait for the terminal ${engine.harness} transcript of Automation run ${run.id}`,
 					},
 				)

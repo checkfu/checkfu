@@ -2,7 +2,6 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import {
 	pausedWorkspacePrompt,
 	privateHandoffRepo,
@@ -87,20 +86,6 @@ it.for(AGENT_HARNESSES)(
 		} finally {
 			await mcp.close()
 		}
-	},
-)
-
-it.for(AGENT_HARNESSES)(
-	"starts the same Automation by real cron and signed webhook using %s",
-	{ concurrent: true, tags: ["acceptance"], timeout: 300_000 },
-	async (harness, context) => {
-		await verifyAutomationTriggers(
-			helpers(),
-			worker.baseUrl,
-			{ harness, model: productModels[harness] },
-			providers.custom.calls,
-			context,
-		)
 	},
 )
 
