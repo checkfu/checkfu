@@ -1,0 +1,284 @@
+import assert from "node:assert/strict"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { Checkfu } from "@checkfu/sdk"
+import { Redacted } from "effect"
+import { expect, it } from "vitest"
+import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+const url = "https://inventory.example.com/entries/{{trigger.index}}/{{trigger.item.name}}"
+
+it.skipIf(!required && !chrome)(
+	"authors a For each step and preserves ordered results, the item limit and the error path",
+	{ timeout: 420_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const requested: Array<string> = []
+		const token = `inventory-${crypto.randomUUID()}`
+		const completed: Array<string> = []
+		const held = new Map<string, () => void>()
+		let active = 0
+		let peak = 0
+		const upstream = createServer((request, response) => {
+			const target = request.headers["x-fixture-provider-url"]
+			if (typeof target !== "string") {
+				response.writeHead(404).end()
+				return
+			}
+			if (request.headers.authorization !== `Bearer ${token}` || request.method !== "GET") {
+				response.writeHead(401).end()
+				return
+			}
+			const name = new URL(target).pathname.split("/").at(-1) ?? ""
+			requested.push(target)
+			active += 1
+			peak = Math.max(peak, active)
+			const finish = () => {
+				active -= 1
+				completed.push(name)
+				response.writeHead(name === "rejected" ? 422 : 200, { "content-type": "application/json" })
+				response.end(JSON.stringify({ name }))
+			}
+			if (name !== "first" && name !== "second") {
+				finish()
+				return
+			}
+			held.set(name, finish)
+			if (held.size === 2) {
+				held.get("second")?.()
+				held.get("first")?.()
+				held.clear()
+			}
+		})
+		upstream.listen(0, "127.0.0.1")
+		await once(upstream, "listening")
+		const address = upstream.address()
+		assert.ok(address !== null && typeof address !== "string")
+		const origin = `http://127.0.0.1:${address.port}`
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(origin, origin, undefined, {
+				oauthProviderUrl: origin,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
+					stack: "WorkflowToolFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const { baseUrl } = worker
+			const sdk = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY })
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(baseUrl + pathname + search, request))
+			}
+			try {
+				const agent = await sdk.agents.create({ name: "Inventory assistant", model: "gpt-4o-mini" })
+				const environment = await sdk.environments.create({ name: "Inventory desk" })
+				const vault = await sdk.vaults.create({ display_name: "Inventory accounts" })
+				const credential = await sdk.vaults.credentials.create(vault.id, {
+					display_name: "Inventory reader",
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: ["https://inventory.example.com/entries"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: Redacted.make(token),
+					},
+				})
+				const request = {
+					type: "http",
+					method: "GET",
+					url,
+					credential: { vault_id: vault.id, credential_id: credential.id },
+				} as const
+				const automation = await sdk.automations.create({
+					name: "Collect inventory results",
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [userMessage("Collect the inventory results.")],
+					start: "route",
+					nodes: {
+						route: {
+							type: "if",
+							cases: [
+								{
+									when: { all: [{ value: "{{trigger.body.skip}}", op: "equals", to: true }] },
+									then: "review",
+								},
+							],
+							else: "done",
+						},
+						done: { type: "end", result: "Collected" },
+						review: { type: "end", result: "Review the inventory items" },
+					},
+				})
+				const read = () => sdk.automations.retrieve(automation.id)
+				const items = [{ name: "first" }, { name: "second" }]
+				const result = "{{nodes.each_1.output.0.body.name}}, {{nodes.each_1.output.1.body.name}}"
+				await withDashboard(
+					proxy,
+					(dashboard) =>
+						withChrome(chrome, async (browser) => {
+							const { send, evaluate } = browser
+							const { click, choose, fill, text } = connectionControls(browser)
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 844,
+								deviceScaleFactor: 1,
+								mobile: true,
+							})
+							await send("Page.navigate", { url: `${dashboard}/automations/${automation.id}` })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("Sign in")
+							await click("Edit workflow")
+							await click("Add step", "summary")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('#workflow-step-kind option[value="each"]')?.textContent === 'For each'`,
+									),
+								"For each in the add-step menu",
+								3500,
+							)
+							await choose("workflow-step-kind", "each")
+							await choose("workflow-step-position", "route:route:else")
+							const insertDisabled = () =>
+								evaluate<boolean>(`[...document.querySelectorAll('button')].some(button =>
+									button.textContent.trim() === 'Insert step' && button.disabled)`)
+							await fill("#workflow-each-add-items", "items")
+							await text("Enter a single list reference")
+							expect(await insertDisabled()).toBe(true)
+							await fill("#workflow-each-add-items", "{{trigger.body.items}}")
+							await fill("#workflow-each-add-limit", "2")
+							await fill("#workflow-each-add-concurrency", "9")
+							await text("Use a whole number from 1 to 8.")
+							expect(await insertDisabled()).toBe(true)
+							await fill("#workflow-each-add-concurrency", "2")
+							await choose("workflow-each-add-action", "http")
+							await fill("#workflow-each-add-action-url", url)
+							await click("Choose Vault credential")
+							await choose("workflow-each-add-action-vault", vault.id)
+							await choose("workflow-each-add-action-credential", credential.id)
+							expect(
+								await evaluate<boolean>(
+									`document.getElementById('workflow-each-add-action-url').getBoundingClientRect().right <= innerWidth`,
+								),
+							).toBe(true)
+							await click("Insert step")
+							await choose("workflow-each_1-error", "review")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+						const node = document.querySelector('[aria-label="Workflow map"] button[title="done"]');
+						if (!node) return false;
+						if (node.getAttribute('aria-pressed') === 'true') return true;
+						node.click(); return false;
+					})()`),
+								"opening the success destination",
+							)
+							await fill("#workflow-done-result", result)
+							await fill("#workflow-sample", JSON.stringify({ items }))
+							await click("Test workflow")
+							await text("Would run an action for each item")
+							expect(requested).toEqual([])
+							await click("Save workflow")
+							await until(
+								() =>
+									evaluate<boolean>(`[...document.querySelectorAll('button')].some(button =>
+									button.textContent.trim() === 'Edit workflow' && button.getClientRects().length > 0)`),
+								"the saved Workflow map",
+							)
+							await expect.poll(read, { timeout: 20_000 }).toMatchObject({
+								revision: automation.revision + 1,
+								nodes: {
+									each_1: {
+										type: "each",
+										items: "{{trigger.body.items}}",
+										max_items: 2,
+										concurrency: 2,
+										do: request,
+										then: { out: "done", error: "review" },
+									},
+								},
+							})
+							const saved = (await read()).nodes?.each_1
+							assert.ok(saved?.type === "each")
+							assert.deepEqual(saved.do, request)
+						}),
+					TEST_API_KEY,
+				)
+				expect(requested).toEqual([])
+				const run = async (names: ReadonlyArray<string>) => {
+					const queued = await sdk.automations.runWithInput(automation.id, {
+						input: { items: names.map((name) => ({ name })) },
+					})
+					return until(
+						async () => {
+							const saved = await sdk.automationRuns.retrieve(queued.id)
+							return saved.status === "succeeded" || saved.status === "failed" ? saved : undefined
+						},
+						"the completed For each run",
+						35_000,
+					)
+				}
+				expect(await run(["first", "second"])).toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result: "first, second",
+					steps: [
+						{ node: "route" },
+						{
+							node: "each_1",
+							exit: "out",
+							output: [{ body: { name: "first" } }, { body: { name: "second" } }],
+						},
+						{ node: "done" },
+					],
+				})
+				expect(requested.toSorted()).toEqual([
+					"https://inventory.example.com/entries/0/first",
+					"https://inventory.example.com/entries/1/second",
+				])
+				expect(completed).toEqual(["second", "first"])
+				expect(peak).toBe(2)
+				expect(await run(["overflow", "extra", "third"])).toMatchObject({
+					result: "Review the inventory items",
+					steps: [
+						{ node: "route" },
+						{ node: "each_1", exit: "error", error: { type: "workflow_each_items_invalid" } },
+						{ node: "review" },
+					],
+				})
+				expect(requested).toHaveLength(2)
+				expect(await run(["rejected"])).toMatchObject({
+					result: "Review the inventory items",
+					steps: [
+						{ node: "route" },
+						{ node: "each_1", exit: "error", error: { type: "http_status_refused" } },
+						{ node: "review" },
+					],
+				})
+				expect(requested).toHaveLength(3)
+				expect(requested.at(-1)).toBe("https://inventory.example.com/entries/0/rejected")
+			} finally {
+				await sdk.close()
+			}
+		} finally {
+			for (const finish of held.values()) {
+				finish()
+			}
+			await worker?.stop()
+			upstream.closeAllConnections()
+			await new Promise<void>((resolve, reject) => {
+				upstream.close((error) => (error === undefined ? resolve() : reject(error)))
+			})
+		}
+	},
+)
