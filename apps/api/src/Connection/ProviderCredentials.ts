@@ -44,6 +44,9 @@ const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<strin
 	typesafe: [],
 }
 
+const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
+const decodeDecisionBody = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject))
+
 const inferenceHeaders = [
 	"accept",
 	"content-type",
@@ -217,8 +220,18 @@ export const makeProviderCredentials = (
 					new Response("The decision credential is unavailable.", { status: 403 }),
 				)
 			}
-			const endpoint =
-				provider === "openrouter" ? `${DEFAULT_OPENROUTER_BASE_URL}/systemone` : SYSTEM_ONE_URL
+			let endpoint = SYSTEM_ONE_URL
+			let requestBody = body
+			if (provider === "openrouter") {
+				endpoint = OPENROUTER_DECISIONS_URL
+				const input = Option.getOrUndefined(decodeDecisionBody(body))
+				if (input === undefined || typeof input.model !== "string") {
+					return Promise.resolve(new Response("A decision model ID is required.", { status: 400 }))
+				}
+				if (input.model === "jev-latest") {
+					requestBody = JSON.stringify({ ...input, model: "~typesafe/jev-latest" })
+				}
+			}
 			return forwardWithCredential(
 				id,
 				provider,
@@ -226,7 +239,7 @@ export const makeProviderCredentials = (
 					method: "POST",
 					redirect: "manual",
 					headers: { "content-type": "application/json" },
-					body,
+					body: requestBody,
 					signal: AbortSignal.timeout(SYSTEM_ONE_ATTEMPT_TIMEOUT_MS),
 				}),
 			)
