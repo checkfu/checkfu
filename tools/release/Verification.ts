@@ -67,6 +67,7 @@ const suite = {
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
+	browserConnectionPreviewReauth: "apps/app/test/browser-connection-preview-reauth.test.ts",
 	browserAgentConnectionHandoff: "apps/app/test/browser-agent-connection-handoff.test.ts",
 	browserAgentOpenApi: "apps/app/test/browser-agent-openapi.test.ts",
 	browserMcpConnectorPresets: "apps/app/test/browser-mcp-connector-presets.test.ts",
@@ -3233,6 +3234,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome Vault and Agent editor, native Dashboard and Vault Workers, observed scoped and anonymous MCP discovery with zero calls, saved policy readback and a seeded emulator issue",
+	},
+	{
+		id: "browser-connection-preview-reauth",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserConnectionPreviewReauth,
+		promise: "Renew dashboard sign-in and explicitly retry the chosen account's tool preview",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome uses the production Dashboard Worker and controlled owner RPC. Returning from a second-tab sign-in keeps the original Agent draft and sends no account request on focus. An explicit retry reads the chosen schema, refresh reads its catalog, and the SDK confirms the Agent edit.",
 	},
 	{
 		id: "agent-mcp-tool-selection-ui",
