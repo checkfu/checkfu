@@ -45,6 +45,10 @@ export const productJourneyRepoText = "Repository marker REPO-71."
 export const privateHandoffRepo = "acme/parity-private"
 export const repositoryPushReply = "Pushed the mounted repository branch."
 const skillText = "Skill marker SKILL-52."
+export const pinnedSkillPrompt = "Read the pinned handoff instructions from the Agent."
+export const pinnedSkillReply = "Read the Agent's original Skill revision."
+export const pinnedSkillPath = "/mnt/skills/handoff-format/SKILL.md"
+export const pinnedSkillText = "Agent skill marker AGENT-SKILL-79."
 export const productJourneyFileText = "Upload marker UPLOAD-43."
 const memoryText = "Memory marker MEMORY-64."
 const inputArtifactName = "Handoff source"
@@ -301,6 +305,7 @@ const productJourneys = new Map<
 	[automationTriggerPrompt, { steps: scheduleSteps, reply: automationTriggerReply }],
 	[automationWebhookPrompt, { steps: webhookSteps, reply: automationTriggerReply }],
 	[workflowChildPrompt, { steps: [], reply: workflowChildReply }],
+	[pinnedSkillPrompt, { steps: [read(pinnedSkillPath, pinnedSkillText)], reply: pinnedSkillReply }],
 	...orderApprovalCases.map(
 		({ harness, prompt, reply, marker }) =>
 			[
