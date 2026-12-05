@@ -1,6 +1,6 @@
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
-import { AutomationId } from "@checkfu/sdk/Schemas"
+import { AutomationId } from "../Automation/Automation.id.ts"
 import * as Schema from "effect/Schema"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"

@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { WebhookDeliveryId } from "@checkfu/sdk/Schemas"
+import { WebhookDeliveryId } from "./Webhook.id.ts"
 import { QueueWebhookDelivery, WebhookDeliveryQueued } from "./QueueWebhookDelivery.command.ts"
 import { RecordWebhookAttempt, WebhookAttemptRecorded } from "./RecordWebhookAttempt.command.ts"
 import { SkipWebhookDelivery, WebhookDeliverySkipped } from "./SkipWebhookDelivery.command.ts"

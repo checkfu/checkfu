@@ -7,7 +7,6 @@ import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.comman
 import { FileId } from "@checkfu/domain/File/File.id"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session/SessionResource"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { isClientEventId } from "@checkfu/sdk/IdempotencyKey"
 import {
 	MAX_ARTIFACT_DOCUMENT_BYTES,
@@ -26,6 +25,7 @@ import {
 	ArtifactName,
 	ArtifactPath,
 	FileName,
+	SessionId,
 } from "@checkfu/sdk/Schemas"
 import * as Data from "effect/Data"
 import * as Digest from "effect/crypto/Digest"

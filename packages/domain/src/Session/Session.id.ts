@@ -1,4 +1,11 @@
-export { SessionId } from "@checkfu/sdk/Schemas"
+import { MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
+
+export const SessionId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
+).pipe(Schema.brand("SessionId"))
+export type SessionId = typeof SessionId.Type
 
 export const sessionEventId = (sessionId: string, position: string | number): string =>
 	`sevt_${sessionId}_${position}`
