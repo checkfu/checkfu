@@ -59,7 +59,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 16,
+	version: 17,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
