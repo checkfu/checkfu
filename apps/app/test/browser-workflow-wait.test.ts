@@ -220,6 +220,18 @@ it.skipIf(!required && !chrome)(
 										})
 										await text("When the signal arrives")
 										await text("package_ready")
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const map = document.querySelector('[aria-label="Workflow map"]')
+													const selected = map?.querySelector('button[aria-pressed="true"]')
+													if (selected?.title !== "wait_2") return false
+													const card = selected.getBoundingClientRect()
+													const frame = map.getBoundingClientRect()
+													return card.left >= frame.left && card.right <= frame.right
+												})()`),
+											"the saved selection visible in the map",
+										)
 										await click("Run now")
 										const first = await until(
 											async () =>
