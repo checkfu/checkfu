@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { conversationName } from "@checkfu/harnesses/internal/Harness/RuntimeConversation"
+import { conversationName } from "@checkfu/harnesses/session-protocol"
 import { HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
 import {
 	AUTH_HEADERS,

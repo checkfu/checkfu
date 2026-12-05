@@ -1,8 +1,8 @@
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
-import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { Button, Callout, Field } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -22,6 +22,37 @@ const styles = stylex.create({
 	dropTarget: { borderStyle: "dashed" },
 	dragging: { borderStyle: "solid", borderColor: color.primary, backgroundColor: color.accent },
 	row: { display: "flex", flexWrap: "wrap", gap: space.md },
+	picker: {
+		width: "min(100%, 10rem)",
+		minHeight: 36,
+		padding: 0,
+		borderRadius: radius.lg,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.outlineBorder,
+		backgroundColor: { default: color.outlineBackground, ":hover": color.muted },
+		outline: {
+			default: "none",
+			":focus-visible": `3px solid color-mix(in oklab, ${color.focus} 50%, transparent)`,
+		},
+		outlineOffset: 2,
+		fontSize: 0,
+		color: "transparent",
+		cursor: "pointer",
+		"::file-selector-button": {
+			width: "100%",
+			minHeight: 34,
+			paddingInline: space.control,
+			margin: 0,
+			borderWidth: 0,
+			backgroundColor: "transparent",
+			color: color.foreground,
+			fontFamily: font.sans,
+			fontSize: font.sm,
+			fontWeight: 500,
+			cursor: "pointer",
+		},
+	},
 	hidden: { display: "none" },
 	fileStatus: {
 		position: { default: "static", ":empty": "absolute" },
@@ -38,7 +69,7 @@ const idle = {
 	dragging: false,
 	multipleDropped: false,
 }
-const chooseHelp = `Choose a file or drop it here. Up to ${MAX_FILE_BYTES / 1024 / 1024} MiB.`
+const chooseHelp = `Drag a file here. Up to ${MAX_FILE_BYTES / 1024 / 1024} MiB.`
 const Message = UiSchema.TaggedEnum({
 	Picked: { file: FileRef },
 	Dragging: { over: Schema.Boolean },
@@ -184,8 +215,8 @@ export const WorkspaceFileUpload = Html.component({
 									}),
 						},
 						(attrs) => [
-							Input(h)
-								.attrs({ ...attrs, type: "file" })
+							h.input
+								.attrs({ ...attrs, type: "file", ...sx(styles.picker) })
 								.value("")
 								.disabled(pending)
 								.on("change", ({ files }) =>

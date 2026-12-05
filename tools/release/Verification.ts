@@ -1688,10 +1688,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserFiles,
 		promise:
-			"Upload text and binary files in Chrome and retry a task session without duplicating its files or first message",
+			"Choose text and binary files with the keyboard and retry a task session without duplicating its files or first message",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
+			"Chrome follows keyboard focus to the native single-file chooser and uploads through the production dashboard Worker and API. Independent SDK reads verify both file identities and bytes after a lost upload reply and a lost Session reply.",
 		notApplicable:
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
@@ -1850,6 +1850,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact rendered and copied model events and recorded usage in each selection.",
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
+	},
+	{
+		id: "browser-environment-automation-handoff",
+		group: "browser",
+		file: suite.browserEnvironmentArchive,
+		promise:
+			"Start an Automation draft on a reviewed Environment and recover if a linked Environment is archived",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome opens an Environment's Automation draft and runs the saved Automation. Independent SDK reads verify the exact Environment and Agent on both the Automation and the Session it opens. An archived link blocks saving until the user chooses a replacement, with the task intact.",
+		notApplicable: "This journey drives the Environment page link and Automation form",
 	},
 	{
 		id: "browser-environment-archive",

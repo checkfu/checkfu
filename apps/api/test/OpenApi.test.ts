@@ -7,9 +7,9 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { requestOf } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
-import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
+import { requestOf } from "@checkfu/harnesses/openapi"
 import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
+import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 
 const BASE = "https://api.example.com/v1"
 const OK = { "200": { description: "ok" } }

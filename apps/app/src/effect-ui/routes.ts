@@ -79,6 +79,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			from_session: optionalTextKey,
 			source: optionalTextKey,
+			environment: optionalTextKey,
 			...automationMountSearch,
 		},
 	}),

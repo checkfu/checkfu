@@ -1,6 +1,5 @@
-import { unwrapWebhookEvent } from "@checkfu/sdk"
+import { unwrapWebhookEvent, verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
-import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { WebhookListingQuery, WebhookListingTimeout } from "../src/Http/Listing.ts"
@@ -9,7 +8,7 @@ import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
 } from "../src/Webhooks/WebhookDeliveryStore.ts"
-import { STANDARD_WEBHOOK_HEADERS, verifyStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
+import { STANDARD_WEBHOOK_HEADERS } from "../src/Webhooks/WebhookSigning.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -64,7 +63,6 @@ describe("Webhooks HTTP API", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
-					const mac = yield* Mac.Mac
 
 					// Unauthenticated requests are rejected.
 					const unauthRes = yield* sendRequest(apiFetch, { method: "GET", path: "/v1/webhooks" })
@@ -190,8 +188,6 @@ describe("Webhooks HTTP API", () => {
 
 					const sent = harness.webhookDeliveries.sentRequests.at(-1)
 					expect(sent).toBeDefined()
-					const sigHeader = sent?.headers[STANDARD_WEBHOOK_HEADERS.signature] ?? ""
-					const ts = Number(sent?.headers[STANDARD_WEBHOOK_HEADERS.timestamp] ?? "0")
 					const deliveryIdHeader = sent?.headers[STANDARD_WEBHOOK_HEADERS.id] ?? ""
 					expect(deliveryIdHeader).toBe(testDelivery.event_id)
 					expect(JSON.parse(sent?.body ?? "{}")).toEqual({
@@ -200,24 +196,12 @@ describe("Webhooks HTTP API", () => {
 						created_at: expect.any(String),
 						data: { type: "webhook.test", id: created1.id },
 					})
-					expect(
-						yield* verifyStandardWebhook(mac, {
-							secret: originalSecret,
-							webhookId: deliveryIdHeader,
-							timestampSeconds: ts,
-							signatureHeader: sigHeader,
-							payload: sent?.body ?? "",
-						}),
-					).toBe(true)
-					expect(
-						yield* verifyStandardWebhook(mac, {
-							secret: rotatedSecret,
-							webhookId: deliveryIdHeader,
-							timestampSeconds: ts,
-							signatureHeader: sigHeader,
-							payload: sent?.body ?? "",
-						}),
-					).toBe(true)
+					const signatures = yield* Effect.forEach([originalSecret, rotatedSecret], (secret) =>
+						Effect.promise(() =>
+							verifyWebhookSignature(sent?.body ?? "", sent?.headers ?? {}, { secret }),
+						),
+					)
+					expect(signatures).toEqual([true, true])
 
 					// Pause rejects test deliveries with 409; resume restores active status.
 					const pauseRes = yield* sendRequest(apiFetch, {
@@ -463,7 +447,6 @@ describe("Webhooks HTTP API", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
-					const mac = yield* Mac.Mac
 
 					const wildcardRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -586,13 +569,11 @@ describe("Webhooks HTTP API", () => {
 							created_at: expect.any(String),
 							data: { type: expect.any(String), id: expect.any(String) },
 						})
-						const valid = yield* verifyStandardWebhook(mac, {
-							secret: wildcard.signing_secret ?? "",
-							webhookId: req.headers[STANDARD_WEBHOOK_HEADERS.id] ?? "",
-							timestampSeconds: Number(req.headers[STANDARD_WEBHOOK_HEADERS.timestamp] ?? "0"),
-							signatureHeader: req.headers[STANDARD_WEBHOOK_HEADERS.signature] ?? "",
-							payload: req.body,
-						})
+						const valid = yield* Effect.promise(() =>
+							verifyWebhookSignature(req.body, req.headers, {
+								secret: wildcard.signing_secret ?? "",
+							}),
+						)
 						expect(valid).toBe(true)
 					}
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),

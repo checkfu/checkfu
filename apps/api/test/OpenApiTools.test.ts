@@ -15,11 +15,9 @@ import {
 	previewOpenApiToolset,
 } from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
-import { requestOf } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
-import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
+import { requestOf, publicDocumentHost, customToolFaults } from "@checkfu/harnesses/openapi"
 import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
-import { publicDocumentHost } from "@checkfu/harnesses/internal/OpenApi/OpenApiUrl"
-import { customToolFaults } from "@checkfu/harnesses/internal/Pi/PiToolSchema"
+import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 
 const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({
 	openapi: "3.1.0",

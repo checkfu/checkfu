@@ -538,7 +538,7 @@ export const Dashboard = Html.component({
 					case "NewSession":
 						return NewSession(h, { key: route.search.from_session, props: route.search, fallback })
 					case "NewAutomation": {
-						const { from_session, source, ...mountSetup } = route.search
+						const { from_session, source, environment: _environment, ...mountSetup } = route.search
 						if (Object.keys(mountSetup).length > 0) {
 							return MountAutomationDraft(h, {
 								key: JSON.stringify(route.search),
@@ -550,13 +550,8 @@ export const Dashboard = Html.component({
 							})
 						}
 						return NewAutomation(h, {
-							key: JSON.stringify([from_session, source]),
-							props: {
-								...(from_session === undefined || from_session === ""
-									? {}
-									: { fromSession: from_session }),
-								...(source === undefined ? {} : { source }),
-							},
+							key: JSON.stringify(route.search),
+							props: route.search,
 							fallback,
 						})
 					}

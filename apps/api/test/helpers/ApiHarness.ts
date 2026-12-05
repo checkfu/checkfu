@@ -3,16 +3,24 @@ import { makeArtifactDatabaseMemory } from "../../src/ArtifactData/ArtifactDatab
 import { makeDataThrottleMemory } from "../../src/ArtifactData/DataThrottle.ts"
 import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
 import * as Domain from "@alchemy.run/domain"
+import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/harnesses/providers"
+import type { ProviderSpec } from "@checkfu/harnesses/providers"
+import { allProviders } from "@checkfu/harnesses/internal/Providers/Catalog"
+import { buildPiProvider } from "@checkfu/harnesses/provider-runtime"
+import { withDynamicModelLookup } from "@checkfu/harnesses/internal/Providers/Runtime"
+import { customToolFaults } from "@checkfu/harnesses/openapi"
+import { actionsExtension, customToolsExtension } from "@checkfu/harnesses/internal/Pi/PiActions"
+import { mcpRegistry } from "@checkfu/harnesses/internal/Pi/PiMcp"
+import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import {
-	CUSTOM_PROVIDERS_ENV,
-	allProviders,
-	parseCustomProvidersManifest,
-} from "@checkfu/harnesses/internal/Providers/Catalog"
-import type { ProviderSpec } from "@checkfu/harnesses/internal/Providers/Catalog"
-import {
-	buildPiProvider,
-	withDynamicModelLookup,
-} from "@checkfu/harnesses/internal/Providers/Runtime"
+	AbortGrace,
+	abortPiDurableTurn,
+	answerPiDurableCall,
+	pausePiDurableTurn,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
+import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
@@ -51,22 +59,9 @@ import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
-import { customToolFaults } from "@checkfu/harnesses/internal/Pi/PiToolSchema"
 import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { CustomTool } from "@checkfu/domain/Mcp/McpServers"
 import { defineExtension } from "@earendil-works/pi-durable"
-import { actionsExtension, customToolsExtension } from "@checkfu/harnesses/internal/Pi/PiActions"
-import { mcpRegistry } from "@checkfu/harnesses/internal/Pi/PiMcp"
-import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
-import {
-	AbortGrace,
-	abortPiDurableTurn,
-	answerPiDurableCall,
-	pausePiDurableTurn,
-	recoverPiDurableTurn,
-	runPiDurableTurn,
-} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import type { HarnessTurnRequest } from "@checkfu/harnesses/internal/Harness/TurnContract"
 import { SessionHarnessLive } from "../../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
