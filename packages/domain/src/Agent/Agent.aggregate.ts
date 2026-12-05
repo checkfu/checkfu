@@ -3,6 +3,11 @@ import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { AgentMetadata, NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
@@ -26,6 +31,7 @@ export const AgentState = Schema.Struct({
 	mcp_servers: Schema.String,
 	tools: Schema.String,
 	metadata: AgentMetadata,
+	...resourceTimestampFields,
 })
 export type AgentState = typeof AgentState.Type
 
@@ -54,6 +60,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		mcp_servers: "",
 		tools: "",
 		metadata: EMPTY_RESOURCE_METADATA,
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [ArchiveAgent],
 	events: [AgentCreated, AgentUpdated],
@@ -162,7 +169,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		},
 	},
 	evolve: {
-		"agent.created": (state, e) =>
+		"agent.created": (state, e, envelope) =>
 			state.status === ""
 				? {
 						status: "active" as const,
@@ -180,9 +187,12 @@ export class Agent extends Domain.Aggregate("Agent", {
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
 						metadata: e.metadata,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 					}
 				: state,
-		"agent.updated": (state, e) =>
+		"agent.updated": (state, e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
@@ -200,13 +210,16 @@ export class Agent extends Domain.Aggregate("Agent", {
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
 						metadata: e.metadata,
+						updated_at: millisOf(envelope),
 					}
 				: state,
-		"agent.archived": (state) =>
+		"agent.archived": (state, _e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
 						status: "archived" as const,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
 					}
 				: state,
 	},

@@ -1322,7 +1322,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		const completedSessionV1 = results.completedTurnWorld.Session.find(
 			(row) => row.id === "sess_post_v1",
 		)
-		expect(completedSessionV1?.state).toEqual({ _tag: "Idle", turn: 2 })
+		expect(completedSessionV1?.state).toMatchObject({ _tag: "Idle", turn: 2 })
 		expect(
 			completedSessionV1?.events.filter((event) => event._tag === "session.status_running").length,
 		).toBe(2)
@@ -1426,7 +1426,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		const runSession = automationWorld.Session.find(
 			(row) => row.id === `sess_${automationRef.id}_1`,
 		)
-		expect(runSession?.state).toEqual({ _tag: "Idle", turn: 1 })
+		expect(runSession?.state).toMatchObject({ _tag: "Idle", turn: 1 })
 		expect(runSession?.events.map((event) => event._tag).slice(0, 3)).toEqual([
 			"session.created",
 			"user.message",
@@ -1477,7 +1477,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		const finalSessionV1View = results.finalWorld.SessionView.find(
 			(row) => row.id === "sess_post_v1",
 		)
-		expect(finalSessionV1?.state).toEqual({ _tag: "Terminated", archived: true })
+		expect(finalSessionV1?.state).toMatchObject({ _tag: "Terminated", archived: true })
 		expect(finalSessionV1View?.state.status).toBe("terminated")
 		expect(finalSessionV1View?.state.archived_at).not.toBeNull()
 		expect(results.finalWorld.SessionView.map((row) => [row.id, row.state.agent_version])).toEqual([

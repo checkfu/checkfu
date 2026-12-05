@@ -91,6 +91,7 @@ import {
 	Session,
 	SessionStateSnapshot,
 } from "../src/Session/Session.aggregate.ts"
+import { EMPTY_RESOURCE_TIMESTAMPS } from "../src/ResourceTimestamps.ts"
 import { SessionNotFound } from "../src/Session/SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "../src/Session/SessionNotRunning.rejection.ts"
 import { SessionTerminated } from "../src/Session/SessionTerminated.rejection.ts"
@@ -305,6 +306,11 @@ describe("Sessions", () => {
 				new SessionStatusIdle({ turn: 1, stop_reason: { type: "end_turn" }, event_ids: "[]" }),
 			),
 			Story.view(SessionTurnCompletion, doneKey, (value) => expect(value).toEqual(t1)),
+			Story.state(done, {
+				_tag: "Idle",
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t1),
+			}),
 			Story.when(
 				new PauseTurn({
 					session_id: waiting.id,
@@ -346,6 +352,19 @@ describe("Sessions", () => {
 			),
 			Story.view(SessionTurnCompletion, doneKey, (value) => expect(value).toEqual(t1)),
 			Story.view(SessionTurnCompletion, waitingKey, (value) => expect(value).toEqual(t2)),
+			Story.state(done, {
+				_tag: "Terminated",
+				archived: true,
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t3),
+				archived_at: DateTime.toEpochMillis(t3),
+			}),
+			Story.state(waiting, {
+				_tag: "Terminated",
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t2),
+				archived_at: DateTime.toEpochMillis(t2),
+			}),
 		)
 	})
 
@@ -2959,7 +2978,7 @@ describe("Sessions", () => {
 				),
 			),
 		)
-		expect(state).toEqual({
+		expect(state).toMatchObject({
 			completed: { _tag: "Idle", turn: 1 },
 			archived: { _tag: "Terminated", archived: true },
 			afterCompletion: "AlreadyCancelled",
@@ -3584,10 +3603,23 @@ describe("Sessions", () => {
 			paused: false,
 			asked_calls: 1,
 			interrupted: false,
+			created_at: 1,
+			updated_at: 2,
 		}
 		const wire = encode(running)
 		expect(wire).toEqual({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: running })
 		expect(decode(wire)).toEqual(running)
+		const { created_at: _c, updated_at: _u, ...untimed } = running
+		expect(decode({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: untimed })).toEqual({
+			...untimed,
+			created_at: 0,
+			updated_at: 0,
+		})
+		const terminated = { _tag: "Terminated" as const, archived: true }
+		expect(decode({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: terminated })).toEqual({
+			...terminated,
+			...EMPTY_RESOURCE_TIMESTAMPS,
+		})
 		expect(
 			Exit.isFailure(
 				Schema.decodeExit(SessionStateSnapshot)({

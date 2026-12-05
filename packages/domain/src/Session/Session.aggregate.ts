@@ -1,6 +1,7 @@
 import { AbandonTurn, SessionErrorEvent, TurnAbandoned } from "./AbandonTurn.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
+import { millisOf, resourceTimestampFields } from "../ResourceTimestamps.ts"
 import {
 	ArchiveSession,
 	FenceSessionAdmission,
@@ -89,6 +90,8 @@ import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 
 export const SESSION_STATE_SCHEMA_VERSION = 1 as const
 
+const { archived_at: _archived_at, ...liveTimestampFields } = resourceTimestampFields
+
 const Uninitialized = Schema.TaggedStruct("Uninitialized", {})
 const AdmissionFenced = Schema.TaggedStruct("AdmissionFenced", {})
 const Idle = Schema.TaggedStruct("Idle", {
@@ -96,8 +99,12 @@ const Idle = Schema.TaggedStruct("Idle", {
 	initial_messages_remaining: Schema.optionalKey(NonNegativeInt),
 	...sessionModelSpendLimitFields,
 	runtime: Schema.optionalKey(SessionRuntime),
+	...liveTimestampFields,
 })
-const Terminated = Schema.TaggedStruct("Terminated", { archived: Schema.Boolean })
+const Terminated = Schema.TaggedStruct("Terminated", {
+	archived: Schema.Boolean,
+	...resourceTimestampFields,
+})
 const Running = Schema.TaggedStruct("Running", {
 	turn: PositiveInt,
 	open_model_request_id: Schema.NullOr(NonEmptyString),
@@ -111,6 +118,7 @@ const Running = Schema.TaggedStruct("Running", {
 	model_spend_stop: Schema.optionalKey(ModelSpendStopReason),
 	...sessionModelSpendLimitFields,
 	runtime: Schema.optionalKey(SessionRuntime),
+	...liveTimestampFields,
 })
 
 export const SessionState = Schema.Union([
@@ -140,6 +148,8 @@ export const shouldDrainQueue = (pending_user_messages: number, stop_reason: Sto
 		stop_reason.type === "interrupted")
 
 const runtimeOf = ({ runtime }: ActiveState) => (runtime === undefined ? {} : { runtime })
+
+const timesOf = ({ created_at, updated_at }: ActiveState) => ({ created_at, updated_at })
 
 const startTurn = (state: ActiveState) =>
 	new SessionStatusRunning({ turn: state.turn + 1, ...runtimeOf(state) })
@@ -969,30 +979,37 @@ export class Session extends Domain.Aggregate("Session", {
 	evolve: {
 		"session.admission_fenced": (state) =>
 			state._tag === "Uninitialized" ? { _tag: "AdmissionFenced" as const } : state,
-		"session.created": (state, e) =>
+		"session.created": (state, e, envelope) =>
 			state._tag === "Uninitialized"
 				? {
 						_tag: "Idle" as const,
 						turn: 0,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
 						...sessionModelSpendLimitOf(e),
 						...(e.initial_messages === undefined
 							? {}
 							: { initial_messages_remaining: e.initial_messages.count }),
 					}
 				: state,
-		"user.message": (state, e) => {
+		"user.message": (state, e, envelope) => {
 			if (
 				state._tag === "Idle" &&
 				e.initial === true &&
 				(state.initial_messages_remaining ?? 0) > 0
 			) {
-				return { ...state, initial_messages_remaining: (state.initial_messages_remaining ?? 0) - 1 }
+				return {
+					...state,
+					initial_messages_remaining: (state.initial_messages_remaining ?? 0) - 1,
+					updated_at: millisOf(envelope),
+				}
 			}
 			return state._tag === "Running"
 				? {
 						...state,
 						pending_user_messages:
 							state.pending_user_messages < 8 ? state.pending_user_messages + 1 : 8,
+						updated_at: millisOf(envelope),
 					}
 				: state
 		},
@@ -1001,33 +1018,40 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Running" && state.turn === turn
 				? { ...state, model_spend_stop: reason }
 				: state,
-		"session.model_spend_limit_changed": (state, { limit_micro_usd }) => {
+		"session.model_spend_limit_changed": (state, { limit_micro_usd }, envelope) => {
 			if (state._tag !== "Idle" && state._tag !== "Running") {
 				return state
 			}
 			const { model_spend_limit_micro_usd: _previous, ...rest } = state
+			const updated_at = millisOf(envelope)
 			return limit_micro_usd === null
-				? rest
-				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd }
+				? { ...rest, updated_at }
+				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd, updated_at }
 		},
-		"session.runtime_selected": (state, { harness, model, generation }) =>
-			state._tag === "Idle" ? { ...state, runtime: { harness, model, generation } } : state,
-		"user.interrupt": (state) =>
-			state._tag === "Running" ? { ...state, interrupted: true } : state,
-		"user.tool_confirmation": (state, e) =>
+		"session.runtime_selected": (state, { harness, model, generation }, envelope) =>
+			state._tag === "Idle"
+				? { ...state, runtime: { harness, model, generation }, updated_at: millisOf(envelope) }
+				: state,
+		"user.interrupt": (state, _e, envelope) =>
+			state._tag === "Running"
+				? { ...state, interrupted: true, updated_at: millisOf(envelope) }
+				: state,
+		"user.tool_confirmation": (state, e, envelope) =>
 			state._tag === "Running" && state.awaiting_calls > 0
 				? {
 						...state,
 						awaiting_calls: state.awaiting_calls - 1,
 						awaiting_ids: removeToolUseId(state.awaiting_ids, e.tool_use_id),
+						updated_at: millisOf(envelope),
 					}
 				: state,
-		"user.custom_tool_result": (state, e) =>
+		"user.custom_tool_result": (state, e, envelope) =>
 			state._tag === "Running" && state.awaiting_calls > 0
 				? {
 						...state,
 						awaiting_calls: state.awaiting_calls - 1,
 						awaiting_ids: removeToolUseId(state.awaiting_ids, e.custom_tool_use_id),
+						updated_at: millisOf(envelope),
 					}
 				: state,
 		"turn.pending_tool_answers_changed": (state) => state,
@@ -1037,7 +1061,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Running" && state.turn === e.turn
 				? { ...state, paused: false, asked_calls: 0 }
 				: state,
-		"session.status_running": (state, e) =>
+		"session.status_running": (state, e, envelope) =>
 			state._tag === "Idle"
 				? {
 						_tag: "Running" as const,
@@ -1052,63 +1076,85 @@ export class Session extends Domain.Aggregate("Session", {
 						paused: false,
 						asked_calls: 0,
 						interrupted: false,
+						...timesOf(state),
+						updated_at: millisOf(envelope),
 					}
 				: state,
-		"span.model_request_start": (state, e) =>
+		"span.model_request_start": (state, e, envelope) =>
 			state._tag === "Running"
 				? {
 						...state,
 						open_model_request_id: e.model_request_start_id,
 						model_requests_started: state.model_requests_started + 1,
+						updated_at: millisOf(envelope),
 					}
 				: state,
 		"agent.tool_use": (state) => state,
 		"agent.tool_result": (state) => state,
-		"agent.mcp_tool_use": (state, e) =>
+		"agent.mcp_tool_use": (state, e, envelope) =>
 			state._tag === "Running" && e.evaluated_permission === "ask"
 				? {
 						...state,
 						awaiting_calls: state.awaiting_calls + 1,
 						awaiting_ids: addToolUseId(state.awaiting_ids, e.tool_use_id),
 						asked_calls: state.asked_calls + 1,
+						updated_at: millisOf(envelope),
 					}
 				: state,
-		"agent.custom_tool_use": (state, e) =>
+		"agent.custom_tool_use": (state, e, envelope) =>
 			state._tag === "Running"
 				? {
 						...state,
 						awaiting_calls: state.awaiting_calls + 1,
 						awaiting_ids: addToolUseId(state.awaiting_ids, e.tool_use_id),
 						asked_calls: state.asked_calls + 1,
+						updated_at: millisOf(envelope),
 					}
 				: state,
 		"agent.mcp_tool_result": (state) => state,
 		"agent.thinking": (state) => state,
 		"agent.message": (state) => state,
-		"span.model_request_end": (state, e) =>
+		"span.model_request_end": (state, e, envelope) =>
 			state._tag === "Running" && state.open_model_request_id === e.model_request_start_id
 				? {
 						...state,
 						open_model_request_id: null,
+						updated_at: millisOf(envelope),
 					}
 				: state,
-		"session.status_idle": (state, e) =>
+		"session.status_idle": (state, e, envelope) =>
 			state._tag === "Running" && e.stop_reason.type !== "requires_action"
 				? {
 						_tag: "Idle" as const,
 						turn: e.turn,
 						...runtimeOf(state),
 						...sessionModelSpendLimitOf(state),
+						...timesOf(state),
+						updated_at: millisOf(envelope),
 					}
 				: state,
 		"session.error": (state) => state,
 		"turn.abandoned": (state) => state,
-		"session.status_terminated": (state) =>
+		"session.status_terminated": (state, _e, envelope) =>
 			state._tag === "Idle" || state._tag === "Running"
-				? { _tag: "Terminated" as const, archived: false }
+				? {
+						_tag: "Terminated" as const,
+						archived: false,
+						...timesOf(state),
+						updated_at: millisOf(envelope),
+						archived_at: null,
+					}
 				: state,
-		"session.archived": (state) =>
-			state._tag === "Terminated" ? { _tag: "Terminated" as const, archived: true } : state,
+		"session.archived": (state, _e, envelope) =>
+			state._tag === "Terminated"
+				? {
+						_tag: "Terminated" as const,
+						archived: true,
+						created_at: state.created_at,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
+					}
+				: state,
 		"idempotency_key.claimed": (state) => state,
 	},
 	reply: {

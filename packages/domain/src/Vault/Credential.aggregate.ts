@@ -1,6 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { CredentialArchived } from "./ArchiveCredential.command.ts"
 import { CredentialSecretErased } from "./ConfirmCredentialErased.command.ts"
 import { CredentialSecretStored } from "./ConfirmCredentialStored.command.ts"
@@ -24,6 +29,7 @@ export const CredentialState = Schema.Struct({
 	auth: Schema.String.check(Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH)),
 	previous: Schema.String,
 	custody: Schema.Literals(["", "storing", "held", "erasing", "erased"]),
+	...resourceTimestampFields,
 })
 export type CredentialState = typeof CredentialState.Type
 
@@ -46,7 +52,7 @@ export const CredentialStateSnapshot = Schema.Union([
 	}),
 ]).pipe(
 	Schema.decodeTo(
-		CredentialState,
+		Schema.toType(CredentialState),
 		SchemaTransformation.transform({
 			decode: ({ state }) => {
 				if (!("mcp_server_url" in state)) {
@@ -75,6 +81,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 		auth: "",
 		previous: "",
 		custody: "",
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	events: [
 		CredentialCreated,
@@ -157,7 +164,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 	},
 	evolve: {
 		"vault_credential.erasure_retry_due": (state) => state,
-		"vault_credential.created": (state, e) =>
+		"vault_credential.created": (state, e, envelope) =>
 			state.status === ""
 				? {
 						status: "active" as const,
@@ -166,17 +173,28 @@ export class Credential extends Domain.Aggregate("Credential", {
 						auth: e.auth,
 						previous: e.previous,
 						custody: "storing" as const,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 					}
 				: state,
-		"vault_credential.renamed": (state) => state,
-		"vault_credential.rotated": (state) => state,
+		"vault_credential.renamed": (state, _e, envelope) =>
+			state.status === "active" ? { ...state, updated_at: millisOf(envelope) } : state,
+		"vault_credential.rotated": (state, _e, envelope) =>
+			state.status === "active" ? { ...state, updated_at: millisOf(envelope) } : state,
 		"vault_credential.secret_stored": (state) =>
 			[state.status === "active", state.custody === "storing"].every((ok) => ok)
 				? { ...state, custody: "held" as const }
 				: state,
-		"vault_credential.archived": (state) =>
+		"vault_credential.archived": (state, _e, envelope) =>
 			state.status === "active"
-				? { ...state, status: "archived" as const, custody: "erasing" as const }
+				? {
+						...state,
+						status: "archived" as const,
+						custody: "erasing" as const,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
+					}
 				: state,
 		"vault_credential.deleted": (state) =>
 			[state.status === "active", state.status === "archived"].some((live) => live)

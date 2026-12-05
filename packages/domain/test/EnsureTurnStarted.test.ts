@@ -373,7 +373,7 @@ describe("EnsureTurnStarted", () => {
 				const domain = yield* CheckfuDomainApi.clientInProcess
 				yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 				yield* settle(platform)
-				expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 1 })
+				expect(yield* (yield* Session).get(sessionId)).toMatchObject({ _tag: "Idle", turn: 1 })
 				expect(calls).toEqual(["run:1", "reply:1"])
 				expect(platform.control.failures).toEqual([])
 			}),
@@ -399,7 +399,7 @@ describe("EnsureTurnStarted", () => {
 						})
 						yield* Deferred.succeed(hold, undefined)
 						yield* settle(platform)
-						expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 2 })
+						expect(yield* (yield* Session).get(sessionId)).toMatchObject({ _tag: "Idle", turn: 2 })
 						expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
 						expect(platform.control.failures).toEqual([])
 					}),
@@ -461,7 +461,7 @@ describe("EnsureTurnStarted", () => {
 					})
 					yield* Deferred.succeed(hold, undefined)
 					yield* settle(platform)
-					expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 2 })
+					expect(yield* (yield* Session).get(sessionId)).toMatchObject({ _tag: "Idle", turn: 2 })
 					expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
 					expect(platform.control.failures).toEqual([])
 				}),
@@ -494,7 +494,7 @@ describe("turn deadlines with a late EnsureTurnStarted delivery", () => {
 						expect(yield* sessions.get(sessionId)).toMatchObject({ _tag: "Running", turn: 1 })
 						yield* moveTo(clock, endsAt + 1000)
 						yield* settle(platform)
-						expect(yield* sessions.get(sessionId)).toEqual({ _tag: "Idle", turn: 1 })
+						expect(yield* sessions.get(sessionId)).toMatchObject({ _tag: "Idle", turn: 1 })
 						expect(calls).not.toContain("reply:1")
 						expect(platform.control.failures).toEqual([])
 					}),
@@ -523,7 +523,7 @@ describe("EnsureTurnStopped", () => {
 					yield* settle(platform)
 					yield* Deferred.succeed(delayEnsure, undefined)
 					yield* settle(platform)
-					expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 1 })
+					expect(yield* (yield* Session).get(sessionId)).toMatchObject({ _tag: "Idle", turn: 1 })
 					expect(calls).toEqual(["interrupt:1", "refused:1"])
 					expect(platform.control.failures).toEqual([])
 				}),
@@ -541,7 +541,7 @@ describe("EnsureTurnStopped", () => {
 					yield* settle(platform)
 					yield* domain.SendUserInterrupt({ session_id: sessionId })
 					yield* settle(platform)
-					expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 1 })
+					expect(yield* (yield* Session).get(sessionId)).toMatchObject({ _tag: "Idle", turn: 1 })
 					expect(calls).toEqual(["run:1", "interrupt:1"])
 					expect(platform.control.failures).toEqual([])
 				}),
@@ -561,7 +561,7 @@ describe("EnsureTurnStopped on termination", () => {
 					yield* settle(platform)
 					yield* domain.ArchiveSession({ session_id: sessionId })
 					yield* settle(platform)
-					expect(yield* (yield* Session).get(sessionId)).toEqual({
+					expect(yield* (yield* Session).get(sessionId)).toMatchObject({
 						_tag: "Terminated",
 						archived: true,
 					})
@@ -612,7 +612,7 @@ describe("EnsureTurnStopped per turn", () => {
 					})
 					yield* domain.SendUserInterrupt({ session_id: sessionId })
 					yield* settle(platform)
-					expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 2 })
+					expect(yield* (yield* Session).get(sessionId)).toMatchObject({ _tag: "Idle", turn: 2 })
 					expect(calls).toEqual(["run:1", "interrupt:1", "run:2", "interrupt:2"])
 					expect(platform.control.failures).toEqual([])
 				}),

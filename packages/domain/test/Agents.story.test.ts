@@ -94,6 +94,8 @@ describe("Agents", () => {
 		const snapshot = { schema_version: AGENT_STATE_SCHEMA_VERSION, state }
 		expect(Schema.encodeSync(codec)(state)).toEqual(snapshot)
 		expect(Schema.decodeSync(codec)(snapshot)).toEqual(state)
+		const { created_at: _c, updated_at: _u, archived_at: _a, ...untimed } = state
+		expect(Schema.decodeSync(codec)({ ...snapshot, state: untimed })).toEqual(state)
 		expect(() => Schema.decodeSync(codec)({ ...snapshot, schema_version: 3 })).toThrow()
 	})
 
@@ -538,6 +540,12 @@ describe("Agents", () => {
 				}),
 			),
 			Story.replied({ version: 2, version_id: v2 }),
+			Story.state(agent, {
+				version: 2,
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t1),
+				archived_at: null,
+			}),
 			Story.view(AgentView, agent, {
 				id: agent.id,
 				type: "agent",
@@ -665,6 +673,9 @@ describe("Agents", () => {
 				system: "Run tasks.",
 				has_description: false,
 				description: "",
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t2),
+				archived_at: DateTime.toEpochMillis(t2),
 			}),
 			Story.when(new ArchiveAgent({ agent_id: agent.id })),
 			Story.then(agent),

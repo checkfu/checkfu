@@ -2,6 +2,11 @@ import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { EnvironmentConfig, NonNegativeInt } from "./EnvironmentTypes.ts"
 import { ArchiveEnvironment, EnvironmentArchived } from "./ArchiveEnvironment.command.ts"
 import {
@@ -26,6 +31,7 @@ export const EnvironmentState = Schema.Struct({
 	description: Schema.NullOr(Schema.String),
 	config: Schema.NullOr(EnvironmentConfig),
 	metadata: StoredResourceMetadata,
+	...resourceTimestampFields,
 })
 export type EnvironmentState = typeof EnvironmentState.Type
 
@@ -46,6 +52,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 		description: null,
 		config: null,
 		metadata: EMPTY_RESOURCE_METADATA,
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [CreateEnvironment, UpdateEnvironment, ArchiveEnvironment, DeleteEnvironment],
 	keyOf: (cmd) => cmd.environment_id,
@@ -208,7 +215,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 		UpdateEnvironment: (state) => ({ version: state.version }),
 	},
 	evolve: {
-		"environment.created": (state, e) =>
+		"environment.created": (state, e, envelope) =>
 			state.status === ""
 				? {
 						status: "active" as const,
@@ -217,9 +224,12 @@ export class Environment extends Domain.Aggregate("Environment", {
 						description: e.description,
 						config: e.config,
 						metadata: e.metadata,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 					}
 				: state,
-		"environment.updated": (state, e) =>
+		"environment.updated": (state, e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
@@ -228,13 +238,16 @@ export class Environment extends Domain.Aggregate("Environment", {
 						description: e.description,
 						config: e.config,
 						metadata: e.metadata,
+						updated_at: millisOf(envelope),
 					}
 				: state,
-		"environment.archived": (state) =>
+		"environment.archived": (state, _e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
 						status: "archived" as const,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
 					}
 				: state,
 		"environment.deleted": (state) =>

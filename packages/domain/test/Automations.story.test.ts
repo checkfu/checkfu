@@ -252,6 +252,34 @@ describe("Automations", () => {
 		),
 	)
 
+	it.effect("records when it was created, last changed and archived", () =>
+		story(
+			...created(),
+			Story.state(automation, {
+				created_at: ms("2026-01-01T08:00:00.000Z"),
+				updated_at: ms("2026-01-01T08:00:00.000Z"),
+				archived_at: null,
+			}),
+			Story.clock(at("2026-01-01T08:10:00.000Z")),
+			Story.when(new PauseAutomation({ automation_id: automation.id })),
+			Story.then(automation, new AutomationPaused({ reason: "manual" })),
+			Story.state(automation, {
+				created_at: ms("2026-01-01T08:00:00.000Z"),
+				updated_at: ms("2026-01-01T08:10:00.000Z"),
+				archived_at: null,
+			}),
+			Story.clock(at("2026-01-01T08:20:00.000Z")),
+			Story.when(new ArchiveAutomation({ automation_id: automation.id })),
+			Story.then(automation, new AutomationArchived()),
+			Story.state(automation, {
+				status: "archived",
+				created_at: ms("2026-01-01T08:00:00.000Z"),
+				updated_at: ms("2026-01-01T08:20:00.000Z"),
+				archived_at: ms("2026-01-01T08:20:00.000Z"),
+			}),
+		),
+	)
+
 	it.effect("ignores a firing that arrives while paused or after it is archived", () =>
 		story(
 			...created(),

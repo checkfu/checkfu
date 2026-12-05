@@ -6,6 +6,11 @@ import {
 	ResourceConfigurationVersion,
 	StoredResourceMetadata,
 } from "../ResourceMetadata.ts"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { ArchiveMemoryStore, MemoryStoreArchived } from "./ArchiveMemoryStore.command.ts"
 import {
 	CreateMemoryStore,
@@ -33,6 +38,7 @@ export const MemoryStoreState = Schema.Struct({
 	configuration_version: ResourceConfigurationVersion,
 	memory_count: NonNegativeInt,
 	layout_version: NonNegativeInt,
+	...resourceTimestampFields,
 })
 export type MemoryStoreState = typeof MemoryStoreState.Type
 
@@ -54,6 +60,7 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 		configuration_version: 0,
 		memory_count: 0,
 		layout_version: 0,
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [CreateMemoryStore, UpdateMemoryStore, ArchiveMemoryStore, DeleteMemoryStore],
 	events: [MemoryAdded, MemoryRemoved],
@@ -201,7 +208,7 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 		},
 	},
 	evolve: {
-		"memory_store.created": (state, e) =>
+		"memory_store.created": (state, e, envelope) =>
 			state.status === ""
 				? {
 						status: "active" as const,
@@ -211,20 +218,31 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 						configuration_version: state.configuration_version,
 						memory_count: 0,
 						layout_version: state.layout_version,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 					}
 				: state,
-		"memory_store.updated": (state, e) =>
+		"memory_store.updated": (state, e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
+						updated_at: millisOf(envelope),
 						name: e.name,
 						description: e.description,
 						metadata: e.metadata ?? state.metadata,
 						configuration_version: state.configuration_version + 1,
 					}
 				: state,
-		"memory_store.archived": (state) =>
-			state.status === "active" ? { ...state, status: "archived" as const } : state,
+		"memory_store.archived": (state, _e, envelope) =>
+			state.status === "active"
+				? {
+						...state,
+						status: "archived" as const,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
+					}
+				: state,
 		"memory_store.deleted": (state) =>
 			[state.status === "active", state.status === "archived"].some((live) => live)
 				? { ...state, status: "deleted" as const }

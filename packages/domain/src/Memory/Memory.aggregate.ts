@@ -1,6 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { MemoryDeleted } from "./DeleteMemory.command.ts"
 import { MemoryId } from "./Memory.id.ts"
 import { NonNegativeInt } from "./MemoryTypes.ts"
@@ -12,6 +17,7 @@ export const MemoryState = Schema.Struct({
 	path: Schema.String,
 	content_sha256: Schema.String,
 	version: NonNegativeInt,
+	...resourceTimestampFields,
 })
 export type MemoryState = typeof MemoryState.Type
 
@@ -31,6 +37,7 @@ export class Memory extends Domain.Aggregate("Memory", {
 		path: "",
 		content_sha256: "",
 		version: 0,
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	events: [MemoryWritten, MemoryDeleted],
 	invariants: {
@@ -65,7 +72,7 @@ export class Memory extends Domain.Aggregate("Memory", {
 			].some((ok) => ok),
 	},
 	evolve: {
-		"memory.written": (state, e) =>
+		"memory.written": (state, e, envelope) =>
 			[
 				e.version === state.version + 1,
 				[
@@ -79,6 +86,9 @@ export class Memory extends Domain.Aggregate("Memory", {
 						path: e.path,
 						content_sha256: e.content_sha256,
 						version: e.version,
+						created_at: state.status === "present" ? state.created_at : millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 					}
 				: state,
 		"memory.deleted": (state, e) =>
