@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { clearAgentCreateDraftOnSignOut } from "../agent-create-draft.ts"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
 import {
@@ -85,7 +86,10 @@ class EndSession extends Command.Service<EndSession>()("dashboard/EndSession", {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({ try: signOut, catch: errorMessage }).pipe(
 			Effect.match({
-				onSuccess: () => DashboardMessage.SucceededSignOut(),
+				onSuccess: () => {
+					clearAgentCreateDraftOnSignOut()
+					return DashboardMessage.SucceededSignOut()
+				},
 				onFailure: (message) => DashboardMessage.FailedSignOut({ message }),
 			}),
 		),

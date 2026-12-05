@@ -10,7 +10,13 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
+import {
+	enterDashboardKey,
+	openDashboardLink,
+	openSessionOptions,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -288,6 +294,35 @@ it.skipIf(!required && !chrome)(
 									await send("Page.navigate", { url: origin + "/agents/new" })
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
+									await fill("#agent-name", name)
+									await fill("#agent-model", model)
+									await fill("#agent-system", instructions)
+									const leaveAndReturn = async () => {
+										await openDashboardLink(evaluate, "/environments")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`location.pathname === "/environments" && !document.querySelector("#agent-name")`,
+												),
+											"Environments replaced the editor",
+										)
+										await openDashboardLink(evaluate, "/agents")
+										await openDashboardLink(evaluate, "/agents/new")
+										await until(
+											() => evaluate<boolean>(`document.querySelector("#agent-system") !== null`),
+											"returned to Agent editor",
+										)
+									}
+									const draftFields = () =>
+										evaluate<Array<string>>(
+											`["#agent-name", "#agent-model", "#agent-system"].map(selector => document.querySelector(selector).value)`,
+										)
+									await leaveAndReturn()
+									expect(await draftFields()).toEqual([name, model, instructions])
+									await click("Discard draft")
+									await leaveAndReturn()
+									expect(await draftFields()).toEqual(["", "", ""])
+									expect((await owner.agents.list()).data).toEqual([])
 									await fill("#agent-name", name)
 									await fill("#agent-model", model)
 									await fill("#agent-system", instructions)
@@ -1195,6 +1230,27 @@ it.skipIf(!required && !chrome)(
 								await evaluate<string>('document.getElementById("agent-definition").value'),
 							).toBe(invalid)
 							expect(requests).toHaveLength(0)
+							await openDashboardLink(evaluate, "/environments")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`location.pathname === "/environments" && !document.getElementById("agent-definition")`,
+									),
+								"the unsaved YAML editor was left",
+							)
+							await openDashboardLink(evaluate, "/agents")
+							await openDashboardLink(evaluate, "/agents/new")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("agent-definition")?.getAttribute("aria-invalid") === "true"`,
+									),
+								"the reopened YAML correction",
+							)
+							expect(
+								await evaluate<string>('document.getElementById("agent-definition").value'),
+							).toBe(invalid)
+							expect(await buttonEnabled("Create agent")).toBe(false)
 							await click("Discard invalid YAML")
 							await until(
 								() => evaluate<boolean>('document.activeElement?.id === "agent-name"'),

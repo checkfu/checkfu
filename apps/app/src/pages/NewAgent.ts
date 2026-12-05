@@ -45,7 +45,10 @@ export const NewAgent = Html.component({
 			}),
 			Editor(h, {
 				key: h.props.connection ?? "",
-				props: { current: null, ...h.props },
+				props:
+					h.props.connection === undefined
+						? { current: null, retainCreateDraft: true }
+						: { current: null, connection: h.props.connection },
 				onEmit: {
 					Saved: Message.Created,
 					Cancelled: () => Message.Back(),
