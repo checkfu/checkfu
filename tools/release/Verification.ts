@@ -1632,7 +1632,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep a new Environment draft through sign-in and open the single accepted Environment",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome expires the browser session before submitting a standalone draft, signs in without leaving the page, and confirms the original fields and keyboard focus. After an accepted create needs renewed sign-in, Chrome reads the receipt automatically and opens the saved Environment. Independent SDK reads verify its fields and one resulting resource.",
+			"Chrome returns to a standalone draft after sign-in expires and confirms no write was sent. After a refused create it signs in without leaving the page and confirms the original fields and keyboard focus. After an accepted create needs renewed sign-in, Chrome reads the receipt automatically and opens the saved Environment. Independent SDK reads verify its fields and one resulting resource.",
 		notApplicable: "This verifies standalone dashboard authoring and sign-in recovery",
 	},
 	{
