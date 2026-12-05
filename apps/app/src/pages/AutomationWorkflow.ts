@@ -43,6 +43,7 @@ import {
 } from "../workflow-overview.ts"
 import {
 	approvalPaths,
+	childPaths,
 	automationWorkflowMap,
 	mapTargets,
 	forwardDestinations,
@@ -120,6 +121,13 @@ import {
 	openApiNodeOf,
 	workflowOpenApiFields,
 } from "./WorkflowOpenApiEditor.ts"
+import {
+	ChildDraft,
+	childDraftOf,
+	childNodeOf,
+	emptyChildDraft,
+	workflowChildFields,
+} from "./WorkflowChildEditor.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -215,15 +223,32 @@ const HttpDraft = Schema.Struct({
 	headers: Schema.optionalKey(Schema.String),
 	body: Schema.optionalKey(Schema.String),
 })
-const ToolDraft = Schema.Union([
+const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("mcp"), value: McpDraft }),
 	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
+	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
 ])
-type ToolDraft = typeof ToolDraft.Type
-const initialToolDraft = (kind: ToolDraft["kind"]): ToolDraft =>
-	kind === "mcp" ? { kind, value: emptyMcpDraft } : { kind, value: emptyOpenApiDraft }
-const toolNodeOf = (draft: ToolDraft) =>
-	draft.kind === "mcp" ? mcpNodeOf(draft.value) : openApiNodeOf(draft.value)
+type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
+function initialStepDraft(kind: ConfiguredStepDraft["kind"]): ConfiguredStepDraft {
+	switch (kind) {
+		case "mcp":
+			return { kind, value: emptyMcpDraft }
+		case "openapi":
+			return { kind, value: emptyOpenApiDraft }
+		case "run":
+			return { kind, value: emptyChildDraft }
+	}
+}
+function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
+	switch (draft.kind) {
+		case "mcp":
+			return mcpNodeOf(draft.value)
+		case "openapi":
+			return openApiNodeOf(draft.value)
+		case "run":
+			return childNodeOf(draft.value, parent)
+	}
+}
 const Message = UiSchema.TaggedEnum({
 	Close: {},
 	KeepEditing: {},
@@ -245,8 +270,8 @@ const Message = UiSchema.TaggedEnum({
 	HttpHeaders: { id: Schema.String, text: Schema.String },
 	HttpMethod: { id: Schema.String, method: AutomationHttpMethod },
 	FocusHttp: { id: Schema.String, field: Schema.Literals(["url", "headers"]) },
-	ToolDraftEdited: { id: Schema.NullOr(Schema.String), draft: ToolDraft },
-	CancelToolDraft: {},
+	ConfiguredStepDraftEdited: { id: Schema.NullOr(Schema.String), draft: ConfiguredStepDraft },
+	CancelConfiguredStepDraft: {},
 	EditActionGuard: { id: Schema.String, draft: ActionGuardDraft },
 	RemoveActionGuard: { id: Schema.String },
 	WaitMode: { id: Schema.String, mode: Schema.Literals(["delay", "signal"]) },
@@ -324,8 +349,8 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 	return undefined
 }
 
-const invalidToolStep = (drafts: Readonly<Record<string, ToolDraft>>) =>
-	Object.entries(drafts).find(([, draft]) => toolNodeOf(draft) === undefined)?.[0]
+const incompleteStepId = (drafts: Readonly<Record<string, ConfiguredStepDraft>>, parent: string) =>
+	Object.entries(drafts).find(([, draft]) => configuredNodeOf(draft, parent) === undefined)?.[0]
 
 function stepTimeoutLimit(node: TimedStep) {
 	switch (node.type) {
@@ -1453,8 +1478,8 @@ const AutomationWorkflow = Html.component({
 		invalidWaitSignals: Schema.Record(Schema.String, Schema.String),
 		invalidScripts: Schema.Record(Schema.String, Schema.String),
 		httpDrafts: Schema.Record(Schema.String, HttpDraft),
-		toolDrafts: Schema.Record(Schema.String, ToolDraft),
-		newTool: Schema.NullOr(ToolDraft),
+		configuredDrafts: Schema.Record(Schema.String, ConfiguredStepDraft),
+		newStep: Schema.NullOr(ConfiguredStepDraft),
 		guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
@@ -1502,8 +1527,8 @@ const AutomationWorkflow = Html.component({
 				invalidWaitSignals: {},
 				invalidScripts: {},
 				httpDrafts: {},
-				toolDrafts: {},
-				newTool: null,
+				configuredDrafts: {},
+				newStep: null,
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
@@ -1540,8 +1565,8 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals: {},
 					invalidScripts: {},
 					httpDrafts: {},
-					toolDrafts: {},
-					newTool: null,
+					configuredDrafts: {},
+					newStep: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
@@ -1568,8 +1593,8 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals,
 					invalidScripts,
 					httpDrafts,
-					toolDrafts,
-					newTool,
+					configuredDrafts,
+					newStep,
 					guardDrafts,
 					decisionConfidenceDrafts,
 					criterionDrafts,
@@ -1581,8 +1606,8 @@ const AutomationWorkflow = Html.component({
 					Object.keys(invalidWaitSignals).length > 0 ||
 					Object.keys(invalidScripts).length > 0 ||
 					invalidHttpStep(graph, httpDrafts) !== undefined ||
-					invalidToolStep(toolDrafts) !== undefined ||
-					newTool !== null ||
+					incompleteStepId(configuredDrafts, $.props.id) !== undefined ||
+					newStep !== null ||
 					invalidActionGuard(guardDrafts) !== undefined ||
 					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
@@ -1636,7 +1661,7 @@ const AutomationWorkflow = Html.component({
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
-			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newTool: null }),
+			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newStep: null }),
 			ChooseStepPosition: ($, { position }) => $.evolve({ stepInsertPosition: position }),
 			InsertStep: ($) => {
 				const { busy, graph, map, selected, source, stepInsertKind, stepInsertPosition } = $.model
@@ -1648,18 +1673,19 @@ const AutomationWorkflow = Html.component({
 					stepPlacements(graph, id, simpleChain(graph) === null || map, stepInsertKind),
 					stepInsertPosition,
 				)
-				const tool = $.model.newTool === null ? undefined : toolNodeOf($.model.newTool)
+				const configured =
+					$.model.newStep === null ? undefined : configuredNodeOf($.model.newStep, $.props.id)
 				const step =
 					placement === undefined
 						? undefined
-						: insertStep(graph, id, stepInsertKind, placement, tool)
+						: insertStep(graph, id, stepInsertKind, placement, configured)
 				return step === undefined
 					? $.model
 					: $.evolve({
 							...step,
 							stepInsertKind: "if",
 							stepInsertPosition: null,
-							newTool: null,
+							newStep: null,
 							preview: null,
 							toolCheck: null,
 						}).run(
@@ -1667,36 +1693,42 @@ const AutomationWorkflow = Html.component({
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
-			ToolDraftEdited: ($, { id, draft }) => {
-				const { busy, graph, toolDrafts } = $.model
+			ConfiguredStepDraftEdited: ($, { id, draft }) => {
+				const { busy, graph, configuredDrafts } = $.model
 				if (busy) {
 					return $.model
 				}
 				if (id === null) {
-					return $.evolve({ newTool: draft })
+					return $.evolve({ newStep: draft })
 				}
 				const previous = graph.nodes[id]
-				if (previous?.type !== "tool" || previous.target.type !== draft.kind) {
+				if (
+					previous === undefined ||
+					(previous.type === "tool" ? previous.target.type : previous.type) !== draft.kind
+				) {
 					return $.model
 				}
-				const next = toolNodeOf(draft)
+				const next = configuredNodeOf(draft, $.props.id)
+				const configured =
+					next === undefined
+						? undefined
+						: next.type === "run" && previous.type === "run"
+							? { ...next, then: previous.then }
+							: next.type === "tool" && previous.type === "tool"
+								? { ...previous, ...next, then: previous.then }
+								: undefined
 				return $.evolve({
-					toolDrafts: { ...toolDrafts, [id]: draft },
-					...(next === undefined
+					configuredDrafts: { ...configuredDrafts, [id]: draft },
+					...(configured === undefined
 						? {}
-						: {
-								graph: {
-									...graph,
-									nodes: { ...graph.nodes, [id]: { ...previous, ...next, then: previous.then } },
-								},
-							}),
+						: { graph: { ...graph, nodes: { ...graph.nodes, [id]: configured } } }),
 					error: null,
 					preview: null,
 					toolCheck: null,
 				})
 			},
-			CancelToolDraft: ($) =>
-				$.evolve({ newTool: null, stepInsertKind: "if", stepInsertPosition: null }),
+			CancelConfiguredStepDraft: ($) =>
+				$.evolve({ newStep: null, stepInsertKind: "if", stepInsertPosition: null }),
 			Replace: ($, { id, node, focus }) => {
 				if ($.model.busy) {
 					return $.model
@@ -2041,7 +2073,7 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals: withoutStep(invalidWaitSignals, id),
 					invalidScripts: withoutStep(invalidScripts, id),
 					httpDrafts: withoutStep($.model.httpDrafts, id),
-					toolDrafts: withoutStep($.model.toolDrafts, id),
+					configuredDrafts: withoutStep($.model.configuredDrafts, id),
 					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
@@ -2070,7 +2102,8 @@ const AutomationWorkflow = Html.component({
 					($.model.source === null &&
 						invalidHttpStep($.model.graph, $.model.httpDrafts) !== undefined) ||
 					($.model.source === null &&
-						(invalidToolStep($.model.toolDrafts) !== undefined || $.model.newTool !== null)) ||
+						(incompleteStepId($.model.configuredDrafts, $.props.id) !== undefined ||
+							$.model.newStep !== null)) ||
 					($.model.source === null && invalidActionGuard($.model.guardDrafts) !== undefined) ||
 					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
 						undefined ||
@@ -2130,8 +2163,8 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals: {},
 					invalidScripts: {},
 					httpDrafts: {},
-					toolDrafts: {},
-					newTool: null,
+					configuredDrafts: {},
+					newStep: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
@@ -2182,7 +2215,12 @@ const AutomationWorkflow = Html.component({
 												: "Would call OpenAPI operation",
 										description: "Preview stops before calling the tool.",
 									}
-								: undefined
+								: previewStep === "run"
+									? {
+											title: "Would run another Automation",
+											description: "Preview stops before starting the child run.",
+										}
+									: undefined
 					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
@@ -2201,13 +2239,17 @@ const AutomationWorkflow = Html.component({
 			const invalidScript = Object.keys(model.invalidScripts)[0]
 			const invalidHttp =
 				model.source === null ? invalidHttpStep(graph, model.httpDrafts) : undefined
-			const incompleteTool = model.source === null ? invalidToolStep(model.toolDrafts) : undefined
+			const incompleteStep =
+				model.source === null ? incompleteStepId(model.configuredDrafts, h.props.id) : undefined
 			const invalidGuard = model.source === null ? invalidActionGuard(model.guardDrafts) : undefined
-			const addingTool =
-				model.stepInsertKind === "mcp" || model.stepInsertKind === "openapi"
+			const configuringStep =
+				model.stepInsertKind === "mcp" ||
+				model.stepInsertKind === "openapi" ||
+				model.stepInsertKind === "run"
 					? model.stepInsertKind
 					: undefined
-			const newTool = model.newTool === null ? undefined : toolNodeOf(model.newTool)
+			const newStep =
+				model.newStep === null ? undefined : configuredNodeOf(model.newStep, h.props.id)
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
 			const submitDisabled =
 				model.busy ||
@@ -2215,9 +2257,9 @@ const AutomationWorkflow = Html.component({
 				invalidWaitSignal !== undefined ||
 				invalidScript !== undefined ||
 				invalidHttp !== undefined ||
-				incompleteTool !== undefined ||
+				incompleteStep !== undefined ||
 				invalidGuard !== undefined ||
-				(model.source === null && model.newTool !== null) ||
+				(model.source === null && model.newStep !== null) ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
@@ -2235,14 +2277,22 @@ const AutomationWorkflow = Html.component({
 					(draft) => Message.EditActionGuard({ id, draft }),
 					Message.RemoveActionGuard({ id }),
 				)
-			const editTool = (field: string, id: string | null, draft: ToolDraft) =>
-				draft.kind === "mcp"
-					? workflowMcpFields(h, field, draft.value, model.busy, (value) =>
-							Message.ToolDraftEdited({ id, draft: { kind: "mcp", value } }),
+			const editConfiguredStep = (field: string, id: string | null, draft: ConfiguredStepDraft) => {
+				switch (draft.kind) {
+					case "mcp":
+						return workflowMcpFields(h, field, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
 						)
-					: workflowOpenApiFields(h, field, draft.value, model.busy, (value) =>
-							Message.ToolDraftEdited({ id, draft: { kind: "openapi", value } }),
+					case "openapi":
+						return workflowOpenApiFields(h, field, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "openapi", value } }),
 						)
+					case "run":
+						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "run", value } }),
+						)
+				}
+			}
 			const button = (label: string, message: Message, disabled = model.busy) =>
 				Button(h, { size: "sm", variant: "outline" })
 					.disabled(disabled)
@@ -2445,21 +2495,32 @@ const AutomationWorkflow = Html.component({
 							),
 					]
 				}
-				if (node.type === "tool") {
+				if (node.type === "tool" || node.type === "run") {
 					const targets = forwardDestinations(graph, id)
 					const draft =
-						model.toolDrafts[id] ??
-						(node.target.type === "mcp"
-							? { kind: "mcp", value: mcpDraftOf({ ...node, target: node.target }) }
-							: { kind: "openapi", value: openApiDraftOf({ ...node, target: node.target }) })
+						model.configuredDrafts[id] ??
+						(node.type === "run"
+							? { kind: "run", value: childDraftOf(node) }
+							: node.target.type === "mcp"
+								? { kind: "mcp", value: mcpDraftOf({ ...node, target: node.target }) }
+								: { kind: "openapi", value: openApiDraftOf({ ...node, target: node.target }) })
 					return [
-						...editTool(`workflow-${id}`, id, draft),
-						editGuard(id, node),
+						...editConfiguredStep(`workflow-${id}`, id, draft),
+						node.type === "tool" ? editGuard(id, node) : null,
 						h.div
-							.attrs({ role: "group", "aria-label": "Tool outcomes", ...sx(styles.row) })
+							.attrs({
+								role: "group",
+								"aria-label": node.type === "run" ? "Child run outcomes" : "Tool outcomes",
+								...sx(styles.row),
+							})
 							.children(
-								toolPaths.map(([exit, label, endLabel]) => {
-									const target = node.then[exit]
+								(node.type === "run" ? childPaths : toolPaths).map(([exit, label, endLabel]) => {
+									const target =
+										exit === "refused"
+											? node.type === "tool"
+												? node.then.refused
+												: undefined
+											: node.then[exit]
 									return target === undefined
 										? null
 										: workflowDestination(
@@ -2585,11 +2646,11 @@ const AutomationWorkflow = Html.component({
 								"Check the request URL and headers before saving or testing. ",
 								button(`Open ${invalidHttp.id}`, Message.FocusHttp(invalidHttp)),
 							]),
-					incompleteTool === undefined || incompleteTool === selected
+					incompleteStep === undefined || incompleteStep === selected
 						? null
 						: Callout(h, "error", [
-								"Complete the tool configuration, credential and arguments before saving or testing. ",
-								button(`Open ${incompleteTool}`, Message.SelectNode({ node: incompleteTool })),
+								"Complete the step configuration before saving or testing. ",
+								button(`Open ${incompleteStep}`, Message.SelectNode({ node: incompleteStep })),
 							]),
 					invalidGuard === undefined || invalidGuard === selected
 						? null
@@ -2692,15 +2753,15 @@ const AutomationWorkflow = Html.component({
 											],
 										),
 									),
-									addingTool === undefined
+									configuringStep === undefined
 										? null
 										: h.div
 												.attrs(sx(styles.branch))
 												.children(
-													...editTool(
-														`workflow-${addingTool}-add`,
+													...editConfiguredStep(
+														`workflow-${configuringStep}-add`,
 														null,
-														model.newTool ?? initialToolDraft(addingTool),
+														model.newStep ?? initialStepDraft(configuringStep),
 													),
 												),
 									h.div
@@ -2716,11 +2777,11 @@ const AutomationWorkflow = Html.component({
 												Message.InsertStep(),
 												!canAddStep ||
 													placement === undefined ||
-													(addingTool !== undefined && newTool === undefined),
+													(configuringStep !== undefined && newStep === undefined),
 											),
-											addingTool === undefined
+											configuringStep === undefined
 												? null
-												: button("Cancel step", Message.CancelToolDraft()),
+												: button("Cancel step", Message.CancelConfiguredStepDraft()),
 										),
 								),
 							)
