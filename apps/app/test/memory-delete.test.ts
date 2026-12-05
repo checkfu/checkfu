@@ -14,6 +14,7 @@ const openMemory = async () => {
 	const store: JsonMemoryStore = {
 		id: "mstore_1",
 		type: "memory_store",
+		metadata: {},
 		name: "Notes",
 		description: "",
 		created_at: at,

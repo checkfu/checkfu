@@ -232,6 +232,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					text: cmd.text,
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
+					...(cmd.metadata === undefined ? {} : { metadata: cmd.metadata }),
 				}),
 			]
 		},

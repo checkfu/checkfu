@@ -18,6 +18,7 @@ const at = "2026-11-27T00:00:00.000Z"
 const store = {
 	id: "mstore_notes",
 	type: "memory_store",
+	metadata: {},
 	name: "Notes",
 	description: "",
 	created_at: at,

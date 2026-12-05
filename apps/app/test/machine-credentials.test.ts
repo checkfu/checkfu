@@ -19,6 +19,7 @@ const AT = "2026-11-28T00:00:00.000Z"
 const github: JsonVaultCredential = {
 	id: "vcrd_github",
 	type: "vault_credential",
+	metadata: {},
 	vault_id: "vlt_a",
 	display_name: "GitHub CLI",
 	auth: {
@@ -35,6 +36,7 @@ const github: JsonVaultCredential = {
 const vault: JsonVault = {
 	id: "vlt_a",
 	type: "vault",
+	metadata: {},
 	display_name: "Work",
 	custody: { storing: 0, held: 1, erasing: 0 },
 	created_at: AT,

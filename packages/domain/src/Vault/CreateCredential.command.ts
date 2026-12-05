@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { CredentialId } from "./Credential.id.ts"
 import {
 	CredentialUrlClaimed,
@@ -29,6 +30,7 @@ const CurrentCredentialCreated = Domain.Event("vault_credential.created", {
 	display_name: Schema.NullOr(Schema.String),
 	previous: Schema.String,
 	url_claim: CredentialUrlClaimId,
+	metadata: StoredResourceMetadata,
 })
 const { url_claim: _claim, ...retainedCreationFields } = CurrentCredentialCreated.fields
 const credentialCreationInput = Schema.Union([
@@ -89,6 +91,7 @@ export class CreateCredential extends Domain.Command("CreateCredential", {
 		auth: StoredCredentialAuthText,
 		display_name: Schema.NullOr(CredentialDisplayName),
 		url_claim: CredentialUrlClaimId,
+		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [CredentialAttached, CredentialCreated, CredentialUrlClaimed],
 	rejects: [

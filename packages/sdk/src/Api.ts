@@ -1057,6 +1057,9 @@ export const CreateAutomationBody = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
 	machine_credentials: Schema.optionalKey(automationSessionFields.machine_credentials),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the automation." }),
+	),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -1117,6 +1120,11 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -1275,6 +1283,9 @@ export const CreateCredentialBody = Schema.Struct({
 			description: "Human-readable credential name",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+	),
 })
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
@@ -1285,6 +1296,11 @@ const UpdateCredentialFields = Schema.Struct({
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Updated credential name, or null to clear it",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 		}),
 	),
 })

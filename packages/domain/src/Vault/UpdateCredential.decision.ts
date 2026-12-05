@@ -29,10 +29,10 @@ export class UpdateCredentialDecision extends Domain.Decision(UpdateCredential, 
 		if (vault.state.status !== "active") {
 			return new VaultArchivedError({ vault_id: vault.id })
 		}
-		if (cmd.changes.display_name === undefined) {
+		if (cmd.changes.display_name === undefined && cmd.changes.metadata === undefined) {
 			return []
 		}
-		return [credential.record(new CredentialRenamed({ display_name: cmd.changes.display_name }))]
+		return [credential.record(new CredentialRenamed(cmd.changes))]
 	},
 	transitions: {
 		OnlyAnActiveCredentialInAnActiveVaultIsRenamed: ({ before, command, events }) =>

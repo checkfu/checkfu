@@ -26,6 +26,7 @@ const TOKEN = "sk-live-do-not-show-9f3a"
 const vault: JsonVault = {
 	id: "vlt_1",
 	type: "vault",
+	metadata: {},
 	display_name: "Acme",
 	custody: { storing: 0, held: 1, erasing: 0 },
 	created_at: AT,
@@ -36,6 +37,7 @@ const vault: JsonVault = {
 const credential: JsonVaultCredential = {
 	id: "vcrd_1",
 	type: "vault_credential",
+	metadata: {},
 	vault_id: "vlt_1",
 	display_name: "GitHub",
 	auth: {

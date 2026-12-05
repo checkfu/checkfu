@@ -21,6 +21,7 @@ const at = "2026-01-05T12:00:00.000Z"
 const environment: JsonEnvironment = {
 	id: "env_reports",
 	type: "environment",
+	metadata: {},
 	version: 1,
 	name: "Reports",
 	description: "Used for reporting.",

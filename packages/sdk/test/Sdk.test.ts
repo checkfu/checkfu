@@ -564,6 +564,7 @@ const sampleAgent = (overrides?: {
 }) => ({
 	id: "agent_1",
 	type: "agent" as const,
+	metadata: {},
 	harness: "pi" as const,
 	mcp_servers: [],
 	tools: [],
@@ -585,6 +586,7 @@ const sampleAutomation = (overrides?: {
 }) => ({
 	id: "auto_1",
 	type: "automation" as const,
+	metadata: {},
 	name: "Morning report",
 	description: null,
 	agent: { id: "agent_1", version: 1 },
@@ -618,6 +620,7 @@ const sampleEnvironment = (overrides?: {
 }) => ({
 	id: "env_1",
 	type: "environment" as const,
+	metadata: {},
 	version: 1,
 	name: "default",
 	description: null,
@@ -2161,6 +2164,7 @@ describe("@checkfu/sdk", () => {
 				const credential = {
 					id: "vcrd_archived",
 					type: "vault_credential",
+					metadata: {},
 					vault_id: "vlt_1",
 					auth: {
 						type: "static_secret",
@@ -2216,6 +2220,7 @@ describe("@checkfu/sdk", () => {
 				const vault = {
 					id: "vlt_archived",
 					type: "vault",
+					metadata: {},
 					display_name: "Ops",
 					created_at: ISO_NOW,
 					updated_at: ISO_NOW,
@@ -2279,6 +2284,7 @@ describe("@checkfu/sdk", () => {
 				const credential = {
 					id: "vcrd_storing",
 					type: "vault_credential",
+					metadata: {},
 					vault_id: "vlt_1",
 					auth: {
 						type: "static_secret",
@@ -2338,6 +2344,7 @@ describe("@checkfu/sdk", () => {
 				const credential = {
 					id: "vcrd_pending",
 					type: "vault_credential",
+					metadata: {},
 					vault_id: "vlt_1",
 					auth: {
 						type: "static_secret",
@@ -5554,6 +5561,7 @@ describe("@checkfu/sdk", () => {
 				const store = {
 					id: "memstore_1",
 					type: "memory_store",
+					metadata: {},
 					name: "Notes",
 					description: "",
 					created_at: ISO_NOW,

@@ -55,6 +55,7 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 		text: MessageText,
 		schedule: Schema.NullOr(AutomationSchedule),
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [

@@ -148,7 +148,7 @@ export const remoteBody = (resource: Resource) => {
 					name: resource.name,
 					description: resource.description,
 					config: resource.config,
-					...(resource.metadata === undefined ? {} : { metadata: resource.metadata }),
+					...(Object.keys(resource.metadata).length === 0 ? {} : { metadata: resource.metadata }),
 				},
 			}
 		case "memory_store":
@@ -203,7 +203,7 @@ export const configurationFields = (
 	kind === "agent"
 		? { mcp_servers: [], tools: [], replies_only: false, metadata: {}, ...body }
 		: kind === "automation"
-			? { ...automationSessionDefaults, ...body }
+			? { ...automationSessionDefaults, metadata: {}, ...body }
 			: { metadata: {}, ...body }
 
 export const configurationChanges = (
@@ -556,6 +556,14 @@ export const updateResource = (
 		case "automation":
 			return Schema.decodeEffect(UpdateAutomationBody)({
 				...changes,
+				...(changes.metadata === undefined
+					? {}
+					: {
+							metadata: projectMetadataPatch(
+								current.metadata,
+								definition.kind === "automation" ? definition.body.metadata : undefined,
+							),
+						}),
 				revision: current.revision,
 			}).pipe(
 				Effect.flatMap((payload) =>

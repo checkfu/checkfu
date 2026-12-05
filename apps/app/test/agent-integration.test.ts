@@ -14,6 +14,7 @@ it("uses the chosen Environment and hides all snippets for an over-limit task", 
 	const first: JsonEnvironment = {
 		id: "env_first",
 		type: "environment",
+		metadata: {},
 		version: 1,
 		name: "Shared workspace",
 		description: null,

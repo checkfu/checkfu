@@ -36,6 +36,7 @@ const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UT
 const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
+	metadata: {},
 	name: "Morning report",
 	description: null,
 	agent: { id: "agent_1", version: 2 },

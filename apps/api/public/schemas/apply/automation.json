@@ -420,6 +420,19 @@
 			"enum": ["refuse", "wait"],
 			"description": "What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way."
 		},
+		"metadata": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string",
+				"maxLength": 512
+			},
+			"propertyNames": {
+				"minLength": 1,
+				"maxLength": 64
+			},
+			"maxProperties": 16,
+			"description": "Key-value metadata for the automation."
+		},
 		"type": {
 			"type": "string",
 			"enum": ["automation"]

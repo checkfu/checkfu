@@ -5,6 +5,7 @@ import { secret } from "../src/index.ts"
 const credential = {
 	id: "cred_0123456789abcdef0123456789abcdef",
 	type: "vault_credential",
+	metadata: {},
 	vault_id: "vlt_0123456789abcdef0123456789abcdef",
 	display_name: "GitHub",
 	auth: {

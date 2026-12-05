@@ -16,8 +16,12 @@ export const ResourceConfigurationVersion = NonNegativeInt.pipe(
 
 const decodeMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(ResourceMetadata))
 
-export const resourceMetadataFields = (text: string | undefined) =>
-	text === undefined || text === EMPTY_RESOURCE_METADATA ? {} : { metadata: decodeMetadata(text) }
+const EMPTY_METADATA: ResourceMetadata = {}
+
+export const resourceMetadataFields = (text: string | undefined) => ({
+	metadata:
+		text === undefined || text === EMPTY_RESOURCE_METADATA ? EMPTY_METADATA : decodeMetadata(text),
+})
 
 export const encodeResourceMetadata = (metadata: ResourceMetadata): string =>
 	JSON.stringify(

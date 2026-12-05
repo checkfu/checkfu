@@ -60,6 +60,7 @@ it("decodes a retained creation fact and emits the current fact at the same clai
 		...creation,
 		auth: event.auth,
 		url_claim: originalClaim,
+		metadata: "{}",
 	})
 })
 
@@ -75,6 +76,7 @@ it("reads both retained snapshot formats and keeps the scoped encoding", () => {
 		custody: "held",
 		url_claim: originalClaim,
 		auth: expect.any(String),
+		metadata: "{}",
 		created_at: 0,
 		updated_at: 0,
 		archived_at: null,
@@ -113,7 +115,11 @@ it("reads a retained credential view with its original timestamps", () => {
 		throw new Error("Credential view did not decode")
 	}
 	expect(decodeCredentialAuth(recovered.auth)).toEqual(Option.some(scopedAuth))
-	expect(Schema.encodeSync(codec)(recovered)).toEqual({ ...view, auth: recovered.auth })
+	expect(Schema.encodeSync(codec)(recovered)).toEqual({
+		...view,
+		auth: recovered.auth,
+		metadata: "{}",
+	})
 })
 
 it.live(

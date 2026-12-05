@@ -36,6 +36,7 @@ export const Automation = Schema.Struct({
 	pause_reason: Schema.NullOr(Schema.String),
 	revision: Schema.Finite,
 	last_run_at: Schema.NullOr(Schema.String),
+	metadata: Schema.Record(Schema.String, Schema.String),
 	created_at: Schema.String,
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),

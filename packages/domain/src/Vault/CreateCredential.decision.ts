@@ -7,6 +7,7 @@ import {
 	CredentialLimitReached,
 	CredentialClaimTaken,
 } from "./CreateCredential.command.ts"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { Credential } from "./Credential.aggregate.ts"
 import { CredentialId } from "./Credential.id.ts"
 import { CredentialUrlClaim, CredentialUrlClaimed } from "./CredentialUrlClaim.aggregate.ts"
@@ -51,6 +52,7 @@ export class CreateCredentialDecision extends Domain.Decision(CreateCredential, 
 					display_name: cmd.display_name,
 					previous: vault.state.last_attached,
 					url_claim: cmd.url_claim,
+					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
 				}),
 			),
 			url.record(new CredentialUrlClaimed({ credential_id: credential.id })),

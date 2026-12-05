@@ -11,7 +11,7 @@ export const applyMetadataPatch = (
 	patch: Readonly<Record<string, string | null>> | null,
 	options: { readonly deleteEmpty?: true } = {},
 ) => {
-	const existing = resourceMetadataFields(text).metadata ?? {}
+	const existing = resourceMetadataFields(text).metadata
 	const updated = new Map(Object.entries(patch === null ? {} : existing))
 	for (const [key, value] of Object.entries(patch ?? {})) {
 		if (value === null || (value === "" && options.deleteEmpty === true)) {

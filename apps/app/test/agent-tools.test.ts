@@ -35,6 +35,7 @@ const dashboardSession = {
 
 const agent: JsonAgent = {
 	type: "agent",
+	metadata: {},
 	harness: "pi",
 	id: "agent_1",
 	version: 1,
@@ -341,6 +342,7 @@ describe("agent revision navigation", () => {
 	const automation: JsonAutomation = {
 		id: "auto_1",
 		type: "automation",
+		metadata: {},
 		name: "Morning report",
 		description: null,
 		agent: { id: revision.id, version: revision.version },
