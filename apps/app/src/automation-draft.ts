@@ -1,7 +1,7 @@
 import type { SessionScheduleSeed } from "./session-schedule.ts"
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
-import type { JsonAutomation } from "@checkfu/sdk/client"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import type { Automation } from "./effect-ui/AutomationData.ts"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { contextBody } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 
@@ -25,13 +25,13 @@ const agentOf = (draft: AutomationDraft) =>
 		? { type: "agent" as const, id: draft.agentPin.id, version: draft.agentPin.version }
 		: draft.agentId
 
-type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin">
+type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin" | "onceAt">
 
 const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 	const before = contextBody(base)
 	const after = contextBody(draft)
 	const edited = (field: keyof typeof before) =>
-		canonicalProjectJson(before[field]) !== canonicalProjectJson(after[field])
+		canonicalJson(before[field]) !== canonicalJson(after[field])
 	return {
 		...(edited("resources") ? { resources: after.resources } : {}),
 		...(edited("vault_ids") ? { vault_ids: after.vault_ids } : {}),
@@ -51,7 +51,7 @@ export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => {
 		agent: agentOf(draft),
 		environment_id: draft.environmentId,
 		initial_events: initialEvents(draft.message),
-		schedule: schedule.expression === "" && schedule.timezone === "" ? null : schedule,
+		schedule,
 		...(draft.context.resources.length === 0
 			? {}
 			: { resources: contextBody(draft.context).resources }),
@@ -73,36 +73,68 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 	const next = createBodyOf(draft)
 	const edited = (field: TextField) => fieldEdited(base, draft, field)
 	const nextSchedule = scheduleOf(draft)
+	const before = scheduleOf(base)
 	return {
 		...(edited("name") ? { name: next.name } : {}),
 		...(edited("description") ? { description: next.description ?? null } : {}),
-		...(canonicalProjectJson(agentOf(base)) === canonicalProjectJson(agentOf(draft))
+		...(canonicalJson(agentOf(base)) === canonicalJson(agentOf(draft))
 			? {}
 			: { agent: next.agent }),
 		...contextChanges(base.context, draft.context),
 		...(edited("environmentId") ? { environment_id: draft.environmentId } : {}),
 		...(edited("message") ? { initial_events: next.initial_events } : {}),
-		...(edited("expression") || edited("timezone")
+		...(canonicalJson(nextSchedule) !== canonicalJson(before)
 			? {
 					schedule:
-						nextSchedule.expression === "" && nextSchedule.timezone === ""
-							? null
-							: base.expression === "" && base.timezone === ""
-								? nextSchedule
-								: {
-										...(edited("expression") ? { expression: nextSchedule.expression } : {}),
-										...(edited("timezone") ? { timezone: nextSchedule.timezone } : {}),
-									},
+						nextSchedule?.type === "cron" && before?.type === "cron"
+							? {
+									...(edited("expression") ? { expression: nextSchedule.expression } : {}),
+									...(edited("timezone") ? { timezone: nextSchedule.timezone } : {}),
+								}
+							: nextSchedule,
 				}
 			: {}),
 	}
 }
 
-const agentPin = ({ agent }: JsonAutomation) => `${agent.id} (version ${agent.version})`
+const agentPin = ({ agent }: Automation) => `${agent.id} (version ${agent.version})`
+
+const scheduleLabel = (schedule: Automation["schedule"]) =>
+	schedule === null
+		? "On demand"
+		: schedule.type === "once"
+			? schedule.at
+			: `${schedule.expression} · ${schedule.timezone}`
+
+const scheduleConflicts = (
+	before: Automation["schedule"],
+	after: Automation["schedule"],
+	changed: UpdateAutomationBody["schedule"],
+) => {
+	if (changed === undefined || canonicalJson(before) === canonicalJson(after)) {
+		return []
+	}
+	if (
+		before?.type !== "cron" ||
+		after?.type !== "cron" ||
+		changed?.type === "once" ||
+		changed === null
+	) {
+		return [{ label: "Schedule", value: scheduleLabel(after) }]
+	}
+	return [
+		...(changed.expression === undefined || before.expression === after.expression
+			? []
+			: [{ label: "Schedule", value: after.expression }]),
+		...(changed.timezone === undefined || before.timezone === after.timezone
+			? []
+			: [{ label: "Timezone", value: after.timezone }]),
+	]
+}
 
 export const conflictsOf = (
-	base: JsonAutomation,
-	current: JsonAutomation,
+	base: Automation,
+	current: Automation,
 	changes: UpdateAutomationBody,
 ) => {
 	const fields = [
@@ -112,46 +144,32 @@ export const conflictsOf = (
 		["Environment", changes.environment_id, base.environment_id, current.environment_id],
 		["Message", changes.initial_events, messageOf(base), messageOf(current)],
 		[
-			"Schedule",
-			changes.schedule === null ? "" : changes.schedule?.expression,
-			base.schedule?.expression ?? "",
-			current.schedule?.expression ?? "",
-		],
-		[
-			"Timezone",
-			changes.schedule === null ? "" : changes.schedule?.timezone,
-			base.schedule?.timezone ?? "",
-			current.schedule?.timezone ?? "",
-		],
-		[
 			"Resources",
 			changes.resources,
-			canonicalProjectJson(base.resources),
-			canonicalProjectJson(current.resources),
+			canonicalJson(base.resources),
+			canonicalJson(current.resources),
 		],
-		[
-			"Vaults",
-			changes.vault_ids,
-			canonicalProjectJson(base.vault_ids),
-			canonicalProjectJson(current.vault_ids),
-		],
+		["Vaults", changes.vault_ids, canonicalJson(base.vault_ids), canonicalJson(current.vault_ids)],
 		[
 			"Credentials",
 			changes.mcp_server_credentials,
-			canonicalProjectJson(base.mcp_server_credentials),
-			canonicalProjectJson(current.mcp_server_credentials),
+			canonicalJson(base.mcp_server_credentials),
+			canonicalJson(current.mcp_server_credentials),
 		],
 		[
 			"Machine credentials",
 			changes.machine_credentials,
-			canonicalProjectJson(base.machine_credentials),
-			canonicalProjectJson(current.machine_credentials),
+			canonicalJson(base.machine_credentials),
+			canonicalJson(current.machine_credentials),
 		],
 		["Application tools", changes.custom_tools, base.custom_tools, current.custom_tools],
 	] as const
-	return fields.flatMap(([label, edit, opened, newest]) =>
-		edit !== undefined && opened !== newest ? [{ label, value: newest }] : [],
-	)
+	return [
+		...fields.flatMap(([label, edit, opened, newest]) =>
+			edit !== undefined && opened !== newest ? [{ label, value: newest }] : [],
+		),
+		...scheduleConflicts(base.schedule, current.schedule, changes.schedule),
+	]
 }
 
 export const rebaseDraft = (
@@ -161,8 +179,21 @@ export const rebaseDraft = (
 ): AutomationDraft => {
 	const valueOf = (field: TextField) =>
 		fieldEdited(base, draft, field) ? draft[field] : latest[field]
+	const before = scheduleOf(base)
+	const edited = scheduleOf(draft)
+	const refreshed = scheduleOf(latest)
+	const schedule =
+		canonicalJson(before) === canonicalJson(edited)
+			? refreshed
+			: before?.type === "cron" && edited?.type === "cron" && refreshed?.type === "cron"
+				? {
+						type: "cron" as const,
+						expression: valueOf("expression"),
+						timezone: valueOf("timezone"),
+					}
+				: edited
 	const inputs = contextChanges(base.context, draft.context)
-	const agentEdited = canonicalProjectJson(agentOf(base)) !== canonicalProjectJson(agentOf(draft))
+	const agentEdited = canonicalJson(agentOf(base)) !== canonicalJson(agentOf(draft))
 	return {
 		name: valueOf("name"),
 		description: valueOf("description"),
@@ -170,8 +201,9 @@ export const rebaseDraft = (
 		agentPin: agentEdited ? draft.agentPin : latest.agentPin,
 		environmentId: valueOf("environmentId"),
 		message: valueOf("message"),
-		expression: valueOf("expression"),
-		timezone: valueOf("timezone"),
+		expression: schedule?.type === "cron" ? schedule.expression : "",
+		timezone: schedule?.type === "cron" ? schedule.timezone : "",
+		onceAt: schedule?.type === "once" ? schedule.at : undefined,
 		context: {
 			resources:
 				inputs.resources === undefined ? latest.context.resources : draft.context.resources,

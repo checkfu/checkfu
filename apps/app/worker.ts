@@ -20,7 +20,7 @@ import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
-import { AutomationSchedule } from "@checkfu/sdk/Schemas"
+import { AutomationCronSchedule } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as FindMyWay from "effect/http/FindMyWay"
@@ -54,9 +54,22 @@ writeScopeRoutes.on(["GET", "POST"], "/v1/automations/:automation_id", "automati
 writeScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "automation-scoped")
 writeScopeRoutes.on("POST", "/v1/automations", "automation-write")
 writeScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "automation-write")
+writeScopeRoutes.on("POST", "/v1/automation_runs/:automation_run_id/rerun", "automation-write")
+writeScopeRoutes.on("GET", "/v1/automation_runs/:automation_run_id/delivery", "automation-scoped")
+writeScopeRoutes.on("DELETE", "/v1/automation_runs/:automation_run_id/delivery", "automation-write")
+writeScopeRoutes.on(
+	"GET",
+	"/v1/automations/:automation_id/nodes/:node/calibration",
+	"automation-scoped",
+)
+writeScopeRoutes.on(
+	"DELETE",
+	"/v1/automations/:automation_id/nodes/:node/feedback",
+	"automation-write",
+)
 writeScopeRoutes.on("POST", "/v1/agents", "agent")
 writeScopeRoutes.on(["GET", "POST"], "/v1/agents/:agent_id", "agent")
-const validSchedule = Schema.is(AutomationSchedule)
+const validSchedule = Schema.is(AutomationCronSchedule)
 const openApiPreviewInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 const utf8 = new TextEncoder()
 

@@ -1,4 +1,4 @@
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { Automation } from "./effect-ui/AutomationData.ts"
 import type { FetchClient } from "@checkfu/sdk/fetch"
 import { ApiError } from "./api.ts"
 import { automationScopeChanged } from "./automation-write-scope.ts"
@@ -12,14 +12,14 @@ const pause = () =>
 	})
 
 export interface AutomationEditReview {
-	readonly latest: JsonAutomation
+	readonly latest: Automation
 	readonly conflicts: ReadonlyArray<ReturnType<typeof conflictsOf>[number]>
 }
 
 const refreshAutomationAfterConflict = async (
-	current: JsonAutomation,
+	current: Automation,
 	error: ApiError,
-	retrieve: (id: string) => Promise<JsonAutomation>,
+	retrieve: (id: string) => Promise<Automation>,
 ) => {
 	for (let attempt = 0; attempt <= 2; attempt++) {
 		const latest = await retrieve(current.id)
@@ -37,7 +37,7 @@ const refreshAutomationAfterConflict = async (
 }
 
 export const saveAutomationEdit = async (
-	base: JsonAutomation,
+	base: Automation,
 	draft: AutomationDraft,
 	client: FetchClient,
 	signal: AbortSignal,

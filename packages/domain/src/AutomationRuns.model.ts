@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Agent } from "./Agent/Agent.aggregate.ts"
 import { CreateAgentDecision } from "./Agent/CreateAgent.decision.ts"
@@ -6,6 +7,8 @@ import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.t
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { capacityOf } from "./Automation/AutomationCapacity.id.ts"
+import { makeAutomationRunExecution } from "./Automation/AutomationRunExecution.ts"
+import { JudgmentUnresolved } from "./Automation/Judgment.external.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 import {
@@ -19,11 +22,10 @@ import {
 	PrepareAutomationRunFixtureLive,
 } from "./AutomationRuns/PrepareAutomationRunFixture.policy.ts"
 import {
+	ensureAutomationRunStarted,
 	EnsureAutomationRunStarted,
-	EnsureAutomationRunStartedLive,
 	StartAutomationRun,
-	StartAutomationRunLive,
-} from "./Automation/StartAutomationRun.policy.ts"
+} from "./Automation/StartAutomationRun.ts"
 import { Environment } from "./Environment/Environment.aggregate.ts"
 import { Session } from "./Session/Session.aggregate.ts"
 
@@ -41,7 +43,13 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 		EveryRunReportMatchesItsFiring: (m) =>
 			m.Automation.every((automation) =>
 				automation.events.every((report) => {
-					if (report._tag !== "automation.run_started" && report._tag !== "automation.run_failed") {
+					if (
+						report._tag !== "automation.run_started" &&
+						report._tag !== "automation.run_failed" &&
+						report._tag !== "automation.run_skipped" &&
+						report._tag !== "automation.run_completed" &&
+						report._tag !== "automation.run_cancelled"
+					) {
 						return true
 					}
 					return automation.events.some(
@@ -145,9 +153,14 @@ export class AutomationRunsApi extends Domain.Api("AutomationRunsApi", {
 	views: ["AutomationView", "AutomationRunView"],
 }) {}
 
+const startAutomationRun = Effect.map(
+	makeAutomationRunExecution(JudgmentUnresolved),
+	(execution) => execution.execute,
+)
+
 export const AutomationRunsHandlersLive = Layer.mergeAll(
 	PrepareAutomationRunFixtureLive,
-	StartAutomationRunLive,
-	EnsureAutomationRunStartedLive,
+	StartAutomationRun.toLayer(startAutomationRun),
+	EnsureAutomationRunStarted.toLayer(ensureAutomationRunStarted(startAutomationRun)),
 	FreeAutomationSlotLive,
 )

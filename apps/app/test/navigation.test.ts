@@ -1,10 +1,24 @@
 // @vitest-environment happy-dom
 import { waitFor } from "@testing-library/dom"
 import { describe, expect, it, vi } from "vitest"
+import { automationRunPathOf } from "../src/automation-run-path.ts"
 import { returnTo } from "../src/return-to.ts"
 import { selection } from "../src/selection.ts"
 import { sessionTitle } from "../src/session-title.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
+
+it("links Session provenance to its own canonical Automation run", () => {
+	const automation_id = "auto_team_report"
+	expect(automationRunPathOf({ automation_id, run_id: "arun_auto_team_report_15" })).toBe(
+		"/automations/auto_team_report/runs/15",
+	)
+	expect(
+		automationRunPathOf({ automation_id, run_id: "arun_auto_other_report_15" }),
+	).toBeUndefined()
+	expect(
+		automationRunPathOf({ automation_id, run_id: "arun_auto_team_report_015" }),
+	).toBeUndefined()
+})
 
 describe("returning after sign-in", () => {
 	it("keeps a same-origin path with its search and hash", () => {

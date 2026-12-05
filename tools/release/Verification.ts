@@ -17,6 +17,7 @@ const groupRunners = {
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
+	"workflow-workerd": { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
 } as const
 export type Group = keyof typeof groupRunners
@@ -49,6 +50,13 @@ const suite = {
 	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationExportBrowser: "apps/app/test/browser-automation-export.test.ts",
+	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
+	workflowApprovalsBrowser: "apps/app/test/browser-workflow-approvals.test.ts",
+	workflowSaveRecoveryBrowser: "apps/app/test/browser-workflow-save-recovery.test.ts",
+	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
+	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
+	automationWorkflowRestarts: "apps/api/test/workerd/AutomationWorkflowRestarts.workerd.ts",
+	workerRetirement: "apps/api/test/workerd/WorkerRetirement.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -87,6 +95,7 @@ const suite = {
 	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
 	harnessOpenApi: "apps/api/test/workerd/HarnessOpenApi.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
+	workflowJudgment: "apps/api/test/workerd/WorkflowJudgment.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
@@ -129,6 +138,9 @@ interface Feature {
 }
 
 const features = {
+	"automation-workflow": {
+		promise: "Preview and save a workflow, then use its routing, action results and run history",
+	},
 	"outbound-webhook-destination": {
 		promise:
 			"Change a webhook destination while keeping its endpoint, subscriptions and signing secret",
@@ -479,6 +491,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome and the production dashboard create and manage the endpoint. An independent sender verifies old, fresh, duplicate and revoked signatures against Workerd and counts provider requests.",
+	},
+	{
+		id: "browser-workflow-native-account-events",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.browserInbound,
+		promise: "Configure a native payment webhook and run its selected workflow once",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome configures the event and signing secret. Workerd processes the signed Stripe fixture twice, and an independent HTTP read checks the single resulting workflow run.",
 	},
 	{
 		id: "coding-task-ui",
@@ -846,12 +868,228 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Start on demand by default, choose a recurring schedule and time zone, and keep the task when switching back",
+			"Preview recurring and one-time schedules, choose a time zone by city, and switch back to on demand",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. It refreshes to newly created resources without losing the draft, verifies firing times across a clock change, and clears the preview on invalid input. When editing, the Agent picker names the saved revision even outside the current page. A newer revision reaches the picker while the saved revision's read is held, and the picker shows that it is checking. Independent HTTP reads verify the preserved Agent revision, edited Environment, saved schedule, preserved task, and linked Session.",
+			"At phone width, Chrome enters the task and selects the trigger with the keyboard before workspace setup. Refresh loads newly created resources and preserves the draft. Chrome chooses a time zone by city, previews recurring and one-time firings across a clock change, and clears an invalid preview. The Agent picker preserves its saved revision while the read is held and a newer revision arrives. Independent HTTP reads verify the saved schedule and Agent revision, edited workspace, preserved task, and linked Session.",
 	},
+	{
+		id: "browser-automation-workflow",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.automationWorkflowBrowser,
+		promise: "Preview a draft workflow, replay an approved run, and cancel a delegated run",
+		surfaces: ["ui"],
+		notApplicable: "This journey drives the dashboard workflow editor and run trace",
+		boundary:
+			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. Same-document sign-in recovers an accepted manual run and an accepted replay by explicit retry with the original keys and replay starting node. The Dashboard recovers an approval after its response is lost and follows the replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
+	},
+	{
+		id: "browser-workflow-save-recovery",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.workflowSaveRecoveryBrowser,
+		promise: "Recover the saved Workflow draft through renewed sign-in",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard owns draft retention and sign-in recovery",
+		boundary:
+			"Chrome holds the initial save response after the API commits the graph and prompt. The original tab keeps the YAML and prompt through sign-in. The explicit retry sends the same revision and fields, and an independent SDK read verifies the exact original saved revision. A concurrent graph change stays saved and leaves the local draft editable.",
+	},
+	{
+		id: "browser-workflow-approvals",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.workflowApprovalsBrowser,
+		promise: "Review and approve the exact pending workflow from the narrow inbox using a keyboard",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard owns inbox navigation, focus, and approval feedback",
+		boundary:
+			"Chrome reviews the exact run, returns to two waiting approvals, and uses the keyboard to approve one. Focus moves to the receipt link and Enter opens the saved result and path. A recorded HTTP call and independent SDK reads confirm the selected run and the other waiting run. If the approval response is lost, the inbox reads the recorded outcome for that visit and preserves errors for conflicting decisions.",
+	},
+	{
+		id: "automation-workflow-operators",
+		feature: "automation-workflow",
+		group: "mcp",
+		file: suite.mcp,
+		promise: "Approve a run, resume it with a signal token, and calibrate its recorded decision",
+		surfaces: ["mcp", "sdk"],
+		boundary:
+			"An independent MCP client uses production handlers for approval, delivery and calibration. The SDK retrieves and consumes the signal token and checks the persisted outcome.",
+	},
+	{
+		id: "workflow-tool-custody",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.automationWorkflowTools,
+		promise:
+			"Check draft tool access, call scoped tools, and route oversized credentialed HTTP responses to the error path",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd calls an independent MCP and HTTP fixture. The draft check reports a missing tool and mismatched scope without invoking either. While the upstream holds an HTTP response, the run list and both detail routes return the same running workflow. Saved execution verifies rendered arguments, one request per HTTP action, both overflow receipts, and credential custody.",
+	},
+	{
+		id: "workflow-tool-dispatch-restart",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.automationWorkflowTools,
+		promise: "Report an unconfirmed MCP write without repeating it after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd crashes after a credentialed MCP tool accepts a write and before its reply. Same-stage recovery reports the error exit and one upstream write. A fresh run records its own write and result.",
+	},
+	{
+		id: "workflow-native-webhook-sources",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise: "Run a selected workflow once for each configured native webhook source",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd imports and replaces endpoint secrets for Clerk, Resend, Polar, Stripe and Paddle. Independent signers exercise event selection, secret replacement, signed retries and stored workflow results.",
+	},
+	{
+		id: "workflow-approval-restart",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise: "Recover a waiting workflow and its recorded agent answer after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
+	},
+	{
+		id: "workflow-judgment-custody",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workflowJudgment,
+		promise: "Run a stored decision using its provider credential and refuse it after revocation",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd forwards the request through the credential-owning Worker to a controlled TypeSafe endpoint. After revocation the saved graph reaches its fallback after two refusals. The provider trace confirms it receives no request with the revoked credential.",
+	},
+	{
+		id: "workflow-agent-repeat-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workflowJudgment,
+		promise: "Use a fresh agent reply on a repeated workflow step after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd restarts at the approval between agent visits. Independent model and judge endpoints supply distinct replies, and HTTP run receipts confirm the second Session, exact reply and exit.",
+	},
+	{
+		id: "workflow-worker-retiring-classes",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workerRetirement,
+		promise: "Omit unused retiring Durable Object classes from a fresh local Worker",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd serves the active object. The namespace inventory omits the retiring class, and its HTTP endpoint returns 404.",
+	},
+	{
+		id: "workflow-worker-retiring-storage",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workerRetirement,
+		promise: "Keep existing retiring objects readable after a same-stage local Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd writes to the object before retirement. After a crash and restart, the class remains deployed and an HTTP read returns the saved value.",
+	},
+	{
+		id: "workflow-platform-lineage",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Deliver a delegated workflow's completion without restarting its parent",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd delivers the child and parent completions to an independent subscriber. HTTP run history confirms that the parent ran once.",
+	},
+	{
+		id: "workflow-http-dispatch-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Report an unconfirmed HTTP write after a Worker crash and avoid a repeat dispatch",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd crashes after an independent HTTP receiver has read a POST and before it replies. A same-stage restart reports the error path and the receiver counts one request. A fresh firing reaches the receiver once and returns the saved result.",
+	},
+	{
+		id: "workflow-schedule-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Run a one-time workflow once when its Worker restarts after the scheduled instant",
+		surfaces: ["api"],
+		boundary:
+			"The Worker is down at the scheduled instant. After a same-stage restart, the production HTTP API shows one completed run in both histories and an exhausted schedule.",
+	},
+	{
+		id: "workflow-pending-history-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Keep pending runs visible around an out-of-order result after a Worker restart",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd approves a middle run, queues a later one, and restarts the same stage. HTTP history and detail verify the waiting runs, a subsequent approval, and the original firing time through completion.",
+	},
+	{
+		id: "workflow-schedule-capacity-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Recover a delayed one-time firing after a Worker restarts and capacity is available",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd reaches the firing limit and projects a retry. After a same-stage crash across the retry instant, HTTP history shows one run with the original scheduled time and an exhausted schedule.",
+	},
+	{
+		id: "workflow-delivery-erasure-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Erase a retained delivery while preserving run history across a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd deletes one retained input and restarts the same stage. Independent HTTP reads confirm deletion, replay refusal, the sibling input, and unchanged settled history.",
+	},
+	{
+		id: "workflow-delegation-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Cancel a parent workflow and its waiting child after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"A same-stage Workerd restart recovers the child approval. Separate HTTP reads verify cancellation of the parent and child.",
+	},
+	{
+		id: "workflow-large-child-results",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Finish a parent workflow whose accumulated child results exceed one storage row",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd completes 48 sequential child runs with over 9 MB of combined multibyte results. Independent HTTP reads verify the last child, the parent outcome, and the exact child result in every recorded step.",
+	},
+	...(["sdk", "mcp", "cli", "yaml"] as const).map((surface): Journey => ({
+		id: `automation-workflow-${surface}`,
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		usesPackageCandidates: true,
+		promise:
+			"Preview and save a typed workflow, replay and erase its delivery, and cancel a delegated run",
+		surfaces: [surface],
+		boundary:
+			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay, delivery erasure, and parent and child cancellation.",
+	})),
 	{
 		id: "browser-automation-inline-workspace",
 		group: "browser",
@@ -879,8 +1117,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Inspect the exact saved files on the Automation run that created them",
 		surfaces: ["ui"],
 		boundary:
-			"At phone width, Chrome opens the first active run and sees its file arrive without a reload. A later turn in the same Session and a separate run each save the same filename with different bytes. Revisiting each Run shows its own original preview and reuse link, independently checked against SDK file IDs, source turns, and bytes. Closed file panels make no output reads.",
-		notApplicable: "This is the dashboard view of files the original Automation task saved",
+			"At phone width, Chrome sees a file arrive without a reload. A follow-up turn, a second run, and a workflow step save the same filename with different bytes. Each Run shows the correct preview and reuse link, independently checked against SDK capture turns, file IDs, and bytes. Closed file panels make no output reads.",
+		notApplicable:
+			"This is the dashboard view of the files saved by an Automation task or workflow step",
 	},
 	{
 		id: "browser-automation-archive",
@@ -890,7 +1129,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Confirm the exact Automation revision before stopping new runs and keep its saved run history",
 		surfaces: ["ui"],
 		boundary:
-			"Phone-width Chrome cancels with Escape before any write and reopens the confirmation. A concurrent edit rejects the first reviewed revision. A fresh confirmation archives the newer revision without clearing the history filter. The saved Run can still be opened. Independent SDK reads verify that future runs are refused and the original Run and Session remain.",
+			"Phone-width Chrome cancels with Escape before any write and reopens the confirmation. A concurrent edit rejects the first reviewed revision. A fresh confirmation archives the newer revision without clearing the history filter. The exact saved Run can still be opened for both an Agent and a Workflow. Independent SDK reads verify future runs are refused and the original Agent Session and the Workflow result remain.",
 		notApplicable: "The dashboard owns confirmation, keyboard focus and run history navigation",
 	},
 	{
@@ -1139,7 +1378,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep provider SDK code in the harness Worker and each Worker within its deployment limits",
 		surfaces: [],
 		boundary:
-			"Production Worker bundles executed cold in Node. Source maps cover eager and lazy code, with the Pi Worker as a positive control for harness sources.",
+			"Production Worker bundles loaded cold in Node. Source maps cover eager and lazy code. The Pi Worker contains harness sources, and the sandbox Worker contains the Codemode runtime.",
 	},
 	{
 		id: "worker-credential-bindings",
@@ -1148,7 +1387,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Bind the API key to the API Worker and provider secrets to the harness Worker",
 		surfaces: [],
 		boundary:
-			"The production Workerd configuration proves the exact binding names and checks that the API Worker catalog omits private provider headers and values.",
+			"The production Workerd configuration checks binding names, keeps credentials out of the sandbox, and checks that the API Worker catalog omits private provider headers and values.",
 	},
 	{
 		id: "model-request-accounting",
@@ -2198,6 +2437,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production credential store with SQLite; a direct dispatch never reaches the network after revocation",
 	},
 	{
+		id: "workflow-child-agent-completion",
+		feature: "automation-workflow",
+		group: "harness-automations",
+		file: suite.harnessAutomations,
+		promise: "Resume a parent workflow with the reply committed by its child agent",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd, a Pi container with a scripted model, and independent HTTP reads of the parent result, child lineage and Session transcript.",
+	},
+	{
 		id: "harness-github-branch",
 		group: "harness-automations",
 		file: suite.harnessAutomations,
@@ -2305,7 +2554,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Download a saved Automation and use the CLI to preview and apply a YAML edit to that same Automation",
 		surfaces: ["ui", "cli", "yaml"],
 		boundary:
-			"Chrome downloads the project and shows the dry-run command. The installed CLI reads the downloaded lock and YAML, reports unchanged, previews a name edit without writing, and applies it once. An independent API read confirms the original identity, pinned Agent, Environment, and task.",
+			"Chrome downloads the project and shows the dry-run command. The installed CLI reads the downloaded lock and YAML, reports unchanged, previews a name edit without writing, and applies it once. An independent API read confirms the original identity, workflow graph, pinned Agent, Environment, and task.",
 		notApplicable: "Project export and reapply are a dashboard download and CLI authoring workflow",
 	},
 	{

@@ -73,7 +73,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 13,
+	version: 14,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -121,6 +121,7 @@ export class SessionView extends Domain.View("SessionView", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
+						...(e.automation_run === undefined ? {} : { automation_run: e.automation_run }),
 						title: e.title,
 						...sessionModelSpendLimitOf(e),
 						resources: e.resources,

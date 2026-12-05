@@ -3,7 +3,7 @@ import { Button } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -17,15 +17,6 @@ import { GetMountChecks, mountReferenceKey, ReloadMountChecks } from "../effect-
 import type { MountKey } from "../effect-ui/WorkspaceData.ts"
 
 const styles = stylex.create({
-	details: {
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		paddingInline: space.xl,
-		paddingBlock: space.lg,
-	},
-	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
 	body: { display: "flex", flexDirection: "column", gap: space.lg, paddingTop: space.lg },
 	list: { display: "flex", flexDirection: "column", gap: space.md, overflowWrap: "anywhere" },
 	metadata: { color: color.mutedText, fontSize: font.sm },
@@ -67,7 +58,6 @@ const pin = (version: number | undefined) =>
 const mount = (path: string | undefined) => (path === undefined ? "" : ` · ${path}`)
 const access = (mode: string | undefined) => (mode === "read_only" ? " · read-only" : " · writable")
 const Message = UiSchema.TaggedEnum({
-	Toggled: { open: Schema.Boolean },
 	Link: { href: Schema.String },
 	Retry: {},
 })
@@ -75,28 +65,27 @@ const Message = UiSchema.TaggedEnum({
 export const AutomationInputs = Html.component({
 	name: "AutomationInputs",
 	props: Automation,
-	model: Schema.Boolean,
+	model: Schema.Void,
 	message: Message,
 	restore: false,
 	queries: {
 		names: {
 			query: GetMountChecks,
-			args: ({ props, model }) => (model ? inputRefs(props.resources) : undefined),
+			args: ({ props }) => inputRefs(props.resources),
 			dropPrevious: true,
 		},
 	},
 })
 	.make({
-		init: () => false,
+		init: () => undefined,
 		update: {
-			Toggled: (_, { open }) => open,
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => {
 				const refs = inputRefs($.props.resources)
 				return refs === undefined ? $.model : $.run(ReloadMountChecks.make(refs))
 			},
 		},
-		view: (h, open) => {
+		view: (h) => {
 			const automation = h.props
 			const checks = valueOf(h.queries.names) ?? []
 			const names = new Map(checks.map(({ ref, result }) => [mountReferenceKey(ref), result]))
@@ -169,61 +158,53 @@ export const AutomationInputs = Html.component({
 					? empty
 					: h.ul.attrs(sx(styles.list)).children(items.map((item) => h.li.children(view(item))))
 
-			return h.details
-				.attrs({ "aria-label": "Run context", open: open ? "" : undefined, ...sx(styles.details) })
-				.on("toggle", ({ open }) => Message.Toggled({ open }))
+			return h.div
+				.attrs(sx(styles.body))
 				.children(
-					h.summary.attrs(sx(styles.summary)).children("Session inputs"),
-					h.div
-						.attrs(sx(styles.body))
+					h.p
+						.attrs(sx(ui.hint))
 						.children(
-							h.p
-								.attrs(sx(ui.hint))
-								.children(
-									automation.status === "archived"
-										? "Inputs saved for this archived Automation."
-										: "Each new run uses these settings. Open a past run’s Session to see what it used.",
-								),
-							h.queries.names.waiting
-								? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Looking up names…")
-								: unavailable
-									? h.p
-											.attrs(sx(ui.hint))
-											.children(
-												"Some resource names are unavailable. ",
-												Button(h, { size: "sm", variant: "ghost" })
-													.on("click", Message.Retry())
-													.children("Try again"),
-											)
-									: null,
-							DescriptionList(h, [
-								...Description(h, "Resources", [list(automation.resources, resourceDetail)]),
-								...Description(h, "Vaults", [
-									list([...new Set(automation.vault_ids)], (id) => [
-										link(`/vaults/${encodeURIComponent(id)}`, id),
-									]),
-								]),
-								...Description(h, "MCP credentials", [
-									list(
-										automation.mcp_server_credentials,
-										({ mcp_server_name, credential_id }) => [
-											`${mcp_server_name} · ${credential_id}`,
-										],
-										"No explicit bindings. Match from the chosen Vaults.",
-									),
-								]),
-								...Description(h, "Machine credentials", [
-									list(automation.machine_credentials, ({ credential_id, env }) => [
-										env === undefined ? credential_id : `${credential_id} · $${env}`,
-									]),
-								]),
-								...Description(h, "Application tools", [
-									automation.custom_tools === "wait"
-										? "Wait for my application to respond."
-										: "Refuse tools that need an application response.",
-								]),
-							]),
+							automation.status === "archived"
+								? "Inputs saved for this archived Automation."
+								: "Each new run uses these settings. Open a past run’s Session to see what it used.",
 						),
+					h.queries.names.waiting
+						? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Looking up names…")
+						: unavailable
+							? h.p
+									.attrs(sx(ui.hint))
+									.children(
+										"Some resource names are unavailable. ",
+										Button(h, { size: "sm", variant: "ghost" })
+											.on("click", Message.Retry())
+											.children("Try again"),
+									)
+							: null,
+					DescriptionList(h, [
+						...Description(h, "Resources", [list(automation.resources, resourceDetail)]),
+						...Description(h, "Vaults", [
+							list([...new Set(automation.vault_ids)], (id) => [
+								link(`/vaults/${encodeURIComponent(id)}`, id),
+							]),
+						]),
+						...Description(h, "MCP credentials", [
+							list(
+								automation.mcp_server_credentials,
+								({ mcp_server_name, credential_id }) => [`${mcp_server_name} · ${credential_id}`],
+								"No explicit bindings. Match from the chosen Vaults.",
+							),
+						]),
+						...Description(h, "Machine credentials", [
+							list(automation.machine_credentials, ({ credential_id, env }) => [
+								env === undefined ? credential_id : `${credential_id} · $${env}`,
+							]),
+						]),
+						...Description(h, "Application tools", [
+							automation.custom_tools === "wait"
+								? "Wait for my application to respond."
+								: "Refuse tools that need an application response.",
+						]),
+					]),
 				)
 		},
 	})

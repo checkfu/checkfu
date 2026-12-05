@@ -6,6 +6,7 @@ import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapaci
 import type { AutomationCapacityId } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationDependencyInUse } from "@checkfu/domain/Automation/GuardedArchives"
 import type { AutomationReference } from "@checkfu/domain/Automation/GuardedArchives"
+import { decodeGraph } from "@checkfu/domain/Automation/Graph"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import * as Effect from "effect/Effect"
@@ -18,18 +19,32 @@ import type { makeLister } from "./Listing.ts"
 
 const inventoryUnavailable = "The automation inventory is changing. Run apply again."
 
+type ArchiveResource =
+	| { readonly field: "agent_id"; readonly id: AgentId }
+	| { readonly field: "environment_id"; readonly id: EnvironmentId }
+
 const readAutomationSnapshot = (
 	views: Effect.Success<typeof AutomationView>,
 	id: string,
+	resource: ArchiveResource,
 	unavailableMessage = `Automation ${id} projection is not ready.`,
 ) =>
 	Effect.gen(function* () {
 		const snapshot = yield* present(yield* views.get(Automation.ref(id)), 503, unavailableMessage)
+		const graph = yield* present(decodeGraph(snapshot.graph), 503, unavailableMessage)
+		const graph_uses_resource = Object.values(graph.nodes).some(
+			(node) =>
+				node.type === "agent" &&
+				(resource.field === "agent_id"
+					? node.agent?.id === resource.id
+					: node.environment_id === resource.id),
+		)
 		return {
 			id: snapshot.id,
 			revision: snapshot.revision,
 			agent_id: AgentId.make(snapshot.agent_id),
 			environment_id: EnvironmentId.make(snapshot.environment_id),
+			graph_uses_resource,
 			archived_at: snapshot.archived_at,
 		}
 	})
@@ -37,6 +52,7 @@ const readAutomationSnapshot = (
 export const withArchiveInventory = <A, E, R>(
 	list: Effect.Success<typeof makeLister>,
 	views: Effect.Success<typeof AutomationView>,
+	resource: ArchiveResource,
 	send: (
 		inventory: ReadonlyArray<AutomationReference>,
 		capacityId: AutomationCapacityId,
@@ -53,13 +69,13 @@ export const withArchiveInventory = <A, E, R>(
 				capacityId: scope.capacityId,
 				inventory: yield* Effect.forEach(
 					ids,
-					(id) => readAutomationSnapshot(views, id, inventoryUnavailable),
+					(id) => readAutomationSnapshot(views, id, resource, inventoryUnavailable),
 					{ concurrency: 8 },
 				),
 			}
 		}
 		const page = yield* list("automation", { limit: MAX_LIVE_AUTOMATIONS }, (id) =>
-			readAutomationSnapshot(views, id),
+			readAutomationSnapshot(views, id, resource),
 		)
 		if (page.next_page !== null) {
 			return yield* reject(503, inventoryUnavailable)
@@ -68,12 +84,7 @@ export const withArchiveInventory = <A, E, R>(
 	}).pipe(
 		Effect.flatMap(({ capacityId, inventory }) =>
 			send(
-				inventory.map(({ id, revision, agent_id, environment_id }) => ({
-					id,
-					revision,
-					agent_id,
-					environment_id,
-				})),
+				inventory.map(({ archived_at: _archivedAt, ...entry }) => entry),
 				capacityId,
 			),
 		),

@@ -1,4 +1,3 @@
-import { sessionModelSpendLimitOf } from "../Session/SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
@@ -20,7 +19,17 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 		if (session.state._tag !== "Uninitialized") {
 			return new SessionAlreadyExists({ session_id: session.id })
 		}
-		const pinnedVersion = cmd.agent_version ?? agent.state.version
+		const {
+			_tag: _command,
+			session_id: _sessionId,
+			agent_id: _agentId,
+			environment_id: _environmentId,
+			agent_version,
+			content,
+			incoming_event,
+			...creation
+		} = cmd
+		const pinnedVersion = agent_version ?? agent.state.version
 		const refused = admissionRefusal(agent, environment, pinnedVersion)
 		if (refused !== undefined) {
 			return refused
@@ -28,30 +37,19 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 		return [
 			session.record(
 				new SessionCreated({
+					...creation,
 					agent_id: agent.id,
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
-					...(cmd.automation_id === undefined
+					...(creation.automation_id === undefined
 						? {}
-						: {
-								automation_id: cmd.automation_id,
-								unattended: { custom_tools: "refuse" as const },
-							}),
-					title: cmd.title,
-					...sessionModelSpendLimitOf(cmd),
-					resources: cmd.resources,
-					...(cmd.mcp_server_credentials === undefined
-						? {}
-						: { mcp_server_credentials: cmd.mcp_server_credentials }),
-					...(cmd.machine_credentials === undefined
-						? {}
-						: { machine_credentials: cmd.machine_credentials }),
+						: { unattended: { custom_tools: "refuse" as const } }),
 				}),
 			),
-			...(cmd.incoming_event === undefined
+			...(incoming_event === undefined
 				? []
-				: [session.record(incomingEventMessage(cmd.incoming_event))]),
-			session.record(new UserMessage({ content: cmd.content })),
+				: [session.record(incomingEventMessage(incoming_event))]),
+			session.record(new UserMessage({ content })),
 			session.record(new SessionStatusRunning({ turn: 1 })),
 		]
 	},

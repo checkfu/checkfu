@@ -8,6 +8,7 @@ import { SessionStatusIdle } from "./CommitModelReply.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
 import { PositiveInt } from "./SessionTypes.ts"
+import { StaleTurn } from "./StaleTurn.rejection.ts"
 
 export class UserInterrupt extends Domain.Event("user.interrupt", {
 	turn: Schema.NullOr(PositiveInt),
@@ -18,7 +19,8 @@ export class UserInterrupt extends Domain.Event("user.interrupt", {
 export class SendUserInterrupt extends Domain.Command("SendUserInterrupt", {
 	input: {
 		session_id: SessionId,
+		expected_turn: Schema.optionalKey(PositiveInt),
 	},
 	events: [UserInterrupt, SessionStatusIdle, SessionStatusRunning],
-	rejects: [SessionNotFound, SessionTerminated, SessionNotRunning],
+	rejects: [SessionNotFound, SessionTerminated, SessionNotRunning, StaleTurn],
 }) {}

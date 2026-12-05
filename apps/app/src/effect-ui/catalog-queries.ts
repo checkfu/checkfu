@@ -97,7 +97,13 @@ export const readCatalogPage = async (
 					cells: [
 						schedule === null
 							? text("On demand", "muted")
-							: { _tag: "Schedule", expression: schedule.expression, timezone: schedule.timezone },
+							: schedule.type === "once"
+								? text(firingLabel(schedule.at, "UTC"), "muted")
+								: {
+										_tag: "Schedule",
+										expression: schedule.expression,
+										timezone: schedule.timezone,
+									},
 						{
 							_tag: "Badge",
 							value: automation.status.charAt(0).toUpperCase() + automation.status.slice(1),
@@ -109,7 +115,9 @@ export const readCatalogPage = async (
 										: "gray",
 						},
 						text(
-							next === undefined ? "—" : firingLabel(next, schedule?.timezone ?? "UTC"),
+							next === undefined
+								? "—"
+								: firingLabel(next, schedule?.type === "cron" ? schedule.timezone : "UTC"),
 							"muted",
 						),
 						automation.last_run_at === null

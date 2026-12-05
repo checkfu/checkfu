@@ -51,6 +51,61 @@ const collectGroupsBottomUp = (node: SurfaceGroupNode, out: Array<SurfaceGroupNo
 const effectClassName = (node: SurfaceGroupNode): string => `Effect${node.pascalPath}Resource`
 const promiseClassName = (node: SurfaceGroupNode): string => `${node.pascalPath}Resource`
 
+const fetchFlags = {
+	stream: 1,
+	supportsIdempotencyKey: 2,
+	requiresIdempotencyKey: 4,
+	hasBody: 8,
+	bodyRequired: 16,
+	noContent: 32,
+} as const
+
+const generateFetchBindings = (
+	out: ReturnType<typeof file>,
+	operations: ReadonlyArray<SurfaceOperation>,
+) => {
+	out()
+	out("// The fetch client only loads the metadata needed to send an HTTP request.")
+	out("export const SdkFetchFlags = ", JSON.stringify(fetchFlags), " as const")
+	out("export type SdkFetchBinding = readonly [")
+	out.indent(() => {
+		out("operationId: string,")
+		out("httpMethod: string,")
+		out("path: string,")
+		out("flags: number,")
+		out("queryParams?: ReadonlyArray<string>,")
+		out("requiredQueryParams?: ReadonlyArray<string>,")
+	})
+	out("]")
+	out("export const SDK_FETCH_BINDINGS: ReadonlyArray<SdkFetchBinding> = [")
+	out.indent(() => {
+		for (const op of operations) {
+			const flags =
+				(op.kind === "sse" ? fetchFlags.stream : 0) |
+				(op.supportsIdempotencyKey ? fetchFlags.supportsIdempotencyKey : 0) |
+				(op.requiresIdempotencyKey ? fetchFlags.requiresIdempotencyKey : 0) |
+				(op.hasBody ? fetchFlags.hasBody : 0) |
+				(op.bodyRequired ? fetchFlags.bodyRequired : 0) |
+				(op.noContent ? fetchFlags.noContent : 0)
+			const query = op.queryParams.map(({ wireName }) => wireName)
+			const required = op.queryParams
+				.filter(({ required }) => required)
+				.map(({ wireName }) => wireName)
+			out(
+				JSON.stringify([
+					op.operationId,
+					op.httpMethod,
+					op.path,
+					flags,
+					...(required.length > 0 ? [query, required] : query.length > 0 ? [query] : []),
+				]),
+				",",
+			)
+		}
+	})
+	out("]")
+}
+
 const generateOperationBindingsFile = (
 	operations: ReadonlyArray<SurfaceOperation>,
 ): GeneratedFile => {
@@ -82,17 +137,16 @@ const generateOperationBindingsFile = (
 	})
 	out("}")
 	out()
-	out(
-		'type FetchOperationBinding = Omit<SdkOperationBinding, "apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety" | "supportsPending">',
-	)
-	out()
-	// Keep request metadata shared so the browser can omit CLI and retry metadata.
-	out("export const SDK_FETCH_BINDINGS = [")
+	out("export const SDK_OPERATION_BINDINGS = [")
 	out.indent(() => {
 		for (const op of operations) {
 			out("{")
 			out.indent(() => {
 				out("operationId: ", JSON.stringify(op.operationId), ",")
+				out("apiGroup: ", JSON.stringify(op.apiGroup), ",")
+				out("apiEndpoint: ", JSON.stringify(op.apiEndpoint), ",")
+				out("member: ", JSON.stringify(op.operationId), ",")
+				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
 				out("httpMethod: ", JSON.stringify(op.httpMethod), ",")
 				out("path: ", JSON.stringify(op.path), ",")
 				out("pathParams: ", JSON.stringify(op.pathParams.map((param) => param.wireName)), ",")
@@ -105,10 +159,12 @@ const generateOperationBindingsFile = (
 					",",
 				)
 				out("kind: ", JSON.stringify(op.kind), ",")
+				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
 				out("supportsIdempotencyKey: ", op.supportsIdempotencyKey, ",")
 				out("requiresIdempotencyKey: ", op.requiresIdempotencyKey, ",")
 				out("hasBody: ", op.hasBody, ",")
 				out("bodyRequired: ", op.bodyRequired, ",")
+				out("supportsPending: ", op.supportsPending, ",")
 				if (op.noContent) {
 					out("noContent: true,")
 				}
@@ -116,26 +172,8 @@ const generateOperationBindingsFile = (
 			out("},")
 		}
 	})
-	out("] as const satisfies ReadonlyArray<FetchOperationBinding>")
-
-	out()
-	out("export const SDK_OPERATION_BINDINGS = [")
-	out.indent(() => {
-		for (const [index, op] of operations.entries()) {
-			out("{")
-			out.indent(() => {
-				out(`...SDK_FETCH_BINDINGS[${index}],`)
-				out("apiGroup: ", JSON.stringify(op.apiGroup), ",")
-				out("apiEndpoint: ", JSON.stringify(op.apiEndpoint), ",")
-				out(`member: SDK_FETCH_BINDINGS[${index}].operationId,`)
-				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
-				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
-				out("supportsPending: ", op.supportsPending, ",")
-			})
-			out("},")
-		}
-	})
 	out("] as const satisfies ReadonlyArray<SdkOperationBinding>")
+	generateFetchBindings(out, operations)
 
 	return {
 		path: "OperationBindings.ts",
