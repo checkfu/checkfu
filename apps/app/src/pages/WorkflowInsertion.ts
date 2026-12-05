@@ -6,6 +6,7 @@ import { decisionExitLabel } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
 import {
 	approvalPaths,
+	httpPaths,
 	scriptPaths,
 	waitExitLabel,
 	workflowNamedExits,
@@ -23,6 +24,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"approve",
 	"wait",
 	"code",
+	"http",
 	"agent",
 	"end",
 ])
@@ -37,6 +39,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	approve: "Approval",
 	wait: "Wait",
 	code: "Script",
+	http: "HTTP request",
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -119,6 +122,9 @@ function exitLabel(node: Node, exit: string) {
 	if (node.type === "code") {
 		return scriptPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
+	if (node.type === "http") {
+		return httpPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
 	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
 		return waitExitLabel(node, exit)
 	}
@@ -162,7 +168,9 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 						kind: "exit",
 						value: `route:${source}:${name}`,
 						label:
-							(node.type === "agent" || node.type === "code") && name === "error" && target === null
+							(node.type === "agent" || node.type === "code" || node.type === "http") &&
+							name === "error" &&
+							target === null
 								? `${source} · ${exitLabel(node, name)} → Fail run`
 								: routeLabel(source, exitLabel(node, name), target),
 						target,
@@ -307,6 +315,8 @@ function stepForRoute(kind: WorkflowStepKind, placement: Placement): Node {
 				script: "return { ok: true };",
 				then: { out: target, error: null },
 			}
+		case "http":
+			return { type: kind, method: "GET", url: "", then: { out: target, error: null } }
 		case "agent":
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":
