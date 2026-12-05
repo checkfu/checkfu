@@ -1,0 +1,7 @@
+{
+	"before": "36f8bee896078c87975025562a7f0419b7bfd2ba1d0114885981cfcdc8d00bfb",
+	"after": "1965c25457a41419ab3ae254ea7c77ab004e5c3bbfad5046b37ad7de326d12bc",
+	"change": "The generated SDK exposes the browser request table separately from the full operation manifest. Fetch uses the smaller table.",
+	"compatibility": "Existing fetch calls, URL calls, and operation descriptors retain their request and result types, wire fields, and values.",
+	"evidence": "The old and new full manifests match for all 102 operations. A TypeScript consumer compares the manifest and each concrete fetch and URL call in both directions. The SDK, Forge, contract and cold-load suites cover request validation, generated clients and the browser build."
+}
