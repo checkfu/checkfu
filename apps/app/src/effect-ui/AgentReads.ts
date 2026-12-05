@@ -18,6 +18,31 @@ export const McpToolset = Schema.Struct({
 	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
 	configs: ToolConfigs,
 })
+export const AgentToolset = Schema.Struct({
+	type: Schema.Literal("agent_toolset"),
+	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
+	configs: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				name: Schema.Literals([
+					"read",
+					"ls",
+					"find",
+					"grep",
+					"write",
+					"edit",
+					"delete",
+					"bash",
+					"copy_file",
+					"save_artifact",
+					"artifact_data",
+					"codemode",
+				]),
+				...PermissionConfig,
+			}),
+		),
+	),
+})
 export const CustomTool = Schema.Struct({
 	type: Schema.Literal("custom"),
 	name: Schema.String,
@@ -92,7 +117,7 @@ export const Agent = Schema.Struct({
 	mcp_servers: Schema.Array(
 		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
 	),
-	tools: Schema.Array(Schema.Union([McpToolset, CustomTool, OpenApiToolset])),
+	tools: Schema.Array(Schema.Union([McpToolset, CustomTool, OpenApiToolset, AgentToolset])),
 	skills: Schema.Array(
 		Schema.Struct({
 			type: Schema.Literal("skill"),

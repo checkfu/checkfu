@@ -4,10 +4,9 @@ export {
 	AgentToolsText,
 	McpServerBinding,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
-	decodeAgentTools,
 } from "@checkfu/harnesses/session-protocol"
 import { AgentToolsText, openApiToolsets } from "@checkfu/harnesses/session-protocol"
-import type { McpServerBinding } from "@checkfu/harnesses/session-protocol"
+import type { BuiltinTools, McpServerBinding } from "@checkfu/harnesses/session-protocol"
 import { AgentTools, McpServerCredentials, McpServers, matchesBinding } from "@checkfu/sdk/Schemas"
 import type { AgentTool, McpServer, McpServerCredential } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
@@ -52,10 +51,14 @@ const credentialsJson = Schema.fromJsonString(McpServerCredentials)
 const toolsJson = Schema.fromJsonString(AgentTools)
 const readServers = Schema.decodeOption(serversJson)
 const readCredentials = Schema.decodeOption(credentialsJson)
+const readTools = Schema.decodeOption(toolsJson)
 
 export const encodeMcpServers = checkedText(serversJson, McpServersText)
 export const encodeMcpServerCredentials = checkedText(credentialsJson, McpServerCredentialsText)
 export const encodeAgentTools = checkedText(toolsJson, AgentToolsText)
+
+export const decodeAgentTools = (text: string): ReadonlyArray<AgentTool> =>
+	Option.getOrElse(readTools(text), () => [])
 
 export const decodeMcpServers = (text: string): ReadonlyArray<McpServer> =>
 	Option.getOrElse(readServers(text), () => [])
@@ -79,8 +82,37 @@ export const bindMcpServers = (
 		}
 	})
 
+export const harnessTools = (tools: ReadonlyArray<AgentTool>) =>
+	tools.filter((tool) => tool.type !== "agent_toolset")
+
+const builtinConfig = (config: {
+	readonly enabled?: boolean
+	readonly permission_policy?: { readonly type: "always_allow" | "always_ask" }
+}) => ({
+	...(config.enabled === undefined ? {} : { enabled: config.enabled }),
+	...(config.permission_policy === undefined ? {} : { policy: config.permission_policy.type }),
+})
+
+export const builtinToolsOf = (tools: ReadonlyArray<AgentTool>): BuiltinTools | undefined => {
+	const toolset = tools.find((tool) => tool.type === "agent_toolset")
+	return toolset === undefined
+		? undefined
+		: {
+				...(toolset.default_config === undefined
+					? {}
+					: { default: builtinConfig(toolset.default_config) }),
+				...(toolset.configs === undefined
+					? {}
+					: {
+							tools: Object.fromEntries(
+								toolset.configs.map((config) => [config.name, builtinConfig(config)]),
+							),
+						}),
+			}
+}
+
 export const openApiServers = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<McpServer> =>
-	openApiToolsets(tools).map((toolset) => ({
+	openApiToolsets(harnessTools(tools)).map((toolset) => ({
 		type: "url",
 		name: toolset.name,
 		url: toolset.base_url,

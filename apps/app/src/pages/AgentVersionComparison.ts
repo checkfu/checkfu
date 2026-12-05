@@ -61,7 +61,13 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 		"Tools",
 		({ tools }) => ({
 			summary: tools
-				.map((tool) => (tool.type === "mcp_toolset" ? tool.mcp_server_name : tool.name))
+				.map((tool) =>
+					tool.type === "mcp_toolset"
+						? tool.mcp_server_name
+						: tool.type === "agent_toolset"
+							? "built-in tools"
+							: tool.name,
+				)
 				.join(", "),
 			value: tools,
 		}),

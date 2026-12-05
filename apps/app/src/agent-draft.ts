@@ -23,6 +23,7 @@ export const isPolicy = (value: string): value is Policy =>
 type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_toolset" }>
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
 type OpenApiTool = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
+type BuiltinToolset = Extract<AgentToolInput, { readonly type: "agent_toolset" }>
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 
@@ -67,6 +68,7 @@ export interface AgentDraft {
 	readonly customTools: ReadonlyArray<CustomToolDraft>
 	readonly apis?: ReadonlyArray<OpenApiTool>
 	readonly skills?: CreateAgentBody["skills"]
+	readonly builtins?: BuiltinToolset
 	readonly toolOrder: ReadonlyArray<string>
 	readonly savedName?: string | undefined
 	readonly savedModel?: string | undefined
@@ -91,11 +93,14 @@ const savedRow = (name: string): string => `saved:${name}`
 export const toolKey = (
 	tool:
 		| { readonly type: "custom" | "openapi_toolset"; readonly name: string }
-		| { readonly type: "mcp_toolset"; readonly mcp_server_name: string },
+		| { readonly type: "mcp_toolset"; readonly mcp_server_name: string }
+		| { readonly type: "agent_toolset" },
 ): string =>
-	tool.type === "mcp_toolset"
-		? `mcp:${tool.mcp_server_name}`
-		: `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
+	tool.type === "agent_toolset"
+		? "builtin"
+		: tool.type === "mcp_toolset"
+			? `mcp:${tool.mcp_server_name}`
+			: `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
 
 export const newServer = (): ServerDraft => ({
 	row: `new:${crypto.randomUUID()}`,
@@ -133,6 +138,9 @@ export const draftOf = ({
 	...input
 }: Omit<CreateAgentBody, "harness"> & { readonly harness?: string | undefined }): AgentDraft => {
 	const agent = normalizeAgentCreateBody(input)
+	const builtins = (agent.tools ?? []).find(
+		(tool): tool is BuiltinToolset => tool.type === "agent_toolset",
+	)
 	return {
 		name: agent.name,
 		harness: isAgentHarness(harness) ? harness : "",
@@ -166,6 +174,7 @@ export const draftOf = ({
 		}),
 		apis: (agent.tools ?? []).filter((tool) => tool.type === "openapi_toolset"),
 		...(agent.skills === undefined ? {} : { skills: agent.skills }),
+		...(builtins === undefined ? {} : { builtins }),
 		customTools: (agent.tools ?? []).flatMap((tool) =>
 			tool.type === "custom"
 				? [

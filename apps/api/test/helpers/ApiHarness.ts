@@ -23,6 +23,8 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
+import { decodeAgentTools } from "@checkfu/harnesses/session-protocol"
+import { builtinToolOf } from "@checkfu/harnesses/internal/Protocol/BuiltinTools"
 import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
@@ -63,7 +65,6 @@ import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
-import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { CustomTool } from "@checkfu/domain/Mcp/McpServers"
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server"
 import type { Tool } from "@modelcontextprotocol/server"
@@ -282,6 +283,7 @@ interface FixtureMcpState {
 	readonly kv: Map<string, string>
 	turn: number
 	tools?: string | undefined
+	builtins?: HarnessTurnRequest["builtins"]
 }
 
 const unexpectedVault = async () => ({ ok: false as const, message: "Unexpected Vault call" })
@@ -388,6 +390,7 @@ export const makePiDurableTestLayer = (
 		beforePrepare,
 		interruptTimeout = "50 millis",
 		mcpTools,
+		builtinTools,
 		webhookSender,
 		webhookAutoDrain,
 		webhookPublicationCompleted,
@@ -405,6 +408,7 @@ export const makePiDurableTestLayer = (
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
+		readonly builtinTools?: Parameters<Registry["install"]>[0]
 		readonly webhookSender?: WebhookHttpSender
 		readonly webhookAutoDrain?: boolean
 		readonly webhookPublicationCompleted?: (event: WebhookEventPublication) => void
@@ -444,13 +448,18 @@ export const makePiDurableTestLayer = (
 			)
 		}
 		install()
-		registry.install(actionsExtension(mcp.toolOf))
+		if (builtinTools !== undefined) {
+			registry.install(builtinTools)
+		}
+		const toolOf = (name: string) => builtinToolOf(state.builtins, name) ?? mcp.toolOf(name)
+		registry.install(actionsExtension(toolOf))
 		return {
 			registry,
-			mcpToolOf: mcp.toolOf,
+			mcpToolOf: toolOf,
 			publishMcp: async (request: HarnessTurnRequest) => {
 				state.turn = request.turn
 				state.tools ??= request.tools
+				state.builtins = request.builtins
 				const published = request.mcp !== undefined && mcp.publish(request.turn, request.mcp)
 				install()
 				return published && mcp.undiscovered()

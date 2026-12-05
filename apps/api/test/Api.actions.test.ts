@@ -164,6 +164,22 @@ const script = async (model: Model<Api>, context: TranscriptContext) => {
 			return answer(model, [call("same-id", "mcp__docs__deploy", { target: "x" })], "toolUse")
 		case "search":
 			return answer(model, [call("c1", "mcp__docs__search", { query: "q" })], "toolUse")
+		case "write":
+			return answer(model, [call("c1", "write", { path: "notes.md", content: "hi" })], "toolUse")
+		case "offered":
+			return answer(
+				model,
+				[
+					{
+						type: "text",
+						text: getCurrentTools(context.messages)
+							.map(({ name }) => name)
+							.filter((name) => name === "write" || name === "bash")
+							.join(","),
+					},
+				],
+				"stop",
+			)
 		case "long": {
 			const tool = getCurrentTools(context.messages).find(({ description }) =>
 				description.startsWith(LONG_TOOL),
@@ -210,6 +226,20 @@ const MCP_TOOLS: ReadonlyArray<TestMcpTool> = [
 		},
 	},
 ]
+
+const BUILTIN_TOOLS = {
+	name: "workspace",
+	tools: ["write", "bash"].map((name) => ({
+		name,
+		description: `The built-in ${name} tool.`,
+		parameters: { type: "object", properties: {} },
+		replay: "safe" as const,
+		execute: () => {
+			ran.push(name)
+			return Promise.resolve({ output: [{ type: "text" as const, text: `${name} ran` }] })
+		},
+	})),
+}
 
 const LOOKUP = {
 	type: "custom",
@@ -269,7 +299,10 @@ const world = async <A>(
 		make: typeof makeApiHandler,
 	) => Effect.Effect<Effect.Success<typeof makeApiHandler>, never, Hosted | Scope.Scope> = (make) =>
 		make,
-	options?: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "interruptTimeout">,
+	options?: Pick<
+		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
+		"interruptTimeout" | "builtinTools"
+	>,
 ): Promise<A> => {
 	ran.length = 0
 	const harness = makePiDurableTestLayer(script, { mcpTools: MCP_TOOLS, ...options })
@@ -894,6 +927,155 @@ describe("tool calls that wait on an answer", () => {
 					all.find((e) => e.type === "agent.mcp_tool_use" && e.name === "deploy"),
 				).toMatchObject({ evaluated_permission: "allow" })
 				expect(ran).toEqual(["prod"])
+			}),
+		)
+	}, 30_000)
+
+	it("offers only enabled built-in tools and asks before one the agent says always asks", async () => {
+		await world(
+			(call, harness) =>
+				Effect.gen(function* () {
+					const toolset = {
+						type: "agent_toolset",
+						configs: [
+							{ name: "bash", enabled: false },
+							{ name: "write", permission_policy: { type: "always_ask" } },
+						],
+					}
+					const id = yield* session(call, [toolset])
+					const agent = (yield* call("GET", `/v1/sessions/${id}`)).body.agent
+					expect(agent.tools).toEqual([toolset])
+
+					yield* send(call, id, [message("offered")])
+					const offered = yield* until(call, id, ended, "offered turn did not end")
+					expect(lastMessage(offered)).toBe("write")
+
+					yield* send(call, id, [message("write")])
+					const paused = yield* until(call, id, waiting(1), "no pause")
+					const use = find(paused, "agent.mcp_tool_use")
+					expect(use).toMatchObject({
+						mcp_server_name: "builtin",
+						name: "write",
+						evaluated_permission: "ask",
+					})
+					expect(ran).toEqual([])
+					expect((yield* send(call, id, [confirm(use.id, "allow")])).status).toBe(200)
+					const allowed = yield* until(
+						call,
+						id,
+						(events) => idles(events).filter((e) => e.stop_reason.type === "end_turn").length >= 2,
+						"allowed turn did not end",
+					)
+					expect(ran).toEqual(["write"])
+					expect(lastMessage(allowed)).toBe("saw ok:write ran")
+
+					yield* send(call, id, [message("write")])
+					const again = yield* until(call, id, waiting(2), "no second pause")
+					const second = again.findLast((e) => e.type === "agent.mcp_tool_use")
+					expect(second).toBeDefined()
+					yield* send(call, id, [confirm(second?.id ?? "", "deny", "read only")])
+					const denied = yield* until(
+						call,
+						id,
+						(events) => idles(events).filter((e) => e.stop_reason.type === "end_turn").length >= 3,
+						"denied turn did not end",
+					)
+					expect(ran).toEqual(["write"])
+					expect(lastMessage(denied)).toContain("The user denied this call: read only")
+
+					expect(harness.requests.length).toBeGreaterThanOrEqual(3)
+					for (const request of harness.requests) {
+						expect(request.builtins).toEqual({
+							tools: { bash: { enabled: false }, write: { policy: "always_ask" } },
+						})
+						expect(request.tools).toBeUndefined()
+					}
+				}),
+			undefined,
+			{ builtinTools: BUILTIN_TOOLS },
+		)
+	}, 30_000)
+
+	it("refuses a built-in tool configuration the agent cannot use", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const toolset = { type: "agent_toolset", default_config: { enabled: false } }
+				interface Body {
+					readonly replies_only?: boolean
+					readonly harness?: string
+					readonly model?: string
+					readonly mcp_servers?: ReadonlyArray<unknown>
+					readonly tools?: ReadonlyArray<unknown>
+				}
+				const create = (body: Body) =>
+					call("POST", "/v1/agents", {
+						name: "Operator",
+						model: "gpt-4o-mini",
+						...body,
+					})
+				const expectRefused = (body: Body, text: string) =>
+					Effect.gen(function* () {
+						const result = yield* create(body)
+						expect(result.status).toBe(400)
+						expect(JSON.stringify(result.body)).toContain(text)
+					})
+				yield* expectRefused({ replies_only: true, tools: [toolset] }, "replies_only")
+				yield* expectRefused({ tools: [toolset, toolset] }, "at most one agent_toolset")
+				yield* expectRefused(
+					{ tools: [{ type: "agent_toolset", configs: [{ name: "shell" }] }] },
+					"copy_file",
+				)
+				yield* expectRefused(
+					{
+						tools: [
+							{
+								type: "agent_toolset",
+								configs: [
+									{ name: "bash", enabled: false },
+									{ name: "bash", enabled: true },
+								],
+							},
+						],
+					},
+					"twice",
+				)
+				yield* expectRefused(
+					{ mcp_servers: [{ ...DOCS, name: "builtin" }] },
+					"is reserved for built-in tools",
+				)
+				yield* expectRefused(
+					{
+						harness: "opencode",
+						model: "anthropic/claude-sonnet-5-5",
+						tools: [toolset],
+					},
+					"needs the pi harness",
+				)
+
+				const agent = yield* create({ tools: [toolset] })
+				expect(agent.status).toBe(201)
+				expect(agent.body.tools).toEqual([toolset])
+				const path = `/v1/agents/${agent.body.id}`
+				const moved = yield* call("POST", path, {
+					harness: "opencode",
+					model: "anthropic/claude-sonnet-5-5",
+				})
+				expect(moved.status).toBe(400)
+				expect(JSON.stringify(moved.body)).toContain("needs the pi harness")
+				expect((yield* call("POST", path, { replies_only: true })).status).toBe(400)
+
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: env.body.id,
+				})
+				expect(created.status).toBe(201)
+				const runtime = yield* call("POST", `/v1/sessions/${created.body.id}/runtime`, {
+					harness: "opencode",
+					model: "anthropic/claude-sonnet-5-5",
+				})
+				expect(runtime.status).toBe(400)
+				expect(JSON.stringify(runtime.body)).toContain("need the pi harness")
 			}),
 		)
 	}, 30_000)

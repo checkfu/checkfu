@@ -16,7 +16,13 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
-import { bindMcpServers, encodeAgentTools, openApiServers } from "@checkfu/domain/Mcp/McpServers"
+import {
+	bindMcpServers,
+	builtinToolsOf,
+	encodeAgentTools,
+	harnessTools,
+	openApiServers,
+} from "@checkfu/domain/Mcp/McpServers"
 import {
 	DEFAULT_TURN_TIMEOUT_MS,
 	TURN_TIMEOUT,
@@ -699,8 +705,10 @@ export const SessionHarnessLive = boundedHarness(
 										)?.networking ?? null,
 								}
 
+					const declaredTools = harnessTools(version.tools)
 					const tools =
-						repliesOnly || version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
+						repliesOnly || declaredTools.length === 0 ? undefined : encodeAgentTools(declaredTools)
+					const builtins = repliesOnly ? undefined : builtinToolsOf(version.tools)
 
 					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),
@@ -721,6 +729,7 @@ export const SessionHarnessLive = boundedHarness(
 						text: userText,
 						...(mcp === undefined ? {} : { mcp }),
 						...(tools === undefined ? {} : { tools }),
+						...(builtins === undefined ? {} : { builtins }),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,

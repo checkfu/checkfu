@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
+import * as Harnesses from "@checkfu/harnesses/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp/McpServers"
 import { artifactData, readArtifactDataResult } from "../src/Workspace/ArtifactDataTool.ts"
 import { callSignal } from "../src/Workspace/CallSignal.ts"
@@ -331,6 +333,11 @@ describe("session workspace", () => {
 			save_artifact: "unsafe",
 			artifact_data: "unsafe",
 		})
+	})
+
+	it("names the built-in tools and their server as the harness does", () => {
+		expect(BUILTIN_TOOL_NAMES).toEqual(Harnesses.BUILTIN_TOOL_NAMES)
+		expect(BUILTIN_TOOL_SERVER).toBe(Harnesses.BUILTIN_TOOL_SERVER)
 	})
 
 	it("declares the workspace tools without a workspace to read", async () => {
