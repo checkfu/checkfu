@@ -413,6 +413,7 @@ export const ArtifactFiles = Html.component({
 					? ArtifactVersionEditor(h, {
 							props: {
 								artifact,
+								viewedVersion: version,
 								previewSignIn: previewSignIn !== null,
 								...(selected === undefined ? {} : { path: selected.path }),
 							},

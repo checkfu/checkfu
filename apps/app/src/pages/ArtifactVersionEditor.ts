@@ -45,7 +45,7 @@ const SignIn = Component.lazy("ArtifactVersionSignIn", () =>
 )
 
 const Source = Schema.Struct({ id: Schema.String, filename: Schema.String })
-const Edit = Schema.Struct({ path: Schema.String, source: Source })
+const Edit = Schema.Struct({ path: Schema.String, source: Schema.NullOr(Source) })
 const Base = Schema.Struct({ version: Artifact.fields.version, files: Schema.Array(ArtifactFile) })
 const Saved = Schema.Struct({ version: Schema.Finite, path: Schema.String })
 const Problem = Schema.Struct({
@@ -59,6 +59,7 @@ const Message = UiSchema.TaggedEnum({
 	ChooseAnother: {},
 	ChangePath: { path: Schema.String },
 	Stage: {},
+	Remove: { path: Schema.String },
 	Undo: { path: Schema.String },
 	Save: {},
 	Authenticated: {},
@@ -96,7 +97,9 @@ const request = ({ version, files }: typeof Base.Type, edits: ReadonlyArray<type
 			...files.flatMap(({ path, sha256, content_type }) =>
 				changed.has(path) ? [] : [{ path, sha256, content_type }],
 			),
-			...edits.map(({ path, source }) => ({ path, file_id: source.id })),
+			...edits.flatMap(({ path, source }) =>
+				source === null ? [] : [{ path, file_id: source.id }],
+			),
 		],
 	}
 }
@@ -125,7 +128,10 @@ class SaveVersion extends Command.Service<SaveVersion>()("dashboard/SaveArtifact
 								signal,
 							}),
 						)
-				return { version: next.version, path: edits[0]?.path ?? "" }
+				return {
+					version: next.version,
+					path: edits.find(({ source }) => source !== null)?.path ?? next.files[0]?.path ?? "",
+				}
 			},
 			catch: (error): typeof Problem.Type => {
 				const receipt = isAcceptedReceipt(error)
@@ -164,14 +170,19 @@ const validPath = (path: string) =>
 	path.isWellFormed() &&
 	Array.from(path).length <= MAX_ARTIFACT_PATH_LENGTH &&
 	ARTIFACT_PATH.test(path)
-const fits = (base: typeof Base.Type, paths: ReadonlyArray<string>) =>
-	new Set([...base.files.map(({ path }) => path), ...paths]).size <= MAX_ARTIFACT_FILES
+const stageEdit = (edits: ReadonlyArray<typeof Edit.Type>, edit: typeof Edit.Type) => [
+	...edits.filter(({ path }) => !samePath(path, edit.path)),
+	edit,
+]
+const fits = (base: typeof Base.Type, edits: ReadonlyArray<typeof Edit.Type>) =>
+	request(base, edits).files.length <= MAX_ARTIFACT_FILES
 
 export const ArtifactVersionEditor = Html.component({
 	name: "ArtifactVersionEditor",
 	props: Schema.Struct({
 		artifact: Artifact,
 		path: Schema.optionalKey(Schema.String),
+		viewedVersion: Schema.Finite,
 		previewSignIn: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -222,17 +233,20 @@ export const ArtifactVersionEditor = Html.component({
 					return $.model
 				}
 				const destination = stagedPath(base, (path ?? source.filename).trim())
-				const next = [
-					...edits.filter((edit) => !samePath(edit.path, destination)),
-					{ path: destination, source },
-				]
-				return validPath(destination) &&
-					fits(
-						base,
-						next.map(({ path }) => path),
-					)
+				const next = stageEdit(edits, { path: destination, source })
+				return validPath(destination) && fits(base, next)
 					? $.evolve({ edits: next, source: null, path: null, picking: false, problem: null })
 					: $.model
+			},
+			Remove: ($, { path }) => {
+				const { base, edits, pending, replay, problem } = $.model
+				return pending ||
+					replay ||
+					problem?.kind === "conflict" ||
+					$.props.viewedVersion !== base.version ||
+					!base.files.some((file) => file.path === path)
+					? $.model
+					: $.evolve({ edits: stageEdit(edits, { path, source: null }) })
 			},
 			Undo: ($, { path }) =>
 				$.evolve({ edits: $.model.edits.filter((edit) => edit.path !== path) }),
@@ -242,6 +256,7 @@ export const ArtifactVersionEditor = Html.component({
 				$.model.source !== null ||
 				$.model.uploadBlocked ||
 				$.model.edits.length === 0 ||
+				request($.model.base, $.model.edits).files.length === 0 ||
 				$.model.problem?.kind === "conflict" ||
 				$.model.problem?.kind === "sign-in"
 					? $.model
@@ -298,13 +313,19 @@ export const ArtifactVersionEditor = Html.component({
 			const path = (model.path ?? source?.filename ?? "").trim()
 			const destination = stagedPath(base, path)
 			const replacing = base.files.some((file) => file.path === destination)
+			const selected =
+				h.props.viewedVersion === base.version
+					? base.files.find((file) => file.path === h.props.path)
+					: undefined
+			const removing =
+				selected !== undefined &&
+				edits.some(({ path, source }) => path === selected.path && source === null)
+			const empty = request(base, edits).files.length === 0
 			const canStage =
+				source !== undefined &&
 				path !== "" &&
 				validPath(path) &&
-				fits(base, [
-					...edits.filter((edit) => !samePath(edit.path, destination)).map(({ path }) => path),
-					destination,
-				])
+				fits(base, stageEdit(edits, { path: destination, source }))
 			const editing = !pending && !replay && problem?.kind !== "conflict"
 			const latestPublished = h.props.artifact.publication?.version === null
 			const form = h.section
@@ -333,8 +354,14 @@ export const ArtifactVersionEditor = Html.component({
 											h.span
 												.attrs(sx(ui.hint, styles.path))
 												.children(
-													base.files.some((file) => file.path === path) ? "Replacement" : "Added",
-													source.filename === path ? null : ` · ${source.filename}`,
+													source === null
+														? "Removed"
+														: base.files.some((file) => file.path === path)
+															? "Replacement"
+															: "Added",
+													source === null || source.filename === path
+														? null
+														: ` · ${source.filename}`,
 												),
 											Button(h, { size: "sm", variant: "ghost" })
 												.attr("aria-label", `Undo change to ${path}`)
@@ -344,6 +371,29 @@ export const ArtifactVersionEditor = Html.component({
 										),
 								),
 							),
+					!editing || h.props.viewedVersion !== base.version
+						? null
+						: selected === undefined
+							? h.p
+									.attrs(sx(ui.controlHint))
+									.children("Select a saved file below to remove it from this version.")
+							: h.div.attrs(sx(styles.row)).children(
+									h.span.attrs(sx(ui.code, styles.path)).children(selected.path),
+									Button(h, { size: "sm", variant: "outline" })
+										.attr(
+											"aria-label",
+											removing
+												? `Keep ${selected.path} in v${next}`
+												: `Remove ${selected.path} from v${next}`,
+										)
+										.on(
+											"click",
+											removing
+												? Message.Undo({ path: selected.path })
+												: Message.Remove({ path: selected.path }),
+										)
+										.children(removing ? "Keep in version" : "Remove from version"),
+								),
 					!editing
 						? null
 						: !model.picking
@@ -426,6 +476,11 @@ export const ArtifactVersionEditor = Html.component({
 												]
 											: [problem.message],
 							),
+					empty && editing
+						? h.p
+								.attrs({ role: "status", ...sx(ui.controlHint) })
+								.children("A version needs at least one file.")
+						: null,
 					h.div.attrs(sx(styles.row)).children(
 						problem?.kind === "conflict"
 							? Button(h, { size: "sm", variant: "outline" })
@@ -434,7 +489,11 @@ export const ArtifactVersionEditor = Html.component({
 							: Button(h, { size: "sm" })
 									.onMount(FocusOnMount({ enabled: model.focusSave }))
 									.disabled(
-										pending || edits.length === 0 || model.source !== null || model.uploadBlocked,
+										pending ||
+											edits.length === 0 ||
+											empty ||
+											model.source !== null ||
+											model.uploadBlocked,
 									)
 									.on("click", Message.Save())
 									.children(
