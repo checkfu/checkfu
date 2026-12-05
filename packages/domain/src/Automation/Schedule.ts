@@ -1,3 +1,4 @@
+import * as Boolean from "effect/Boolean"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
@@ -96,11 +97,11 @@ export const changesSchedule = (
 	},
 ): boolean => {
 	const fields = automationScheduleFields(schedule)
-	return (
-		fields.schedule_expression !== current.schedule_expression ||
-		fields.schedule_timezone !== current.schedule_timezone ||
-		fields.schedule_once_at !== (current.schedule_once_at ?? 0)
-	)
+	return Boolean.some([
+		fields.schedule_expression !== current.schedule_expression,
+		fields.schedule_timezone !== current.schedule_timezone,
+		fields.schedule_once_at !== (current.schedule_once_at ?? 0),
+	])
 }
 
 export const isUsableSchedule = (expression: string, timezone: string): boolean =>
