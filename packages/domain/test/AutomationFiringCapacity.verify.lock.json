@@ -6,9 +6,9 @@
 				"kind": "transition",
 				"source": "({ command, after }) =>\n\t\t\t(after.limit === \"in_flight\") ===\n\t\t\tcommand.runs - command.reported >= MAX_AUTOMATION_INFLIGHT_RUNS"
 			},
-			"AnExpiredFiringOpensTheWindowAtItsDeadline": {
+			"AFullWindowRefusesUntilItsDeadline": {
 				"kind": "transition",
-				"source": "({ command, after }) =>\n\t\t\tafter.limit === \"in_flight\" ||\n\t\t\t(after.limit === null) ===\n\t\t\t\t(command.recent_firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE ||\n\t\t\t\t\tcommand.recent_firings.some((at) => at + AUTOMATION_FIRING_WINDOW_MS <= command.now))"
+				"source": "({ command, after }) =>\n\t\t\tafter.limit === \"in_flight\" ||\n\t\t\t(after.limit === null) ===\n\t\t\t\t(command.firing_window_count < MAX_AUTOMATION_FIRINGS_PER_MINUTE ||\n\t\t\t\t\tcommand.firing_window_start + AUTOMATION_FIRING_WINDOW_MS <= command.now)"
 			}
 		}
 	}
