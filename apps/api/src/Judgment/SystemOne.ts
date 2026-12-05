@@ -4,7 +4,7 @@ import {
 	Judgment,
 	JudgmentRefused,
 } from "@checkfu/domain/Automation/Judgment.external"
-import { NonNegativeInt } from "@checkfu/sdk/Schemas"
+import { cloudflareDecisionModel, NonNegativeInt } from "@checkfu/sdk/Schemas"
 import type { AutomationQuestion, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -19,6 +19,7 @@ import {
 	SYSTEM_ONE_URL,
 } from "../Connection/ProviderCredentialRegistry.ts"
 import { harnessCall } from "../HarnessCall.ts"
+import { CLOUDFLARE_DECISION_MESSAGE, cloudflareDecisionTransport } from "./CloudflareDecision.ts"
 
 export const SYSTEM_ONE_KEY_ENV = "TYPESAFE_API_KEY"
 export const SYSTEM_ONE_KEY_MESSAGE = `Set ${SYSTEM_ONE_KEY_ENV} on the deployment to use decide nodes.`
@@ -47,12 +48,21 @@ const SystemOneAnswer = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("score"), probabilities: Distribution }),
 ])
 
-const decodeResponse = Schema.decodeOption(
+const DecisionResponse = Schema.Struct({
+	answers: Schema.Record(Schema.String, SystemOneAnswer),
+	usage: Schema.Struct({ input_tokens: NonNegativeInt }),
+})
+const decodeResponse = Schema.decodeOption(Schema.fromJsonString(DecisionResponse))
+const CloudflareDecisionResult = Schema.Union([
+	DecisionResponse,
+	Schema.Struct({ state: Schema.Unknown, result: DecisionResponse }),
+])
+const decodeCloudflareResponse = Schema.decodeOption(
 	Schema.fromJsonString(
-		Schema.Struct({
-			answers: Schema.Record(Schema.String, SystemOneAnswer),
-			usage: Schema.Struct({ input_tokens: NonNegativeInt }),
-		}),
+		Schema.Union([
+			CloudflareDecisionResult,
+			Schema.Struct({ success: Schema.Literal(true), result: CloudflareDecisionResult }),
+		]),
 	),
 )
 
@@ -77,6 +87,11 @@ const criteriaOf = (question: AutomationQuestion) => {
 
 export const systemOneRequest = (model: string, state: string, question: AutomationQuestion) =>
 	JSON.stringify({ model, state, questions: { [ANSWER]: criteriaOf(question) } })
+
+export interface SystemOneInput {
+	readonly state: string
+	readonly questions: Readonly<Record<string, ReturnType<typeof criteriaOf>>>
+}
 
 const aligned = (names: ReadonlyArray<string>, given: Readonly<Record<string, number>>) => {
 	const probabilities = names.map((name) => given[name])
@@ -117,16 +132,15 @@ const refused = (error_type: string, message: string, unrecoverable: boolean) =>
 const RETRYABLE = "retryable"
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504, 529])
 
-const refusalOf = (status: number): JudgmentRefused | typeof RETRYABLE | null => {
+const refusalOf = (
+	status: number,
+	credential: string,
+): JudgmentRefused | typeof RETRYABLE | null => {
 	if (status === 200) {
 		return null
 	}
 	if (status === 401 || status === 403) {
-		return refused(
-			JUDGMENT_CREDENTIAL_REJECTED,
-			`The decision model refused ${SYSTEM_ONE_KEY_ENV}.`,
-			true,
-		)
+		return refused(JUDGMENT_CREDENTIAL_REJECTED, `The decision model refused ${credential}.`, true)
 	}
 	if (RETRYABLE_STATUS_CODES.has(status)) {
 		return RETRYABLE
@@ -146,13 +160,14 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 		const key = yield* Effect.orDie(optionalSecret(SYSTEM_ONE_KEY_ENV))
 		const network = yield* SystemOneNetwork
 		const registry = yield* ProviderCredentialRegistry
-		const post = (authorization: string, body: string) =>
+		const cloudflare = yield* cloudflareDecisionTransport
+		const post = (url: string, headers: HeadersInit, body: string) =>
 			Effect.tryPromise({
 				try: async (signal) => {
-					const response = await network(SYSTEM_ONE_URL, {
+					const response = await network(url, {
 						method: "POST",
 						redirect: "manual",
-						headers: { authorization, "content-type": "application/json" },
+						headers,
 						body,
 						signal: AbortSignal.any([signal, AbortSignal.timeout(SYSTEM_ONE_ATTEMPT_TIMEOUT_MS)]),
 					})
@@ -165,16 +180,65 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 				catch: (): typeof RETRYABLE => RETRYABLE,
 			})
 		const send = (
-			body: string,
+			model: string,
+			input: SystemOneInput,
 			id: ProviderCredentialId | undefined,
 		): Effect.Effect<
 			{ readonly status: number; readonly text: string },
 			JudgmentRefused | typeof RETRYABLE
 		> => {
+			const gatewayModel = cloudflareDecisionModel(model)
+			if (gatewayModel !== undefined) {
+				if (gatewayModel === "" || id !== undefined) {
+					return Effect.fail(
+						refused(
+							JUDGMENT_REQUEST_REFUSED,
+							"Use a gateway model ID with the deployment credential.",
+							true,
+						),
+					)
+				}
+				if (cloudflare === null) {
+					return Effect.fail(refused(JUDGMENT_UNAVAILABLE, CLOUDFLARE_DECISION_MESSAGE, true))
+				}
+				if (cloudflare._tag === "Binding") {
+					return Effect.tryPromise({
+						try: async () => ({
+							status: 200,
+							text: JSON.stringify(
+								await cloudflare.binding.run(gatewayModel, input, {
+									gateway: { id: cloudflare.gateway },
+								}),
+							),
+						}),
+						catch: (): typeof RETRYABLE => RETRYABLE,
+					}).pipe(
+						Effect.timeout(`${SYSTEM_ONE_ATTEMPT_TIMEOUT_MS} millis`),
+						Effect.mapError((): typeof RETRYABLE => RETRYABLE),
+					)
+				}
+				return post(
+					cloudflare.url,
+					{
+						authorization: `Bearer ${Redacted.value(cloudflare.key)}`,
+						"content-type": "application/json",
+						"cf-aig-gateway-id": cloudflare.gateway,
+					},
+					JSON.stringify({ model: gatewayModel, input }),
+				)
+			}
+			const body = JSON.stringify({ model, ...input })
 			if (id === undefined) {
 				return key === null
 					? Effect.fail(refused(JUDGMENT_UNAVAILABLE, SYSTEM_ONE_KEY_MESSAGE, true))
-					: post(`Bearer ${Redacted.value(key)}`, body)
+					: post(
+							SYSTEM_ONE_URL,
+							{
+								authorization: `Bearer ${Redacted.value(key)}`,
+								"content-type": "application/json",
+							},
+							body,
+						)
 			}
 			if (registry === null) {
 				return Effect.fail(
@@ -195,14 +259,14 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			questions,
 			provider_credential_id,
 		}) {
-			const body = JSON.stringify({
-				model,
+			const gateway = cloudflareDecisionModel(model) !== undefined
+			const input = {
 				state,
 				questions: Object.fromEntries(
 					Object.entries(questions).map(([name, question]) => [name, criteriaOf(question)]),
 				),
-			})
-			const text = yield* send(body, provider_credential_id).pipe(
+			}
+			const text = yield* send(model, input, provider_credential_id).pipe(
 				Effect.flatMap((response): Effect.Effect<string, JudgmentRefused | typeof RETRYABLE> => {
 					if (
 						provider_credential_id !== undefined &&
@@ -216,7 +280,10 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 							),
 						)
 					}
-					const refusal = refusalOf(response.status)
+					const refusal = refusalOf(
+						response.status,
+						gateway ? "the Cloudflare AI credential" : SYSTEM_ONE_KEY_ENV,
+					)
 					return refusal === null ? Effect.succeed(response.text) : Effect.fail(refusal)
 				}),
 				Effect.retry({
@@ -230,7 +297,10 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 						: failure,
 				),
 			)
-			const response = Option.getOrUndefined(decodeResponse(text))
+			const decoded = gateway ? decodeCloudflareResponse(text) : decodeResponse(text)
+			const payload = Option.getOrUndefined(decoded)
+			const result = payload !== undefined && "result" in payload ? payload.result : payload
+			const response = result !== undefined && "result" in result ? result.result : result
 			const invalid = refused(
 				JUDGMENT_FAILED,
 				"The decision model returned an answer that does not fit the question.",

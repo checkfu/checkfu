@@ -3,7 +3,7 @@ title: "Automation workflow recipes"
 description: "Route incoming issues, revise a draft, or hold an HTTP action for approval."
 ---
 
-On an automation that starts an agent directly, choose **Edit workflow** and open **Start with a recipe** to load a graph and sample. You can also paste a recipe into the YAML editor. Replace the example inputs and destinations with your own before saving. The decision and criteria nodes use the deployment's [TypeSafe key](/self-hosting/configuration) or a stored provider credential.
+On an automation that starts an agent directly, choose **Edit workflow** and open **Start with a recipe** to load a graph and sample. You can also paste a recipe into the YAML editor. Replace the example inputs and destinations with your own before saving. Decisions and criteria can use the deployment's [TypeSafe key](/self-hosting/configuration) or a saved TypeSafe or OpenRouter credential. For a decision routed through your deployment's Cloudflare AI Gateway, enter its qualified model ID such as `cloudflare-ai-gateway/@cf/cloudflare/clef-flash` and use the deployment credential.
 
 From a checkout of the Checkfu repository, you can also use the complete YAML files under `examples/automations/`. Replace `agent_reviewer` and `env_cloud` with IDs from your deployment. For the notification recipe, replace the example URL before running the workflow. From the checkout root, change into the examples directory to preview and apply the files.
 

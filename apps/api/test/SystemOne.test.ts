@@ -1,3 +1,4 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
 import type { AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -7,12 +8,16 @@ import { expect, it, vi } from "vitest"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../src/Judgment/SystemOne.ts"
 import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
-const systemOne = (network: typeof fetch, key: string | null = "fixture-key") =>
+const systemOne = (
+	network: typeof fetch,
+	key: string | null = "fixture-key",
+	env: Readonly<Record<string, string>> = {},
+) =>
 	SystemOneJudgmentLive.pipe(
 		Layer.provide([
 			Layer.succeed(SystemOneNetwork, network),
 			ConfigProvider.layer(
-				ConfigProvider.fromUnknown(key === null ? {} : { TYPESAFE_API_KEY: key }),
+				ConfigProvider.fromUnknown({ ...env, ...(key === null ? {} : { TYPESAFE_API_KEY: key }) }),
 			),
 		]),
 		Layer.provideMerge(TestRuntimeContext),
@@ -125,5 +130,85 @@ it("refuses a missing deployment credential without contacting the provider", as
 		_tag: "Failure",
 		failure: { error_type: "judgment_unavailable", unrecoverable: true },
 	})
+	expect(network).not.toHaveBeenCalled()
+})
+
+it("uses the configured Cloudflare gateway for typed decisions without a TypeSafe key", async () => {
+	const model = "cloudflare-ai-gateway/typesafe/jev-1.14.0"
+	const account = "00000000000000000000000000000001"
+	const network = vi.fn<typeof fetch>(async (url, init) => {
+		const request = new Request(url, init)
+		expect(request.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run`)
+		expect(request.method).toBe("POST")
+		expect(request.redirect).toBe("manual")
+		expect(request.headers.get("authorization")).toBe("Bearer gateway-fixture")
+		expect(request.headers.get("cf-aig-gateway-id")).toBe("test-gateway")
+		expect(await request.json()).toEqual({
+			model: "typesafe/jev-1.14.0",
+			input: {
+				state: input.state,
+				questions: { answer: { type: "noul", instructions: question.ask } },
+			},
+		})
+		return Response.json({
+			success: true,
+			result: {
+				state: input.state,
+				result: {
+					answers: { answer: { type: "noul", noul: 0.91 } },
+					usage: { input_tokens: 28 },
+				},
+			},
+		})
+	})
+	const run = (model: string, env: Readonly<Record<string, string>>) =>
+		Effect.runPromise(
+			Effect.flatMap(Judgment, (judgment) => judgment.ask({ ...input, model, question })).pipe(
+				Effect.provide(systemOne(network, null, env)),
+				Effect.result,
+			),
+		)
+	expect(await run(model, {})).toMatchObject({
+		_tag: "Failure",
+		failure: { error_type: "judgment_unavailable", unrecoverable: true },
+	})
+	expect(network).not.toHaveBeenCalled()
+	expect(
+		await run(model, {
+			CLOUDFLARE_GATEWAY_ID: "test-gateway",
+			CLOUDFLARE_ACCOUNT_ID: account,
+			CLOUDFLARE_AI_API_KEY: "gateway-fixture",
+		}),
+	).toMatchObject({ _tag: "Success", success: { probabilities: [0.91], input_tokens: 28 } })
+	expect(network).toHaveBeenCalledTimes(1)
+})
+
+it("uses the native AI binding for a configured decision model without an API token", async () => {
+	const network = vi.fn<typeof fetch>(() => Promise.reject(new Error("Unexpected HTTP dispatch")))
+	const run = vi.fn(async () => ({
+		state: input.state,
+		result: {
+			answers: { answer: { type: "noul", noul: 0.92 } },
+			usage: { input_tokens: 21 },
+		},
+	}))
+	const layer = systemOne(network, null, { CLOUDFLARE_GATEWAY_ID: "test-gateway" }).pipe(
+		Layer.provide(Layer.succeed(Cloudflare.Workers.WorkerEnvironment, { AI: { run } })),
+	)
+	const result = await Effect.runPromise(
+		Effect.flatMap(Judgment, (judgment) =>
+			judgment.ask({
+				...input,
+				model: "cloudflare-ai-gateway/@cf/cloudflare/clef-flash",
+				question,
+			}),
+		).pipe(Effect.provide(layer)),
+	)
+	expect(result).toEqual({ probabilities: [0.92], input_tokens: 21 })
+	expect(run).toHaveBeenCalledExactlyOnceWith(
+		"@cf/cloudflare/clef-flash",
+		{ state: input.state, questions: { answer: { type: "noul", instructions: question.ask } } },
+		{ gateway: { id: "test-gateway" } },
+	)
 	expect(network).not.toHaveBeenCalled()
 })
