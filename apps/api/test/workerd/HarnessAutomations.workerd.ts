@@ -40,6 +40,7 @@ const startRuntime = (stage?: string) => {
 		deepSeekBaseUrl: provider.baseUrl,
 		openRouterBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
+		useProductionMachineIdle: true,
 	})
 }
 

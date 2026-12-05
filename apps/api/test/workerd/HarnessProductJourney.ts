@@ -575,7 +575,7 @@ export const runProductJourney = async (
 	}
 	await expect
 		.poll(async () => (await stopped()).stop, {
-			timeout: 120_000,
+			timeout: 180_000,
 			message: `Wait for handoff Session ${session}`,
 		})
 		.toBeDefined()
