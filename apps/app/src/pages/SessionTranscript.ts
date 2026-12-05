@@ -165,6 +165,7 @@ function entry<M>(
 	answer: (id: string) => AnswerView<M> | undefined,
 	match: TranscriptMatch | undefined,
 	focusTool: string | undefined,
+	reviewRepositories: M | undefined,
 ): View.Content<M> | null {
 	switch (event.type) {
 		case "system.message":
@@ -187,6 +188,20 @@ function entry<M>(
 				.attrs(sx(styles.stack, styles.errorPanel))
 				.children(
 					h.p.attrs(sx(ui.body)).children(event.error.message),
+					reviewRepositories === undefined
+						? null
+						: h.div
+								.attrs(sx(styles.stack))
+								.children(
+									h.p
+										.attrs(sx(ui.controlHint))
+										.children("Check the repository access, then send a new message to try again."),
+									h.div.children(
+										Button(h, { variant: "outline", size: "sm" })
+											.on("click", reviewRepositories)
+											.children("Review repository access"),
+									),
+								),
 					h.details.children(
 						h.summary.attrs(sx(styles.disclosure)).children("Error details"),
 						h.code.attrs(sx(ui.codeSmall)).children(event.error.type),
@@ -302,6 +317,7 @@ export function SessionTranscript<M>(
 		readonly locatingRequest: boolean
 		readonly focusSelection: boolean
 		readonly focusTool?: string | undefined
+		readonly reviewRepositories?: M | undefined
 		readonly select: (turn: number) => M
 		readonly loadEarlier: M
 		readonly hasEarlier: boolean
@@ -315,6 +331,10 @@ export function SessionTranscript<M>(
 	}
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
 	const latest = latestTranscriptMessage(events)
+	const latestRequestOrError =
+		inspection?.reviewRepositories === undefined
+			? undefined
+			: events.findLast(({ type }) => type === "user.message" || type === "session.error")
 	const lastIdleByTurn = new Map<number, number>()
 	for (const event of events) {
 		if (event.type === "session.status_idle") {
@@ -330,6 +350,11 @@ export function SessionTranscript<M>(
 			answer,
 			match?.seq === event.seq ? match : undefined,
 			inspection?.focusTool,
+			event === latestRequestOrError &&
+				event.type === "session.error" &&
+				event.error.type === "repository_unavailable"
+				? inspection?.reviewRepositories
+				: undefined,
 		)
 		const files =
 			savedFiles !== null && event === filesEvent

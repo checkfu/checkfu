@@ -97,7 +97,7 @@ const render = (
 const renderResources = async (session: JsonSession) =>
 	(
 		await Effect.runPromise(
-			HtmlServer.renderToHtml(SessionResources, { session, open: false }).pipe(
+			HtmlServer.renderToHtml(SessionResources, { session, open: false, expanded: false }).pipe(
 				Effect.provide(Navigate.layer(async () => undefined)),
 			),
 		)

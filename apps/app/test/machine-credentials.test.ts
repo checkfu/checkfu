@@ -70,7 +70,7 @@ const renderResources = async (machine_credentials: JsonSession["machine_credent
 	} as unknown as JsonSession
 	return (
 		await Effect.runPromise(
-			HtmlServer.renderToHtml(SessionResources, { session, open: false }).pipe(
+			HtmlServer.renderToHtml(SessionResources, { session, open: false, expanded: false }).pipe(
 				Effect.provide(Navigate.layer(async () => undefined)),
 			),
 		)
