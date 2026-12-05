@@ -71,6 +71,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:",
+        "@checkfu/api": "workspace:*",
         "@checkfu/authoring": "workspace:*",
         "@checkfu/domain": "workspace:*",
         "@checkfu/integrations": "catalog:",

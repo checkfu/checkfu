@@ -26,7 +26,7 @@ type OpenApiTool = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 
-interface ToolOverride {
+export interface ToolOverride {
 	readonly name: string
 	readonly policy: Policy | ""
 	readonly enabled?: boolean | undefined

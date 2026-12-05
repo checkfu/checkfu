@@ -58,6 +58,7 @@ import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEve
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { ListingStore, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
+import type { CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
@@ -260,6 +261,12 @@ interface ActionDeliveryHooks {
 
 interface PauseHook {
 	before?: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
+}
+
+export interface AnswerHook {
+	override?: (
+		deliver: Effect.Effect<"delivered" | "gone", HarnessCallFailed>,
+	) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
 }
 
 export interface TestMcpTool {
@@ -502,11 +509,6 @@ export const makePiDurableTestLayer = (
 	const erasedConversations: Array<string> = []
 	const pausing: PauseHook = {}
 	const actionDelivery: ActionDeliveryHooks = {}
-	interface AnswerHook {
-		override?: (
-			deliver: Effect.Effect<"delivered" | "gone", HarnessCallFailed>,
-		) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
-	}
 	const answering: AnswerHook = {}
 	const conversations: Array<string> = []
 	const discardedWorkspaces: Array<string> = []
@@ -1170,7 +1172,7 @@ export const makeApiTestClient = (
 		never,
 		HttpServerRequest.HttpServerRequest | RuntimeContext
 	>,
-) =>
+): Effect.Effect<CheckfuHttpApiClient<never, never>> =>
 	makeCheckfuClientWith({
 		baseUrl: "http://localhost",
 		httpClient: makeApiTestHttpClient(fetchEffect),
