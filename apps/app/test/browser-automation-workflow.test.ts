@@ -329,20 +329,22 @@ it.skipIf(!required && !chrome)(
 							await click("Cancel")
 							await click("Discard changes")
 							await click("Edit workflow")
-							const addQuestionBeforeAgent = async () => {
+							const addStepBeforeAgent = async (kind: "if" | "yes_no") => {
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
-										const control = document.querySelector("#workflow-add-decision")
+										const control = document.querySelector("#workflow-add-step")
 										if (!control) return false
 										if (!control.open) control.querySelector("summary").click()
 										return control.open
 									})()`),
-									"opening the decision insertion form",
+									"opening the step insertion form",
 								)
-								await click("Insert decision")
+								await chooseField("workflow-step-kind", kind)
+								await chooseField("workflow-step-position", "agent")
+								await click("Insert step")
 							}
-							await addQuestionBeforeAgent()
+							await addStepBeforeAgent("yes_no")
 							await fill("workflow-decide_1-model", "fixture-decision")
 							await fill("workflow-decide_1-input", "{{trigger.body.summary}}")
 							await fill("workflow-sample", JSON.stringify({ summary: "Package delivered." }))
@@ -367,7 +369,7 @@ it.skipIf(!required && !chrome)(
 							await click("Cancel")
 							await click("Discard changes")
 							await click("Edit workflow")
-							await click("Add condition")
+							await addStepBeforeAgent("if")
 							const focusedStep = (name: string) =>
 								until(
 									() =>
@@ -378,7 +380,7 @@ it.skipIf(!required && !chrome)(
 								)
 							await focusedStep("if_1")
 							await click("Show map")
-							await addQuestionBeforeAgent()
+							await addStepBeforeAgent("yes_no")
 							await focusedStep("decide_1")
 							await until(
 								() =>
