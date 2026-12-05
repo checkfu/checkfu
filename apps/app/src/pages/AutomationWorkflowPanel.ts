@@ -90,13 +90,14 @@ export const AutomationWorkflowPanel = Html.component({
 			})
 		}
 		const showMap = order === null || model.map
+		const headingId = "automation-workflow-heading"
 		const button = (label: string, message: typeof Message.Type) =>
 			Button(h, { size: "sm", variant: "outline" }).on("click", message).children(label)
-		return h.section.attrs({ "aria-label": "Before the agent runs", ...sx(styles.stack) }).children(
+		return h.section.attrs({ "aria-labelledby": headingId, ...sx(styles.stack) }).children(
 			h.div
 				.attrs(sx(styles.row))
 				.children(
-					h.h2.attrs(sx(ui.label, ui.fill)).children("Before the agent runs"),
+					h.h2.attrs({ id: headingId, ...sx(ui.label, ui.fill) }).children("Workflow"),
 					order === null || workflow.agentOnly
 						? null
 						: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
@@ -109,7 +110,7 @@ export const AutomationWorkflowPanel = Html.component({
 						fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
 					})
 				: workflow.agentOnly
-					? h.p.attrs(sx(ui.muted)).children("Every firing starts the configured agent.")
+					? h.p.attrs(sx(ui.muted)).children("Each run starts the configured agent.")
 					: h.ol.attrs(sx(styles.stack)).children(
 							order.map((id) => {
 								const node = nodes.find((entry) => entry.id === id)

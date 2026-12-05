@@ -674,7 +674,7 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {
-									const map = document.querySelector('section[aria-label="Before the agent runs"] [aria-label="Workflow map"]')
+									const map = document.querySelector('section[aria-labelledby="automation-workflow-heading"] [aria-label="Workflow map"]')
 									const agent = map?.querySelector('button[title="agent"]')
 									if (!agent || !map.querySelector('svg path')) return false
 									if (agent.getAttribute('aria-pressed') !== 'true') agent.click()

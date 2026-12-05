@@ -22,9 +22,13 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
-						fetch: apiFetch,
+						fetch: (input, init) => {
+							const request = new Request(input, init)
+							expect(new URL(request.url).origin).toBe("https://api.test")
+							return apiFetch(request)
+						},
 					})
 					try {
 						const agent = await owner.agents.create({
@@ -151,6 +155,38 @@ it.skipIf(!required && !chrome)(
 									await expectRows([newest.run], ["Completed"])
 									await click("Older runs")
 									await expectRows([newest.run, first.run], ["Completed", "Completed"])
+
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const runs = document.querySelector('[aria-label="Runs"]')
+											const details = [...(runs?.querySelectorAll('thead th') ?? [])].findIndex(cell => cell.textContent === "Details")
+											const [workflow, session] = runs?.querySelectorAll('tbody tr') ?? []
+											return runs?.innerText.includes("3 total runs") &&
+												workflow?.cells[details]?.innerText.includes("Finished request") &&
+												session?.cells[details]?.querySelector('a')?.innerText === "Open session" &&
+												!!document.querySelector('section[aria-labelledby="automation-workflow-heading"] [aria-label="Workflow map"]')
+										})()`),
+										"run details, total, and the Workflow for a branch that completes without a Session",
+										5000,
+									)
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const [workflow, session] = [...document.querySelectorAll('[aria-label="Runs"] > ul > li')]
+											return workflow?.innerText.includes("Finished request") &&
+												session?.innerText.includes("Open session") &&
+												document.documentElement.scrollWidth === innerWidth
+										})()`),
+										"both run details in the phone-width cards",
+									)
+									await send("Emulation.clearDeviceMetricsOverride")
 									expect(
 										queries.some(
 											(query) => query.get("outcome") === "completed" && query.has("page"),

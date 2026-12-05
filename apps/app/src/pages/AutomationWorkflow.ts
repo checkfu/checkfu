@@ -871,12 +871,14 @@ const AutomationWorkflow = Html.component({
 						.on("input", ({ value }) => onInput(value)),
 				])
 			return h.section
-				.attrs({ "aria-label": "Before the agent runs", ...sx(styles.stack) })
+				.attrs({ "aria-labelledby": "automation-workflow-heading", ...sx(styles.stack) })
 				.children(
 					h.div
 						.attrs(sx(styles.row))
 						.children(
-							h.h2.attrs(sx(ui.label, ui.fill)).children("Before the agent runs"),
+							h.h2
+								.attrs({ id: "automation-workflow-heading", ...sx(ui.label, ui.fill) })
+								.children("Workflow"),
 							order === null || defaultGraph || model.source !== null
 								? null
 								: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
