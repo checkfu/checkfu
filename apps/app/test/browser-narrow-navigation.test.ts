@@ -618,6 +618,66 @@ it.skipIf(!required && !chrome)(
 								"New automation · Checkfu",
 							)
 							expect(await evaluate<string>("document.title")).toBe("Webhooks · Checkfu")
+							await draft.send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 400,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
+							await until(
+								() =>
+									draft.evaluate<boolean>(`document.documentElement.scrollHeight > 620 &&
+									!!document.getElementById("automation-message")`),
+								"the Automation form extends below the phone viewport",
+							)
+							await draft.evaluate<void>('document.getElementById("automation-message").focus()')
+							await draft.send("Input.insertText", { text: "Summarize this week’s reading notes." })
+							await draft.evaluate<void>("window.scrollTo(0, 220)")
+							const scrolled = await until(async () => {
+								const y = await draft.evaluate<number>("scrollY")
+								return y >= 200 && y
+							}, "the reader is partway through the Automation form")
+							const menu = await draft.evaluate<{ x: number; y: number; clickable: boolean }>(
+								`(() => {
+									const button = document.querySelector(${JSON.stringify(menuButton)})
+									const rect = button.getBoundingClientRect()
+									const x = rect.left + rect.width / 2
+									const y = rect.top + rect.height / 2
+									return { x, y, clickable: button.contains(document.elementFromPoint(x, y)) }
+								})()`,
+							)
+							expect(menu.clickable, "Menu is reachable partway through the form").toBe(true)
+							const point = { x: menu.x, y: menu.y, button: "left", clickCount: 1 }
+							await draft.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point })
+							await draft.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point })
+							await until(
+								() =>
+									draft.evaluate<boolean>(`(() => {
+										const menu = document.querySelector(${JSON.stringify(menuButton)})
+										const nav = document.querySelector(${JSON.stringify(mainNavigation)})
+										const bottom = nav.querySelector('[href="/webhooks"]').getBoundingClientRect()
+										const within = document.elementFromPoint(bottom.left + 12, bottom.top + bottom.height / 2)
+										return menu.getAttribute('aria-expanded') === 'true' && nav.contains(within)
+									})()`),
+								"the disclosed menu overlays the form and keeps Webhooks reachable",
+							)
+							expect(await draft.evaluate<number>("scrollY")).toBe(scrolled)
+							await draft.send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Escape",
+								code: "Escape",
+								windowsVirtualKeyCode: 27,
+							})
+							await until(
+								() =>
+									draft.evaluate<boolean>(`document.activeElement?.matches(${JSON.stringify(menuButton)}) &&
+										document.activeElement.getAttribute("aria-expanded") === "false"`),
+								"Escape closes the menu and restores focus to its button",
+							)
+							expect(await draft.evaluate<number>("scrollY")).toBe(scrolled)
+							expect(
+								await draft.evaluate<string>('document.getElementById("automation-message").value'),
+							).toBe("Summarize this week’s reading notes.")
 						}),
 					),
 				)

@@ -1,7 +1,7 @@
 import { Button, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, space } from "@checkfu/ui/tokens.stylex"
+import { color, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -12,7 +12,7 @@ const styles = stylex.create({
 	input: { width: "16rem", maxWidth: "100%" },
 	sticky: {
 		position: "sticky",
-		top: 0,
+		top: { default: 0, [screen.beforeMd]: "var(--dashboard-compact-header-height)" },
 		zIndex: 1,
 		paddingBlock: space.sm,
 		backgroundColor: color.background,
