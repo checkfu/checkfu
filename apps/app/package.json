@@ -11,6 +11,7 @@
 		"./logo": "./src/effect-ui/Logo.ts",
 		"./api": "./src/api.ts",
 		"./return-to": "./src/return-to.ts",
+		"./oauth-form": "./src/oauth-form.ts",
 		"./session-scope": "./session-scope.ts",
 		"./styles.css": "./src/styles.css"
 	},

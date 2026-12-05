@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { ApiShape } from "../api/src/Api.ts"
 import { McpPreviewRequest } from "../api/src/Connection/McpPreview.ts"
+import { readOAuthForm } from "./src/oauth-form.ts"
 import {
 	authenticateDashboardSession,
 	randomOwnerId,
@@ -57,30 +58,6 @@ const cookieValue = (request: Request, attempt: string) => {
 const one = (params: URLSearchParams, key: string) => {
 	const values = params.getAll(key)
 	return values.length === 1 ? values[0] : undefined
-}
-const bodyFields = async (request: Request): Promise<URLSearchParams | undefined> => {
-	if (!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) {
-		return undefined
-	}
-	if (request.body === null) {
-		return new URLSearchParams()
-	}
-	const reader = request.body.getReader()
-	const decoder = new TextDecoder("utf-8", { fatal: true })
-	let size = 0
-	let text = ""
-	for (;;) {
-		const part = await reader.read()
-		if (part.done) {
-			return new URLSearchParams(text + decoder.decode())
-		}
-		size += part.value.byteLength
-		if (size > 196_608) {
-			await reader.cancel()
-			return undefined
-		}
-		text += decoder.decode(part.value, { stream: true })
-	}
 }
 const routing = (params: URLSearchParams) => {
 	const vault = one(params, "vault")
@@ -250,7 +227,7 @@ export const ownerOAuthRoutes = async (
 			return response(403)
 		}
 		if (url.pathname === "/connections/tools" && request.method === "POST") {
-			const fields = await bodyFields(request)
+			const fields = await readOAuthForm(request)
 			if (fields === undefined) {
 				return response(400)
 			}
@@ -281,7 +258,7 @@ export const ownerOAuthRoutes = async (
 			})
 		}
 		if (url.pathname === "/connections/start" && request.method === "POST") {
-			const fields = await bodyFields(request)
+			const fields = await readOAuthForm(request)
 			if (
 				fields === undefined ||
 				[...fields.keys()].some((name) => fields.getAll(name).length !== 1)
@@ -351,7 +328,7 @@ export const ownerOAuthRoutes = async (
 			})
 		}
 		if (url.pathname === "/connections/confirm" && request.method === "POST") {
-			const fields = await bodyFields(request)
+			const fields = await readOAuthForm(request)
 			const route = fields === undefined ? undefined : routing(fields)
 			if (route === undefined) {
 				return response(400)
