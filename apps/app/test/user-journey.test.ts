@@ -1548,13 +1548,12 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expectOriginalChoices()
 		expect(button(page.container, "Create automation").disabled).toBe(false)
 		await click(button(page.container, "Create automation"))
-		const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
-		expect(signIn.getAttribute("target")).toBe("_blank")
-		expect(signIn.getAttribute("href")).toBe("/sign-in")
+		const signIn = await page.findByLabelText<HTMLInputElement>("API key")
 		expect(page.address().pathname).toBe("/automations/new")
-		await page.renewSignIn()
+		await type(signIn, TEST_API_KEY)
+		await submit(signIn.form)
 		expect(writes).toHaveLength(2)
-		await click(button(page.container, "Retry creation"))
+		await click(await page.findByRole("button", { name: "Retry creation" }))
 		await waitFor(() =>
 			expect(page.container.querySelector("h1")?.textContent).toBe("Review source daily"),
 		)
