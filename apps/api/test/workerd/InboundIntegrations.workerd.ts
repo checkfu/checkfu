@@ -74,6 +74,7 @@ it(
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				oauthProviderUrl: provider.baseUrl,
 				signal,
 				fixture: {
 					config: "apps/api/test/workerd/InboundFixture.stack.ts",
