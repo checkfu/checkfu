@@ -35,7 +35,7 @@ export function EnvironmentSetupFields<M>(
 	const summary =
 		[
 			...(count === 0 ? [] : [`${count} package${count === 1 ? "" : "s"}`]),
-			...(configured?.script === undefined ? [] : ["Setup script"]),
+			...(configured?.setup?.script === undefined ? [] : ["Setup script"]),
 		].join(" · ") || "Optional"
 	const field = (key: SetupField, label: string, description: string, rows: string) =>
 		Field(h, { id: `${idPrefix}-${key}`, label, description }, (attrs) => [

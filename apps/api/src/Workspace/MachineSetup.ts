@@ -1,5 +1,5 @@
 import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
-import type { EnvironmentConfig, EnvironmentSetup } from "@checkfu/sdk/Schemas"
+import type { EnvironmentConfig, EnvironmentPackages } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
@@ -21,16 +21,29 @@ export type SetupOutcome =
 	| { readonly ok: true; readonly seconds: number }
 	| { readonly ok: false; readonly step: SetupStepName; readonly tail: string }
 
-const managersOf = (setup: EnvironmentSetup | undefined) =>
-	(["apt", "npm", "pip"] as const).filter(
-		(manager) => (setup?.packages?.[manager] ?? []).length > 0,
-	)
+export interface MachineSetupPlan {
+	readonly packages?: EnvironmentPackages
+	readonly script?: string
+}
+
+export const machineSetupOf = (
+	config: EnvironmentConfig | null | undefined,
+): MachineSetupPlan | null =>
+	config === null || config === undefined
+		? null
+		: {
+				...(config.packages === undefined ? {} : { packages: config.packages }),
+				...(config.setup?.script === undefined ? {} : { script: config.setup.script }),
+			}
+
+const managersOf = (plan: MachineSetupPlan | undefined) =>
+	(["apt", "npm", "pip"] as const).filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)
 
 export const setupNetworkingProblem = (config: EnvironmentConfig): string | undefined => {
-	const blocked = blockedSetupRegistries(config.networking, config.setup)
+	const blocked = blockedSetupRegistries(config.networking, config.packages)
 	return blocked.length === 0
 		? undefined
-		: `The environment's setup installs ${blocked.map(({ manager }) => manager).join(", ")} packages, but its networking cannot reach ${blocked.flatMap(({ hosts }) => hosts).join(", ")}. Set networking.allow_package_managers to true, add those hosts to networking.allowed_hosts, or remove the packages from setup.`
+		: `The environment's setup installs ${blocked.map(({ manager }) => manager).join(", ")} packages, but its networking cannot reach ${blocked.flatMap(({ hosts }) => hosts).join(", ")}. Set networking.allow_package_managers to true, add those hosts to networking.allowed_hosts, or remove the packages.`
 }
 
 const REPORT = [
@@ -75,19 +88,19 @@ const DRIVER = [
 
 export const SETUP_DRIVER = DRIVER
 
-export const hasSetup = (setup: EnvironmentSetup | null | undefined): setup is EnvironmentSetup =>
+export const hasSetup = (setup: MachineSetupPlan | null | undefined): setup is MachineSetupPlan =>
 	setup !== null &&
 	setup !== undefined &&
 	(managersOf(setup).length > 0 || setup.script !== undefined)
 
 export const setupCommand = (
-	setup: EnvironmentSetup,
+	plan: MachineSetupPlan,
 	scriptPath: string,
 	stateDirectory: string = SETUP_STATE,
 	lock: string = SETUP_LOCK,
 ): ReadonlyArray<string> => {
 	const packages = (manager: "apt" | "npm" | "pip") => {
-		const names = setup.packages?.[manager] ?? []
+		const names = plan.packages?.[manager] ?? []
 		return [String(names.length), ...names]
 	}
 	return [
@@ -102,7 +115,7 @@ export const setupCommand = (
 		...packages("apt"),
 		...packages("npm"),
 		...packages("pip"),
-		setup.script === undefined ? "" : scriptPath,
+		plan.script === undefined ? "" : scriptPath,
 	]
 }
 
@@ -168,7 +181,7 @@ export const readSetupResult = (
 
 export const runSetup = (
 	sandbox: Sandbox,
-	setup: EnvironmentSetup,
+	setup: MachineSetupPlan,
 	options: {
 		readonly now: () => number
 		readonly seconds?: number

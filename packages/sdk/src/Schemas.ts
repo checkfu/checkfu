@@ -566,7 +566,7 @@ export const NpmPackage =
 export const PipPackage =
 	/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,-]+\])?(?:==[0-9A-Za-z.+!_-]+)?$/u
 
-export const EnvironmentSetupPackages = Schema.Struct({
+export const EnvironmentPackages = Schema.Struct({
 	apt: Schema.optionalKey(
 		setupPackages(AptPackage, "a Debian package name, such as ripgrep", 100).annotate({
 			description: "Debian packages installed with apt-get",
@@ -588,11 +588,13 @@ export const EnvironmentSetupPackages = Schema.Struct({
 			true,
 		).annotate({ description: "Python packages installed with pip" }),
 	),
+}).annotate({
+	description:
+		"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip.",
 })
-export type EnvironmentSetupPackages = typeof EnvironmentSetupPackages.Type
+export type EnvironmentPackages = typeof EnvironmentPackages.Type
 
 export const EnvironmentSetup = Schema.Struct({
-	packages: Schema.optionalKey(EnvironmentSetupPackages),
 	script: Schema.optionalKey(
 		Schema.String.check(
 			Schema.isMinLength(1),
@@ -603,13 +605,14 @@ export const EnvironmentSetup = Schema.Struct({
 	),
 }).annotate({
 	description:
-		"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
+		"Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
 })
 export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
 export const EnvironmentConfigInput = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: Schema.optionalKey(EnvironmentNetworking),
+	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
@@ -617,6 +620,7 @@ export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
 export const EnvironmentConfig = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: EnvironmentNetworking,
+	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type

@@ -79,6 +79,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 		AnUpdateAppliesOnlyAtTheExpectedVersion: ({ before, after, command }) =>
 			command._tag !== "UpdateEnvironment" ||
 			after.version === before.version ||
+			command.expected_version === null ||
 			command.expected_version === before.version,
 		UpdateKeepsWhatItDoesNotName: ({ before, after, command }) => {
 			if (command._tag !== "UpdateEnvironment") {
@@ -176,7 +177,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 			if (state.status !== "active") {
 				return new EnvironmentArchivedError({ environment_id: ctx.id })
 			}
-			if (cmd.expected_version !== state.version) {
+			if (cmd.expected_version !== null && cmd.expected_version !== state.version) {
 				return new EnvironmentVersionConflict({
 					environment_id: ctx.id,
 					expected_version: cmd.expected_version,

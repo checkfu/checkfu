@@ -10,6 +10,7 @@ export const materializeEnvironmentConfig = (
 ): EnvironmentConfig => ({
 	type: "cloud",
 	networking: config?.networking ?? DEFAULT_ENVIRONMENT_CONFIG.networking,
+	...(config?.packages === undefined ? {} : { packages: config.packages }),
 	...(config?.setup === undefined ? {} : { setup: config.setup }),
 })
 

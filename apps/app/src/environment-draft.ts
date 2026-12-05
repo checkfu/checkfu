@@ -1,11 +1,9 @@
 import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
 import type { UpdateEnvironmentBody } from "@checkfu/sdk/Api"
 import type { JsonEnvironment } from "@checkfu/sdk/client"
-import type {
-	EnvironmentConfig,
-	EnvironmentNetworking,
-	EnvironmentSetup,
-} from "@checkfu/sdk/Schemas"
+import type { EnvironmentConfig, EnvironmentNetworking } from "@checkfu/sdk/Schemas"
+
+type SetupInput = Pick<EnvironmentConfig, "packages" | "setup">
 
 export interface NetworkingDraft {
 	readonly type: EnvironmentNetworking["type"]
@@ -35,11 +33,11 @@ export const MANAGERS = [
 ] as const
 export const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", script: "" }
 
-const setupDraft = (setup: EnvironmentSetup | undefined): SetupDraft => ({
-	apt: (setup?.packages?.apt ?? []).join("\n"),
-	npm: (setup?.packages?.npm ?? []).join("\n"),
-	pip: (setup?.packages?.pip ?? []).join("\n"),
-	script: setup?.script ?? "",
+const setupDraft = (input: SetupInput | undefined): SetupDraft => ({
+	apt: (input?.packages?.apt ?? []).join("\n"),
+	npm: (input?.packages?.npm ?? []).join("\n"),
+	pip: (input?.packages?.pip ?? []).join("\n"),
+	script: input?.setup?.script ?? "",
 })
 
 const packageLines = (text: string): ReadonlyArray<string> =>
@@ -48,7 +46,7 @@ const packageLines = (text: string): ReadonlyArray<string> =>
 		.map((line) => line.trim())
 		.filter((line) => line !== "")
 
-export const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
+export const setupInput = (draft: SetupDraft): SetupInput | undefined => {
 	const packages = Object.fromEntries(
 		MANAGERS.flatMap(({ key }) => {
 			const names = packageLines(draft[key])
@@ -62,20 +60,20 @@ export const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
 	}
 	return {
 		...(hasPackages ? { packages } : {}),
-		...(script === undefined ? {} : { script }),
+		...(script === undefined ? {} : { setup: { script } }),
 	}
 }
 
-const sameSetup = (left: EnvironmentSetup | undefined, right: EnvironmentSetup | undefined) =>
+const sameSetup = (left: SetupInput | undefined, right: SetupInput | undefined) =>
 	JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
 
 export const configInput = (
 	networking: EnvironmentNetworking,
-	setup: EnvironmentSetup | undefined,
+	setup: SetupInput | undefined,
 ): EnvironmentConfig => ({
 	type: "cloud",
 	networking,
-	...(setup === undefined ? {} : { setup }),
+	...setup,
 })
 
 export const networkDraft = (network: EnvironmentNetworking): NetworkingDraft => ({
@@ -106,7 +104,7 @@ export const setupNetworkingProblem = ({
 	network,
 	setup,
 }: Pick<EnvironmentDraft, "network" | "setup">) => {
-	const blocked = blockedSetupRegistries(networkInput(network), setupInput(setup))
+	const blocked = blockedSetupRegistries(networkInput(network), setupInput(setup)?.packages)
 	return blocked.length === 0
 		? undefined
 		: `These packages cannot install. Add ${blocked.flatMap(({ hosts }) => hosts).join(", ")} to allowed hosts, allow package managers, or remove the packages.`
@@ -125,7 +123,7 @@ export const draftOf = (environment: JsonEnvironment): EnvironmentDraft => ({
 	name: environment.name,
 	description: environment.description ?? "",
 	network: networkDraft(environment.config.networking),
-	setup: setupDraft(environment.config.setup),
+	setup: setupDraft(environment.config),
 })
 
 const reviewedField = <A>(draft: A, base: A, current: A): A => (draft === base ? current : draft)
@@ -214,7 +212,7 @@ export const changesOf = (
 	const previous = base.config.networking
 	const policy = networkInput(draft.network)
 	const setup = setupInput(draft.setup)
-	const setupChanged = !sameSetup(setup, setupInput(setupDraft(base.config.setup)))
+	const setupChanged = !sameSetup(setup, setupInput(setupDraft(base.config)))
 	const policyChanged =
 		policy.type !== previous.type ||
 		(policy.type === "limited" &&

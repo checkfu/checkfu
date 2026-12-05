@@ -564,7 +564,8 @@ it.each(["saved", "draft"] as const)(
 	async (scriptChoice) => {
 		const config = {
 			...environment.config,
-			setup: { script: "echo baseline", packages: { apt: ["curl"], npm: ["typescript"] } },
+			packages: { apt: ["curl"], npm: ["typescript"] },
+			setup: { script: "echo baseline" },
 		}
 		const page = await editor({ ...environment, config })
 		try {
@@ -579,10 +580,8 @@ it.each(["saved", "draft"] as const)(
 				config: {
 					...config,
 					networking: { ...config.networking, allowed_hosts: ["saved.example.test"] },
-					setup: {
-						script: "echo remote",
-						packages: { apt: ["jq", "curl"], npm: ["saved-package"] },
-					},
+					packages: { apt: ["jq", "curl"], npm: ["saved-package"] },
+					setup: { script: "echo remote" },
 				},
 			})
 			await submit(page.container.querySelector("form"))
@@ -601,12 +600,10 @@ it.each(["saved", "draft"] as const)(
 			expect(page.writes()[1]?.body).toEqual({
 				version: 2,
 				config: {
-					...config,
+					type: "cloud",
 					networking: { ...config.networking, allowed_hosts: ["local.example.test"] },
-					setup: {
-						packages: { apt: ["jq", "curl"], npm: ["local-package"] },
-						...(scriptChoice === "saved" ? { script: "echo remote" } : {}),
-					},
+					packages: { apt: ["jq", "curl"], npm: ["local-package"] },
+					...(scriptChoice === "saved" ? { setup: { script: "echo remote" } } : {}),
 				},
 			})
 		} finally {
@@ -659,10 +656,8 @@ it("creates an environment with packages and a setup script, one package per lin
 			config: {
 				type: "cloud",
 				networking: { type: "unrestricted" },
-				setup: {
-					packages: { npm: ["@scope/cli@1.2.3", "typescript"], pip: ["httpie==3.2.4"] },
-					script: "cli --version",
-				},
+				packages: { npm: ["@scope/cli@1.2.3", "typescript"], pip: ["httpie==3.2.4"] },
+				setup: { script: "cli --version" },
 			},
 		})
 	} finally {
@@ -681,7 +676,7 @@ it("sends the setup with the unchanged network when only a package is added", as
 				config: {
 					type: "cloud",
 					networking: environment.config.networking,
-					setup: { packages: { apt: ["ripgrep"] } },
+					packages: { apt: ["ripgrep"] },
 				},
 			},
 		])
@@ -720,7 +715,7 @@ it("preserves the setup draft until its revised network can reach every required
 						allow_package_managers: false,
 						allowed_hosts: ["reports.example.test", "pypi.org", "files.pythonhosted.org"],
 					},
-					setup: { packages: { pip: ["httpie"] } },
+					packages: { pip: ["httpie"] },
 				},
 			},
 		])

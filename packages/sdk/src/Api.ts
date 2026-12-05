@@ -809,9 +809,11 @@ export const CreateEnvironmentBody = Schema.Struct({
 export type CreateEnvironmentBody = typeof CreateEnvironmentBody.Type
 
 export const UpdateEnvironmentBody = Schema.Struct({
-	version: PositiveInt.annotate({
-		description: "Current environment version for optimistic concurrency",
-	}),
+	version: Schema.optionalKey(
+		PositiveInt.annotate({
+			description: "Apply the update only if the environment is still at this version",
+		}),
+	),
 	name: Schema.optionalKey(EnvironmentName.annotate({ description: "Updated environment name" })),
 	description: Schema.optionalKey(
 		Schema.NullOr(EnvironmentDescription).annotate({
@@ -826,7 +828,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
 			description:
-				"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup.",
+				"Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 		}),
 	),
 })

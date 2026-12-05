@@ -166,9 +166,11 @@ export const desiredBody = (
 			const effectiveConfig =
 				currentConfig === undefined || config?.networking !== undefined
 					? materializeEnvironmentConfig(config)
-					: config?.setup === undefined
-						? currentConfig
-						: { ...currentConfig, setup: config.setup }
+					: {
+							...currentConfig,
+							...(config?.packages === undefined ? {} : { packages: config.packages }),
+							...(config?.setup === undefined ? {} : { setup: config.setup }),
+						}
 			return {
 				kind: "environment",
 				body: {

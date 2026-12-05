@@ -240,7 +240,8 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					let config =
 						input?.networking === undefined ? undefined : materializeEnvironmentConfig(input)
 					let metadata: string | undefined
-					if (patch !== undefined || (input?.setup !== undefined && config === undefined)) {
+					let expected = version ?? null
+					if (patch !== undefined || (input !== undefined && config === undefined)) {
 						const head = yield* environments.get(id)
 						if (head.status === "" || head.status === "deleted") {
 							return yield* new EnvironmentNotFound({ environment_id: id })
@@ -248,17 +249,19 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						if (head.status !== "active") {
 							return yield* new EnvironmentArchivedError({ environment_id: id })
 						}
-						if (head.version !== version) {
+						if (version !== undefined && head.version !== version) {
 							return yield* new EnvironmentVersionConflict({
 								environment_id: id,
 								expected_version: version,
 								current_version: head.version,
 							})
 						}
-						if (input?.setup !== undefined && config === undefined && head.config !== null) {
+						expected = head.version
+						if (input !== undefined && config === undefined && head.config !== null) {
 							config = {
-								...materializeEnvironmentConfig(input),
-								networking: head.config.networking,
+								...head.config,
+								...(input.packages === undefined ? {} : { packages: input.packages }),
+								...(input.setup === undefined ? {} : { setup: input.setup }),
 							}
 						}
 						if (patch !== undefined) {
@@ -271,7 +274,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const receipt = yield* environments.send(
 						new UpdateEnvironment({
 							environment_id: id,
-							expected_version: version,
+							expected_version: expected,
 							changes: {
 								...changes,
 								...(metadata === undefined ? {} : { metadata }),

@@ -1,4 +1,4 @@
-import type { EnvironmentNetworking, EnvironmentSetup } from "@checkfu/sdk/Schemas"
+import type { EnvironmentNetworking, EnvironmentPackages } from "@checkfu/sdk/Schemas"
 
 export const PACKAGE_REGISTRY_HOSTS: ReadonlyArray<string> = [
 	"registry.npmjs.org",
@@ -31,13 +31,13 @@ export const isAllowedHost = (allowed: ReadonlyArray<string> | null, host: strin
 
 export const blockedSetupRegistries = (
 	network: EnvironmentNetworking,
-	setup: EnvironmentSetup | undefined,
+	packages: EnvironmentPackages | undefined,
 ) => {
 	if (network.type !== "limited" || network.allow_package_managers) {
 		return []
 	}
 	return (["apt", "npm", "pip"] as const).flatMap((manager) => {
-		if ((setup?.packages?.[manager] ?? []).length === 0) {
+		if ((packages?.[manager] ?? []).length === 0) {
 			return []
 		}
 		const hosts = SETUP_REGISTRY_HOSTS[manager].filter(

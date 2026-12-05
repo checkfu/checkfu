@@ -11440,47 +11440,49 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 									],
 								},
+								packages: {
+									type: "object",
+									properties: {
+										apt: {
+											type: "array",
+											items: {
+												type: "string",
+												maxLength: 100,
+												pattern: "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$",
+											},
+											maxItems: 64,
+											description: "Debian packages installed with apt-get",
+										},
+										npm: {
+											type: "array",
+											items: {
+												type: "string",
+												maxLength: 214,
+												pattern:
+													"^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$",
+											},
+											maxItems: 64,
+											description: "npm packages installed globally",
+										},
+										pip: {
+											type: "array",
+											items: {
+												type: "string",
+												maxLength: 100,
+												pattern:
+													"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$",
+											},
+											maxItems: 64,
+											description: "Python packages installed with pip",
+										},
+									},
+									additionalProperties: false,
+									description:
+										"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip.",
+								},
 								setup: {
 									type: "object",
 									properties: {
-										packages: {
-											type: "object",
-											properties: {
-												apt: {
-													type: "array",
-													items: {
-														type: "string",
-														maxLength: 100,
-														pattern: "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$",
-													},
-													maxItems: 64,
-													description: "Debian packages installed with apt-get",
-												},
-												npm: {
-													type: "array",
-													items: {
-														type: "string",
-														maxLength: 214,
-														pattern:
-															"^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$",
-													},
-													maxItems: 64,
-													description: "npm packages installed globally",
-												},
-												pip: {
-													type: "array",
-													items: {
-														type: "string",
-														maxLength: 100,
-														pattern:
-															"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$",
-													},
-													maxItems: 64,
-													description: "Python packages installed with pip",
-												},
-											},
-											additionalProperties: false,
-										},
 										script: {
 											type: "string",
 											minLength: 1,
@@ -11490,7 +11492,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									},
 									additionalProperties: false,
 									description:
-										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
+										"Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
 								},
 							},
 							required: ["type"],
@@ -11659,7 +11661,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "integer",
 							minimum: 1,
 							maximum: 9007199254740991,
-							description: "Current environment version for optimistic concurrency",
+							description: "Apply the update only if the environment is still at this version",
 						},
 						name: {
 							type: "string",
@@ -11750,47 +11752,49 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 									],
 								},
+								packages: {
+									type: "object",
+									properties: {
+										apt: {
+											type: "array",
+											items: {
+												type: "string",
+												maxLength: 100,
+												pattern: "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$",
+											},
+											maxItems: 64,
+											description: "Debian packages installed with apt-get",
+										},
+										npm: {
+											type: "array",
+											items: {
+												type: "string",
+												maxLength: 214,
+												pattern:
+													"^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$",
+											},
+											maxItems: 64,
+											description: "npm packages installed globally",
+										},
+										pip: {
+											type: "array",
+											items: {
+												type: "string",
+												maxLength: 100,
+												pattern:
+													"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$",
+											},
+											maxItems: 64,
+											description: "Python packages installed with pip",
+										},
+									},
+									additionalProperties: false,
+									description:
+										"Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip.",
+								},
 								setup: {
 									type: "object",
 									properties: {
-										packages: {
-											type: "object",
-											properties: {
-												apt: {
-													type: "array",
-													items: {
-														type: "string",
-														maxLength: 100,
-														pattern: "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$",
-													},
-													maxItems: 64,
-													description: "Debian packages installed with apt-get",
-												},
-												npm: {
-													type: "array",
-													items: {
-														type: "string",
-														maxLength: 214,
-														pattern:
-															"^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$",
-													},
-													maxItems: 64,
-													description: "npm packages installed globally",
-												},
-												pip: {
-													type: "array",
-													items: {
-														type: "string",
-														maxLength: 100,
-														pattern:
-															"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$",
-													},
-													maxItems: 64,
-													description: "Python packages installed with pip",
-												},
-											},
-											additionalProperties: false,
-										},
 										script: {
 											type: "string",
 											minLength: 1,
@@ -11800,16 +11804,15 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									},
 									additionalProperties: false,
 									description:
-										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
+										"Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules.",
 								},
 							},
 							required: ["type"],
 							additionalProperties: false,
 							description:
-								"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup.",
+								"Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 						},
 					},
-					required: ["version"],
 					additionalProperties: false,
 				},
 			},

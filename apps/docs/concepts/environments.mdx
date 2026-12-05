@@ -46,11 +46,11 @@ Each Session gets its own Linux container. It boots on the first `bash` call, or
 
 Preinstalled tools include `git`, `node`, `npm`, `python3`, `pip`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. Only HTTP and HTTPS leave the container, so clone repositories over `https`.
 
-Set `config.setup.packages.apt`, `config.setup.packages.npm`, or `config.setup.packages.pip` to install packages whenever a machine starts. Set `config.setup.script` to run Bash after the package installs. Setup runs after repository mounts are ready, uses the same networking rules as the turn, and has a five-minute limit. With `limited` networking, enable `allow_package_managers` or include the package registries you use in `allowed_hosts`.
+Set `config.packages.apt`, `config.packages.npm`, or `config.packages.pip` to install packages whenever a machine starts. Set `config.setup.script` to run Bash after the packages install. Setup runs after repository mounts are ready, uses the same networking rules as the turn, and has a five-minute limit. With `limited` networking, enable `allow_package_managers` or include the package registries you use in `allowed_hosts`.
 
 ## Updates
 
-Pass the `version` you last read; the update fails with `409` if someone changed the Environment in the meantime. Environments are not pinned to a Session, so running Sessions pick up updated rules on their next turn.
+An update applies to the latest version. To guard against concurrent edits, pass the `version` you last read; the update then fails with `409` if someone changed the Environment in the meantime. A `config` without `networking` keeps the saved networking, and keeps `packages` or `setup` when you leave them out. Environments are not pinned to a Session, so running Sessions pick up updated rules on their next turn.
 
 ```ts
 await client.environments.update(environment.id, {

@@ -3680,7 +3680,7 @@ const environmentsUpdateCommand = CommandMake(
 		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Current environment version for optimistic concurrency"),
+			FlagWithDescription("Apply the update only if the environment is still at this version"),
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated environment name"), FlagOptional),
@@ -3699,7 +3699,7 @@ const environmentsUpdateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup. (JSON, YAML, or @file)",
+				"Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
