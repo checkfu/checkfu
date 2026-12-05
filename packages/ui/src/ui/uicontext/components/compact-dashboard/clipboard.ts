@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Effect, Redacted, Schema } from "effect"
 import { Button } from "./controls.ts"
 import { copyStyles } from "./copy-styles.ts"
 import { ui } from "./layout-styles.ts"
@@ -12,15 +12,19 @@ const ClipboardMessage = UiSchema.TaggedEnum({
 	FailedCopy: { attempt: Schema.Finite },
 	CompletedFeedbackDelay: { attempt: Schema.Finite },
 })
+const ClipboardValue = Schema.Union([Schema.String, Schema.Redacted(Schema.String)])
 
 class WriteClipboard extends Command.Service<WriteClipboard>()("ui/WriteClipboard", {
-	args: { value: Schema.String, link: Schema.Boolean, attempt: Schema.Finite },
+	args: { value: ClipboardValue, link: Schema.Boolean, attempt: Schema.Finite },
 	success: ClipboardMessage,
 	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(({ value, link, attempt }) =>
 		Effect.tryPromise({
-			try: () => navigator.clipboard.writeText(link ? new URL(value, location.href).href : value),
+			try: () => {
+				const text = typeof value === "string" ? value : Redacted.value(value)
+				return navigator.clipboard.writeText(link ? new URL(text, location.href).href : text)
+			},
 			catch: () => "ClipboardUnavailable" as const,
 		}).pipe(
 			Effect.match({
@@ -44,7 +48,7 @@ const WaitForFeedback = Command.make(
 export const CopyButton = Html.component({
 	name: "CopyButton",
 	props: Schema.Struct({
-		value: Schema.String,
+		value: ClipboardValue,
 		label: Schema.String,
 		link: Schema.optionalKey(Schema.Boolean),
 	}),
