@@ -53,10 +53,11 @@ const startJudgmentWorker = (
 	model: string,
 	signal: AbortSignal,
 	stage?: string,
+	origin = "https://api.typesafe.ai",
 ) =>
 	startAlchemyDev(model, provider, stage, {
 		oauthProviderUrl: provider,
-		oauthProviderOrigin: "https://api.typesafe.ai",
+		oauthProviderOrigin: origin,
 		signal,
 		fixture: {
 			config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
@@ -66,10 +67,23 @@ const startJudgmentWorker = (
 		},
 	})
 
-it(
-	"routes a saved workflow decision through the Worker that holds its provider credential",
+it.for([
+	{
+		credentialProvider: "typesafe",
+		origin: "https://api.typesafe.ai",
+		endpoint: "/v1/systemone",
+		model: "jev",
+	},
+	{
+		credentialProvider: "openrouter",
+		origin: "https://openrouter.ai",
+		endpoint: "/api/v1/systemone",
+		model: "jev-latest",
+	},
+] as const)(
+	"routes a saved workflow decision through the $credentialProvider credential's Worker",
 	{ tags: ["acceptance"], timeout: 120_000 },
-	async ({ signal }) => {
+	async ({ credentialProvider, origin, endpoint, model }, { signal }) => {
 		const provider = await startJudgmentProvider(() => ({
 			answers: { answer: { type: "noul", noul: 0.96 } },
 			usage: { input_tokens: 7 },
@@ -77,7 +91,7 @@ it(
 		const { calls } = provider
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startJudgmentWorker(provider.url, provider.url, signal)
+			worker = await startJudgmentWorker(provider.url, provider.url, signal, undefined, origin)
 			const { apiJson, apiFetch, createResource, pollResourceReady } = piSessionHelpers({
 				baseUrl: () => worker?.baseUrl ?? "",
 				agentId: () => "",
@@ -88,7 +102,7 @@ it(
 			const credential = `/v1/provider_credentials/${id}`
 			const stored = await apiFetch(credential, {
 				method: "PUT",
-				body: { provider: "typesafe", display_name: "Workflow fixture", key },
+				body: { provider: credentialProvider, display_name: "Workflow fixture", key },
 			})
 			expect(stored.status).toBe(200)
 			expect(await stored.text()).not.toContain(key)
@@ -107,6 +121,7 @@ it(
 					nodes: {
 						triage: {
 							type: "decide",
+							model,
 							provider_credential_id: id,
 							input: "{{trigger.body.summary}}",
 							question: { type: "yes_no", ask: "Is this an incident?" },
@@ -147,10 +162,13 @@ it(
 			})
 			expect(calls).toHaveLength(1)
 			expect(calls[0]).toMatchObject({
-				endpoint: "https://api.typesafe.ai/v1/systemone",
+				endpoint: `${origin}${endpoint}`,
 				authorization: `Bearer ${key}`,
 			})
-			expect(JSON.parse(calls[0]?.body ?? "")).toMatchObject({ state: "The service is down." })
+			expect(JSON.parse(calls[0]?.body ?? "")).toMatchObject({
+				model,
+				state: "The service is down.",
+			})
 			expect(calls[0]?.body).not.toContain("Never send")
 			expect(JSON.stringify(accepted)).not.toContain(key)
 

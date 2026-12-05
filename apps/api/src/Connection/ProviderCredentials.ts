@@ -4,7 +4,7 @@ import {
 	DEFAULT_OPENROUTER_BASE_URL,
 } from "@checkfu/harnesses/providers"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
-import { ProviderCredential } from "@checkfu/sdk/Schemas"
+import { isDecisionCredentialProvider, ProviderCredential } from "@checkfu/sdk/Schemas"
 import type {
 	CredentialSecret,
 	ProviderCredentialId,
@@ -26,7 +26,7 @@ import type {
 } from "./CustodyCipher.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
-import { SYSTEM_ONE_URL } from "./ProviderCredentialRegistry.ts"
+import { SYSTEM_ONE_ATTEMPT_TIMEOUT_MS, SYSTEM_ONE_URL } from "./ProviderCredentialRegistry.ts"
 
 const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<string>>> = {
 	openai: [`${DEFAULT_OPENAI_BASE_URL}/responses`],
@@ -41,7 +41,7 @@ const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<strin
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages?beta=true`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
 	],
-	typesafe: [SYSTEM_ONE_URL],
+	typesafe: [],
 }
 
 const inferenceHeaders = [
@@ -97,6 +97,48 @@ export const makeProviderCredentials = (
 				),
 			),
 		)
+
+	const forwardWithCredential = async (
+		id: ProviderCredentialId,
+		provider: ProviderCredentialProvider,
+		request: Request,
+	): Promise<Response> => {
+		const row = Option.getOrNull(
+			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
+		)
+		if (row === null || row.provider !== provider || request.signal.aborted) {
+			return new Response("The agent's provider credential is unavailable.", { status: 403 })
+		}
+		const opened = cipher.open(row.secret, aad(id))
+		if (!opened.ok) {
+			return new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 })
+		}
+		const held: HeldSecret = {
+			token: opened.value,
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: [request.url] },
+				send:
+					provider === "anthropic" || provider === "deepseek"
+						? { type: "header", name: "x-api-key", value: TOKEN_PLACEHOLDER }
+						: BEARER_SEND,
+			},
+		}
+		const headers = new Headers({ [CREDENTIAL_HEADER]: id })
+		for (const name of inferenceHeaders) {
+			const value = request.headers.get(name)
+			if (value !== null) {
+				headers.set(name, value)
+			}
+		}
+		const call = makeMachineFetch({ read: () => held, ended: () => false }, network)
+		const response = await call(new Request(request, { headers }))
+		if (response.status >= 300 && response.status < 400) {
+			void response.body?.cancel().catch(() => undefined)
+			return new Response("Provider redirects are refused.", { status: 502 })
+		}
+		return response
+	}
 
 	return {
 		get,
@@ -158,49 +200,36 @@ export const makeProviderCredentials = (
 				}
 				return { updated, skipped, locked: lockedCount }
 			}),
-		dispatch: async (
+		dispatch: (
 			id: ProviderCredentialId,
 			provider: ProviderCredentialProvider,
 			request: Request,
-		): Promise<Response> => {
-			if (request.method !== "POST" || !endpoints[provider].includes(request.url)) {
-				return new Response("This address cannot use a provider credential.", { status: 403 })
+		): Promise<Response> =>
+			request.method === "POST" && endpoints[provider].includes(request.url)
+				? forwardWithCredential(id, provider, request)
+				: Promise.resolve(
+						new Response("This address cannot use a provider credential.", { status: 403 }),
+					),
+		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
+			const provider = get(id)?.provider
+			if (!isDecisionCredentialProvider(provider)) {
+				return Promise.resolve(
+					new Response("The decision credential is unavailable.", { status: 403 }),
+				)
 			}
-			const row = Option.getOrNull(
-				decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
+			const endpoint =
+				provider === "openrouter" ? `${DEFAULT_OPENROUTER_BASE_URL}/systemone` : SYSTEM_ONE_URL
+			return forwardWithCredential(
+				id,
+				provider,
+				new Request(endpoint, {
+					method: "POST",
+					redirect: "manual",
+					headers: { "content-type": "application/json" },
+					body,
+					signal: AbortSignal.timeout(SYSTEM_ONE_ATTEMPT_TIMEOUT_MS),
+				}),
 			)
-			if (row === null || row.provider !== provider || request.signal.aborted) {
-				return new Response("The agent's provider credential is unavailable.", { status: 403 })
-			}
-			const opened = cipher.open(row.secret, aad(id))
-			if (!opened.ok) {
-				return new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 })
-			}
-			const held: HeldSecret = {
-				token: opened.value,
-				auth: {
-					type: "static_secret",
-					scope: { match: "exact", targets: [request.url] },
-					send:
-						provider === "anthropic" || provider === "deepseek"
-							? { type: "header", name: "x-api-key", value: TOKEN_PLACEHOLDER }
-							: BEARER_SEND,
-				},
-			}
-			const headers = new Headers({ [CREDENTIAL_HEADER]: id })
-			for (const name of inferenceHeaders) {
-				const value = request.headers.get(name)
-				if (value !== null) {
-					headers.set(name, value)
-				}
-			}
-			const call = makeMachineFetch({ read: () => held, ended: () => false }, network)
-			const response = await call(new Request(request, { headers }))
-			if (response.status >= 300 && response.status < 400) {
-				void response.body?.cancel().catch(() => undefined)
-				return new Response("Provider redirects are refused.", { status: 502 })
-			}
-			return response
 		},
 	}
 }

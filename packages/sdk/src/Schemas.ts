@@ -176,6 +176,16 @@ export const ProviderCredentialProvider = Schema.Literals([
 ])
 export type ProviderCredentialProvider = typeof ProviderCredentialProvider.Type
 
+export const isDecisionCredentialProvider = (
+	provider: ProviderCredentialProvider | undefined,
+): provider is "typesafe" | "openrouter" => provider === "typesafe" || provider === "openrouter"
+
+const CLOUDFLARE_DECISION_PREFIX = "cloudflare-ai-gateway/"
+export const cloudflareDecisionModel = (model: string) =>
+	model.startsWith(CLOUDFLARE_DECISION_PREFIX)
+		? model.slice(CLOUDFLARE_DECISION_PREFIX.length)
+		: undefined
+
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
 

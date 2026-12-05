@@ -157,6 +157,10 @@ import {
 	SYSTEM_ONE_KEY_MESSAGE,
 	SystemOneJudgmentLive,
 } from "../Judgment/SystemOne.ts"
+import {
+	CLOUDFLARE_DECISION_MESSAGE,
+	cloudflareDecisionTransport,
+} from "../Judgment/CloudflareDecision.ts"
 import { optionalSecret } from "../Secrets.ts"
 import {
 	AutomationToolCatalog,
@@ -166,7 +170,11 @@ import {
 import { Inbound } from "../Incoming/Inbound.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
-import { defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
+import {
+	cloudflareDecisionModel,
+	defaultAutomationReplayNode,
+	isDecisionCredentialProvider,
+} from "@checkfu/sdk/Schemas"
 import { creationTimeRange, listPage, makeLister } from "./Listing.ts"
 import { containsListingTime, parseListingCursor } from "@checkfu/domain/Listing/ListingStore"
 import {
@@ -473,13 +481,39 @@ const requireJudgment = (graph: AutomationGraph) =>
 						: node.type === "agent"
 							? node.criteria
 							: undefined
-			return config === undefined ? [] : [[id, config.provider_credential_id] as const]
+			return config === undefined
+				? []
+				: [
+						{
+							id,
+							credential: config.provider_credential_id,
+							gatewayModel:
+								node.type === "decide" ? cloudflareDecisionModel(node.model ?? "") : undefined,
+						},
+					]
 		})
 		if (decisions.length === 0) {
 			return
 		}
 		const registry = yield* ProviderCredentialRegistry
-		const needsDeploymentKey = decisions.some(([, credential]) => credential === undefined)
+		const gatewayDecisions = decisions.filter(({ gatewayModel }) => gatewayModel !== undefined)
+		if (
+			gatewayDecisions.some(
+				({ credential, gatewayModel }) => credential !== undefined || gatewayModel === "",
+			)
+		) {
+			return yield* reject(400, "Use a gateway model ID with the deployment credential.", {
+				code: ERROR_CODES.decisionModelUnavailable,
+			})
+		}
+		if (gatewayDecisions.length > 0 && (yield* cloudflareDecisionTransport) === null) {
+			return yield* reject(400, CLOUDFLARE_DECISION_MESSAGE, {
+				code: ERROR_CODES.decisionModelUnavailable,
+			})
+		}
+		const needsDeploymentKey = decisions.some(
+			({ credential, gatewayModel }) => credential === undefined && gatewayModel === undefined,
+		)
 		if (
 			needsDeploymentKey &&
 			(yield* optionalSecret(SYSTEM_ONE_KEY_ENV).pipe(Effect.orDie)) === null
@@ -489,13 +523,13 @@ const requireJudgment = (graph: AutomationGraph) =>
 			})
 		}
 		const checked = new Set<string>()
-		for (const [id, credential] of decisions) {
+		for (const { id, credential } of decisions) {
 			if (credential === undefined || checked.has(credential)) {
 				continue
 			}
 			const record = registry === null ? null : yield* registry.getProviderCredential(credential)
-			if (record?.provider !== "typesafe") {
-				return yield* reject(400, `${id}: choose an available TypeSafe provider credential.`, {
+			if (!isDecisionCredentialProvider(record?.provider)) {
+				return yield* reject(400, `${id}: choose an available decision model credential.`, {
 					code: ERROR_CODES.decisionModelUnavailable,
 				})
 			}
