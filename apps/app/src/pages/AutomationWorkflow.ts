@@ -9,6 +9,8 @@ import {
 	AutomationRunStep,
 	DEFAULT_AUTOMATION_GRAPH,
 	isDecisionCredentialProvider,
+	MAX_AUTOMATION_CODE_LENGTH,
+	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_CONDITIONS,
 	MAX_AUTOMATION_IF_CASES,
 	MAX_AUTOMATION_NODES,
@@ -37,6 +39,7 @@ import {
 	mapTargets,
 	forwardDestinations,
 	revealWorkflowCard,
+	scriptPaths,
 	waitExitLabel,
 } from "./AutomationWorkflowMap.ts"
 import {
@@ -133,6 +136,7 @@ const BranchFocus = Schema.Struct({
 	comparison: Schema.optionalKey(Schema.Finite),
 })
 const StepTimeoutInput = Html.ref("AutomationWorkflow.stepTimeout", "input")
+const ScriptSourceInput = Html.ref("AutomationWorkflow.scriptSource", "textarea")
 const WaitSignalInput = Html.ref("AutomationWorkflow.waitSignal", "input")
 const AgentModeButton = Html.ref("AutomationWorkflow.agentMode", "button")
 const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
@@ -171,6 +175,8 @@ const Message = UiSchema.TaggedEnum({
 	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
 	StepTimeout: { id: Schema.String, value: Schema.String },
 	FocusStepTimeout: { id: Schema.String },
+	ScriptSource: { id: Schema.String, value: Schema.String },
+	FocusScriptSource: { id: Schema.String },
 	WaitMode: { id: Schema.String, mode: Schema.Literals(["delay", "signal"]) },
 	WaitSignal: { id: Schema.String, value: Schema.String },
 	FocusWaitSignal: { id: Schema.String },
@@ -207,7 +213,8 @@ type Graph = typeof AutomationGraph.Type
 type Node = typeof AutomationNode.Type
 type ApprovalNode = Extract<Node, { type: "approve" }>
 type WaitNode = Extract<Node, { type: "wait" }>
-type TimedStep = ApprovalNode | AgentStep | WaitNode
+type ScriptNode = Extract<Node, { type: "code" }>
+type TimedStep = ApprovalNode | AgentStep | WaitNode | ScriptNode
 type ConditionNode = Extract<Node, { type: "if" }>
 type BranchFocus = typeof BranchFocus.Type
 const conditionId = (id: string, branch: number) => `${id}-branch-${branch + 1}`
@@ -224,8 +231,16 @@ const invalidDecisionConfidence = (graph: Graph, drafts: Readonly<Record<string,
 		)
 	})
 
-const stepTimeoutLimit = (node: TimedStep) =>
-	node.type === "agent" ? MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS : MAX_AUTOMATION_WAIT_SECONDS
+function stepTimeoutLimit(node: TimedStep) {
+	switch (node.type) {
+		case "agent":
+			return MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS
+		case "code":
+			return MAX_AUTOMATION_CODE_TIMEOUT_SECONDS
+		default:
+			return MAX_AUTOMATION_WAIT_SECONDS
+	}
+}
 const isSignalName = Schema.is(AutomationNodeId)
 
 const separateTimeoutDestination = (node: WaitNode) =>
@@ -896,6 +911,13 @@ function stepTimeoutField(
 					description: "Defaults to 24 hours. The run can expire sooner.",
 					value: node.timeout,
 				}
+			case "code":
+				return {
+					key: "timeout",
+					label: "Script timeout (seconds)",
+					description: "Defaults to 5 seconds.",
+					value: node.timeout,
+				}
 			case "wait":
 				return {
 					key: "wait-time",
@@ -935,6 +957,70 @@ function setStepTimeout(node: TimedStep, seconds: number | null): TimedStep | un
 	}
 	const { timeout: _previous, ...step } = node
 	return seconds === null ? step : { ...step, timeout: seconds }
+}
+
+function scriptFields(
+	h: Html.H<Message>,
+	id: string,
+	node: ScriptNode,
+	targets: ReadonlyArray<string>,
+	invalidTimeout: string | undefined,
+	invalidSource: string | undefined,
+	busy: boolean,
+) {
+	const error =
+		invalidSource === undefined
+			? undefined
+			: `Enter a script with up to ${MAX_AUTOMATION_CODE_LENGTH.toLocaleString()} characters.`
+	return [
+		Field(
+			h,
+			{
+				id: `workflow-${id}-script`,
+				label: "JavaScript",
+				description:
+					"Read the incoming payload from trigger.body and earlier results from nodes. Return a JSON value.",
+				...(error === undefined ? {} : { error }),
+			},
+			(attrs) => [
+				Textarea(h, { invalid: error !== undefined, style: styles.source })
+					.ref(ScriptSourceInput.at(id))
+					.attrs({
+						...attrs,
+						rows: "6",
+						maxlength: String(MAX_AUTOMATION_CODE_LENGTH),
+						spellcheck: "false",
+						autocapitalize: "off",
+					})
+					.value(invalidSource ?? node.script)
+					.disabled(busy)
+					.on("input", ({ value }) => Message.ScriptSource({ id, value })),
+			],
+		),
+		stepTimeoutField(h, id, node, invalidTimeout, busy),
+		node.guard === undefined
+			? null
+			: h.p.attrs(sx(ui.controlHint)).children("Decision guard: ", node.guard.ask),
+		h.div.attrs({ role: "group", "aria-label": "Script outcomes", ...sx(styles.row) }).children(
+			scriptPaths.map(([exit, label, endLabel]) => {
+				const target = node.then[exit]
+				return target === undefined
+					? null
+					: workflowDestination(
+							h,
+							`${id}-${exit}`,
+							label,
+							target,
+							targets,
+							busy,
+							(next) =>
+								Message.Replace({ id, node: { ...node, then: { ...node.then, [exit]: next } } }),
+							false,
+							endLabel,
+						)
+			}),
+		),
+	]
 }
 
 function waitFields(
@@ -1231,6 +1317,7 @@ const AutomationWorkflow = Html.component({
 		graph: AutomationGraph,
 		invalidTimeouts: Schema.Record(Schema.String, Schema.String),
 		invalidWaitSignals: Schema.Record(Schema.String, Schema.String),
+		invalidScripts: Schema.Record(Schema.String, Schema.String),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 		stepInsertKind: WorkflowStepKind,
@@ -1272,6 +1359,7 @@ const AutomationWorkflow = Html.component({
 				graph: props.graph,
 				invalidTimeouts: {},
 				invalidWaitSignals: {},
+				invalidScripts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
 				stepInsertKind: "if",
@@ -1304,6 +1392,7 @@ const AutomationWorkflow = Html.component({
 					graph: recipe.graph,
 					invalidTimeouts: {},
 					invalidWaitSignals: {},
+					invalidScripts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					stepInsertKind: "if",
@@ -1327,6 +1416,7 @@ const AutomationWorkflow = Html.component({
 					basePrompt,
 					invalidTimeouts,
 					invalidWaitSignals,
+					invalidScripts,
 					decisionConfidenceDrafts,
 					criterionDrafts,
 				} = $.model
@@ -1335,6 +1425,7 @@ const AutomationWorkflow = Html.component({
 					canonicalJson(graph) !== baseGraph ||
 					Object.keys(invalidTimeouts).length > 0 ||
 					Object.keys(invalidWaitSignals).length > 0 ||
+					Object.keys(invalidScripts).length > 0 ||
 					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
 					? $.evolve({ confirmDiscard: true })
@@ -1407,7 +1498,10 @@ const AutomationWorkflow = Html.component({
 				const node = $.model.graph.nodes[id]
 				if (
 					$.model.busy ||
-					(node?.type !== "approve" && node?.type !== "agent" && node?.type !== "wait")
+					(node?.type !== "approve" &&
+						node?.type !== "agent" &&
+						node?.type !== "wait" &&
+						node?.type !== "code")
 				) {
 					return $.model
 				}
@@ -1424,6 +1518,32 @@ const AutomationWorkflow = Html.component({
 				return $.evolve({
 					invalidTimeouts,
 					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: next } },
+					preview: null,
+					toolCheck: null,
+				})
+			},
+			FocusScriptSource: ($, { id }) =>
+				$.evolve({ selected: id }).run(
+					revealWorkflowCard(id),
+					HtmlCommand.focus(ScriptSourceInput.at(id), () => Component.noop),
+				),
+			ScriptSource: ($, { id, value }) => {
+				const { busy, graph } = $.model
+				const node = graph.nodes[id]
+				if (busy || node?.type !== "code") {
+					return $.model
+				}
+				if (value.trim() === "" || value.length > MAX_AUTOMATION_CODE_LENGTH) {
+					return $.evolve({
+						invalidScripts: { ...$.model.invalidScripts, [id]: value },
+						preview: null,
+						toolCheck: null,
+					})
+				}
+				const { [id]: _draft, ...invalidScripts } = $.model.invalidScripts
+				return $.evolve({
+					graph: { ...graph, nodes: { ...graph.nodes, [id]: { ...node, script: value } } },
+					invalidScripts,
 					preview: null,
 					toolCheck: null,
 				})
@@ -1605,6 +1725,7 @@ const AutomationWorkflow = Html.component({
 					$.model.busy ||
 					Object.keys($.model.invalidTimeouts).length > 0 ||
 					Object.keys($.model.invalidWaitSignals).length > 0 ||
+					Object.keys($.model.invalidScripts).length > 0 ||
 					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
 						undefined ||
 					(action === "save" && $.model.saveRecovery === "scope-changed")
@@ -1661,6 +1782,7 @@ const AutomationWorkflow = Html.component({
 					graph,
 					invalidTimeouts: {},
 					invalidWaitSignals: {},
+					invalidScripts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					stepInsertKind: "if",
@@ -1680,6 +1802,7 @@ const AutomationWorkflow = Html.component({
 		},
 		view: (h, model) => {
 			const graph = model.graph
+			const previewStep = model.preview?.steps.at(-1)?.type
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
 				return step.type === "tool" && step.target.type === "mcp"
@@ -1694,11 +1817,13 @@ const AutomationWorkflow = Html.component({
 			const canAddStep = !model.busy && Object.keys(graph.nodes).length < MAX_AUTOMATION_NODES
 			const invalidTimeout = Object.keys(model.invalidTimeouts)[0]
 			const invalidWaitSignal = Object.keys(model.invalidWaitSignals)[0]
+			const invalidScript = Object.keys(model.invalidScripts)[0]
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
 			const submitDisabled =
 				model.busy ||
 				invalidTimeout !== undefined ||
 				invalidWaitSignal !== undefined ||
+				invalidScript !== undefined ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
@@ -1783,6 +1908,17 @@ const AutomationWorkflow = Html.component({
 						forwardDestinations(graph, id),
 						model.invalidTimeouts[id],
 						model.invalidWaitSignals[id],
+						model.busy,
+					)
+				}
+				if (node.type === "code") {
+					return scriptFields(
+						h,
+						id,
+						node,
+						forwardDestinations(graph, id),
+						model.invalidTimeouts[id],
+						model.invalidScripts[id],
 						model.busy,
 					)
 				}
@@ -1873,6 +2009,15 @@ const AutomationWorkflow = Html.component({
 								button(
 									`Open ${invalidWaitSignal} signal`,
 									Message.FocusWaitSignal({ id: invalidWaitSignal }),
+								),
+							]),
+					invalidScript === undefined || invalidScript === selected
+						? null
+						: Callout(h, "error", [
+								"Fix the script before saving or testing. ",
+								button(
+									`Open ${invalidScript} script`,
+									Message.FocusScriptSource({ id: invalidScript }),
 								),
 							]),
 					invalidConfidence === undefined || !showMap || invalidConfidence === selected
@@ -2154,11 +2299,17 @@ const AutomationWorkflow = Html.component({
 									.attrs({ "aria-label": "Preview result", ...sx(styles.stack) })
 									.children(
 										h.h3.children(
-											model.preview.verdict === "waiting" &&
-												model.preview.steps.at(-1)?.type === "http"
+											model.preview.verdict === "waiting" && previewStep === "http"
 												? "Would send HTTP request"
-												: previewLabel[model.preview.verdict],
+												: model.preview.verdict === "waiting" && previewStep === "code"
+													? "Would run script"
+													: previewLabel[model.preview.verdict],
 										),
+										model.preview.verdict === "waiting" && previewStep === "code"
+											? h.p
+													.attrs(sx(ui.controlHint))
+													.children("Preview stops before executing the script.")
+											: null,
 										model.preview.error === null
 											? null
 											: Callout(h, "error", [model.preview.error.message]),

@@ -18,6 +18,12 @@ export const approvalPaths = [
 	["timed_out", "When time runs out"],
 ] as const
 
+export const scriptPaths = [
+	["out", "On success", "End workflow"],
+	["error", "On script error", "Fail run"],
+	["refused", "When the guard refuses", "End workflow"],
+] as const
+
 type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
 
 export const waitExitLabel = (node: WaitNode, exit: "out" | "timed_out") =>
@@ -399,6 +405,28 @@ function selectedStep<M>(
 					? Description(h, waitExitLabel(node, "timed_out"), [destination(node.then.timed_out)])
 					: []),
 			]),
+			details,
+		)
+	}
+	if (node?.type === "code") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Script timeout", [
+					node.timeout === undefined ? "5 seconds (default)" : formatTimeout(node.timeout),
+				]),
+				...(node.guard === undefined ? [] : Description(h, "Decision guard", [node.guard.ask])),
+				...scriptPaths.flatMap(([exit, label, endLabel]) => {
+					const target = node.then[exit]
+					return target === undefined
+						? []
+						: Description(h, label, [target === null ? endLabel : destination(target)])
+				}),
+			]),
+			h.details.children(
+				h.summary.children("Script source"),
+				h.pre.attrs(sx(styles.detail)).children(node.script),
+			),
 			details,
 		)
 	}

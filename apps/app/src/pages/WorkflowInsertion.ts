@@ -4,7 +4,12 @@ import { Schema } from "effect"
 import { simpleChain } from "../workflow-overview.ts"
 import { decisionExitLabel } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
-import { approvalPaths, waitExitLabel, workflowNamedExits } from "./AutomationWorkflowMap.ts"
+import {
+	approvalPaths,
+	scriptPaths,
+	waitExitLabel,
+	workflowNamedExits,
+} from "./AutomationWorkflowMap.ts"
 import { agentPaths, endAgentPaths } from "./WorkflowAgentStep.ts"
 
 type Graph = typeof AutomationGraph.Encoded
@@ -17,6 +22,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"score",
 	"approve",
 	"wait",
+	"code",
 	"agent",
 	"end",
 ])
@@ -30,6 +36,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	score: "Decision · Score against criteria",
 	approve: "Approval",
 	wait: "Wait",
+	code: "Script",
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -109,6 +116,9 @@ function exitLabel(node: Node, exit: string) {
 	if (node.type === "agent") {
 		return agentPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
+	if (node.type === "code") {
+		return scriptPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
 	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
 		return waitExitLabel(node, exit)
 	}
@@ -152,8 +162,8 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 						kind: "exit",
 						value: `route:${source}:${name}`,
 						label:
-							node.type === "agent" && name === "error" && target === null
-								? `${source} · On error → Fail run`
+							(node.type === "agent" || node.type === "code") && name === "error" && target === null
+								? `${source} · ${exitLabel(node, name)} → Fail run`
 								: routeLabel(source, exitLabel(node, name), target),
 						target,
 						node,
@@ -291,6 +301,12 @@ function stepForRoute(kind: WorkflowStepKind, placement: Placement): Node {
 			}
 		case "wait":
 			return { type: kind, for: 60, then: { out: target } }
+		case "code":
+			return {
+				type: kind,
+				script: "return { ok: true };",
+				then: { out: target, error: null },
+			}
 		case "agent":
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":
