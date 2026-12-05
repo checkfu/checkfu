@@ -195,8 +195,7 @@ const Message = UiSchema.TaggedEnum({
 })
 
 const Events = UiSchema.TaggedEnum({
-	ChangedEdit: { pending: Schema.Boolean },
-	RenewedSession: {},
+	ChangedEdit: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
 })
 type Message = typeof Message.Type
 
@@ -399,10 +398,10 @@ export const EnvironmentPage = Html.component({
 			Authenticated: ($) =>
 				$.model.receipt === null
 					? $.evolve({ recovery: "checking" })
-							.emit(Events.RenewedSession())
+							.emit(Events.ChangedEdit({ pending: true, refresh: true }))
 							.run(RefreshEnvironment.make($.props))
 					: $.evolve({ recovery: null })
-							.emit(Events.RenewedSession())
+							.emit(Events.ChangedEdit({ pending: true, refresh: true }))
 							.run(CheckReceipt.make($.model.receipt)),
 			Edit: ($) => {
 				const current = valueOf($.queries.environment)

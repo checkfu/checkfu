@@ -1,11 +1,9 @@
-import { Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Component } from "@effect/ui"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { AsyncResult } from "effect/reactivity"
-import { artifactSearch } from "../artifact-search.ts"
 import navigationIcons from "../dashboard-navigation.svg?no-inline"
 import type { CatalogKind } from "../pages/Catalog.ts"
 import { hrefWith } from "./Navigation.ts"
@@ -146,28 +144,8 @@ const kindByRoute = {
 	Memory: "memory-stores",
 } as const satisfies Record<string, CatalogKind>
 
-const readRouteNumber = (raw: string | undefined): number | undefined => {
-	if (raw === undefined) {
-		return undefined
-	}
-	try {
-		const value: unknown = JSON.parse(raw)
-		return typeof value === "number" ? value : undefined
-	} catch {
-		return undefined
-	}
-}
-
 export const coreArtifactLocation = (route: CoreRoute) =>
-	route._tag === "ArtifactDetail"
-		? {
-				id: route.params.id,
-				...artifactSearch({
-					version: readRouteNumber(route.search.version),
-					path: route.search.path,
-				}),
-			}
-		: null
+	route._tag === "ArtifactDetail" ? route : null
 
 export const renderCoreRoute = <M>(
 	h: Html.H<M>,
@@ -176,8 +154,8 @@ export const renderCoreRoute = <M>(
 	signedOut: boolean,
 	accessDenied: boolean,
 	onChangedOperation: (operation: { readonly pending: boolean; readonly refresh?: boolean }) => M,
-	onRenewedSession: () => M,
 ) => {
+	const editorEvents = { ChangedEdit: onChangedOperation }
 	switch (route._tag) {
 		case "Integrations": {
 			const { view, category, q, setup, ...destination } = route.search
@@ -225,34 +203,17 @@ export const renderCoreRoute = <M>(
 				onEmit: { ChangedCreate: onChangedOperation },
 				fallback,
 			})
-		case "AgentDetail": {
-			const { version: rawVersion, view, connection, ...sessions } = route.search
-			const version = readRouteNumber(rawVersion)
-			if (
-				rawVersion !== undefined &&
-				(version === undefined || !Number.isSafeInteger(version) || version < 1)
-			) {
-				return Callout(h, "error", ["Agent version must be a positive integer."])
-			}
+		case "AgentDetail":
 			return AgentDetail(h, {
-				key: JSON.stringify([route.params.id, version, connection]),
-				props: {
-					id: route.params.id,
-					...(version === undefined ? {} : { version }),
-					...(view === "sessions" ? { sessions } : {}),
-					...(connection === undefined ? {} : { connection }),
-				},
+				props: route,
+				onEmit: editorEvents,
 				fallback,
 			})
-		}
 		case "Environment":
 			return EnvironmentDetail(h, {
 				key: route.params.id,
 				props: route.params,
-				onEmit: {
-					ChangedEdit: onChangedOperation,
-					RenewedSession: onRenewedSession,
-				},
+				onEmit: editorEvents,
 				fallback,
 			})
 		case "NewEnvironment":

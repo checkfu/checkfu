@@ -24,11 +24,7 @@ describe("CoreDashboard", () => {
 		)
 		expect(isCoreRoute(artifact)).toBe(true)
 		if (isCoreRoute(artifact)) {
-			expect(coreArtifactLocation(artifact)).toEqual({
-				id: "art_123",
-				version: 2,
-				path: "README.md",
-			})
+			expect(coreArtifactLocation(artifact)).toEqual(artifact)
 			expect(corePageTitle(artifact)).toBe("Artifacts")
 		}
 

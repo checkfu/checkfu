@@ -1759,7 +1759,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Recover an Agent save and test after the dashboard session expires",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome loses an accepted Agent create response, signs in in the existing editor, and retries with the original key and draft. It also signs in during a later edit. An independent SDK verifies one Agent and both test Session drafts open against their exact saved revisions.",
+			"Chrome loses an accepted Agent create response, signs in in place, and retries with the original key and draft. It returns to an open Agent edit after sign-in expires. The editor stays on the latest-version check while a concurrent revision's read is held and sends no write. Chrome applies the retained changes to the newer revision and then tests it. An independent SDK verifies one Agent, the preserved concurrent edit, and one accepted update. Both test Session drafts open against their exact saved revisions.",
 		notApplicable: "The editor and dashboard sign-in are browser controls",
 	},
 	{

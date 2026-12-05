@@ -320,9 +320,7 @@ export const Dashboard = Html.component({
 							h.p.attrs(sx(ui.hint)).children("Check the address or open Sessions."),
 							h.a.attrs({ href: "/sessions", ...sx(ui.underlined) }).children("Sessions"),
 						)
-					: renderCoreRoute(h, route, fallback, !ready, access === false, ChangedOperation, () =>
-							DashboardMessage.ClickedRetry(),
-						)
+					: renderCoreRoute(h, route, fallback, !ready, access === false, ChangedOperation)
 			return h.div.attrs(sx(shellStyles.root)).children(
 				h.a.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) }).children("Skip to content"),
 				h.aside

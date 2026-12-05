@@ -12,6 +12,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorMessage, newIdempotencyKey } from "../api.ts"
 import { artifactDetails } from "../artifact-details-api.ts"
+import { artifactSearch } from "../artifact-search.ts"
 import { styles } from "../artifact-styles.ts"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
 import {
@@ -29,9 +30,10 @@ import {
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { artifactPath, hrefWith, Navigate, readRouteNumber } from "../effect-ui/Navigation.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { DashboardRoute } from "../effect-ui/routes.ts"
 import { ListCatalog } from "./Catalog.ts"
 import { ArtifactFiles } from "./ArtifactFiles.ts"
 import { AccessSelect, ACCESS_LEVELS, Address, ArtifactLink } from "./ArtifactLink.ts"
@@ -599,7 +601,7 @@ const OutletMessage = UiSchema.TaggedEnum({
 // the shared Query entries even if the user leaves the Artifact before the response arrives.
 export const ArtifactOutlet = Html.component({
 	name: "ArtifactOutlet",
-	props: Schema.Struct({ location: Schema.NullOr(ArtifactLocation) }),
+	props: Schema.Struct({ location: Schema.NullOr(DashboardRoute.cases.ArtifactDetail) }),
 	model: Schema.Struct({ pending: Schema.Array(Schema.String) }),
 	message: OutletMessage,
 	restore: false,
@@ -618,21 +620,27 @@ export const ArtifactOutlet = Html.component({
 			SettledChange: ($, { id }) =>
 				$.evolve({ pending: $.model.pending.filter((value) => value !== id) }),
 		},
-		view: (h, { pending }) =>
-			h.div.attrs(sx(detailStyles.root)).children(
-				h.props.location === null
+		view: (h, { pending }) => {
+			const location = h.props.location
+			return h.div.attrs(sx(detailStyles.root)).children(
+				location === null
 					? null
 					: ArtifactDetail(h, {
-							key: h.props.location.id,
+							key: location.params.id,
 							props: {
-								...h.props.location,
-								publicationPending: pending.includes(h.props.location.id),
+								id: location.params.id,
+								...artifactSearch({
+									version: readRouteNumber(location.search.version),
+									path: location.search.path,
+								}),
+								publicationPending: pending.includes(location.params.id),
 							},
 							onEmit: {
 								RequestedChange: ({ id, request, key }) =>
 									OutletMessage.RequestedChange({ id, request, key }),
 							},
 						}),
-			),
+			)
+		},
 	})
 	.pipe(Component.provide(ChangePublication.layer))
