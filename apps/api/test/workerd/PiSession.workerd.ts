@@ -1,4 +1,5 @@
 import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
+import { Schema } from "effect"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -424,14 +425,23 @@ describe("PiSession real Durable Object under workerd", () => {
 					}>
 					readonly next_page: string | null
 				}>(path + "/requests?limit=1")
+				const piPackage = "@earendil-works/pi-ai"
+				const { workspaces } = Schema.decodeSync(
+					Schema.fromJsonString(
+						Schema.Struct({
+							workspaces: Schema.Struct({ catalog: Schema.Struct({ [piPackage]: Schema.String }) }),
+						}),
+					),
+				)(readFileSync(join(REPO_ROOT, "package.json"), "utf8"))
+				const pricing = {
+					source: `${piPackage}@${workspaces.catalog[piPackage]}`,
+					per_million_tokens: { input: 0.15, output: 0.6 },
+				}
 				expect(requests.body.data).toHaveLength(1)
 				expect(requests.body.data[0]).toMatchObject({
 					turn: 1,
 					status: "settled",
-					pricing: {
-						source: "@earendil-works/pi-ai@1.7.0",
-						per_million_tokens: { input: 0.15, output: 0.6 },
-					},
+					pricing,
 					cost: { type: "catalog_estimate", micro_usd: 6 },
 				})
 				const cursor = requests.body.next_page
@@ -442,12 +452,16 @@ describe("PiSession real Durable Object under workerd", () => {
 					readonly data: ReadonlyArray<{
 						readonly id: string
 						readonly turn: number
+						readonly status: string
+						readonly pricing: unknown
 						readonly cost: unknown
 					}>
 				}>(path + "/requests?limit=1&page=" + encodeURIComponent(cursor))
 				expect(next.body.data).toHaveLength(1)
 				expect(next.body.data[0]).toMatchObject({
 					turn: 1,
+					status: "settled",
+					pricing,
 					cost: { type: "catalog_estimate", micro_usd: 8 },
 				})
 				expect(next.body.data[0]?.id).not.toBe(requests.body.data[0]?.id)
