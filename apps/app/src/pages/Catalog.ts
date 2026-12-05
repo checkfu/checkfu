@@ -184,7 +184,7 @@ const configuration = {
 	},
 	artifacts: {
 		title: "Artifacts",
-		description: "Versioned files you can reuse in sessions or share with a viewing link.",
+		description: "Versioned files and skills you can reuse in sessions and automations.",
 		create: "Create from a file",
 		headings: ["ID", "Version", "Files", "Size", "Published", "Updated"],
 		empty: "No artifacts yet.",
@@ -347,6 +347,12 @@ export const Catalog = Html.component({
 				create === null
 					? null
 					: actionLink(h, newPath, link(newPath), "default").children(Plus(h), create)
+			const createSkill = () =>
+				kind === "artifacts"
+					? actionLink(h, "/artifacts/new-skill", link("/artifacts/new-skill"), "outline").children(
+							"New skill",
+						)
+					: null
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title,
@@ -363,6 +369,7 @@ export const Catalog = Html.component({
 									"outline",
 								).children("Approvals")
 							: null,
+						firstPageEmpty ? null : createSkill(),
 						canIncludeArchived || !firstPageEmpty ? createAction() : null,
 					],
 				}),
@@ -431,6 +438,7 @@ export const Catalog = Html.component({
 							.children(
 								h.p.attrs(sx(ui.hint)).children(emptyMessage),
 								canIncludeArchived ? null : createAction(),
+								createSkill(),
 							)
 					: result === undefined
 						? error === undefined

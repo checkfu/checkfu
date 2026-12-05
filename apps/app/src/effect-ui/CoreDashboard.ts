@@ -66,6 +66,9 @@ const FileLibrary = Component.lazy("FileLibrary", () =>
 const NewArtifact = Component.lazy("NewArtifact", () =>
 	import("../pages/NewArtifact.ts").then(({ NewArtifact }) => NewArtifact),
 )
+const NewSkill = Component.lazy("NewSkill", () =>
+	import("../pages/NewSkill.ts").then(({ NewSkill }) => NewSkill),
+)
 export const CoreArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
 	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
 )
@@ -206,6 +209,8 @@ export const renderCoreRoute = <M>(
 			})
 		case "NewArtifact":
 			return NewArtifact(h, { key: route.search.file ?? "", props: route.search, fallback })
+		case "NewSkill":
+			return NewSkill(h, { fallback })
 		case "ArtifactDetail":
 			return null
 		case "NewAgent":
