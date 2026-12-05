@@ -6,7 +6,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import {
@@ -43,7 +43,6 @@ const styles = stylex.create({
 const SignIn = Component.lazy("ArtifactVersionSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
-const SaveButton = Html.ref("ArtifactVersionEditor.save", "button")
 
 const Source = Schema.Struct({ id: Schema.String, filename: Schema.String })
 const Edit = Schema.Struct({ path: Schema.String, source: Source })
@@ -179,6 +178,7 @@ export const ArtifactVersionEditor = Html.component({
 		uploadBlocked: Schema.Boolean,
 		pending: Schema.Boolean,
 		replay: Schema.Boolean,
+		focusSave: Schema.Boolean,
 		problem: Schema.NullOr(Problem),
 	}),
 	message: Message,
@@ -202,12 +202,13 @@ export const ArtifactVersionEditor = Html.component({
 			uploadBlocked: false,
 			pending: false,
 			replay: false,
+			focusSave: false,
 			problem: null,
 		}),
 		update: {
 			Pick: ($, { id }) => $.evolve({ source: id, uploadBlocked: false, problem: null }),
 			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
-			ChooseAnother: ($) => $.evolve({ source: null, path: null, picking: true }),
+			ChooseAnother: ($) => $.evolve({ source: null, path: null, picking: true, focusSave: false }),
 			ChangePath: ($, { path }) => $.evolve({ path }),
 			Stage: ($) => {
 				const { base, edits, path } = $.model
@@ -238,7 +239,7 @@ export const ArtifactVersionEditor = Html.component({
 				$.model.problem?.kind === "conflict" ||
 				$.model.problem?.kind === "sign-in"
 					? $.model
-					: $.evolve({ pending: true }).run(
+					: $.evolve({ pending: true, focusSave: false }).run(
 							saveVersion($.props.artifact.id, $.model, $.model.problem?.accepted === true),
 						),
 			Authenticated: ($) => {
@@ -250,7 +251,7 @@ export const ArtifactVersionEditor = Html.component({
 					? $.evolve({ pending: true, problem: { ...problem, kind: "unknown" } }).run(
 							saveVersion($.props.artifact.id, $.model, true),
 						)
-					: $.evolve({ problem: null }).run(HtmlCommand.focus(SaveButton, () => Component.noop))
+					: $.evolve({ problem: null, focusSave: true })
 			},
 			Saved: ($, { version, path }) => $.emit(Events.Saved({ version, path })),
 			Failed: ($, { kind, accepted, message }) =>
@@ -300,7 +301,7 @@ export const ArtifactVersionEditor = Html.component({
 					h.div.attrs(sx(styles.stack)).children(
 						h.h3
 							.attrs({ id: "new-artifact-version", tabindex: "-1", ...sx(ui.label) })
-							.onMount(FocusOnMount({ enabled: true }))
+							.onMount(FocusOnMount({ enabled: !model.focusSave }))
 							.children(`New version from v${base.version}`),
 						latestPublished
 							? Callout(h, "info", [
@@ -335,7 +336,7 @@ export const ArtifactVersionEditor = Html.component({
 						? null
 						: !model.picking
 							? Button(h, { size: "sm", variant: "outline" })
-									.onMount(FocusOnMount({ enabled: true }))
+									.onMount(FocusOnMount({ enabled: !model.focusSave }))
 									.on("click", Message.ChooseAnother())
 									.children("Choose another file")
 							: model.source === null
@@ -419,7 +420,7 @@ export const ArtifactVersionEditor = Html.component({
 									.on("click", Message.Reload())
 									.children("Discard draft and reload")
 							: Button(h, { size: "sm" })
-									.ref(SaveButton)
+									.onMount(FocusOnMount({ enabled: model.focusSave }))
 									.disabled(
 										pending || edits.length === 0 || model.source !== null || model.uploadBlocked,
 									)
