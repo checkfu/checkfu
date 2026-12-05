@@ -25,6 +25,30 @@ export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", 
 export const followsLink = (event: Html.PointerPayload) =>
 	event.button === 0 && !event.ctrl && !event.meta && !event.shift && !event.alt
 
+export const showInvalidInitialRoute = (
+	element: HTMLElement,
+	resolves: (href: string) => boolean,
+): boolean => {
+	const { pathname, search, hash } = window.location
+	let validPath = true
+	try {
+		decodeURI(pathname)
+	} catch {
+		validPath = false
+	}
+	// Malformed escapes match the router's catch-all. Show the error before checking sign-in.
+	if (validPath && resolves(pathname + search + hash)) {
+		return false
+	}
+	const heading = document.createElement("h1")
+	heading.textContent = "Page not found"
+	const sessions = document.createElement("a")
+	sessions.href = "/sessions"
+	sessions.textContent = "Open Sessions"
+	element.replaceChildren(heading, sessions)
+	return true
+}
+
 export const hrefWith = (
 	path: string,
 	search: Readonly<Record<string, string | number | undefined>>,
