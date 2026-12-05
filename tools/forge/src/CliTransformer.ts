@@ -1,10 +1,6 @@
 import type { Field, Forge, Group, Method, Type } from "@cloudflare/forge"
 import { file, module } from "@cloudflare/forge/ts"
 import {
-	CREDENTIAL_FORMAT_HEADER,
-	hasCredentialFormat,
-} from "@checkfu/sdk/CredentialRepresentation"
-import {
 	cleanGeneratedHeader,
 	buildSurfaceCatalog,
 	collectFieldsFromType,
@@ -514,13 +510,6 @@ const collectMethodFlags = (
 
 	if (method.headers !== undefined) {
 		for (const header of method.headers.fields) {
-			if (
-				!header.required &&
-				header.wireName.toLowerCase() === CREDENTIAL_FORMAT_HEADER &&
-				hasCredentialFormat(method.httpMethod.toUpperCase(), method.path)
-			) {
-				continue
-			}
 			pushFlag({
 				propName: header.name.camel(),
 				flagName: resolveCliFlagName(header, "header", cliExt.versionFlag),

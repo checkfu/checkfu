@@ -34,14 +34,13 @@ VAULT_ID=$(curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/vaults" \
 
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
-  -H "Checkfu-Credential-Format: scoped" \
   -H "Content-Type: application/json" \
   -d "$(jq -n --arg token "$DOCS_MCP_TOKEN" '{auth: {type: "static_secret", scope: {match: "exact", targets: ["https://mcp.example.com/mcp"]}, send: {type: "header", name: "Authorization", value: "Bearer {token}"}, token: $token}}')"
 ```
 
 </CodeGroup>
 
-For direct HTTP requests, send `Checkfu-Credential-Format: scoped` to receive the scope and send rule. The SDK and CLI request this format automatically. The default `bearer` format returns `static_bearer` and `mcp_server_url` for credentials that use bearer authorization against one exact URL. The API responds with HTTP 406 for credentials that need the scoped format. A 406 rejects the entire list page or the requested change.
+A credential that sends `Authorization: Bearer {token}` to one exact URL is returned as `{ "type": "static_bearer", "mcp_server_url": ... }`. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
 
 The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
 

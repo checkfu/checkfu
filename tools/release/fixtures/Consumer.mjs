@@ -110,10 +110,25 @@ try {
 		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
 	)
 	assert.deepEqual(effectCredential.auth, scopedAuth)
-	const unmarked = await fetch(`${baseUrl}/v1/vaults/${vault.id}/credentials/${credential.id}`, {
-		headers: { authorization: `Bearer ${apiKey}` },
+	const rawCredential = await fetch(
+		`${baseUrl}/v1/vaults/${vault.id}/credentials/${credential.id}`,
+		{
+			headers: { authorization: `Bearer ${apiKey}` },
+		},
+	)
+	assert.equal(rawCredential.status, 200)
+	assert.deepEqual((await rawCredential.json()).auth, scopedAuth)
+	const bearerAuth = { type: "static_bearer", mcp_server_url: "https://mcp.example.test/bearer" }
+	const bearer = await client.vaults.credentials.create(vault.id, {
+		auth: {
+			type: "static_secret",
+			scope: { match: "exact", targets: [bearerAuth.mcp_server_url] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			token: Redacted.make("fixture-installed-sdk-bearer"),
+		},
 	})
-	assert.equal(unmarked.status, 406)
+	assert.deepEqual(bearer.auth, bearerAuth)
+	assert.ok(!JSON.stringify(bearer).includes("fixture-installed-sdk-bearer"))
 	const originalSecret = "fixture-installed-sdk-secret"
 	const replacementSecret = "fixture-installed-sdk-replacement"
 	let listed

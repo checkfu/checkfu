@@ -152,32 +152,6 @@ describe("the fetch client", () => {
 		})
 	})
 
-	it("requests full credential data only on the supported Vault operations", async () => {
-		const { sent, fetch } = recording(200, "{}")
-		const request = createFetchClient({ fetch })
-		const vault = { vault_id: "vault_1" }
-		const credential = { ...vault, credential_id: "cred_1" }
-		await request("vaults.credentials.list", { path: vault })
-		await request("vaults.credentials.retrieve", { path: credential })
-		await request("vaults.credentials.archive", { path: credential })
-		await request("vaults.credentials.delete", { path: credential })
-		await request("vaults.retrieve", { path: vault })
-		const explicit = createFetchClient({
-			fetch,
-			headers: { "Checkfu-Credential-Format": "bearer" },
-		})
-		await explicit("vaults.credentials.retrieve", { path: credential })
-
-		expect(sent.map(({ headers }) => headers.get("checkfu-credential-format"))).toEqual([
-			"scoped",
-			"scoped",
-			"scoped",
-			null,
-			null,
-			"bearer",
-		])
-	})
-
 	it("addresses the API on the page's own origin, filling and encoding each path parameter", () => {
 		expect(
 			operationUrl("automations.runs.retrieve", {

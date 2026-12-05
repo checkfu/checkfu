@@ -19,10 +19,6 @@ import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
 import { BEARER_SEND, CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
-import {
-	CREDENTIAL_FORMAT_HEADER,
-	withScopedCredentialResponses,
-} from "./CredentialRepresentation.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
 import { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
@@ -1404,7 +1400,7 @@ export const VaultResource = VaultSnapshot.annotate({ identifier: "Vault" })
 export type Vault = typeof VaultResource.Type
 
 export const CredentialResource = CredentialSnapshot.annotate({ identifier: "VaultCredential" })
-export type VaultCredential = typeof CredentialResource.Type
+export type ScopedVaultCredential = typeof CredentialResource.Type
 
 export const BearerCredentialResource = Schema.Struct({
 	...CredentialSnapshot.fields,
@@ -1414,22 +1410,8 @@ export const BearerCredentialResource = Schema.Struct({
 	}),
 }).annotate({ identifier: "BearerVaultCredential" })
 
-const CredentialResponse = Schema.Union([CredentialResource, BearerCredentialResource]).pipe(
-	Schema.decodeTo(Schema.toType(CredentialResource), {
-		decode: SchemaGetter.transform(({ auth, ...credential }) => ({
-			...credential,
-			auth:
-				auth.type === "static_secret"
-					? auth
-					: {
-							type: "static_secret" as const,
-							scope: { match: "exact" as const, targets: [auth.mcp_server_url] as const },
-							send: BEARER_SEND,
-						},
-		})),
-		encode: SchemaGetter.transform((credential) => credential),
-	}),
-)
+export const CredentialResponse = Schema.Union([BearerCredentialResource, CredentialResource])
+export type VaultCredential = typeof CredentialResponse.Type
 
 export const VaultDeleted = Schema.Struct({
 	id: Schema.String,
@@ -2565,18 +2547,6 @@ const IdempotencyHeaders = Schema.Struct({
 			description: "Optional Idempotency-Key header for safe retries",
 		}),
 	),
-})
-
-const credentialFormatField = Schema.optionalKey(
-	Schema.Literals(["bearer", "scoped"]).annotate({
-		description:
-			"Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration.",
-	}),
-)
-const CredentialHeaders = Schema.Struct({ [CREDENTIAL_FORMAT_HEADER]: credentialFormatField })
-const CreateCredentialHeaders = Schema.Struct({
-	...IdempotencyHeaders.fields,
-	...CredentialHeaders.fields,
 })
 
 const Health = HttpApiGroup.make("health").add(
@@ -5013,10 +4983,10 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.post("createCredential", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
-			headers: CreateCredentialHeaders,
+			headers: IdempotencyHeaders,
 			payload: CreateCredentialBody,
 			success: CredentialResponse.pipe(HttpApiSchema.status(201)),
-			error: [...BodyErrors, ERRORS[406]],
+			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a credential")
 			.annotate(OpenApi.Description, "Store a credential in a vault. Its secret is never returned.")
@@ -5031,9 +5001,8 @@ const Vaults = HttpApiGroup.make("vaults")
 		HttpApiEndpoint.get("listCredentials", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
 			query: resourceListQuery,
-			headers: CredentialHeaders,
 			success: ListCredentialsResponse,
-			error: [...HandlerErrors, ERRORS[406]],
+			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "List credentials")
 			.annotate(
@@ -5050,9 +5019,8 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.get("getCredential", "/v1/vaults/:vault_id/credentials/:credential_id", {
 			params: credentialParams,
-			headers: CredentialHeaders,
 			success: CredentialResponse,
-			error: [...HandlerErrors, ERRORS[406]],
+			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Retrieve a credential")
 			.annotate(OpenApi.Description, "Retrieve a credential by ID. Its secret is never returned.")
@@ -5066,10 +5034,9 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.post("updateCredential", "/v1/vaults/:vault_id/credentials/:credential_id", {
 			params: credentialParams,
-			headers: CredentialHeaders,
 			payload: UpdateCredentialBody,
 			success: CredentialResponse,
-			error: [...BodyErrors, ERRORS[406]],
+			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a credential")
 			.annotate(OpenApi.Description, "Rename a credential or replace its secret")
@@ -5104,9 +5071,8 @@ const Vaults = HttpApiGroup.make("vaults")
 			"/v1/vaults/:vault_id/credentials/:credential_id/archive",
 			{
 				params: credentialParams,
-				headers: CredentialHeaders,
 				success: CredentialResponse,
-				error: [...HandlerErrors, ERRORS[406]],
+				error: HandlerErrors,
 			},
 		)
 			.annotate(OpenApi.Summary, "Archive a credential")
@@ -5682,11 +5648,7 @@ export const makeCheckfuHttpApiClient = (options?: {
 		| undefined
 	readonly baseUrl?: URL | string | undefined
 }): Effect.Effect<CheckfuHttpApiClient, never, HttpClient.HttpClient> =>
-	HttpApiClient.make(CheckfuApi, {
-		...options,
-		transformClient: (client) =>
-			withScopedCredentialResponses(options?.transformClient?.(client) ?? client),
-	})
+	HttpApiClient.make(CheckfuApi, options)
 
 export const makeCheckfuHttpApiClientWith = <E, R>(options: {
 	readonly httpClient: HttpClient.HttpClient.With<E, R>
@@ -5697,10 +5659,7 @@ export const makeCheckfuHttpApiClientWith = <E, R>(options: {
 		| undefined
 	readonly baseUrl?: URL | string | undefined
 }): Effect.Effect<CheckfuHttpApiClient<Exclude<E, HttpClientError.HttpClientError>, R>> =>
-	HttpApiClient.makeWith(CheckfuApi, {
-		...options,
-		httpClient: withScopedCredentialResponses(options.httpClient),
-	})
+	HttpApiClient.makeWith(CheckfuApi, options)
 
 export {
 	GitHubRepositoryParams,

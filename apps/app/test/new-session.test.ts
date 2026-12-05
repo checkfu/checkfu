@@ -64,15 +64,20 @@ const credential = (id: string, vaultId: string): JsonVaultCredential => ({
 	metadata: {},
 	vault_id: vaultId,
 	display_name: `Credential ${id}`,
-	auth: {
-		type: "static_secret",
-		scope: { match: "exact", targets: ["https://mcp.github.com/mcp"] },
-		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-	},
+	auth: { type: "static_bearer", mcp_server_url: "https://mcp.github.com/mcp" },
 	custody: "held",
 	created_at: AT,
 	updated_at: AT,
 	archived_at: null,
+})
+
+const bearerScope = (scope: {
+	readonly match: "exact" | "prefix"
+	readonly targets: ReadonlyArray<string>
+}): Extract<JsonVaultCredential["auth"], { type: "static_secret" }> => ({
+	type: "static_secret",
+	scope,
+	send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 })
 
 const notes: JsonMemoryStore = {
@@ -1069,8 +1074,8 @@ describe("choosing vaults for a session", () => {
 		const exact = credential("vcrd_exact", "vlt_work")
 		const prefix = credential("vcrd_prefix", "vlt_work")
 		api.state.credentials.set("vlt_work", [
-			{ ...exact, auth: { ...exact.auth, scope: { match: "exact", targets: [baseUrl] } } },
-			{ ...prefix, auth: { ...prefix.auth, scope: { match: "prefix", targets: [baseUrl] } } },
+			{ ...exact, auth: { type: "static_bearer", mcp_server_url: baseUrl } },
+			{ ...prefix, auth: bearerScope({ match: "prefix", targets: [baseUrl] }) },
 		])
 		const { container, unmount } = await open()
 		try {
@@ -1141,7 +1146,7 @@ describe("choosing credentials for the machine", () => {
 		const base = credential(id, vaultId)
 		return {
 			...base,
-			auth: { ...base.auth, scope: { match: "prefix", targets: ["https://mcp.github.com/"] } },
+			auth: bearerScope({ match: "prefix", targets: ["https://mcp.github.com/"] }),
 		}
 	}
 

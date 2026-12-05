@@ -1,5 +1,4 @@
 import { Checkfu } from "@checkfu/sdk"
-import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import {
 	AutomationCapacity,
 	MAX_LIVE_AUTOMATIONS,
@@ -155,7 +154,7 @@ const call = <A>(
 		const response = yield* sendRequest(apiFetch, {
 			method,
 			path,
-			headers: { ...AUTH_HEADERS, [CREDENTIAL_FORMAT_HEADER]: "scoped", ...keyed, ...headers },
+			headers: { ...AUTH_HEADERS, ...keyed, ...headers },
 			...(body === undefined ? {} : { body }),
 		})
 		return {

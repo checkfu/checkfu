@@ -1,3 +1,4 @@
+import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
 import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { MAX_MCP_SERVER_URL_LENGTH, MAX_MCP_SERVERS } from "@checkfu/sdk/Schemas"
 import { Command, Query } from "@effect/ui"
@@ -74,7 +75,7 @@ export class ResolveAgentConnection extends Query.Service<ResolveAgentConnection
 						credential.vault_id === vault_id &&
 						credential.custody === "held" &&
 						credential.archived_at === null &&
-						matchesBinding(credential.auth.scope, server_url)
+						matchesBinding(scopedCredentialAuth(credential.auth).scope, server_url)
 						? {
 								...connection,
 								vault_name: vault.display_name,

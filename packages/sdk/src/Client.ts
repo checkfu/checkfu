@@ -41,7 +41,6 @@ import {
 	resolveDefaultHeaders,
 } from "./Transport.ts"
 import type { HeaderMap } from "./Transport.ts"
-import { withScopedCredentialResponses } from "./CredentialRepresentation.ts"
 
 export type {
 	AnyRequestOptions,
@@ -177,7 +176,7 @@ const buildCheckfuClient = (params: {
 
 		const raw = yield* HttpApiClient.makeWith(ReplayableApi, {
 			baseUrl: params.baseUrl,
-			httpClient: withScopedCredentialResponses(authedHttpClient),
+			httpClient: authedHttpClient,
 		}).pipe(Effect.provide(CaptureWriteRequestLive))
 
 		const genIdempotencyKey = generateIdempotencyKey(params.random, "sdk")

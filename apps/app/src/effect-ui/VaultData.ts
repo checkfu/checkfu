@@ -1,5 +1,6 @@
 import { vaultWrites } from "../resource-writes-api.ts"
 import type { JsonVaultCredential } from "@checkfu/sdk/client"
+import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
 import { BEARER_SEND } from "@checkfu/sdk/CredentialTargetUrl"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Command, Query, UiSchema } from "@effect/ui"
@@ -45,14 +46,17 @@ export const Credential = Schema.Struct({
 })
 export type Credential = typeof Credential.Type
 
-const credentialView = (entry: JsonVaultCredential): Credential => ({
-	id: entry.id,
-	display_name: entry.display_name,
-	custody: entry.custody,
-	auth: { scope: entry.auth.scope, send: entry.auth.send },
-	updated_at: entry.updated_at,
-	archived_at: entry.archived_at,
-})
+const credentialView = (entry: JsonVaultCredential): Credential => {
+	const { scope, send } = scopedCredentialAuth(entry.auth)
+	return {
+		id: entry.id,
+		display_name: entry.display_name,
+		custody: entry.custody,
+		auth: { scope, send },
+		updated_at: entry.updated_at,
+		archived_at: entry.archived_at,
+	}
+}
 
 export const owedBy = ({ custody, archived_at }: Vault) =>
 	custody.erasing + (archived_at === null ? 0 : custody.held + custody.storing)

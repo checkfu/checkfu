@@ -1,6 +1,5 @@
 import { parseJsonAs } from "./Boundary.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
-import { CREDENTIAL_FORMAT_HEADER, hasCredentialFormat } from "./CredentialRepresentation.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
@@ -330,12 +329,6 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 		}
 		const fields = checkedOptions(operationId, input ?? {}, REQUEST_OPTIONS)
 		const headers = new Headers(defaults)
-		if (
-			!headers.has(CREDENTIAL_FORMAT_HEADER) &&
-			hasCredentialFormat(binding.httpMethod, binding.path)
-		) {
-			headers.set(CREDENTIAL_FORMAT_HEADER, "scoped")
-		}
 		if (fields.idempotencyKey !== undefined) {
 			if (!binding.supportsIdempotencyKey) {
 				throw new Error(
