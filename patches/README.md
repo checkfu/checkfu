@@ -14,6 +14,8 @@ Replay can construct an empty dictionary when the codec accepts it for an indexe
 
 The policy explorer can read a committed aggregate snapshot by key. A read of an absent key yields its initial state without creating an instance. Delivery-order exploration includes aggregate references in source helpers. The explorer rejects a read when it cannot account for the reference in its ordering analysis.
 
+Policies and directly sourced views receive the aggregate event's actual stream and sequence. Each stream keeps its own sequence when a decision appends to several instances.
+
 The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
 
 The Cloudflare backfill waits for the new Worker deployment before starting a changed backfill. An upload with the same backfill inputs leaves the completed backfill in place. [Offline deployment regression](../apps/cli/test/DomainBackfillPlan.test.ts)

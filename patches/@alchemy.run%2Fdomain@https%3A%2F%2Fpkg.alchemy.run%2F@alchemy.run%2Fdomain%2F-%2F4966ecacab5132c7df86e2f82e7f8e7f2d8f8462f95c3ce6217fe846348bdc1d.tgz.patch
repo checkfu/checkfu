@@ -1438,7 +1438,26 @@ diff --git a/lib/Prove/internal/Symbolic.d.ts b/lib/Prove/internal/Symbolic.d.ts
 diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSearch.js
 --- a/lib/Explore/internal/ModelSearch.js
 +++ b/lib/Explore/internal/ModelSearch.js
-@@ -275,32 +275,52 @@
+@@ -73,6 +73,18 @@
+     : value?._tag === "Term" && value.term.sort === "String"
+         ? value.term.text
+         : undefined;
++/** The actual identity of an aggregate event, including a symbolic instance id. */
++const positionOf = (instance, seq) => {
++    const { id, agg } = instance;
++    if (id._tag === "Str")
++        return { stream: Value.str(Aggregate.streamOf({ aggregate: agg.name, id: id.value })), seq };
++    const key = textOf(id);
++    if (key === undefined)
++        return undefined;
++    const prefix = Smt.string(Aggregate.streamOf({ aggregate: agg.name, id: "" })).text;
++    return { stream: Value.term("String", `(str.++ ${prefix} ${key})`), seq };
++};
++const positionFields = (position) => position === undefined ? {} : { stream: position.stream, seq: Value.num(position.seq) };
+ /**
+  * The key an `AI.Process` declared by name carries. Nothing of
+  * `@alchemy.run/ai` is imported: a policy that holds a process is only
+@@ -275,32 +287,52 @@
              on: def.on ?? [],
          });
      }
@@ -1515,7 +1534,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
      });
      const policies = [];
      for (const cls of model.definitions.policies) {
-@@ -323,7 +343,7 @@
+@@ -323,7 +355,7 @@
                  on: cls.definition.on,
                  module: handler.module,
                  node: handler.node,
@@ -1524,7 +1543,71 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              });
      }
      const sagas = [];
-@@ -1360,7 +1380,26 @@
+@@ -828,7 +860,7 @@
+          * for each `evolve`, then `emit` with the state before and after. The
+          * policies and views that read the view get what it emits.
+          */
+-        const fold = Effect.fnUntraced(function* (view, origin, source, state, event, at) {
++        const fold = Effect.fnUntraced(function* (view, origin, source, state, event, at, position) {
+             const site = { module: view.definition.module, node: view.definition.node };
+             const tag = tagOf(event);
+             const from = view.sources.get(origin);
+@@ -838,6 +870,7 @@
+             const entry = sequence.trail[at];
+             const envelope = Value.obj({
+                 id: idOf(source) ?? Value.undef,
++                ...positionFields(position),
+                 at: entry.inputs.now,
+                 commandId: entry.inputs.commandId,
+                 correlationId: entry.inputs.commandId,
+@@ -1044,6 +1077,7 @@
+                 ...sent,
+             });
+             for (const [nth, event] of applied.events.entries()) {
++                const position = positionOf(instance, instance.version + nth + 1);
+                 const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+                 for (const policy of policies)
+                     if (policy.from === agg.cls && policy.on.includes(cls))
+@@ -1053,11 +1087,12 @@
+                             id: instance.id,
+                             event,
+                             parent: at,
++                            ...(position === undefined ? {} : { position }),
+                             key: `${at}/${nth}/${policy.name}`,
+                         });
+                 for (const view of located.views)
+                     if (view.sources.has(agg.cls))
+-                        yield* fold(view, agg.cls, Value.obj({ aggregate: Value.str(agg.name), id: instance.id }), Value.undef, event, at);
++                        yield* fold(view, agg.cls, Value.obj({ aggregate: Value.str(agg.name), id: instance.id }), Value.undef, event, at, position);
+             }
+             return applied;
+         }, Effect.tapError((error) => Effect.sync(() => {
+@@ -1200,7 +1235,8 @@
+             for (const part of parts) {
+                 const instance = sequence.instances[part.instance];
+                 const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
+-                for (const event of part.events) {
++                for (const [offset, event] of part.events.entries()) {
++                    const position = positionOf(instance, instance.version - part.events.length + offset + 1);
+                     const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+                     for (const policy of policies)
+                         if (policy.from === part.agg.cls && policy.on.includes(cls))
+@@ -1210,12 +1246,13 @@
+                                 id: instance.id,
+                                 event,
+                                 parent: at,
++                                ...(position === undefined ? {} : { position }),
+                                 key: `${at}/${nth}/${policy.name}`,
+                             });
+                     nth++;
+                     for (const view of located.views)
+                         if (view.sources.has(part.agg.cls))
+-                            yield* fold(view, part.agg.cls, source, Value.undef, event, at);
++                            yield* fold(view, part.agg.cls, source, Value.undef, event, at, position);
+                 }
+             }
+             return applied;
+@@ -1360,7 +1397,26 @@
                  })),
                  schedule: native(`${agg.name}.schedule`, ([command, options], site) => Effect.succeed(effect(() => schedule(agg, command, options, site)))),
                  unschedule: native(`${agg.name}.unschedule`, ([target, id], site) => Effect.succeed(effect(() => unschedule(agg, target, id, site)))),
@@ -1552,7 +1635,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              }),
          ]));
          /** The run of a saga under a key, if a policy has started or signalled one. */
-@@ -1679,15 +1718,15 @@
+@@ -1679,15 +1735,15 @@
                  // Reactions that wait at the same time run in no set order: this one may go last.
                  // One is moved after each command a caller sends, so the orders tried grow with
                  // the reactions, not with every way to shuffle them.
@@ -1574,6 +1657,14 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  if (options.faults.reorder &&
                      !sequence.moved &&
                      !trigger.deferred &&
+@@ -1720,6 +1776,7 @@
+                         state: trigger.state ?? Value.undef,
+                         envelope: Value.obj({
+                             id: trigger.id,
++                            ...positionFields(trigger.position),
+                             at: parent.inputs.now,
+                             commandId: parent.inputs.commandId,
+                             correlationId: parent.inputs.commandId,
 diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSearch.ts
 --- a/src/Explore/internal/ModelSearch.ts
 +++ b/src/Explore/internal/ModelSearch.ts
@@ -1600,7 +1691,43 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  }
  
  interface SagaClass {
-@@ -908,28 +905,47 @@
+@@ -547,8 +544,14 @@
+   readonly resume: number;
+ }
+ 
++interface SourcePosition {
++  readonly stream: V;
++  readonly seq: number;
++}
++
+ interface Trigger {
+   readonly policy: PolicyImpl;
++  readonly position?: SourcePosition;
+   /** What the event came from, as the policy is given it: a ref, or a view's key. */
+   readonly source: V;
+   /** The id of what the event came from. */
+@@ -668,6 +671,20 @@
+     : value?._tag === "Term" && value.term.sort === "String"
+       ? value.term.text
+       : undefined;
++
++/** The actual identity of an aggregate event, including a symbolic instance id. */
++const positionOf = (instance: Instance, seq: number): SourcePosition | undefined => {
++  const { id, agg } = instance;
++  if (id._tag === "Str")
++    return { stream: Value.str(Aggregate.streamOf({ aggregate: agg.name, id: id.value })), seq };
++  const key = textOf(id);
++  if (key === undefined) return undefined;
++  const prefix = Smt.string(Aggregate.streamOf({ aggregate: agg.name, id: "" })).text;
++  return { stream: Value.term("String", `(str.++ ${prefix} ${key})`), seq };
++};
++
++const positionFields = (position: SourcePosition | undefined): Readonly<Record<string, V>> =>
++  position === undefined ? {} : { stream: position.stream, seq: Value.num(position.seq) };
+ 
+ /**
+  * The key an `AI.Process` declared by name carries. Nothing of
+@@ -908,28 +925,47 @@
      });
    }
  
@@ -1669,7 +1796,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    });
  
    const policies: Array<PolicyImpl> = [];
-@@ -954,7 +970,7 @@
+@@ -954,7 +990,7 @@
          on: cls.definition.on,
          module: handler.module,
          node: handler.node,
@@ -1678,7 +1805,80 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
        });
    }
    const sagas: Array<SagaImpl> = [];
-@@ -2296,9 +2312,38 @@
+@@ -1591,6 +1627,7 @@
+       state: V,
+       event: V,
+       at: number,
++      position?: SourcePosition,
+     ) => Eval<void> = Effect.fnUntraced(function* (
+       view: ViewImpl,
+       origin: unknown,
+@@ -1598,6 +1635,7 @@
+       state: V,
+       event: V,
+       at: number,
++      position?: SourcePosition,
+     ) {
+       const site: Site = { module: view.definition.module, node: view.definition.node };
+       const tag = tagOf(event);
+@@ -1607,6 +1645,7 @@
+       const entry = sequence.trail[at]!;
+       const envelope = Value.obj({
+         id: idOf(source) ?? Value.undef,
++        ...positionFields(position),
+         at: entry.inputs.now,
+         commandId: entry.inputs.commandId,
+         correlationId: entry.inputs.commandId,
+@@ -1863,6 +1902,7 @@
+           ...sent,
+         });
+         for (const [nth, event] of applied.events.entries()) {
++          const position = positionOf(instance, instance.version + nth + 1);
+           const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+           for (const policy of policies)
+             if (policy.from === agg.cls && policy.on.includes(cls))
+@@ -1872,6 +1912,7 @@
+                 id: instance.id,
+                 event,
+                 parent: at,
++                ...(position === undefined ? {} : { position }),
+                 key: `${at}/${nth}/${policy.name}`,
+               });
+           for (const view of located.views)
+@@ -1883,6 +1924,7 @@
+                 Value.undef,
+                 event,
+                 at,
++                position,
+               );
+         }
+         return applied;
+@@ -2056,7 +2098,8 @@
+         for (const part of parts) {
+           const instance = sequence.instances[part.instance]!;
+           const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
+-          for (const event of part.events) {
++          for (const [offset, event] of part.events.entries()) {
++            const position = positionOf(instance, instance.version - part.events.length + offset + 1);
+             const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+             for (const policy of policies)
+               if (policy.from === part.agg.cls && policy.on.includes(cls))
+@@ -2066,12 +2109,13 @@
+                   id: instance.id,
+                   event,
+                   parent: at,
++                  ...(position === undefined ? {} : { position }),
+                   key: `${at}/${nth}/${policy.name}`,
+                 });
+             nth++;
+             for (const view of located.views)
+               if (view.sources.has(part.agg.cls))
+-                yield* fold(view, part.agg.cls, source, Value.undef, event, at);
++                yield* fold(view, part.agg.cls, source, Value.undef, event, at, position);
+           }
+         }
+         return applied;
+@@ -2296,9 +2340,38 @@
            unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
              Effect.succeed(effect(() => unschedule(agg, target, id, site))),
            ),
@@ -1720,7 +1920,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            ),
          }),
        ]),
-@@ -2711,16 +2756,16 @@
+@@ -2711,16 +2784,16 @@
          // Reactions that wait at the same time run in no set order: this one may go last.
          // One is moved after each command a caller sends, so the orders tried grow with
          // the reactions, not with every way to shuffle them.
@@ -1743,3 +1943,11 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          if (
            options.faults.reorder &&
            !sequence.moved &&
+@@ -2760,6 +2833,7 @@
+                     state: trigger.state ?? Value.undef,
+                     envelope: Value.obj({
+                       id: trigger.id,
++                      ...positionFields(trigger.position),
+                       at: parent.inputs.now,
+                       commandId: parent.inputs.commandId,
+                       correlationId: parent.inputs.commandId,
