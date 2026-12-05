@@ -2,8 +2,11 @@ import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import type { Html } from "effect/ui/html"
+import { Component } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { routeLink } from "../effect-ui/Collection.ts"
+import { sessionPath } from "../session-navigation.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -16,17 +19,32 @@ const styles = stylex.create({
 		borderInlineStartStyle: "solid",
 		borderInlineStartColor: color.border,
 		paddingInlineStart: space.lg,
+		scrollMarginBlock: space.lg,
 	},
 	bar: { width: "8rem", height: "0.6rem", borderRadius: radius.lg },
 })
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 })
+const WorkflowTraceStep = Html.ref("AutomationWorkflowTrace.step", "li")
+export const focusWorkflowTraceStep = (step: string) =>
+	HtmlCommand.focus(WorkflowTraceStep.at(step), () => Component.noop)
 
-export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) {
+export function automationTrace<M>(
+	h: Html.H<M>,
+	steps: ReadonlyArray<AutomationRunStep>,
+	navigation?: { readonly from: string; readonly open: (href: string) => M },
+) {
+	const openSession = (id: string) => {
+		const href = sessionPath(id, { from: navigation?.from })
+		const link =
+			navigation === undefined ? h.a.attr("href", href) : routeLink(h, href, navigation.open(href))
+		return link.attrs(sx(ui.underlined)).children("Open session")
+	}
 	return h.ol.attrs(sx(styles.stack)).children(
 		steps.map((step, index) =>
 			h.li
 				.key(`${step.node}-${index}`)
-				.attrs(sx(styles.node))
+				.ref(WorkflowTraceStep.at(String(index)))
+				.attrs({ ...sx(styles.node), tabindex: navigation === undefined ? undefined : "-1" })
 				.children(
 					h.span.children(
 						h.strong.children(step.node),
@@ -48,12 +66,7 @@ export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<Automation
 								)
 								.attrs(sx(ui.underlined))
 								.children(`Agent version ${step.agent.version}`),
-					step.session_id === undefined
-						? null
-						: h.a
-								.attr("href", `/sessions/${encodeURIComponent(step.session_id)}`)
-								.attrs(sx(ui.underlined))
-								.children("Open session"),
+					step.session_id === undefined ? null : openSession(step.session_id),
 					step.error === undefined ? null : h.span.children(step.error.message),
 					...(step.criteria ?? []).map(({ attempt, checks }) =>
 						h.div

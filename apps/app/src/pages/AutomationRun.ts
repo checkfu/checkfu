@@ -555,9 +555,11 @@ export const AutomationRun = Html.component({
 											props: {
 												automation: id,
 												run: run.id,
+												runHref: automationRunPath(id, run.run, filter, page),
 												sessionId: run.session_id,
 												steps: run.steps,
 											},
+											onEmit: { Open: ({ href }) => Message.Link({ href }) },
 											fallback: () => h.p.attr("role", "status").children("Loading run path…"),
 										}),
 								run.status !== "started" || run.session_id === null

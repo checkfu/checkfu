@@ -316,8 +316,13 @@ export function automationWorkflowMap<M>(
 		)
 }
 
-export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) => {
-	const trace = steps.map((step, index) => ({ ...step, node: `${step.node}/${index}` }))
+export const automationPathMap = <M>(
+	h: Html.H<M>,
+	steps: ReadonlyArray<AutomationRunStep>,
+	selected: string,
+	select: (step: string) => M,
+) => {
+	const trace = steps.map((step, index) => ({ ...step, node: String(index) }))
 	return automationWorkflowMap(
 		h,
 		trace.map(({ node, type, visit }, index) => {
@@ -330,8 +335,8 @@ export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<Automati
 				targets: next === undefined ? [] : [next.node],
 			}
 		}),
-		"",
-		undefined,
+		selected,
+		select,
 		trace,
 	)
 }

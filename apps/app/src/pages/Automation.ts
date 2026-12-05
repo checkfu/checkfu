@@ -74,8 +74,6 @@ const styles = stylex.create({
 	panelTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	runFilter: { width: "auto", maxWidth: "100%" },
 	emptyRuns: {
-		display: "grid",
-		gap: space.xs,
 		padding: space.lg,
 		borderRadius: radius.md,
 		backgroundColor: color.muted,
@@ -1008,7 +1006,13 @@ export const Automation = Html.component({
 						? null
 						: h.section.attrs({ id: pathId(run), "aria-label": `Path for run #${run}` }).children(
 								RunPath(h, {
-									props: { automation: automation.id, run: id, steps },
+									props: {
+										automation: automation.id,
+										run: id,
+										runHref: automationRunPath(automation.id, run, filter, pageForRun(run)),
+										steps,
+									},
+									onEmit: { Open: ({ href }) => Message.Link({ href }) },
 									fallback: () => h.p.attr("role", "status").children("Loading run path…"),
 								}),
 							)
@@ -1095,16 +1099,9 @@ export const Automation = Html.component({
 							? h.p.attr("role", "status").children("Loading runs…")
 							: null
 						: runs.items.length === 0
-							? h.div
-									.attrs(sx(styles.emptyRuns))
-									.children(
-										h.p.attrs({ role: "status", ...sx(styles.panelTitle) }).children(empty),
-										firstRun && automation.status !== "archived" && model.runAttempt === null
-											? h.p
-													.attrs(sx(ui.hint))
-													.children("Use Run now to check the task and workspace.")
-											: null,
-									)
+							? h.p
+									.attrs({ role: "status", ...sx(styles.emptyRuns, styles.panelTitle) })
+									.children(empty)
 							: model.narrowHistory
 								? h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
 										runs.items.map((item) =>
