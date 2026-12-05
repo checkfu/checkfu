@@ -506,17 +506,15 @@ export const Integrations = Html.component({
 							"Use your public Checkfu API URL with the endpoint path shown here.",
 						]),
 				h.section.attrs({ "aria-label": "Incoming endpoints", ...sx(styles.stack) }).children(
-					h.div
-						.attrs(sx(styles.row))
-						.children(
-							h.h2.attrs(sx(ui.label)).children("Incoming endpoints"),
-							automation === ""
-								? null
-								: Button(h, { size: "sm", variant: "outline" })
-										.attr("aria-pressed", String(scoped))
-										.on("click", Message.ToggleEndpointScope())
-										.children("This automation only"),
-						),
+					h.div.attrs(sx(styles.row)).children(
+						h.h2.attrs(sx(ui.label)).children("Incoming endpoints"),
+						automation === ""
+							? null
+							: Button(h, { size: "sm", variant: scoped ? "default" : "outline" })
+									.attr("aria-pressed", String(scoped))
+									.on("click", Message.ToggleEndpointScope())
+									.children("This automation only"),
+					),
 					scoped
 						? h.p.attrs(sx(ui.hint)).children(
 								"For ",

@@ -514,7 +514,14 @@ it.skipIf(!required && !chrome)(
 					expect(await endpointIds()).toEqual([savedId])
 
 					await fill("#incoming-application_id", discord.application_id)
+					const scopePressed = () =>
+						evaluate<string | null>(
+							`[...document.querySelectorAll('section[aria-label="Incoming endpoints"] button')]
+								.find(button => button.textContent === 'This automation only')?.getAttribute('aria-pressed') ?? null`,
+						)
+					expect(await scopePressed()).toBe("true")
 					await click("This automation only", "button")
+					expect(await scopePressed()).toBe("false")
 					expect(await endpointIds()).toEqual([otherEndpointId, savedId])
 					await click("This automation only", "button")
 					expect(await endpointIds()).toEqual([savedId])
