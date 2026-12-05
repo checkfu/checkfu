@@ -397,18 +397,26 @@ it("selects the versioned mount cases in the default coding runs", () => {
 	expect(commands).toContain("automation-schedule-cli-yaml")
 })
 
-it("registers both scheduler fault cases alongside the harness Automation journeys", () => {
+it("registers scheduler faults and Worker retirement with the native Automation journeys", () => {
 	const file = "test/workerd/ScheduleArming.workerd.ts"
+	const retirement = "test/workerd/WorkerRetirement.workerd.ts"
 	const group = groups("harness-automations")
-	expect(group.files).toEqual(["test/workerd/HarnessAutomations.workerd.ts", file])
-	expect(
+	expect(group.files).toEqual(["test/workerd/HarnessAutomations.workerd.ts", file, retirement])
+	const idsFor = (name: string) =>
 		journeys
 			.filter(
 				(journey) =>
-					journey.group === "harness-automations" && journey.file === `${group.cwd}/${file}`,
+					journey.group === "harness-automations" && journey.file === `${group.cwd}/${name}`,
 			)
-			.map((journey) => journey.id),
-	).toEqual(["automation-schedule-failed-arming", "automation-schedule-failed-replacement"])
+			.map((journey) => journey.id)
+	expect(idsFor(file)).toEqual([
+		"automation-schedule-failed-arming",
+		"automation-schedule-failed-replacement",
+	])
+	expect(idsFor(retirement)).toEqual([
+		"workflow-worker-retiring-classes",
+		"workflow-worker-retiring-storage",
+	])
 	expect(groups("harnesses").files).toEqual(["test/workerd/Harnesses.workerd.ts"])
 })
 

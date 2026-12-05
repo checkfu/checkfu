@@ -286,6 +286,26 @@ export const boundNames = (
 	worker: (typeof WORKERS)[number],
 ): ReadonlyArray<string> => Object.keys(boundEnv(stage, worker))
 
+export const stageObjectInventory = (stage: string, stack: string, worker: string) => {
+	const saved = JSON.parse(
+		readFileSync(
+			join(stageAlchemyDirectory(stage), "state", stack, stage, `${worker}.json`),
+			"utf8",
+		),
+	) as {
+		readonly attr: { readonly durableObjectNamespaces: Readonly<Record<string, string>> }
+		readonly bindings: ReadonlyArray<{
+			readonly data: { readonly retiringClasses?: ReadonlyArray<{ readonly className: string }> }
+		}>
+	}
+	return {
+		namespaces: Object.keys(saved.attr.durableObjectNamespaces).toSorted(),
+		retiring: saved.bindings.flatMap(({ data }) =>
+			(data.retiringClasses ?? []).map(({ className }) => className),
+		),
+	}
+}
+
 export const webhookFanoutFixture = {
 	config: "apps/api/test/workerd/WebhookFanoutFixture.stack.ts",
 	stack: "WebhookFanoutFixture",
@@ -363,7 +383,10 @@ interface WorkerdDevOptions {
 	readonly deepSeekBaseUrl?: string
 	readonly openRouterBaseUrl?: string
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
-	readonly fixture?: typeof webhookFanoutFixture & { readonly harness?: boolean }
+	readonly fixture?: typeof webhookFanoutFixture & {
+		readonly harness?: boolean
+		readonly waitForApply?: boolean
+	}
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly oauthProviderOrigin?: string
@@ -557,6 +580,7 @@ const startAlchemyDevOnce = async (
 	const waitsForHarness = fixture === undefined || fixture.harness === true
 	let harnessReady = !waitsForHarness
 	let alternateReady = !waitsForHarness
+	let applied = fixture?.waitForApply !== true
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
 	const ready = new Promise<string>((res, rej) => {
@@ -590,7 +614,10 @@ const startAlchemyDevOnce = async (
 		if (clean.includes("[AlternateHarnessWorker] ready at ")) {
 			alternateReady = true
 		}
-		if (apiUrl !== null && harnessReady && alternateReady && readyUrl === null) {
+		if (/\bDone: \d+ succeeded\b/u.test(clean)) {
+			applied = true
+		}
+		if (apiUrl !== null && harnessReady && alternateReady && applied && readyUrl === null) {
 			readyUrl = apiUrl
 			resolveReady(readyUrl)
 		}

@@ -85,6 +85,7 @@ const suite = {
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
 	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
+	workerRetirement: "apps/api/test/workerd/WorkerRetirement.workerd.ts",
 	harnessOpenApi: "apps/api/test/workerd/HarnessOpenApi.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
@@ -2272,6 +2273,24 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: [],
 		boundary:
 			"Native Workerd and the production Durable Object scheduler, driven through fixture HTTP. Reject a replacement, stop before the original due time, and verify one firing on the restarted Worker.",
+	},
+	{
+		id: "workflow-worker-retiring-classes",
+		group: "harness-automations",
+		file: suite.workerRetirement,
+		promise: "Omit unused retiring Durable Object classes from a fresh local Worker",
+		surfaces: [],
+		boundary:
+			"Native Workerd serves the active object. The namespace inventory omits the retiring class, and its HTTP endpoint returns 404.",
+	},
+	{
+		id: "workflow-worker-retiring-storage",
+		group: "harness-automations",
+		file: suite.workerRetirement,
+		promise: "Keep existing retiring objects readable after a same-stage local Worker crash",
+		surfaces: [],
+		boundary:
+			"Native Workerd writes to the object before retirement. After a crash and restart, the class remains deployed and an HTTP read returns the saved value.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
