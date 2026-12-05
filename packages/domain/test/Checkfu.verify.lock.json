@@ -6,9 +6,21 @@
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"active\", s.status === \"archived\"].some((ok) => ok)"
 			},
+			"Agent.HarnessIsNamed": {
+				"kind": "invariant",
+				"source": "(s) => s.harness.length > 0"
+			},
 			"Agent.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.current_version_id === \"\",\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.harness === \"pi\",\n\t\t\t\t\ts.model_id === \"\",\n\t\t\t\t\ts.provider_credential_id === \"\",\n\t\t\t\t\ts.model_effort === \"\",\n\t\t\t\t\t!s.has_system,\n\t\t\t\t\ts.system === \"\",\n\t\t\t\t\t!s.has_description,\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.current_version_id !== \"\",\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.model_id !== \"\",\n\t\t\t\t\t[s.has_system, s.system === \"\"].some((ok) => ok),\n\t\t\t\t\t[s.has_description, s.description === \"\"].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Agent.VersionChangesUseAnAvailableHarness": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
+			},
+			"Agent.ConfigurationIsStableWithinAVersion": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tafter.version !== before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.replies_only === before.replies_only,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.provider_credential_id === before.provider_credential_id,\n\t\t\t\t\tafter.model_effort === before.model_effort,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.mcp_servers === before.mcp_servers,\n\t\t\t\t\tafter.tools === before.tools,\n\t\t\t\t\tafter.skills === before.skills,\n\t\t\t\t\tafter.skill_history === before.skill_history,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Agent.CreatedAgentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -29,6 +41,18 @@
 			"Environment.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.version === 0, s.name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.version >= 1, s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Environment.ConfiguredExactlyWhenCreated": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.description === null, s.config === null].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.config !== null].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Environment.AnUpdateAppliesOnlyAtTheExpectedVersion": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"UpdateEnvironment\" ||\n\t\t\tafter.version === before.version ||\n\t\t\tcommand.expected_version === null ||\n\t\t\tcommand.expected_version === before.version"
+			},
+			"Environment.UpdateKeepsWhatItDoesNotName": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateEnvironment\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (after.config === null || before.config === null) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tconst kept = after.config.networking\n\t\t\tconst asked =\n\t\t\t\tcommand.changes.config === undefined\n\t\t\t\t\t? before.config.networking\n\t\t\t\t\t: command.changes.config.networking\n\t\t\treturn [\n\t\t\t\tafter.name === (command.changes.name === undefined ? before.name : command.changes.name),\n\t\t\t\tafter.description ===\n\t\t\t\t\t(command.changes.description === undefined\n\t\t\t\t\t\t? before.description\n\t\t\t\t\t\t: command.changes.description),\n\t\t\t\tafter.metadata === (command.changes.metadata ?? before.metadata),\n\t\t\t\tkept.type === asked.type,\n\t\t\t\tkept.type !== \"limited\" ||\n\t\t\t\t\tasked.type !== \"limited\" ||\n\t\t\t\t\t(kept.allow_mcp_servers === asked.allow_mcp_servers &&\n\t\t\t\t\t\tkept.allow_package_managers === asked.allow_package_managers),\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
 			"Environment.CreatedEnvironmentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -54,13 +78,9 @@
 				"kind": "invariant",
 				"source": "(s) => s._tag !== \"Idle\" || s.turn >= 0"
 			},
-			"SystemContext.LengthStaysWithinCapacity": {
+			"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": {
 				"kind": "invariant",
-				"source": "(state) => state.length <= MAX_AGENT_SYSTEM_LENGTH"
-			},
-			"SendSystemMessage.SystemContextGrowsOnAnActiveSession": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t((before.session._tag === \"Idle\" && !before.session.initial_messages_remaining) ||\n\t\t\t\t(before.session._tag === \"Running\" && !before.session.paused)) &&\n\t\t\tafter.system.length > before.system.length"
+				"source": "(s) =>\n\t\t\ts._tag !== \"Idle\" ||\n\t\t\ts.initial_messages_remaining === undefined ||\n\t\t\t(s.turn === 0 &&\n\t\t\t\ts.initial_messages_remaining >= 0 &&\n\t\t\t\ts.initial_messages_remaining <= MAX_SESSION_INITIAL_EVENTS)"
 			},
 			"Session.ModelRequestsStartedNonNegative": {
 				"kind": "invariant",
@@ -74,6 +94,66 @@
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\ts._tag !== \"Running\" || s.open_model_request_id === null || s.model_requests_started >= 1"
 			},
+			"Session.APausedTurnHoldsNoModelRequest": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts._tag !== \"Running\" || !s.paused || s.open_model_request_id === null"
+			},
+			"Session.APausedTurnWaitsOnACall": {
+				"kind": "invariant",
+				"source": "(s) => s._tag !== \"Running\" || !s.paused || s.awaiting_calls >= 1"
+			},
+			"Session.APausedTurnAskedWhatItWaitsOn": {
+				"kind": "invariant",
+				"source": "(s) => s._tag !== \"Running\" || !s.paused || s.asked_calls >= 1"
+			},
+			"Session.AnInterruptedTurnIsNotPaused": {
+				"kind": "invariant",
+				"source": "(s) => s._tag !== \"Running\" || !s.interrupted || !s.paused"
+			},
+			"Session.OnlyTheCurrentTurnCanRecordASpendBlock": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.model_spend_blocked\" ||\n\t\t\t\t\t(before._tag === \"Running\" &&\n\t\t\t\t\t\t!before.interrupted &&\n\t\t\t\t\t\tbefore.turn === event.turn &&\n\t\t\t\t\t\tafter._tag === \"Running\" &&\n\t\t\t\t\t\tafter.turn === event.turn &&\n\t\t\t\t\t\tafter.model_spend_stop === event.reason),\n\t\t\t)"
+			},
+			"Session.ChangingTheSpendLimitKeepsTheCurrentTurn": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.model_spend_limit_changed\") ||\n\t\t\t((before._tag === \"Idle\" || before._tag === \"Running\") &&\n\t\t\t\t(after._tag === \"Idle\" || after._tag === \"Running\") &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\tafter.turn === before.turn)"
+			},
+			"Session.UpdatingTitleOrMetadataKeepsTheSessionState": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.updated\") ||\n\t\t\t(sessionWasAdmitted(before) &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\t((before._tag !== \"Idle\" && before._tag !== \"Running\") ||\n\t\t\t\t\t((after._tag === \"Idle\" || after._tag === \"Running\") && after.turn === before.turn)))"
+			},
+			"Session.OnlyAnIdleSessionChangesRuntime": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.runtime_selected\") ||\n\t\t\t(before._tag === \"Idle\" && after._tag === \"Idle\" && before.turn === after.turn)"
+			},
+			"Session.RuntimeSelectionAdvancesGeneration": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst selection = events.find((event) => event._tag === \"session.runtime_selected\")\n\t\t\tif (selection === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn (\n\t\t\t\tbefore._tag === \"Idle\" &&\n\t\t\t\tafter._tag === \"Idle\" &&\n\t\t\t\tselection.generation === (before.runtime?.generation ?? 0) + 1 &&\n\t\t\t\tsameSessionRuntime(selection, after.runtime)\n\t\t\t)\n\t\t}"
+			},
+			"Session.RunningTurnsKeepTheirRuntime": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tafter._tag !== \"Running\" ||\n\t\t\tsameSessionRuntime(before.runtime, after.runtime)"
+			},
+			"Session.StartedAndStoppedTurnsNameTheirRuntime": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => {\n\t\t\t\tif (event._tag === \"session.status_running\") {\n\t\t\t\t\treturn after._tag === \"Running\" && sameSessionRuntime(event.runtime, after.runtime)\n\t\t\t\t}\n\t\t\t\tif (\n\t\t\t\t\tevent._tag === \"user.interrupt\" ||\n\t\t\t\t\tevent._tag === \"turn.abandoned\" ||\n\t\t\t\t\tevent._tag === \"session.status_terminated\"\n\t\t\t\t) {\n\t\t\t\t\treturn (\n\t\t\t\t\t\t(before._tag === \"Running\" || before._tag === \"Idle\") &&\n\t\t\t\t\t\tsameSessionRuntime(event.runtime, before.runtime)\n\t\t\t\t\t)\n\t\t\t\t}\n\t\t\t\treturn true\n\t\t\t})"
+			},
+			"Session.OnlyTheNextInitialMessageCanAdvanceAdmission": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"RecordInitialMessage\" ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Idle\" && before.initial_messages_remaining === command.remaining)"
+			},
+			"Session.OnlyTheLastInitialMessageStartsTheTurn": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"RecordInitialMessage\" ||\n\t\t\t!events.some((e) => e._tag === \"session.status_running\") ||\n\t\t\t(before._tag === \"Idle\" && before.initial_messages_remaining === 1)"
+			},
+			"Session.FencingClosesAnUninitializedSessionBeforeItCanAdmit": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"FenceSessionAdmission\" ||\n\t\t\tbefore._tag !== \"Uninitialized\" ||\n\t\t\tafter._tag === \"AdmissionFenced\""
+			},
+			"Session.FencedAdmissionStaysClosed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"AdmissionFenced\" || after._tag === \"AdmissionFenced\""
+			},
 			"Session.TerminatedSessionStaysTerminated": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Terminated\" || after._tag === \"Terminated\""
@@ -81,6 +161,10 @@
 			"Session.ArchivedSessionStaysArchived": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Terminated\" ||\n\t\t\t!before.archived ||\n\t\t\t(after._tag === \"Terminated\" && after.archived)"
+			},
+			"Session.AdmittedSessionStaysAdmitted": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) || sessionWasAdmitted(after)"
 			},
 			"Session.TurnNeverDecreases": {
 				"kind": "transition",
@@ -110,170 +194,6 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tafter._tag !== \"Terminated\" ||\n\t\t\t!after.archived ||\n\t\t\t(before._tag === \"Terminated\" && before.archived) ||\n\t\t\tcommand._tag === \"ArchiveSession\""
 			},
-			"Session.OpenModelRequestClosedBeforeLeavingRunning": {
-				"kind": "transition",
-				"source": "({ before, after, events }) => {\n\t\t\tif (\n\t\t\t\tbefore._tag !== \"Running\" ||\n\t\t\t\tbefore.open_model_request_id === null ||\n\t\t\t\t(after._tag === \"Running\" && after.turn === before.turn)\n\t\t\t) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst endIndex = events.findIndex(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"span.model_request_end\" &&\n\t\t\t\t\tevent.model_request_start_id === before.open_model_request_id,\n\t\t\t)\n\t\t\tconst leaveIndex = events.findIndex(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.status_idle\" || event._tag === \"session.status_terminated\",\n\t\t\t)\n\t\t\treturn endIndex >= 0 && (leaveIndex < 0 || endIndex < leaveIndex)\n\t\t}"
-			},
-			"CreateAgent.NewAgentStartsAtVersionOne": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"\",\n\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\tafter.agent.version === 1,\n\t\t\t\tafter.agent.current_version_id === command.version_id,\n\t\t\t\tafter.agent.harness === command.harness,\n\t\t\t\tafter.agent.replies_only === command.replies_only,\n\t\t\t].every((ok) => ok)"
-			},
-			"UpdateAgent.ChangeMintsNextVersionOrNoOps": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tconst config = command.configuration\n\t\t\tconst unchanged = [\n\t\t\t\tconfig.name === before.agent.name,\n\t\t\t\tconfig.harness === before.agent.harness,\n\t\t\t\t((config.replies_only ?? before.agent.replies_only) === true) ===\n\t\t\t\t\t(before.agent.replies_only === true),\n\t\t\t\tconfig.model.id === before.agent.model_id,\n\t\t\t\tconfig.model.provider_credential_id === before.agent.provider_credential_id,\n\t\t\t\tconfig.model.effort === before.agent.model_effort,\n\t\t\t\tconfig.system === (before.agent.has_system ? before.agent.system : null),\n\t\t\t\tconfig.description === (before.agent.has_description ? before.agent.description : null),\n\t\t\t\tconfig.mcp_servers === before.agent.mcp_servers,\n\t\t\t\tconfig.tools === before.agent.tools,\n\t\t\t\tconfig.skills === before.agent.skills,\n\t\t\t\tconfig.metadata === before.agent.metadata,\n\t\t\t].every((same) => same)\n\t\t\treturn [\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\t[\n\t\t\t\t\t[\n\t\t\t\t\t\tunchanged,\n\t\t\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t[\n\t\t\t\t\t\t!unchanged,\n\t\t\t\t\t\tafter.agent.version === before.agent.version + 1,\n\t\t\t\t\t\tafter.agent.current_version_id === command.next_version_id,\n\t\t\t\t\t\tafter.agent.name === config.name,\n\t\t\t\t\t\tafter.agent.harness === config.harness,\n\t\t\t\t\t\tafter.agent.replies_only === (config.replies_only ?? before.agent.replies_only),\n\t\t\t\t\t\tafter.agent.model_id === config.model.id,\n\t\t\t\t\t\tafter.agent.provider_credential_id === config.model.provider_credential_id,\n\t\t\t\t\t\tafter.agent.model_effort === config.model.effort,\n\t\t\t\t\t\tafter.agent.has_system === (config.system !== null),\n\t\t\t\t\t\tafter.agent.system === (config.system ?? \"\"),\n\t\t\t\t\t\tafter.agent.has_description === (config.description !== null),\n\t\t\t\t\t\tafter.agent.description === (config.description ?? \"\"),\n\t\t\t\t\t\tafter.agent.mcp_servers === config.mcp_servers,\n\t\t\t\t\t\tafter.agent.tools === config.tools,\n\t\t\t\t\t\tafter.agent.skills === config.skills,\n\t\t\t\t\t\tafter.agent.metadata === config.metadata,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t].some((ok) => ok),\n\t\t\t].every((ok) => ok)\n\t\t}"
-			},
-			"UpdateAgent.UnchangedConfigMintsNothing": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tconst config = command.configuration\n\t\t\treturn [\n\t\t\t\tbefore.agent.status !== \"active\",\n\t\t\t\tconfig.name !== before.agent.name,\n\t\t\t\tconfig.harness !== before.agent.harness,\n\t\t\t\t((config.replies_only ?? before.agent.replies_only) === true) !==\n\t\t\t\t\t(before.agent.replies_only === true),\n\t\t\t\tconfig.model.id !== before.agent.model_id,\n\t\t\t\tconfig.model.provider_credential_id !== before.agent.provider_credential_id,\n\t\t\t\tconfig.model.effort !== before.agent.model_effort,\n\t\t\t\tconfig.system !== (before.agent.has_system ? before.agent.system : null),\n\t\t\t\tconfig.description !== (before.agent.has_description ? before.agent.description : null),\n\t\t\t\tconfig.mcp_servers !== before.agent.mcp_servers,\n\t\t\t\tconfig.tools !== before.agent.tools,\n\t\t\t\tconfig.skills !== before.agent.skills,\n\t\t\t\tconfig.metadata !== before.agent.metadata,\n\t\t\t\t[\n\t\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"AdmitSession.OnlyActiveAgentAndEnvironmentAdmitSession": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.agent.status === \"active\" &&\n\t\t\tbefore.environment.status === \"active\" &&\n\t\t\tbefore.session._tag === \"Uninitialized\" &&\n\t\t\tafter.session._tag === \"Idle\" &&\n\t\t\tafter.session.turn === 0"
-			},
-			"AdmitSession.PinnedVersionWithinAgentHead": {
-				"kind": "transition",
-				"source": "({ before, command, events }) => {\n\t\t\tconst pinned = command.agent_version ?? before.agent.version\n\t\t\treturn (\n\t\t\t\tbefore.agent.version >= 1 &&\n\t\t\t\tpinned >= 1 &&\n\t\t\t\tpinned <= before.agent.version &&\n\t\t\t\tevents.length === 1 &&\n\t\t\t\tevents.every(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent.agent_id === command.agent_id &&\n\t\t\t\t\t\tevent.agent_version === pinned &&\n\t\t\t\t\t\tevent.environment_id === command.environment_id,\n\t\t\t\t)\n\t\t\t)\n\t\t}"
-			},
-			"AdmitSession.AdmissionLeavesAgentAndEnvironmentUnchanged": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\tafter.agent.name === before.agent.name,\n\t\t\t\tafter.agent.model_id === before.agent.model_id,\n\t\t\t\tafter.agent.has_system === before.agent.has_system,\n\t\t\t\tafter.agent.system === before.agent.system,\n\t\t\t\tafter.agent.has_description === before.agent.has_description,\n\t\t\t\tafter.agent.description === before.agent.description,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t\tafter.environment.name === before.environment.name,\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.EverySessionReferencesExistingAgentVersion": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.SessionView.every((sv) =>\n\t\t\t\t[\n\t\t\t\t\tm.Agent.some((a) =>\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\ta.id === sv.state.agent_id,\n\t\t\t\t\t\t\ta.state.status !== \"\",\n\t\t\t\t\t\t\tsv.state.agent_version <= a.state.version,\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t\tm.AgentVersionByNumberView.some((av) =>\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\tav.id === `${sv.state.agent_id}@${sv.state.agent_version}`,\n\t\t\t\t\t\t\tav.state.agent_id === sv.state.agent_id,\n\t\t\t\t\t\t\tav.state.version === sv.state.agent_version,\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t].every((ok) => ok),\n\t\t\t)"
-			},
-			"Checkfu.EverySessionReferencesKnownEnvironment": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.SessionView.every((sv) =>\n\t\t\t\tm.Environment.some((e) =>\n\t\t\t\t\t[e.id === sv.state.environment_id, e.state.status !== \"\"].every((ok) => ok),\n\t\t\t\t),\n\t\t\t)"
-			},
-			"Checkfu.HostedViewsMatchAggregates": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Agent.every((a) => {\n\t\t\t\t\tconst view = m.AgentView.find((v) => v.id === a.id)\n\t\t\t\t\tif (a.state.status === \"\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.id === a.id,\n\t\t\t\t\t\tview.state.version === a.state.version,\n\t\t\t\t\t\tview.state.current_version_id === a.state.current_version_id,\n\t\t\t\t\t\tview.state.name === a.state.name,\n\t\t\t\t\t\tview.state.harness === a.state.harness,\n\t\t\t\t\t\tview.state.model.id === a.state.model_id,\n\t\t\t\t\t\t(view.state.system !== null) === a.state.has_system,\n\t\t\t\t\t\t(view.state.system ?? \"\") === a.state.system,\n\t\t\t\t\t\t(view.state.description !== null) === a.state.has_description,\n\t\t\t\t\t\t(view.state.description ?? \"\") === a.state.description,\n\t\t\t\t\t\tview.state.metadata === a.state.metadata,\n\t\t\t\t\t\t!!view.state.archived_at === (a.state.status === \"archived\"),\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.AgentView.every((v) =>\n\t\t\t\t\tm.Agent.some((a) => [a.id === v.id, a.state.status !== \"\"].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t\tm.Agent.every((a) => {\n\t\t\t\t\tif (a.state.status === \"\") {\n\t\t\t\t\t\treturn true\n\t\t\t\t\t}\n\n\t\t\t\t\tif (\n\t\t\t\t\t\tm.AgentVersionByNumberView.filter((v) => v.state.agent_id === a.id).length !==\n\t\t\t\t\t\ta.state.version\n\t\t\t\t\t) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\tconst head = m.AgentVersionByNumberView.find((v) => v.id === `${a.id}@${a.state.version}`)\n\t\t\t\t\tif (head === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\thead.state.agent_id === a.id,\n\t\t\t\t\t\thead.state.id === a.state.current_version_id,\n\t\t\t\t\t\thead.state.version === a.state.version,\n\t\t\t\t\t\thead.state.name === a.state.name,\n\t\t\t\t\t\thead.state.harness === a.state.harness,\n\t\t\t\t\t\thead.state.model.id === a.state.model_id,\n\t\t\t\t\t\t(head.state.system !== null) === a.state.has_system,\n\t\t\t\t\t\t(head.state.system ?? \"\") === a.state.system,\n\t\t\t\t\t\t(head.state.description !== null) === a.state.has_description,\n\t\t\t\t\t\t(head.state.description ?? \"\") === a.state.description,\n\t\t\t\t\t\thead.state.metadata === a.state.metadata,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.AgentVersionByNumberView.every((v) =>\n\t\t\t\t\tm.Agent.some((a) => {\n\t\t\t\t\t\tconst source = a.events\n\t\t\t\t\t\t\t.filter((event) => event._tag === \"agent.created\" || event._tag === \"agent.updated\")\n\t\t\t\t\t\t\t.find((event) => event.version === v.state.version)\n\t\t\t\t\t\tif (source === undefined) {\n\t\t\t\t\t\t\treturn false\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\ta.id === v.state.agent_id,\n\t\t\t\t\t\t\ta.state.status !== \"\",\n\t\t\t\t\t\t\tv.state.version <= a.state.version,\n\t\t\t\t\t\t\tv.id === `${a.id}@${v.state.version}`,\n\t\t\t\t\t\t\tsource.version_id === v.state.id,\n\t\t\t\t\t\t\tsource.name === v.state.name,\n\t\t\t\t\t\t\tsource.harness === v.state.harness,\n\t\t\t\t\t\t\tsource.model.id === v.state.model.id,\n\t\t\t\t\t\t\tsource.system === v.state.system,\n\t\t\t\t\t\t\tsource.description === v.state.description,\n\t\t\t\t\t\t\tsource.metadata === v.state.metadata,\n\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t}),\n\t\t\t\t),\n\t\t\t\tm.Environment.every((e) => {\n\t\t\t\t\tconst view = m.EnvironmentView.find((v) => v.id === e.id)\n\t\t\t\t\tif (e.state.status === \"\" || e.state.status === \"deleted\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.id === e.id,\n\t\t\t\t\t\tview.state.version === e.state.version,\n\t\t\t\t\t\tview.state.name === e.state.name,\n\t\t\t\t\t\tview.state.metadata === e.state.metadata,\n\t\t\t\t\t\t!!view.state.archived_at === (e.state.status === \"archived\"),\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.EnvironmentView.every((v) =>\n\t\t\t\t\tm.Environment.some((e) =>\n\t\t\t\t\t\t[e.id === v.id, e.state.status !== \"\", e.state.status !== \"deleted\"].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t\tm.Session.every((s) => {\n\t\t\t\t\tconst view = m.SessionView.find((v) => v.id === s.id)\n\t\t\t\t\tconst input = m.TurnInput.find((v) => v.id === s.id)\n\t\t\t\t\tif (!sessionWasAdmitted(s.state)) {\n\t\t\t\t\t\treturn view === undefined && input === undefined\n\t\t\t\t\t}\n\t\t\t\t\tconst created = s.events.find((event) => event._tag === \"session.created\")\n\t\t\t\t\tif (view === undefined || input === undefined || created === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\tconst identity = [\n\t\t\t\t\t\tview.state.id === s.id,\n\t\t\t\t\t\tview.state.requires_action === (s.state._tag === \"Running\" && s.state.paused),\n\t\t\t\t\t\tview.state.agent_id === created.agent_id,\n\t\t\t\t\t\tview.state.agent_version === created.agent_version,\n\t\t\t\t\t\tview.state.environment_id === created.environment_id,\n\t\t\t\t\t\tinput.state.agent_id === created.agent_id,\n\t\t\t\t\t\tinput.state.agent_version === created.agent_version,\n\t\t\t\t\t\tinput.state.environment_id === created.environment_id,\n\t\t\t\t\t\tinput.state.turn === view.state.turn,\n\t\t\t\t\t]\n\t\t\t\t\tif (s.state._tag === \"Idle\") {\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t...identity,\n\t\t\t\t\t\t\tview.state.status === \"idle\",\n\t\t\t\t\t\t\tview.state.turn === s.state.turn,\n\t\t\t\t\t\t\tsameSessionRuntime(view.state.runtime, s.state.runtime),\n\t\t\t\t\t\t\t!view.state.archived_at,\n\t\t\t\t\t\t\tinput.state.turn === s.state.turn,\n\t\t\t\t\t\t\tinput.state.input.length === 0,\n\t\t\t\t\t\t\ts.state.initial_messages_remaining === undefined\n\t\t\t\t\t\t\t\t? input.state.unsent.length <= 8\n\t\t\t\t\t\t\t\t: input.state.unsent.length + s.state.initial_messages_remaining <=\n\t\t\t\t\t\t\t\t\tMAX_SESSION_INITIAL_EVENTS,\n\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t}\n\t\t\t\t\tif (s.state._tag === \"Running\") {\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t...identity,\n\t\t\t\t\t\t\tview.state.status === (s.state.paused ? \"idle\" : \"running\"),\n\t\t\t\t\t\t\tview.state.turn === s.state.turn,\n\t\t\t\t\t\t\tsameSessionRuntime(view.state.runtime, s.state.runtime),\n\t\t\t\t\t\t\t!view.state.archived_at,\n\t\t\t\t\t\t\tinput.state.turn === s.state.turn,\n\t\t\t\t\t\t\tinput.state.input.length >= 1,\n\t\t\t\t\t\t\tsameSessionRuntime(input.state.runtime, s.state.runtime),\n\t\t\t\t\t\t\tinput.state.unsent.length === s.state.pending_user_messages,\n\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t}\n\t\t\t\t\tconst startedTurns = s.events.reduce(\n\t\t\t\t\t\t(highest, event) =>\n\t\t\t\t\t\t\tevent._tag === \"session.status_running\" && event.turn > highest\n\t\t\t\t\t\t\t\t? event.turn\n\t\t\t\t\t\t\t\t: highest,\n\t\t\t\t\t\t0,\n\t\t\t\t\t)\n\t\t\t\t\treturn [\n\t\t\t\t\t\t...identity,\n\t\t\t\t\t\tview.state.status === \"terminated\",\n\t\t\t\t\t\tview.state.turn === startedTurns,\n\t\t\t\t\t\tinput.state.turn === startedTurns,\n\t\t\t\t\t\t!!view.state.archived_at === s.state.archived,\n\t\t\t\t\t\tinput.state.input.length === 0,\n\t\t\t\t\t\tinput.state.unsent.length === 0,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.SessionView.every((v) =>\n\t\t\t\t\tm.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t\tm.TurnInput.every((v) =>\n\t\t\t\t\tm.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.EveryTurnSettles": {
-				"kind": "eventually",
-				"source": "(m) => m.Session.every((s) => s.state._tag !== \"Running\" || s.state.paused)"
-			},
-			"Checkfu.ASessionIsAdmitted": {
-				"kind": "sometimes",
-				"source": "(m) => m.Session.some((s) => s.state._tag === \"Idle\")"
-			},
-			"Checkfu.AnAdmittedSessionCompletesATurn": {
-				"kind": "sometimes",
-				"source": "(m) =>\n\t\t\tm.Session.some((s) => s.state._tag === \"Idle\" && s.state.turn >= 1)"
-			},
-			"Environment.ConfiguredExactlyWhenCreated": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.description === null, s.config === null].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.config !== null].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Environment.UpdateKeepsWhatItDoesNotName": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateEnvironment\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (after.config === null || before.config === null) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tconst kept = after.config.networking\n\t\t\tconst asked =\n\t\t\t\tcommand.changes.config === undefined\n\t\t\t\t\t? before.config.networking\n\t\t\t\t\t: command.changes.config.networking\n\t\t\treturn [\n\t\t\t\tafter.name === (command.changes.name === undefined ? before.name : command.changes.name),\n\t\t\t\tafter.description ===\n\t\t\t\t\t(command.changes.description === undefined\n\t\t\t\t\t\t? before.description\n\t\t\t\t\t\t: command.changes.description),\n\t\t\t\tafter.metadata === (command.changes.metadata ?? before.metadata),\n\t\t\t\tkept.type === asked.type,\n\t\t\t\tkept.type !== \"limited\" ||\n\t\t\t\t\tasked.type !== \"limited\" ||\n\t\t\t\t\t(kept.allow_mcp_servers === asked.allow_mcp_servers &&\n\t\t\t\t\t\tkept.allow_package_managers === asked.allow_package_managers),\n\t\t\t].every((ok) => ok)\n\t\t}"
-			},
-			"Checkfu.EnvironmentViewConfigMatchesEnvironment": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.Environment.every((e) => {\n\t\t\t\tconst view = m.EnvironmentView.find((v) => v.id === e.id)\n\t\t\t\tif (view === undefined) {\n\t\t\t\t\treturn true\n\t\t\t\t}\n\t\t\t\tif (e.state.config === null) {\n\t\t\t\t\treturn false\n\t\t\t\t}\n\t\t\t\tconst projected = view.state.config.networking\n\t\t\t\tconst committed = e.state.config.networking\n\t\t\t\treturn [\n\t\t\t\t\tview.state.description === e.state.description,\n\t\t\t\t\tprojected.type === committed.type,\n\t\t\t\t\tprojected.type !== \"limited\" ||\n\t\t\t\t\t\tcommitted.type !== \"limited\" ||\n\t\t\t\t\t\t(projected.allow_mcp_servers === committed.allow_mcp_servers &&\n\t\t\t\t\t\t\tprojected.allow_package_managers === committed.allow_package_managers &&\n\t\t\t\t\t\t\tprojected.allowed_hosts.length === committed.allowed_hosts.length &&\n\t\t\t\t\t\t\tprojected.allowed_hosts.every(\n\t\t\t\t\t\t\t\t(host, index) => host === committed.allowed_hosts[index],\n\t\t\t\t\t\t\t)),\n\t\t\t\t].every((ok) => ok)\n\t\t\t})"
-			},
-			"Automation.StatusIsKnown": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"active\", s.status === \"paused\", s.status === \"archived\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
-			},
-			"Automation.NothingRunsBeforeCreation": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"\",\n\t\t\t\t[s.runs === 0, s.reported === 0, s.last_scheduled_at === 0, s.activation === 0].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.ReportedNeverExceedsRuns": {
-				"kind": "invariant",
-				"source": "(s) => s.reported <= s.runs"
-			},
-			"Automation.CreatedAutomationNeverReturnsToUninitialized": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
-			},
-			"Automation.ArchivedAutomationStaysArchived": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"archived\", after.status === \"archived\"].some((ok) => ok)"
-			},
-			"Automation.ArchivedAutomationNeverFires": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"archived\", after.runs === before.runs].some((ok) => ok)"
-			},
-			"Automation.OnlyUnpauseResumesAPausedAutomation": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.status !== \"paused\",\n\t\t\t\tafter.status !== \"active\",\n\t\t\t\tcommand._tag === \"ResumeAutomation\",\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.RunsGrowByOneOrNotAtAll": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[after.runs === before.runs, after.runs === before.runs + 1].some((ok) => ok)"
-			},
-			"Automation.OnlyRunAndFireStartRuns": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
-			},
-			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
-				"kind": "transition",
-				"source": "({\n\t\t\tbefore,\n\t\t\tafter,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) => {\n\t\t\tif (command._tag !== \"FireAutomation\" || events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\t(command.retry_at ?? 0) === before.schedule_retry_at,\n\t\t\t\tbefore.schedule_expression !== \"\" ||\n\t\t\t\t\t(before.schedule_once_at ?? 0) === command.scheduled_at,\n\t\t\t\tafter.runs ===\n\t\t\t\t\tbefore.runs + events.filter((event) => event._tag === \"automation.fired\").length,\n\t\t\t\tevents.every((event) =>\n\t\t\t\t\tevent._tag === \"automation.schedule_firing_omitted\" && event.retry_at !== undefined\n\t\t\t\t\t\t? [\n\t\t\t\t\t\t\t\tbefore.schedule_expression === \"\",\n\t\t\t\t\t\t\t\tevent.retry_at > Math.max(before.schedule_retry_at, command.scheduled_at),\n\t\t\t\t\t\t\t\tafter.schedule_retry_at === event.retry_at,\n\t\t\t\t\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t: after.last_scheduled_at === command.scheduled_at,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
-			},
-			"Automation.EveryResumeStartsANewActivation": {
-				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation.unpaused\" || after.activation === before.activation + 1,\n\t\t\t)"
-			},
-			"Automation.ScheduledInstantNeverGoesBack": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tafter.last_scheduled_at >= before.last_scheduled_at"
-			},
-			"Automation.FiredCarriesTheNewRun": {
-				"kind": "transition",
-				"source": "({ after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.fired\" || event.run === after.runs)"
-			},
-			"Automation.AFailedRunPausesOnlyAnActiveAutomation": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tcommand._tag !== \"RecordAutomationRunFailed\",\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[before.status === \"active\", after.status === \"paused\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"AutomationCapacity.ReservedSlotsStayWithinTheLimit": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.reserved >= 0, s.reserved <= MAX_LIVE_AUTOMATIONS].every((ok) => ok)"
-			},
-			"AutomationCapacity.SlotsChangeOneAtATime": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.reserved === before.reserved,\n\t\t\t\tafter.reserved === before.reserved + 1,\n\t\t\t\tafter.reserved === before.reserved - 1,\n\t\t\t].some((ok) => ok)"
-			},
-			"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t].every((ok) => ok)"
-			},
-			"AdmitAutomation.PinnedVersionWithinAgentHead": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tcommand.agent_version === null || command.agent_version <= before.agent.version"
-			},
-			"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.capacity.reserved < MAX_LIVE_AUTOMATIONS,\n\t\t\t\tafter.capacity.reserved === before.capacity.reserved + 1,\n\t\t\t].every((ok) => ok)"
-			},
-			"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.AutomationViewsMatchAutomations": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Automation.every((a) => {\n\t\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\t\tconst runs = m.AutomationRunView.find((v) => v.id === a.id)\n\t\t\t\t\tif (a.state.status === \"\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.id === a.id,\n\t\t\t\t\t\tview.state.status === a.state.status,\n\t\t\t\t\t\tview.state.runs === a.state.runs,\n\t\t\t\t\t\tview.state.activation === a.state.activation,\n\t\t\t\t\t\t(view.state.pause_reason !== null) === (a.state.status === \"paused\"),\n\t\t\t\t\t\t!!view.state.archived_at === (a.state.status === \"archived\"),\n\t\t\t\t\t\t(runs === undefined ? 0 : runs.state.recorded) === a.state.reported,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.AutomationView.every((v) =>\n\t\t\t\t\tm.Automation.some((a) => [a.id === v.id, a.state.status !== \"\"].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
-			},
-			"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.session._tag === \"Uninitialized\",\n\t\t\t\tafter.session._tag === \"Running\",\n\t\t\t].every((ok) => ok)"
-			},
-			"OpenAutomationSession.AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued": {
-				"kind": "transition",
-				"source": "({ after, command, events }) =>\n\t\t\tafter.session._tag === \"Running\" &&\n\t\t\tafter.session.turn === 1 &&\n\t\t\tafter.session.pending_user_messages === 0 &&\n\t\t\tevents.length === (command.incoming_event === undefined ? 3 : 4)"
-			},
-			"OpenAutomationSession.AnAutomationSessionPinsAVersionWithinTheAgentHead": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tcommand.agent_version === null || command.agent_version <= before.agent.version"
-			},
-			"OpenAutomationSession.OpeningAnAutomationSessionLeavesAgentAndEnvironmentUnchanged": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t].every((ok) => ok)"
-			},
 			"Session.IdleSessionStartsTheNextTurn": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Idle\" || after._tag !== \"Running\" || after.turn === before.turn + 1"
@@ -290,149 +210,21 @@
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"turn.abandoned\" ||\n\t\t\t\t\t(before._tag === \"Running\" &&\n\t\t\t\t\t\tevent.turn === before.turn &&\n\t\t\t\t\t\t(after._tag === \"Idle\" ||\n\t\t\t\t\t\t\t(after._tag === \"Running\" && after.turn === before.turn + 1))),\n\t\t\t)"
 			},
+			"Session.ASpendBlockOverridesTheReply": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tbefore.interrupted ||\n\t\t\tbefore.model_spend_stop === undefined ||\n\t\t\tevents.length === 0 ||\n\t\t\t(!events.some((event) => event._tag === \"agent.message\" || event._tag === \"agent.thinking\") &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) => event._tag === \"span.model_request_end\" && event.is_error === true,\n\t\t\t\t) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === before.model_spend_stop,\n\t\t\t\t))"
+			},
+			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Running\" && before.model_spend_stop !== undefined && !before.interrupted) ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
+			},
 			"Session.AgentMessageEndsTheTurn": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"agent.message\" ||\n\t\t\t\t\t(before._tag === \"Running\" &&\n\t\t\t\t\t\t(after._tag === \"Idle\" ||\n\t\t\t\t\t\t\t(after._tag === \"Running\" && after.turn === before.turn + 1))),\n\t\t\t)"
 			},
-			"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": {
+			"Session.OpenModelRequestClosedBeforeLeavingRunning": {
 				"kind": "transition",
-				"source": "({ before, after, command, events }) =>\n\t\t\t[\n\t\t\t\tafter.activation === before.activation,\n\t\t\t\t[\n\t\t\t\t\tcommand._tag === \"ResumeAutomation\",\n\t\t\t\t\tbefore.status === \"paused\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.RevisedExactlyWhenCreated": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.OnlyCreationOrAnUpdateRevisesIt": {
-				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tafter.revision === before.revision,\n\t\t\t\t[before.status === \"\", after.revision === 1].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tafter.revision === before.revision + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\t[\n\t\t\t\tcommand.expected_revision === before.automation.revision,\n\t\t\t\t[before.automation.status === \"active\", before.automation.status === \"paused\"].some(\n\t\t\t\t\t(live) => live,\n\t\t\t\t),\n\t\t\t\tafter.automation.revision === before.automation.revision + 1,\n\t\t\t\tafter.automation.status === before.automation.status,\n\t\t\t].every((ok) => ok)"
-			},
-			"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.activation ===\n\t\t\t([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tchangesSchedule(command.schedule, before.automation),\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t].every((ok) => ok)\n\t\t\t\t? before.automation.activation + 1\n\t\t\t\t: before.automation.activation)"
-			},
-			"Automation.AnUpdateLeavesRunsAlone": {
-				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.updated\") ||\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tafter.reported === before.reported,\n\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t].every((ok) => ok)"
-			},
-			"Artifact.StatusIsKnown": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"active\", s.status === \"deleted\"].some((ok) => ok)"
-			},
-			"Artifact.CreatedExactlyWhenVersioned": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.version === 0, s.name === \"\", s.manifest === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.version >= 1, s.name !== \"\", s.manifest !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.CreatedArtifactNeverReturnsToUninitialized": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
-			},
-			"Artifact.DeletedStaysDeleted": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status !== \"deleted\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === \"deleted\",\n\t\t\t\t\tafter.version === before.version,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.manifest === before.manifest,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.NameNeverChangesOnceCreated": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.name === before.name].some((ok) => ok)"
-			},
-			"Artifact.VersionGrowsByOneOrNotAtAll": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"\",\n\t\t\t\t\t[\n\t\t\t\t\t\t[after.status === \"\", after.version === 0].every((ok) => ok),\n\t\t\t\t\t\t[after.status === \"active\", after.version === 1].every((ok) => ok),\n\t\t\t\t\t].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.status !== \"\",\n\t\t\t\t\tafter.status !== \"\",\n\t\t\t\t\t[\n\t\t\t\t\t\t[after.version === before.version, after.manifest === before.manifest].every(\n\t\t\t\t\t\t\t(ok) => ok,\n\t\t\t\t\t\t),\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\t\t\tafter.status === \"active\",\n\t\t\t\t\t\t\tafter.version === before.version + 1,\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.AddedVersionRecordsItsManifest": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"AddArtifactVersion\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.version === before.version,\n\t\t\t\t[\n\t\t\t\t\tbefore.version === command.expected_version,\n\t\t\t\t\tafter.manifest === command.manifest,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Checkfu.EveryArtifactVersionIsWithinItsArtifactsHead": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.ArtifactVersionView.every((v) =>\n\t\t\t\tm.Artifact.some((a) =>\n\t\t\t\t\t[\n\t\t\t\t\t\ta.id === v.state.artifact_id,\n\t\t\t\t\t\tv.id === `${a.id}@${v.state.version}`,\n\t\t\t\t\t\ta.state.status !== \"\",\n\t\t\t\t\t\tv.state.version <= a.state.version,\n\t\t\t\t\t\tv.state.version !== a.state.version || v.state.manifest === a.state.manifest,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t),\n\t\t\t)"
-			},
-			"Artifact.PublishedOnlyOnceCreated": {
-				"kind": "invariant",
-				"source": "(s) => [s.publication_token === \"\", s.status !== \"\"].some((ok) => ok)"
-			},
-			"Artifact.UnpublishedHoldsNoSettings": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.publication_token !== \"\",\n\t\t\t\t[\n\t\t\t\t\ts.pinned_version === 0,\n\t\t\t\t\ts.published_at === 0,\n\t\t\t\t\ts.public_access === \"\",\n\t\t\t\t\ts.public_grant === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.PinnedVersionWithinHead": {
-				"kind": "invariant",
-				"source": "(s) => s.pinned_version <= s.version"
-			},
-			"Artifact.ATokenIsOnlyOpenedOrDropped": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === \"\",\n\t\t\t\tafter.publication_token === \"\",\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.UnpublishDropsTheToken": {
-				"kind": "transition",
-				"source": "({ after, command }) =>\n\t\t\t[command._tag !== \"UnpublishArtifact\", after.publication_token === \"\"].some((ok) => ok)"
-			},
-			"Artifact.PublishKeepsTheTokenOrTakesTheFreshOne": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t[before.publication_token === \"\", after.publication_token === command.token].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.PublishServesAVersionTheArtifactHas": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\t[\n\t\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t\tafter.pinned_version === before.pinned_version,\n\t\t\t\t\tafter.published_at === before.published_at,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.publication_token !== \"\",\n\t\t\t\t\tcommand.pinned_version <= before.version,\n\t\t\t\t\tafter.pinned_version === command.pinned_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"RecordAutomationRunFailed\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[command.unrecoverable, command.revision === before.revision].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Checkfu.AutomationViewRevisionMatchesAutomation": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.Automation.every((a) => {\n\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\treturn view === undefined || view.state.revision === a.state.revision\n\t\t\t})"
-			},
-			"Checkfu.ReservedSlotsEqualLiveAutomations": {
-				"kind": "model invariant",
-				"source": "(m) => {\n\t\t\tconst live = m.Automation.filter((a) =>\n\t\t\t\t[a.state.status === \"active\", a.state.status === \"paused\"].some((ok) => ok),\n\t\t\t)\n\t\t\treturn [\n\t\t\t\tlive.every((automation) =>\n\t\t\t\t\tm.AutomationCapacity.some((capacity) => capacity.id === capacityOf(automation.state)),\n\t\t\t\t),\n\t\t\t\tm.AutomationCapacity.every(\n\t\t\t\t\t(capacity) =>\n\t\t\t\t\t\tcapacity.state.reserved ===\n\t\t\t\t\t\tlive.filter((automation) => capacity.id === capacityOf(automation.state)).length,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
-			},
-			"Checkfu.EveryArtifactVersionIsRecorded": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.Artifact.every(\n\t\t\t\t(a) =>\n\t\t\t\t\tm.ArtifactVersionView.filter((v) => v.state.artifact_id === a.id).length ===\n\t\t\t\t\ta.state.version,\n\t\t\t)"
-			},
-			"Artifact.AReservationIsOpenOnlyBeforeCreation": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.status === \"\"].some((ok) => ok)"
-			},
-			"Artifact.OnlyTheLatestReservationIsOpen": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok)"
-			},
-			"Artifact.ReservationsAreNumberedInOrder": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.reservations === before.reservations,\n\t\t\t\t[command._tag === \"ReserveArtifact\", after.reservations === before.reservations + 1].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.CreatingTakesTheOpenReservation": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CreateArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[before.open_reservation !== 0, before.open_reservation === command.reservation].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.ClaimingAKeyChangesNoState": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tcommand._tag !== \"ClaimArtifactIdempotencyKey\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === before.status,\n\t\t\t\t\tafter.version === before.version,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.manifest === before.manifest,\n\t\t\t\t\tafter.reservations === before.reservations,\n\t\t\t\t\tafter.open_reservation === before.open_reservation,\n\t\t\t\t\tafter.created_at === before.created_at,\n\t\t\t\t\tafter.updated_at === before.updated_at,\n\t\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t\tafter.pinned_version === before.pinned_version,\n\t\t\t\t\tafter.published_at === before.published_at,\n\t\t\t\t\tafter.public_access === before.public_access,\n\t\t\t\t\tafter.public_grant === before.public_grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"CreateAgent.NewAgentKeepsItsDeclaredServers": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.mcp_servers === command.mcp_servers"
-			},
-			"AdmitSession.AdmissionKeepsTheCredentialsItWasGiven": {
-				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tevents.every((event) => event.mcp_server_credentials === command.mcp_server_credentials)"
-			},
-			"Session.APausedTurnHoldsNoModelRequest": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts._tag !== \"Running\" || !s.paused || s.open_model_request_id === null"
-			},
-			"Session.APausedTurnWaitsOnACall": {
-				"kind": "invariant",
-				"source": "(s) => s._tag !== \"Running\" || !s.paused || s.awaiting_calls >= 1"
-			},
-			"Session.APausedTurnAskedWhatItWaitsOn": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts._tag !== \"Running\" || !s.paused || s.asked_calls >= 1"
+				"source": "({ before, after, events }) => {\n\t\t\tif (\n\t\t\t\tbefore._tag !== \"Running\" ||\n\t\t\t\tbefore.open_model_request_id === null ||\n\t\t\t\t(after._tag === \"Running\" && after.turn === before.turn)\n\t\t\t) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst endIndex = events.findIndex(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"span.model_request_end\" &&\n\t\t\t\t\tevent.model_request_start_id === before.open_model_request_id,\n\t\t\t)\n\t\t\tconst leaveIndex = events.findIndex(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.status_idle\" || event._tag === \"session.status_terminated\",\n\t\t\t)\n\t\t\treturn endIndex >= 0 && (leaveIndex < 0 || endIndex < leaveIndex)\n\t\t}"
 			},
 			"Session.OnlyAPauseMakesATurnWait": {
 				"kind": "transition",
@@ -462,57 +254,9 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\t!before.paused ||\n\t\t\tcommand._tag !== \"SendUserInterrupt\" ||\n\t\t\tafter._tag === \"Idle\" ||\n\t\t\t(after._tag === \"Running\" && after.turn === before.turn + 1)"
 			},
-			"ToolConfirmation.OnlyADenialCarriesAMessage": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status === \"denied\", s.deny_message === \"\"].some((ok) => ok)"
-			},
-			"ToolConfirmation.OnlyAReturnedResultIsAnError": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status === \"returned\", !s.result_is_error].some((ok) => ok)"
-			},
-			"ToolConfirmation.ARequestedCallHasATurn": {
-				"kind": "invariant",
-				"source": "(s) => [s.status === \"\", s.turn >= 1].some((ok) => ok)"
-			},
-			"ToolConfirmation.ASettledCallNeverChanges": {
+			"Session.AUserInterruptMarksItsSettledTurn": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tbefore.status === \"pending\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === before.status,\n\t\t\t\t\tafter.deny_message === before.deny_message,\n\t\t\t\t\tafter.result_text === before.result_text,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"ToolConfirmation.ACallKeepsItsSessionTurnAndKind": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[\n\t\t\t\t\tafter.session_id === before.session_id,\n\t\t\t\t\tafter.tool_use_id === before.tool_use_id,\n\t\t\t\t\tafter.turn === before.turn,\n\t\t\t\t\tafter.awaits === before.awaits,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"ToolConfirmation.ACallIsAnsweredWithWhatItAwaits": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.status === after.status ||\n\t\t\tafter.status === \"pending\" ||\n\t\t\t(((after.status !== \"allowed\" && after.status !== \"denied\") ||\n\t\t\t\tbefore.awaits === \"confirmation\") &&\n\t\t\t\t(after.status !== \"returned\" || before.awaits === \"result\"))"
-			},
-			"CreateAgent.NewAgentKeepsItsDeclaredTools": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.tools === command.tools"
-			},
-			"RequestToolAction.ARequestWaitsInItsOwnTurn": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.call.status !== \"\" ||\n\t\t\tafter.call.status === \"\" ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\t!before.session.interrupted &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.call.turn === before.session.turn &&\n\t\t\t\tafter.session.awaiting_calls === before.session.awaiting_calls + 1)"
-			},
-			"ConfirmTool.OnlyAPendingCallOfTheRunningTurnIsConfirmed": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"confirmation\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t!before.session.interrupted &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\t(after.call.status === \"allowed\" || after.call.status === \"denied\")"
-			},
-			"ConfirmTool.AnAnswerKeepsTheTurn": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t(after.session._tag === \"Running\" && after.session.turn === before.session.turn)"
-			},
-			"ReturnCustomToolResult.OnlyAPendingCallOfTheRunningTurnGetsAResult": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"result\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t!before.session.interrupted &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\tafter.call.status === \"returned\""
-			},
-			"ReturnCustomToolResult.AResultKeepsTheTurn": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t(after.session._tag === \"Running\" && after.session.turn === before.session.turn)"
-			},
-			"Session.AnInterruptedTurnIsNotPaused": {
-				"kind": "invariant",
-				"source": "(s) => s._tag !== \"Running\" || !s.interrupted || !s.paused"
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.status_idle\" ||\n\t\t\t\t\t(event.interrupted_by_user === true) ===\n\t\t\t\t\t\t(event.stop_reason.type === \"interrupted\" &&\n\t\t\t\t\t\t\tbefore._tag === \"Running\" &&\n\t\t\t\t\t\t\t(before.interrupted || events.some((entry) => entry._tag === \"user.interrupt\"))),\n\t\t\t)"
 			},
 			"Session.AnInterruptedTurnNeitherWaitsNorGoesOn": {
 				"kind": "transition",
@@ -521,6 +265,14 @@
 			"Session.AnInterruptedTurnStaysInterrupted": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\t!before.interrupted ||\n\t\t\tafter._tag !== \"Running\" ||\n\t\t\tafter.turn !== before.turn ||\n\t\t\tafter.interrupted"
+			},
+			"Session.AWorkerCommandRecordsOnlyForTheRunningTurn": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\t(command._tag !== \"RecordModelRequestStart\" &&\n\t\t\t\tcommand._tag !== \"RecordToolCall\" &&\n\t\t\t\tcommand._tag !== \"RecordToolResult\" &&\n\t\t\t\tcommand._tag !== \"PauseTurn\" &&\n\t\t\t\tcommand._tag !== \"CommitModelReply\" &&\n\t\t\t\tcommand._tag !== \"FailModelRequest\" &&\n\t\t\t\tcommand._tag !== \"InterruptModelRequest\" &&\n\t\t\t\tcommand._tag !== \"AbandonTurn\") ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Running\" && before.turn === command.turn)"
+			},
+			"Session.AUserMessageWaitsForTheInitialMessages": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"SendUserMessage\" ||\n\t\t\tevents.length === 0 ||\n\t\t\tbefore._tag !== \"Idle\" ||\n\t\t\t!before.initial_messages_remaining"
 			},
 			"Session.ADeadlineAbandonsOnlyItsOwnSegment": {
 				"kind": "transition",
@@ -534,405 +286,21 @@
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\t(event._tag !== \"session.status_idle\" && event._tag !== \"session.status_terminated\") ||\n\t\t\t\t\tevent.event_ids === (before._tag === \"Running\" ? before.awaiting_ids : NO_TOOL_USE_IDS),\n\t\t\t)"
 			},
-			"OpenAutomationSession.FirstTurnAdmissionKeepsGivenCredentials": {
-				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tevents.some(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.created\" &&\n\t\t\t\t\tevent.mcp_server_credentials === command.mcp_server_credentials &&\n\t\t\t\t\tevent.machine_credentials === command.machine_credentials,\n\t\t\t)"
-			},
-			"MemoryStore.StatusIsKnown": {
+			"SystemContext.LengthStaysWithinCapacity": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status === \"\",\n\t\t\t\ts.status === \"active\",\n\t\t\t\ts.status === \"archived\",\n\t\t\t\ts.status === \"deleted\",\n\t\t\t].some((ok) => ok)"
+				"source": "(state) => state.length <= MAX_AGENT_SYSTEM_LENGTH"
 			},
-			"MemoryStore.NamedExactlyWhenCreated": {
+			"ModelRequest.UninitializedRequestsHaveNoOwnerOrSequence": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.name === \"\", s.description === \"\", s.memory_count === 0].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t\t[s.status !== \"\", s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"MemoryStore.HoldsNoMoreThanItsLimit": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.memory_count >= 0, s.memory_count <= MAX_MEMORIES_PER_STORE].every((ok) => ok)"
-			},
-			"MemoryStore.CreatedStoreNeverReturnsToUninitialized": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
-			},
-			"MemoryStore.ArchivedStoreNeverReactivates": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"archived\", after.status === \"archived\", after.status === \"deleted\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
-			},
-			"MemoryStore.DeletedStoreStaysDeleted": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"deleted\", after.status === \"deleted\"].some((ok) => ok)"
-			},
-			"MemoryStore.OnlyAnActiveStoreChangesWhatItHolds": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\t[\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[before.status === \"\", after.status === \"active\", after.memory_count === 0].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"MemoryStore.CountMovesByAtMostOne": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t\tafter.memory_count === before.memory_count + 1,\n\t\t\t\tafter.memory_count === before.memory_count - 1,\n\t\t\t].some((ok) => ok)"
-			},
-			"MemoryStore.UpdateKeepsWhatItDoesNotName": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateMemoryStore\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.name === (command.changes.name === undefined ? before.name : command.changes.name),\n\t\t\t\tafter.description ===\n\t\t\t\t\t(command.changes.description === undefined\n\t\t\t\t\t\t? before.description\n\t\t\t\t\t\t: command.changes.description),\n\t\t\t\tafter.metadata ===\n\t\t\t\t\t(command.changes.metadata === undefined ? before.metadata : command.changes.metadata),\n\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t].every((ok) => ok)\n\t\t}"
-			},
-			"Memory.StatusIsKnown": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"present\", s.status === \"deleted\"].some((ok) => ok)"
-			},
-			"Memory.PlacedExactlyWhenWritten": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.memory_store_id === \"\",\n\t\t\t\t\ts.path === \"\",\n\t\t\t\t\ts.content_sha256 === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.memory_store_id !== \"\", s.path !== \"\", s.version >= 1].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"Memory.AMemoryNeverLeavesItsPlace": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[after.memory_store_id === before.memory_store_id, after.path === before.path].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"Memory.VersionGrowsByOneOrNotAtAll": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\t[after.version === before.version, after.status === before.status].every((ok) => ok),\n\t\t\t\tafter.version === before.version + 1,\n\t\t\t].some((ok) => ok)"
-			},
-			"WriteMemory.OnlyAnActiveStoreIsWritten": {
-				"kind": "transition",
-				"source": "({ before }) => before.store.status === \"active\""
-			},
-			"WriteMemory.AWriteLeavesTheMemoryPresentWithItsContent": {
-				"kind": "transition",
-				"source": "({ after, command }) =>\n\t\t\t[\n\t\t\t\tafter.memory.status === \"present\",\n\t\t\t\tafter.memory.memory_store_id === command.memory_store_id,\n\t\t\t\tafter.memory.path === command.path,\n\t\t\t\tafter.memory.content_sha256 === command.content_sha256,\n\t\t\t].every((ok) => ok)"
-			},
-			"WriteMemory.ANewMemoryCountsOnceAndWithinTheLimit": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.store.memory_count ===\n\t\t\t\t\tbefore.store.memory_count + (before.memory.status === \"present\" ? 0 : 1),\n\t\t\t\tafter.store.memory_count <= MAX_MEMORIES_PER_STORE,\n\t\t\t].every((ok) => ok)"
-			},
-			"WriteMemory.AnAbsentPreconditionNeverOverwrites": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\t[command.precondition.type !== \"absent\", before.memory.status !== \"present\"].some((ok) => ok)"
-			},
-			"DeleteMemory.ADeleteRemovesOnePresentMemory": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.store.status === \"active\",\n\t\t\t\tbefore.memory.status === \"present\",\n\t\t\t\tafter.memory.status === \"deleted\",\n\t\t\t\tafter.store.memory_count === before.store.memory_count - 1,\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.AStoreCountsItsPresentMemories": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.MemoryStore.every(\n\t\t\t\t(store) =>\n\t\t\t\t\tstore.state.status === \"\" ||\n\t\t\t\t\tstore.state.status === \"deleted\" ||\n\t\t\t\t\tstore.state.memory_count ===\n\t\t\t\t\t\tm.Memory.filter(\n\t\t\t\t\t\t\t(memory) =>\n\t\t\t\t\t\t\t\tmemory.state.status === \"present\" && memory.state.memory_store_id === store.id,\n\t\t\t\t\t\t).length,\n\t\t\t)"
-			},
-			"Checkfu.MemoryViewsMatchMemories": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Memory.every((memory) => {\n\t\t\t\t\tconst view = m.MemoryView.find((v) => v.id === memory.id)\n\t\t\t\t\tif (memory.state.status !== \"present\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.memory_store_id === memory.state.memory_store_id,\n\t\t\t\t\t\tview.state.path === memory.state.path,\n\t\t\t\t\t\tview.state.content_sha256 === memory.state.content_sha256,\n\t\t\t\t\t\tview.state.version === memory.state.version,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.MemoryView.every((v) =>\n\t\t\t\t\tm.Memory.some((memory) =>\n\t\t\t\t\t\t[memory.id === v.id, memory.state.status === \"present\"].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.TheIndexListsEachStoresPresentMemories": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.MemoryIndex.every((index) =>\n\t\t\t\t\tindex.state.entries.every((entry) =>\n\t\t\t\t\t\tm.Memory.some((memory) =>\n\t\t\t\t\t\t\t[\n\t\t\t\t\t\t\t\tmemory.id === entry.id,\n\t\t\t\t\t\t\t\tmemory.state.status === \"present\",\n\t\t\t\t\t\t\t\tmemory.state.memory_store_id === index.id,\n\t\t\t\t\t\t\t\tmemory.state.path === entry.path,\n\t\t\t\t\t\t\t\tmemory.state.content_sha256 === entry.content_sha256,\n\t\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t\t),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t\tm.Memory.every(\n\t\t\t\t\t(memory) =>\n\t\t\t\t\t\tmemory.state.status !== \"present\" ||\n\t\t\t\t\t\tm.MemoryIndex.some(\n\t\t\t\t\t\t\t(index) =>\n\t\t\t\t\t\t\t\tindex.id === memory.state.memory_store_id &&\n\t\t\t\t\t\t\t\tindex.state.entries.some((entry) => entry.id === memory.id),\n\t\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.MemoryStoreViewsMatchStores": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.MemoryStore.every((store) => {\n\t\t\t\t\tconst view = m.MemoryStoreView.find((v) => v.id === store.id)\n\t\t\t\t\tif (store.state.status === \"\" || store.state.status === \"deleted\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.name === store.state.name,\n\t\t\t\t\t\tview.state.description === store.state.description,\n\t\t\t\t\t\tview.state.metadata === store.state.metadata,\n\t\t\t\t\t\t!!view.state.archived_at === (store.state.status === \"archived\"),\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.MemoryStoreView.every((v) =>\n\t\t\t\t\tm.MemoryStore.some((store) =>\n\t\t\t\t\t\t[store.id === v.id, store.state.status !== \"\", store.state.status !== \"deleted\"].every(\n\t\t\t\t\t\t\t(ok) => ok,\n\t\t\t\t\t\t),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
-			},
-			"Checkfu.APresentMemoryIsInAStoreThatWasCreated": {
-				"kind": "relation",
-				"source": "({ memory, store }) =>\n\t\t\t\t[\n\t\t\t\t\tmemory.state.status !== \"present\",\n\t\t\t\t\tmemory.state.memory_store_id !== store.id,\n\t\t\t\t\tstore.state.status !== \"\",\n\t\t\t\t].some((ok) => ok)"
-			},
-			"MemoryStore.EveryHeldMemoryChangedTheLayout": {
-				"kind": "invariant",
-				"source": "(s) => s.layout_version >= s.memory_count"
-			},
-			"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t\t\tafter.layout_version === before.layout_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tafter.memory_count !== before.memory_count,\n\t\t\t\t\tafter.layout_version === before.layout_version + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"WriteMemory.ANewPathCommitsOnlyAtTheLayoutItWasCheckedAgainst": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\t[\n\t\t\t\tbefore.memory.status === \"present\",\n\t\t\t\tbefore.store.layout_version === command.layout_version,\n\t\t\t].some((ok) => ok)"
-			},
-			"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts._tag !== \"Idle\" ||\n\t\t\ts.initial_messages_remaining === undefined ||\n\t\t\t(s.turn === 0 &&\n\t\t\t\ts.initial_messages_remaining >= 0 &&\n\t\t\t\ts.initial_messages_remaining <= MAX_SESSION_INITIAL_EVENTS)"
-			},
-			"Session.OnlyTheNextInitialMessageCanAdvanceAdmission": {
-				"kind": "transition",
-				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"RecordInitialMessage\" ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Idle\" && before.initial_messages_remaining === command.remaining)"
-			},
-			"Session.OnlyTheLastInitialMessageStartsTheTurn": {
-				"kind": "transition",
-				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"RecordInitialMessage\" ||\n\t\t\t!events.some((e) => e._tag === \"session.status_running\") ||\n\t\t\t(before._tag === \"Idle\" && before.initial_messages_remaining === 1)"
-			},
-			"AdmitSessionWithMessages.OnlyActiveAgentAndEnvironmentAdmitSession": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.agent.status === \"active\" &&\n\t\t\tbefore.environment.status === \"active\" &&\n\t\t\tbefore.session._tag === \"Uninitialized\" &&\n\t\t\tafter.session._tag === \"Idle\" &&\n\t\t\tafter.session.turn === 0"
-			},
-			"AdmitSessionWithMessages.PinnedVersionWithinAgentHead": {
-				"kind": "transition",
-				"source": "({ before, command, events }) => {\n\t\t\tconst pinned = command.agent_version ?? before.agent.version\n\t\t\treturn (\n\t\t\t\tbefore.agent.version >= 1 &&\n\t\t\t\tpinned >= 1 &&\n\t\t\t\tpinned <= before.agent.version &&\n\t\t\t\tevents.length === 1 &&\n\t\t\t\tevents.every(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent.agent_id === command.agent_id &&\n\t\t\t\t\t\tevent.agent_version === pinned &&\n\t\t\t\t\t\tevent.environment_id === command.environment_id,\n\t\t\t\t)\n\t\t\t)\n\t\t}"
-			},
-			"AdmitSessionWithMessages.AdmissionLeavesAgentAndEnvironmentUnchanged": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\tafter.agent.name === before.agent.name,\n\t\t\t\tafter.agent.model_id === before.agent.model_id,\n\t\t\t\tafter.agent.has_system === before.agent.has_system,\n\t\t\t\tafter.agent.system === before.agent.system,\n\t\t\t\tafter.agent.has_description === before.agent.has_description,\n\t\t\t\tafter.agent.description === before.agent.description,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t\tafter.environment.name === before.environment.name,\n\t\t\t].every((ok) => ok)"
-			},
-			"AdmitSessionWithMessages.AdmissionKeepsTheCredentialsItWasGiven": {
-				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tevents.every((event) => event.mcp_server_credentials === command.mcp_server_credentials)"
-			},
-			"AdmitSessionWithMessages.AdmissionKeepsTheInitialPlan": {
-				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent.initial_messages !== undefined &&\n\t\t\t\t\tevent.initial_messages.count === command.initial_messages.count &&\n\t\t\t\t\tevent.initial_messages.messages === command.initial_messages.messages,\n\t\t\t)"
-			},
-			"Agent.ConfigurationIsStableWithinAVersion": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tafter.version !== before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.replies_only === before.replies_only,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.provider_credential_id === before.provider_credential_id,\n\t\t\t\t\tafter.model_effort === before.model_effort,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.mcp_servers === before.mcp_servers,\n\t\t\t\t\tafter.tools === before.tools,\n\t\t\t\t\tafter.skills === before.skills,\n\t\t\t\t\tafter.skill_history === before.skill_history,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"ConfirmTool.AnAnswerMatchesItsSessionAndCall": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tbefore.call.session_id === command.session_id &&\n\t\t\tbefore.call.tool_use_id === command.tool_use_id"
-			},
-			"ReturnCustomToolResult.AResultMatchesItsSessionAndCall": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tbefore.call.session_id === command.session_id &&\n\t\t\tbefore.call.tool_use_id === command.custom_tool_use_id"
-			},
-			"Artifact.ADeletedArtifactIsNotPublished": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status !== \"deleted\", s.publication_token === \"\"].some((ok) => ok)"
-			},
-			"UpdateAgent.AnExpectedVersionIsTheHeadVersion": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tbefore.agent.version === command.expected_version"
-			},
-			"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.automation.revision === command.expected_revision,\n\t\t\t\t\tafter.automation.status === \"archived\",\n\t\t\t\t])"
-			},
-			"WriteMemory.APresentPreconditionFindsTheMemory": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\t[command.precondition.type !== \"present\", before.memory.status === \"present\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
-			},
-			"WriteMemory.AHashPreconditionMatchesTheStoredContent": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tcommand.precondition.type !== \"content_sha256\" ||\n\t\t\t[\n\t\t\t\tbefore.memory.status === \"present\",\n\t\t\t\t[\n\t\t\t\t\tbefore.memory.content_sha256 === command.precondition.content_sha256,\n\t\t\t\t\tbefore.memory.content_sha256 === command.content_sha256,\n\t\t\t\t].some((ok) => ok),\n\t\t\t].every((ok) => ok)"
-			},
-			"DeleteMemory.AnExpectedHashIsTheStoredHash": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\t[\n\t\t\t\tcommand.expected_content_sha256 === null,\n\t\t\t\tbefore.memory.content_sha256 === command.expected_content_sha256,\n\t\t\t].some((ok) => ok)"
-			},
-			"Environment.AnUpdateAppliesOnlyAtTheExpectedVersion": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"UpdateEnvironment\" ||\n\t\t\tafter.version === before.version ||\n\t\t\tcommand.expected_version === null ||\n\t\t\tcommand.expected_version === before.version"
-			},
-			"Session.AWorkerCommandRecordsOnlyForTheRunningTurn": {
-				"kind": "transition",
-				"source": "({ before, command, events }) =>\n\t\t\t(command._tag !== \"RecordModelRequestStart\" &&\n\t\t\t\tcommand._tag !== \"RecordToolCall\" &&\n\t\t\t\tcommand._tag !== \"RecordToolResult\" &&\n\t\t\t\tcommand._tag !== \"PauseTurn\" &&\n\t\t\t\tcommand._tag !== \"CommitModelReply\" &&\n\t\t\t\tcommand._tag !== \"FailModelRequest\" &&\n\t\t\t\tcommand._tag !== \"InterruptModelRequest\" &&\n\t\t\t\tcommand._tag !== \"AbandonTurn\") ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Running\" && before.turn === command.turn)"
-			},
-			"Session.AUserMessageWaitsForTheInitialMessages": {
-				"kind": "transition",
-				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"SendUserMessage\" ||\n\t\t\tevents.length === 0 ||\n\t\t\tbefore._tag !== \"Idle\" ||\n\t\t\t!before.initial_messages_remaining"
-			},
-			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
-				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule)"
-			},
-			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\t[\n\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t(command.agent_version ?? before.agent.version) === before.automation.agent_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\t(command.agent_version ?? before.agent.version) <= before.agent.version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"UpdateAutomation.AChangedEnvironmentIsActive": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t].some((ok) => ok)"
-			},
-			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableAutomationSchedule(command.schedule)"
-			},
-			"Checkfu.ASessionGetsAReply": {
-				"kind": "sometimes",
-				"source": "(m) => m.TurnInput.some((view) => view.state.last_reply_turn >= 1)"
-			},
-			"File.StatusIsKnown": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"ready\", s.status === \"deleted\"].some((ok) => ok)"
-			},
-			"File.DescribedExactlyWhenCreated": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.filename === \"\",\n\t\t\t\t\ts.content_type === \"\",\n\t\t\t\t\ts.sha256 === \"\",\n\t\t\t\t\ts.size === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.filename !== \"\", s.content_type !== \"\", s.sha256 !== \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"File.AReservationIsOpenOnlyBeforeCreation": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.status === \"\"].some((ok) => ok)"
-			},
-			"File.OnlyTheLatestReservationIsOpen": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok)"
-			},
-			"File.CreatedFileNeverReturnsToUninitialized": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
-			},
-			"File.DeletedStaysDeleted": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"deleted\", after.status === \"deleted\"].some((ok) => ok)"
-			},
-			"File.ContentNeverChanges": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[\n\t\t\t\t\tafter.filename === before.filename,\n\t\t\t\t\tafter.content_type === before.content_type,\n\t\t\t\t\tafter.size === before.size,\n\t\t\t\t\tafter.sha256 === before.sha256,\n\t\t\t\t\tafter.origin_session_id === before.origin_session_id,\n\t\t\t\t\tafter.origin_turn === before.origin_turn,\n\t\t\t\t\tafter.origin_path === before.origin_path,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"File.ReservationsAreNumberedInOrder": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.reservations === before.reservations,\n\t\t\t\t[command._tag === \"ReserveFile\", after.reservations === before.reservations + 1].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"File.CreatingTakesTheOpenReservation": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CreateFile\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[before.open_reservation !== 0, before.open_reservation === command.reservation].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"OpenAutomationSession.AnAutomationSessionRecordsItsAutomation": {
-				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tevents.some(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.created\" && event.automation_id === command.automation_id,\n\t\t\t)"
-			},
-			"File.AnOriginNamesASessionATurnAndAPathOrNone": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.origin_session_id === \"\", s.origin_turn === 0, s.origin_path === \"\"].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.origin_session_id !== \"\",\n\t\t\t\t\ts.origin_turn >= 1,\n\t\t\t\t\ts.origin_path !== \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"SessionOutputs.OutcomeIsKnown": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.outcome === \"\", s.outcome === \"saved\", s.outcome === \"skipped\"].some((ok) => ok)"
-			},
-			"SessionOutputs.AnOutcomeIsRecordedExactlyWhenATurnIs": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.turn === 0, s.outcome === \"\", s.files === \"\", s.skipped === \"\"].every((ok) => ok),\n\t\t\t\t[s.turn >= 1, s.outcome !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"SessionOutputs.AReasonIsGivenExactlyWhenTheTurnWasSkipped": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.outcome === \"skipped\", s.reason !== \"\"].every((ok) => ok),\n\t\t\t\t[s.outcome !== \"skipped\", s.reason === \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"SessionOutputs.TheRecordedTurnNeverGoesBack": {
-				"kind": "transition",
-				"source": "({ before, after }) => after.turn >= before.turn"
-			},
-			"SessionOutputs.ATurnIsRecordedAtMostOnce": {
-				"kind": "transition",
-				"source": "({ before, after, command, events }) =>\n\t\t\t[\n\t\t\t\t[events.length === 0, command.turn <= before.turn].every((ok) => ok),\n\t\t\t\t[events.length === 1, command.turn > before.turn, after.turn === command.turn].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
-			},
-			"SessionOutputs.ASkippedTurnKeepsTheFilesSavedBefore": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[command._tag !== \"SkipSessionOutputs\", after.files === before.files].some((ok) => ok)"
-			},
-			"SessionOutputs.ASavedTurnReplacesTheFiles": {
-				"kind": "transition",
-				"source": "({ after, command, events }) => {\n\t\t\tif (command._tag !== \"RecordSessionOutputs\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tevents.length === 0,\n\t\t\t\t[after.files === command.files, after.skipped === command.skipped].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"SessionOutputs.NothingChangesWithoutARecord": {
-				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tevents.length !== 0,\n\t\t\t\t[\n\t\t\t\t\tafter.turn === before.turn,\n\t\t\t\t\tafter.outcome === before.outcome,\n\t\t\t\t\tafter.reason === before.reason,\n\t\t\t\t\tafter.files === before.files,\n\t\t\t\t\tafter.skipped === before.skipped,\n\t\t\t\t\tafter.recorded_at === before.recorded_at,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.ANewVersionRecordsTheCapabilitiesItWasGiven": {
-				"kind": "transition",
-				"source": "({ after, command, events }) => {\n\t\t\tif (command._tag !== \"CreateArtifact\" && command._tag !== \"AddArtifactVersion\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [events.length === 0, after.capabilities === command.capabilities].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.OnlyANewVersionChangesTheCapabilities": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tcommand._tag === \"CreateArtifact\",\n\t\t\t\tcommand._tag === \"AddArtifactVersion\",\n\t\t\t\tafter.capabilities === before.capabilities,\n\t\t\t].some((ok) => ok)"
-			},
-			"Artifact.APublicationHasAnAccessLevel": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.publication_token === \"\", s.public_access !== \"\"].some((ok) => ok)"
-			},
-			"Artifact.OnlyAReadOrWritePublicationGrantsData": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[s.public_grant === \"\", s.public_access === \"read\", s.public_access === \"write\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
-			},
-			"Artifact.APublicationStartsAtViewUnlessGranted": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.publication_token !== \"\",\n\t\t\t\tafter.publication_token === \"\",\n\t\t\t\tcommand.access !== \"\",\n\t\t\t\tafter.public_access === \"view\",\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.OnlyAnExplicitGrantChangesWhatThePublicMayDo": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag === \"PublishArtifact\" && command.access !== \"\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\t[\n\t\t\t\t\tafter.public_access === before.public_access,\n\t\t\t\t\tafter.public_grant === before.public_grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\tbefore.publication_token === \"\",\n\t\t\t\tafter.publication_token === \"\",\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.AnExplicitGrantIsRecordedAsGiven": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\" || command.access === \"\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status !== \"active\",\n\t\t\t\tcommand.pinned_version > before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.public_access === command.access,\n\t\t\t\t\t[command.access === \"view\", after.public_grant === command.grant].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.ANewVersionRecordsWhatItWasMadeFrom": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CreateArtifact\" && command._tag !== \"AddArtifactVersion\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [after.version === before.version, after.made_from === command.made_from].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)\n\t\t}"
-			},
-			"Artifact.OnlyANewVersionChangesWhatItWasMadeFrom": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[after.version !== before.version, after.made_from === before.made_from].some((ok) => ok)"
-			},
-			"Artifact.AWriteRecordsItsRequest": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag === \"CreateArtifact\") {\n\t\t\t\treturn [after.version === before.version, after.creation_request === command.request].some(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t)\n\t\t\t}\n\t\t\tif (command._tag === \"AddArtifactVersion\") {\n\t\t\t\treturn [after.version === before.version, after.version_request === command.request].some(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t)\n\t\t\t}\n\t\t\treturn true\n\t\t}"
-			},
-			"Artifact.ACommittedCreationKeepsItsRequest": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.version === 0, before.creation_request === after.creation_request].some((ok) => ok)"
-			},
-			"Artifact.AChangedPublicationMatchesItsCondition": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst expected = command.if_current\n\t\t\treturn [\n\t\t\t\t[\n\t\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t\tafter.pinned_version === before.pinned_version,\n\t\t\t\t\tafter.public_access === before.public_access,\n\t\t\t\t\tafter.public_grant === before.public_grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.version === expected.head_version,\n\t\t\t\t\tbefore.publication_token === expected.token,\n\t\t\t\t\tbefore.pinned_version === expected.pinned_version,\n\t\t\t\t\tbefore.public_access === expected.access,\n\t\t\t\t\tbefore.public_grant === expected.grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Artifact.ARevokedPublicationMatchesItsCondition": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UnpublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === command.if_current,\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
-				"kind": "transition",
-				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Running\" && before.model_spend_stop !== undefined && !before.interrupted) ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
-			},
-			"WriteMemory.AnExclusivePreconditionNeverOverwrites": {
-				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\t[command.precondition.type !== \"exclusive\", before.memory.status !== \"present\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
-			},
-			"Session.FencingClosesAnUninitializedSessionBeforeItCanAdmit": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"FenceSessionAdmission\" ||\n\t\t\tbefore._tag !== \"Uninitialized\" ||\n\t\t\tafter._tag === \"AdmissionFenced\""
-			},
-			"Session.FencedAdmissionStaysClosed": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"AdmissionFenced\" || after._tag === \"AdmissionFenced\""
-			},
-			"Session.AdmittedSessionStaysAdmitted": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) || sessionWasAdmitted(after)"
-			},
-			"PublishMcpToolResult.OnlyTheAuthorizedCallPublishesAResult": {
-				"kind": "transition",
-				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t[\n\t\t\t\tbefore.call.mcp_result_published === false,\n\t\t\t\tbefore.call.session_id === command.session_id,\n\t\t\t\tbefore.call.tool_use_id === command.result.tool_use_id,\n\t\t\t\tbefore.call.turn === command.turn,\n\t\t\t\tbefore.call.awaits === \"confirmation\",\n\t\t\t\tbefore.call.status === \"allowed\" || before.call.status === \"denied\",\n\t\t\t\tcommand.result.mcp === true,\n\t\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t\t\tbefore.session.open_model_request_id === command.model_request_start_id &&\n\t\t\t\t\tbefore.session.turn === command.turn,\n\t\t\t\tafter.call.mcp_result_published === true,\n\t\t\t].every((ok) => ok)"
-			},
-			"ConfirmTool.APartialAnswerReportsOnlyTheOutstandingCalls": {
-				"kind": "transition",
-				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
-			},
-			"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": {
-				"kind": "transition",
-				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
-			},
-			"Session.AUserInterruptMarksItsSettledTurn": {
-				"kind": "transition",
-				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.status_idle\" ||\n\t\t\t\t\t(event.interrupted_by_user === true) ===\n\t\t\t\t\t\t(event.stop_reason.type === \"interrupted\" &&\n\t\t\t\t\t\t\tbefore._tag === \"Running\" &&\n\t\t\t\t\t\t\t(before.interrupted || events.some((entry) => entry._tag === \"user.interrupt\"))),\n\t\t\t)"
-			},
-			"Automation.StaleAlarmSuspensionLeavesStatus": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
-			},
-			"CreateAgent.NewAgentKeepsItsMetadata": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.metadata === command.metadata"
-			},
-			"MemoryStore.StaleConfigurationCannotChangeIt": {
-				"kind": "transition",
-				"source": "({ before, after, command, events }) =>\n\t\t\t(command._tag !== \"UpdateMemoryStore\" && command._tag !== \"ArchiveMemoryStore\") ||\n\t\t\tcommand.expected_configuration_version === undefined ||\n\t\t\tcommand.expected_configuration_version === before.configuration_version ||\n\t\t\t(events.length === 0 &&\n\t\t\t\tafter.configuration_version === before.configuration_version &&\n\t\t\t\tafter.status === before.status)"
-			},
-			"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": {
-				"kind": "transition",
-				"source": "({ before, after, command, events }) =>\n\t\t\tafter.configuration_version ===\n\t\t\tbefore.configuration_version +\n\t\t\t\t(command._tag === \"UpdateMemoryStore\" && events.length > 0 ? 1 : 0)"
-			},
-			"Agent.HarnessIsNamed": {
-				"kind": "invariant",
-				"source": "(s) => s.harness.length > 0"
-			},
-			"Agent.VersionChangesUseAnAvailableHarness": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\ts.status !== \"\" || (s.session_id === \"\" && s.sequence === 0 && s.turn === 0)"
 			},
 			"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\ts.status === \"\" ||\n\t\t\ts.status === \"closed\" ||\n\t\t\t[s.session_id !== \"\", s.sequence > 0, s.turn > 0, s.pricing_json !== \"\"].every((ok) => ok)"
+			},
+			"ModelRequest.ClosedAdmissionHasAnOwnerAndNoRequestSequence": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.status !== \"closed\" || (s.session_id !== \"\" && s.sequence === 0 && s.turn === 0)"
 			},
 			"ModelRequest.OnlyASettledRequestHasKnownUsage": {
 				"kind": "invariant",
@@ -946,9 +314,17 @@
 				"kind": "invariant",
 				"source": "(s) => (s.cost_source === \"unknown\") === (s.cost_micro_usd === null)"
 			},
+			"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.cost_source !== \"cancelled_before_dispatch\" ||\n\t\t\t[\n\t\t\t\ts.status === \"settled\",\n\t\t\t\ts.usage_known,\n\t\t\t\ts.cost_micro_usd === 0,\n\t\t\t\ts.input_tokens === 0,\n\t\t\t\ts.output_tokens === 0,\n\t\t\t\ts.cache_read_input_tokens === 0,\n\t\t\t\ts.cache_creation_input_tokens === 0,\n\t\t\t\ts.cache_creation_5m_input_tokens === 0,\n\t\t\t\ts.cache_creation_1h_input_tokens === 0,\n\t\t\t].every((ok) => ok)"
+			},
 			"ModelRequest.CacheWritesHaveRetentionCounts": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\ts.cache_creation_input_tokens ===\n\t\t\ts.cache_creation_5m_input_tokens + s.cache_creation_1h_input_tokens"
+			},
+			"ModelRequest.ClosedAdmissionCannotStart": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"closed\" || after.status === \"closed\""
 			},
 			"ModelRequest.TheOwnerAndRequestSequenceNeverChange": {
 				"kind": "transition",
@@ -990,6 +366,434 @@
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.requests_started >= before.requests_started,\n\t\t\t\tafter.requests_settled >= before.requests_settled,\n\t\t\t\tafter.unpriced_requests >= before.unpriced_requests,\n\t\t\t].every((ok) => ok)"
 			},
+			"ToolConfirmation.OnlyADenialCarriesAMessage": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"denied\", s.deny_message === \"\"].some((ok) => ok)"
+			},
+			"ToolConfirmation.OnlyAReturnedResultIsAnError": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"returned\", !s.result_is_error].some((ok) => ok)"
+			},
+			"ToolConfirmation.ARequestedCallHasATurn": {
+				"kind": "invariant",
+				"source": "(s) => [s.status === \"\", s.turn >= 1].some((ok) => ok)"
+			},
+			"ToolConfirmation.ASettledCallNeverChanges": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tbefore.status === \"pending\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === before.status,\n\t\t\t\t\tafter.deny_message === before.deny_message,\n\t\t\t\t\tafter.result_text === before.result_text,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"ToolConfirmation.ACallKeepsItsSessionTurnAndKind": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[\n\t\t\t\t\tafter.session_id === before.session_id,\n\t\t\t\t\tafter.tool_use_id === before.tool_use_id,\n\t\t\t\t\tafter.turn === before.turn,\n\t\t\t\t\tafter.awaits === before.awaits,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"ToolConfirmation.ACallIsAnsweredWithWhatItAwaits": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status === after.status ||\n\t\t\tafter.status === \"pending\" ||\n\t\t\t(((after.status !== \"allowed\" && after.status !== \"denied\") ||\n\t\t\t\tbefore.awaits === \"confirmation\") &&\n\t\t\t\t(after.status !== \"returned\" || before.awaits === \"result\"))"
+			},
+			"Automation.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"active\", s.status === \"paused\", s.status === \"archived\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"Automation.NothingRunsBeforeCreation": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"\",\n\t\t\t\t[s.runs === 0, s.reported === 0, s.last_scheduled_at === 0, s.activation === 0].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.ReportedNeverExceedsRuns": {
+				"kind": "invariant",
+				"source": "(s) => s.reported <= s.runs"
+			},
+			"Automation.RevisedExactlyWhenCreated": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.CreatedAutomationNeverReturnsToUninitialized": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
+			},
+			"Automation.ArchivedAutomationStaysArchived": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"archived\", after.status === \"archived\"].some((ok) => ok)"
+			},
+			"Automation.ArchivedAutomationNeverFires": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"archived\", after.runs === before.runs].some((ok) => ok)"
+			},
+			"Automation.OnlyUnpauseResumesAPausedAutomation": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.status !== \"paused\",\n\t\t\t\tafter.status !== \"active\",\n\t\t\t\tcommand._tag === \"ResumeAutomation\",\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.RunsGrowByOneOrNotAtAll": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.runs === before.runs, after.runs === before.runs + 1].some((ok) => ok)"
+			},
+			"Automation.OnlyRunAndFireStartRuns": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
+			},
+			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
+				"kind": "transition",
+				"source": "({\n\t\t\tbefore,\n\t\t\tafter,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) => {\n\t\t\tif (command._tag !== \"FireAutomation\" || events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\t(command.retry_at ?? 0) === before.schedule_retry_at,\n\t\t\t\tbefore.schedule_expression !== \"\" ||\n\t\t\t\t\t(before.schedule_once_at ?? 0) === command.scheduled_at,\n\t\t\t\tafter.runs ===\n\t\t\t\t\tbefore.runs + events.filter((event) => event._tag === \"automation.fired\").length,\n\t\t\t\tevents.every((event) =>\n\t\t\t\t\tevent._tag === \"automation.schedule_firing_omitted\" && event.retry_at !== undefined\n\t\t\t\t\t\t? [\n\t\t\t\t\t\t\t\tbefore.schedule_expression === \"\",\n\t\t\t\t\t\t\t\tevent.retry_at > Math.max(before.schedule_retry_at, command.scheduled_at),\n\t\t\t\t\t\t\t\tafter.schedule_retry_at === event.retry_at,\n\t\t\t\t\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t: after.last_scheduled_at === command.scheduled_at,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
+			},
+			"Automation.StaleAlarmSuspensionLeavesStatus": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
+			},
+			"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\t[\n\t\t\t\tafter.activation === before.activation,\n\t\t\t\t[\n\t\t\t\t\tcommand._tag === \"ResumeAutomation\",\n\t\t\t\t\tbefore.status === \"paused\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.EveryResumeStartsANewActivation": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation.unpaused\" || after.activation === before.activation + 1,\n\t\t\t)"
+			},
+			"Automation.ScheduledInstantNeverGoesBack": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.last_scheduled_at >= before.last_scheduled_at"
+			},
+			"Automation.FiredCarriesTheNewRun": {
+				"kind": "transition",
+				"source": "({ after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.fired\" || event.run === after.runs)"
+			},
+			"Automation.AtMostOneRunIsReportedPerCommand": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
+			},
+			"Automation.OnlyCreationOrAnUpdateRevisesIt": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tafter.revision === before.revision,\n\t\t\t\t[before.status === \"\", after.revision === 1].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tafter.revision === before.revision + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.AnUpdateLeavesRunsAlone": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.updated\") ||\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tafter.reported === before.reported,\n\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t].every((ok) => ok)"
+			},
+			"AutomationCapacity.ReservedSlotsStayWithinTheLimit": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.reserved >= 0, s.reserved <= MAX_LIVE_AUTOMATIONS].every((ok) => ok)"
+			},
+			"AutomationCapacity.SlotsChangeOneAtATime": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.reserved === before.reserved,\n\t\t\t\tafter.reserved === before.reserved + 1,\n\t\t\t\tafter.reserved === before.reserved - 1,\n\t\t\t].some((ok) => ok)"
+			},
+			"AutomationRunControl.ResolutionNamesAnOpenedWait": {
+				"kind": "invariant",
+				"source": "(state) => state.resolution === null || state.wait !== null"
+			},
+			"AutomationRunControl.ClosedRunsHaveNoActiveWait": {
+				"kind": "invariant",
+				"source": "(state) => state.stop === undefined || state.wait === null"
+			},
+			"AutomationRunControl.AcceptedCancellationClosesAsCancelled": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tstate.cancellation_requested !== true ||\n\t\t\tstate.stop === undefined ||\n\t\t\tstate.stop === \"cancelled\""
+			},
+			"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation_run.wait_resolved\" ||\n\t\t\t\t\t[\n\t\t\t\t\t\tbefore.wait !== null,\n\t\t\t\t\t\tbefore.wait?.node === event.node,\n\t\t\t\t\t\t(before.wait?.visit ?? 1) === (event.visit ?? 1),\n\t\t\t\t\t\tbefore.resolution === null,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t)"
+			},
+			"AutomationRunControl.AnOpenWaitCannotBeReplaced": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.wait === null ||\n\t\t\tbefore.resolution !== null ||\n\t\t\tafter.stop !== undefined ||\n\t\t\t[\n\t\t\t\tbefore.wait.node === after.wait?.node,\n\t\t\t\t(before.wait.visit ?? 1) === (after.wait?.visit ?? 1),\n\t\t\t].every((same) => same)"
+			},
+			"AutomationRunControl.ASettledReportStaysSettled": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.report !== \"settled\" || after.report === \"settled\""
+			},
+			"AutomationRunControl.AClosedRunRemainsClosed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.stop === after.stop"
+			},
+			"AutomationRunControl.AcceptedCancellationRemainsRequested": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.cancellation_requested !== true || after.cancellation_requested === true"
+			},
+			"AutomationRunControl.StepsOnlyAppend": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) ||\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) + 1"
+			},
+			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
+			},
+			"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.length === 0 || !before.claimed"
+			},
+			"WorkflowActionDispatch.ClaimedActionsStayClaimed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.claimed || after.claimed"
+			},
+			"Artifact.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"active\", s.status === \"deleted\"].some((ok) => ok)"
+			},
+			"Artifact.CreatedExactlyWhenVersioned": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.version === 0, s.name === \"\", s.manifest === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.version >= 1, s.name !== \"\", s.manifest !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.ADeletedArtifactIsNotPublished": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status !== \"deleted\", s.publication_token === \"\"].some((ok) => ok)"
+			},
+			"Artifact.PublishedOnlyOnceCreated": {
+				"kind": "invariant",
+				"source": "(s) => [s.publication_token === \"\", s.status !== \"\"].some((ok) => ok)"
+			},
+			"Artifact.UnpublishedHoldsNoSettings": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.publication_token !== \"\",\n\t\t\t\t[\n\t\t\t\t\ts.pinned_version === 0,\n\t\t\t\t\ts.published_at === 0,\n\t\t\t\t\ts.public_access === \"\",\n\t\t\t\t\ts.public_grant === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.APublicationHasAnAccessLevel": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.publication_token === \"\", s.public_access !== \"\"].some((ok) => ok)"
+			},
+			"Artifact.OnlyAReadOrWritePublicationGrantsData": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.public_grant === \"\", s.public_access === \"read\", s.public_access === \"write\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"Artifact.PinnedVersionWithinHead": {
+				"kind": "invariant",
+				"source": "(s) => s.pinned_version <= s.version"
+			},
+			"Artifact.AReservationIsOpenOnlyBeforeCreation": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.status === \"\"].some((ok) => ok)"
+			},
+			"Artifact.OnlyTheLatestReservationIsOpen": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok)"
+			},
+			"Artifact.AWriteRecordsItsRequest": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag === \"CreateArtifact\") {\n\t\t\t\treturn [after.version === before.version, after.creation_request === command.request].some(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t)\n\t\t\t}\n\t\t\tif (command._tag === \"AddArtifactVersion\") {\n\t\t\t\treturn [after.version === before.version, after.version_request === command.request].some(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t)\n\t\t\t}\n\t\t\treturn true\n\t\t}"
+			},
+			"Artifact.ACommittedCreationKeepsItsRequest": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.version === 0, before.creation_request === after.creation_request].some((ok) => ok)"
+			},
+			"Artifact.CreatedArtifactNeverReturnsToUninitialized": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
+			},
+			"Artifact.DeletedStaysDeleted": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status !== \"deleted\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === \"deleted\",\n\t\t\t\t\tafter.version === before.version,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.manifest === before.manifest,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.NameNeverChangesOnceCreated": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.name === before.name].some((ok) => ok)"
+			},
+			"Artifact.VersionGrowsByOneOrNotAtAll": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"\",\n\t\t\t\t\t[\n\t\t\t\t\t\t[after.status === \"\", after.version === 0].every((ok) => ok),\n\t\t\t\t\t\t[after.status === \"active\", after.version === 1].every((ok) => ok),\n\t\t\t\t\t].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.status !== \"\",\n\t\t\t\t\tafter.status !== \"\",\n\t\t\t\t\t[\n\t\t\t\t\t\t[after.version === before.version, after.manifest === before.manifest].every(\n\t\t\t\t\t\t\t(ok) => ok,\n\t\t\t\t\t\t),\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\t\t\tafter.status === \"active\",\n\t\t\t\t\t\t\tafter.version === before.version + 1,\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.AddedVersionRecordsItsManifest": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"AddArtifactVersion\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.version === before.version,\n\t\t\t\t[before.version === command.expected_version, after.manifest === command.manifest].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.ANewVersionRecordsTheCapabilitiesItWasGiven": {
+				"kind": "transition",
+				"source": "({ after, command, events }) => {\n\t\t\tif (command._tag !== \"CreateArtifact\" && command._tag !== \"AddArtifactVersion\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [events.length === 0, after.capabilities === command.capabilities].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.OnlyANewVersionChangesTheCapabilities": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tcommand._tag === \"CreateArtifact\",\n\t\t\t\tcommand._tag === \"AddArtifactVersion\",\n\t\t\t\tafter.capabilities === before.capabilities,\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.ANewVersionRecordsWhatItWasMadeFrom": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CreateArtifact\" && command._tag !== \"AddArtifactVersion\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [after.version === before.version, after.made_from === command.made_from].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)\n\t\t}"
+			},
+			"Artifact.OnlyANewVersionChangesWhatItWasMadeFrom": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.version !== before.version, after.made_from === before.made_from].some((ok) => ok)"
+			},
+			"Artifact.ReservationsAreNumberedInOrder": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.reservations === before.reservations,\n\t\t\t\t[command._tag === \"ReserveArtifact\", after.reservations === before.reservations + 1].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.CreatingTakesTheOpenReservation": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CreateArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[before.open_reservation !== 0, before.open_reservation === command.reservation].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.ATokenIsOnlyOpenedOrDropped": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === \"\",\n\t\t\t\tafter.publication_token === \"\",\n\t\t\t].some((ok) => ok)"
+			},
+			"Artifact.UnpublishDropsTheToken": {
+				"kind": "transition",
+				"source": "({ after, command }) =>\n\t\t\t[command._tag !== \"UnpublishArtifact\", after.publication_token === \"\"].some((ok) => ok)"
+			},
+			"Artifact.PublishKeepsTheTokenOrTakesTheFreshOne": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t[before.publication_token === \"\", after.publication_token === command.token].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.PublishServesAVersionTheArtifactHas": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\t[\n\t\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t\tafter.pinned_version === before.pinned_version,\n\t\t\t\t\tafter.published_at === before.published_at,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.publication_token !== \"\",\n\t\t\t\t\tcommand.pinned_version <= before.version,\n\t\t\t\t\tafter.pinned_version === command.pinned_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.AChangedPublicationMatchesItsCondition": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst expected = command.if_current\n\t\t\treturn [\n\t\t\t\t[\n\t\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t\tafter.pinned_version === before.pinned_version,\n\t\t\t\t\tafter.public_access === before.public_access,\n\t\t\t\t\tafter.public_grant === before.public_grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.version === expected.head_version,\n\t\t\t\t\tbefore.publication_token === expected.token,\n\t\t\t\t\tbefore.pinned_version === expected.pinned_version,\n\t\t\t\t\tbefore.public_access === expected.access,\n\t\t\t\t\tbefore.public_grant === expected.grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.ARevokedPublicationMatchesItsCondition": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UnpublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === command.if_current,\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.APublicationStartsAtViewUnlessGranted": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.publication_token !== \"\",\n\t\t\t\tafter.publication_token === \"\",\n\t\t\t\tcommand.access !== \"\",\n\t\t\t\tafter.public_access === \"view\",\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.OnlyAnExplicitGrantChangesWhatThePublicMayDo": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag === \"PublishArtifact\" && command.access !== \"\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\t[\n\t\t\t\t\tafter.public_access === before.public_access,\n\t\t\t\t\tafter.public_grant === before.public_grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\tbefore.publication_token === \"\",\n\t\t\t\tafter.publication_token === \"\",\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.AnExplicitGrantIsRecordedAsGiven": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"PublishArtifact\" || command.access === \"\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status !== \"active\",\n\t\t\t\tcommand.pinned_version > before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.public_access === command.access,\n\t\t\t\t\t[command.access === \"view\", after.public_grant === command.grant].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.ClaimingAKeyChangesNoState": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tcommand._tag !== \"ClaimArtifactIdempotencyKey\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === before.status,\n\t\t\t\t\tafter.version === before.version,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.manifest === before.manifest,\n\t\t\t\t\tafter.reservations === before.reservations,\n\t\t\t\t\tafter.open_reservation === before.open_reservation,\n\t\t\t\t\tafter.created_at === before.created_at,\n\t\t\t\t\tafter.updated_at === before.updated_at,\n\t\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\t\tafter.pinned_version === before.pinned_version,\n\t\t\t\t\tafter.published_at === before.published_at,\n\t\t\t\t\tafter.public_access === before.public_access,\n\t\t\t\t\tafter.public_grant === before.public_grant,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"File.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"ready\", s.status === \"deleted\"].some((ok) => ok)"
+			},
+			"File.DescribedExactlyWhenCreated": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.filename === \"\",\n\t\t\t\t\ts.content_type === \"\",\n\t\t\t\t\ts.sha256 === \"\",\n\t\t\t\t\ts.size === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.filename !== \"\", s.content_type !== \"\", s.sha256 !== \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"File.AnOriginNamesASessionATurnAndAPathOrNone": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.origin_session_id === \"\", s.origin_turn === 0, s.origin_path === \"\"].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.origin_session_id !== \"\",\n\t\t\t\t\ts.origin_turn >= 1,\n\t\t\t\t\ts.origin_path !== \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"File.AReservationIsOpenOnlyBeforeCreation": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.status === \"\"].some((ok) => ok)"
+			},
+			"File.OnlyTheLatestReservationIsOpen": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok)"
+			},
+			"File.CreatedFileNeverReturnsToUninitialized": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
+			},
+			"File.DeletedStaysDeleted": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"deleted\", after.status === \"deleted\"].some((ok) => ok)"
+			},
+			"File.ContentNeverChanges": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[\n\t\t\t\t\tafter.filename === before.filename,\n\t\t\t\t\tafter.content_type === before.content_type,\n\t\t\t\t\tafter.size === before.size,\n\t\t\t\t\tafter.sha256 === before.sha256,\n\t\t\t\t\tafter.origin_session_id === before.origin_session_id,\n\t\t\t\t\tafter.origin_turn === before.origin_turn,\n\t\t\t\t\tafter.origin_path === before.origin_path,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"File.ReservationsAreNumberedInOrder": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.reservations === before.reservations,\n\t\t\t\t[command._tag === \"ReserveFile\", after.reservations === before.reservations + 1].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"File.CreatingTakesTheOpenReservation": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CreateFile\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[before.open_reservation !== 0, before.open_reservation === command.reservation].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"SessionOutputs.OutcomeIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.outcome === \"\", s.outcome === \"saved\", s.outcome === \"skipped\"].some((ok) => ok)"
+			},
+			"SessionOutputs.AnOutcomeIsRecordedExactlyWhenATurnIs": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.turn === 0, s.outcome === \"\", s.files === \"\", s.skipped === \"\"].every((ok) => ok),\n\t\t\t\t[s.turn >= 1, s.outcome !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"SessionOutputs.AReasonIsGivenExactlyWhenTheTurnWasSkipped": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.outcome === \"skipped\", s.reason !== \"\"].every((ok) => ok),\n\t\t\t\t[s.outcome !== \"skipped\", s.reason === \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"SessionOutputs.TheRecordedTurnNeverGoesBack": {
+				"kind": "transition",
+				"source": "({ before, after }) => after.turn >= before.turn"
+			},
+			"SessionOutputs.ATurnIsRecordedAtMostOnce": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\t[\n\t\t\t\t[events.length === 0, command.turn <= before.turn].every((ok) => ok),\n\t\t\t\t[events.length === 1, command.turn > before.turn, after.turn === command.turn].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"SessionOutputs.ASkippedTurnKeepsTheFilesSavedBefore": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[command._tag !== \"SkipSessionOutputs\", after.files === before.files].some((ok) => ok)"
+			},
+			"SessionOutputs.ASavedTurnReplacesTheFiles": {
+				"kind": "transition",
+				"source": "({ after, command, events }) => {\n\t\t\tif (command._tag !== \"RecordSessionOutputs\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tevents.length === 0,\n\t\t\t\t[after.files === command.files, after.skipped === command.skipped].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"SessionOutputs.NothingChangesWithoutARecord": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tevents.length !== 0,\n\t\t\t\t[\n\t\t\t\t\tafter.turn === before.turn,\n\t\t\t\t\tafter.outcome === before.outcome,\n\t\t\t\t\tafter.reason === before.reason,\n\t\t\t\t\tafter.files === before.files,\n\t\t\t\t\tafter.skipped === before.skipped,\n\t\t\t\t\tafter.recorded_at === before.recorded_at,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"MemoryStore.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status === \"\",\n\t\t\t\ts.status === \"active\",\n\t\t\t\ts.status === \"archived\",\n\t\t\t\ts.status === \"deleted\",\n\t\t\t].some((ok) => ok)"
+			},
+			"MemoryStore.NamedExactlyWhenCreated": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.name === \"\", s.description === \"\", s.memory_count === 0].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t\t[s.status !== \"\", s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"MemoryStore.HoldsNoMoreThanItsLimit": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.memory_count >= 0, s.memory_count <= MAX_MEMORIES_PER_STORE].every((ok) => ok)"
+			},
+			"MemoryStore.EveryHeldMemoryChangedTheLayout": {
+				"kind": "invariant",
+				"source": "(s) => s.layout_version >= s.memory_count"
+			},
+			"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\tafter.configuration_version ===\n\t\t\tbefore.configuration_version +\n\t\t\t\t(command._tag === \"UpdateMemoryStore\" && events.length > 0 ? 1 : 0)"
+			},
+			"MemoryStore.StaleConfigurationCannotChangeIt": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\t(command._tag !== \"UpdateMemoryStore\" && command._tag !== \"ArchiveMemoryStore\") ||\n\t\t\tcommand.expected_configuration_version === undefined ||\n\t\t\tcommand.expected_configuration_version === before.configuration_version ||\n\t\t\t(events.length === 0 &&\n\t\t\t\tafter.configuration_version === before.configuration_version &&\n\t\t\t\tafter.status === before.status)"
+			},
+			"MemoryStore.CreatedStoreNeverReturnsToUninitialized": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
+			},
+			"MemoryStore.ArchivedStoreNeverReactivates": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"archived\", after.status === \"archived\", after.status === \"deleted\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"MemoryStore.DeletedStoreStaysDeleted": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"deleted\", after.status === \"deleted\"].some((ok) => ok)"
+			},
+			"MemoryStore.OnlyAnActiveStoreChangesWhatItHolds": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\t[\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[before.status === \"\", after.status === \"active\", after.memory_count === 0].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"MemoryStore.CountMovesByAtMostOne": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t\tafter.memory_count === before.memory_count + 1,\n\t\t\t\tafter.memory_count === before.memory_count - 1,\n\t\t\t].some((ok) => ok)"
+			},
+			"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t\t\tafter.layout_version === before.layout_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tafter.memory_count !== before.memory_count,\n\t\t\t\t\tafter.layout_version === before.layout_version + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"MemoryStore.UpdateKeepsWhatItDoesNotName": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateMemoryStore\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.name === (command.changes.name === undefined ? before.name : command.changes.name),\n\t\t\t\tafter.description ===\n\t\t\t\t\t(command.changes.description === undefined\n\t\t\t\t\t\t? before.description\n\t\t\t\t\t\t: command.changes.description),\n\t\t\t\tafter.metadata ===\n\t\t\t\t\t(command.changes.metadata === undefined ? before.metadata : command.changes.metadata),\n\t\t\t\tafter.memory_count === before.memory_count,\n\t\t\t].every((ok) => ok)\n\t\t}"
+			},
+			"Memory.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"present\", s.status === \"deleted\"].some((ok) => ok)"
+			},
+			"Memory.PlacedExactlyWhenWritten": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.memory_store_id === \"\",\n\t\t\t\t\ts.path === \"\",\n\t\t\t\t\ts.content_sha256 === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.memory_store_id !== \"\", s.path !== \"\", s.version >= 1].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"Memory.AMemoryNeverLeavesItsPlace": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[after.memory_store_id === before.memory_store_id, after.path === before.path].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"Memory.VersionGrowsByOneOrNotAtAll": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\t[after.version === before.version, after.status === before.status].every((ok) => ok),\n\t\t\t\tafter.version === before.version + 1,\n\t\t\t].some((ok) => ok)"
+			},
 			"BeginModelUsage.OnlyTheRunningTurnStartsARequest": {
 				"kind": "transition",
 				"source": "({ before, command }) =>\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\tbefore.session.turn === command.turn &&\n\t\t\t!before.session.paused &&\n\t\t\t!before.session.interrupted"
@@ -1002,6 +806,10 @@
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tafter.usage.requests_started ===\n\t\t\tbefore.usage.requests_started + (before.request.status === \"\" ? 1 : 0)"
 			},
+			"BeginModelUsage.OnlyConfirmedSpendBelowTheLimitStartsARequest": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.usage.requests_started === before.usage.requests_started ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\tbefore.session.model_spend_stop === undefined &&\n\t\t\t\t(before.session.model_spend_limit_micro_usd === undefined ||\n\t\t\t\t\t(before.usage.known_cost_micro_usd < before.session.model_spend_limit_micro_usd &&\n\t\t\t\t\t\tbefore.usage.requests_started === before.usage.requests_settled &&\n\t\t\t\t\t\tbefore.usage.unpriced_requests === 0)))"
+			},
 			"BeginModelUsage.TheRecordedPriceIsTheAdmittedPrice": {
 				"kind": "transition",
 				"source": "({ after, command }) =>\n\t\t\tafter.request.pricing_json === command.pricing_json"
@@ -1009,6 +817,10 @@
 			"SettleModelUsage.SettlementUsesItsOwnSession": {
 				"kind": "transition",
 				"source": "({ after, command }) =>\n\t\t\tafter.request.session_id === command.session_id"
+			},
+			"SettleModelUsage.ClosingUnadmittedRequestsDoesNotCountUsage": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.request.status !== \"\" ||\n\t\t\t(after.request.status === \"closed\" &&\n\t\t\t\tafter.usage.requests_started === before.usage.requests_started &&\n\t\t\t\tafter.usage.requests_settled === before.usage.requests_settled)"
 			},
 			"SettleModelUsage.ARequestContributesAtMostOnce": {
 				"kind": "transition",
@@ -1034,137 +846,345 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tafter.usage.unreported_usage_requests ===\n\t\t\tbefore.usage.unreported_usage_requests +\n\t\t\t\t(before.request.status === \"pending\" && !command.usage_known ? 1 : 0)"
 			},
-			"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts.cost_source !== \"cancelled_before_dispatch\" ||\n\t\t\t[\n\t\t\t\ts.status === \"settled\",\n\t\t\t\ts.usage_known,\n\t\t\t\ts.cost_micro_usd === 0,\n\t\t\t\ts.input_tokens === 0,\n\t\t\t\ts.output_tokens === 0,\n\t\t\t\ts.cache_read_input_tokens === 0,\n\t\t\t\ts.cache_creation_input_tokens === 0,\n\t\t\t\ts.cache_creation_5m_input_tokens === 0,\n\t\t\t\ts.cache_creation_1h_input_tokens === 0,\n\t\t\t].every((ok) => ok)"
-			},
-			"Session.OnlyAnIdleSessionChangesRuntime": {
+			"CreateAgent.NewAgentStartsAtVersionOne": {
 				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.runtime_selected\") ||\n\t\t\t(before._tag === \"Idle\" && after._tag === \"Idle\" && before.turn === after.turn)"
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"\",\n\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\tafter.agent.version === 1,\n\t\t\t\tafter.agent.current_version_id === command.version_id,\n\t\t\t\tafter.agent.harness === command.harness,\n\t\t\t\tafter.agent.replies_only === command.replies_only,\n\t\t\t].every((ok) => ok)"
 			},
-			"Session.RuntimeSelectionAdvancesGeneration": {
+			"CreateAgent.NewAgentKeepsItsDeclaredServers": {
 				"kind": "transition",
-				"source": "({ before, after, events }) => {\n\t\t\tconst selection = events.find((event) => event._tag === \"session.runtime_selected\")\n\t\t\tif (selection === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn (\n\t\t\t\tbefore._tag === \"Idle\" &&\n\t\t\t\tafter._tag === \"Idle\" &&\n\t\t\t\tselection.generation === (before.runtime?.generation ?? 0) + 1 &&\n\t\t\t\tsameSessionRuntime(selection, after.runtime)\n\t\t\t)\n\t\t}"
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.mcp_servers === command.mcp_servers"
 			},
-			"Session.RunningTurnsKeepTheirRuntime": {
+			"CreateAgent.NewAgentKeepsItsMetadata": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tafter._tag !== \"Running\" ||\n\t\t\tsameSessionRuntime(before.runtime, after.runtime)"
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.metadata === command.metadata"
 			},
-			"Session.StartedAndStoppedTurnsNameTheirRuntime": {
+			"CreateAgent.NewAgentKeepsItsDeclaredTools": {
 				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => {\n\t\t\t\tif (event._tag === \"session.status_running\") {\n\t\t\t\t\treturn after._tag === \"Running\" && sameSessionRuntime(event.runtime, after.runtime)\n\t\t\t\t}\n\t\t\t\tif (\n\t\t\t\t\tevent._tag === \"user.interrupt\" ||\n\t\t\t\t\tevent._tag === \"turn.abandoned\" ||\n\t\t\t\t\tevent._tag === \"session.status_terminated\"\n\t\t\t\t) {\n\t\t\t\t\treturn (\n\t\t\t\t\t\t(before._tag === \"Running\" || before._tag === \"Idle\") &&\n\t\t\t\t\t\tsameSessionRuntime(event.runtime, before.runtime)\n\t\t\t\t\t)\n\t\t\t\t}\n\t\t\t\treturn true\n\t\t\t})"
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.tools === command.tools"
 			},
-			"ModelRequest.UninitializedRequestsHaveNoOwnerOrSequence": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts.status !== \"\" || (s.session_id === \"\" && s.sequence === 0 && s.turn === 0)"
-			},
-			"ModelRequest.ClosedAdmissionHasAnOwnerAndNoRequestSequence": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts.status !== \"closed\" || (s.session_id !== \"\" && s.sequence === 0 && s.turn === 0)"
-			},
-			"ModelRequest.ClosedAdmissionCannotStart": {
+			"CreateAgent.NewAgentKeepsItsDeclaredSkills": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"closed\" || after.status === \"closed\""
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.skills === command.skills"
 			},
-			"SettleModelUsage.ClosingUnadmittedRequestsDoesNotCountUsage": {
+			"UpdateAgent.AnExpectedVersionIsTheHeadVersion": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.request.status !== \"\" ||\n\t\t\t(after.request.status === \"closed\" &&\n\t\t\t\tafter.usage.requests_started === before.usage.requests_started &&\n\t\t\t\tafter.usage.requests_settled === before.usage.requests_settled)"
+				"source": "({ before, command }) =>\n\t\t\tbefore.agent.version === command.expected_version"
 			},
-			"Automation.RoutedNeverExceedsRuns": {
-				"kind": "invariant",
-				"source": "(s) => s.routed === undefined || s.routed <= s.runs"
-			},
-			"Automation.AtMostOneRunIsReportedPerCommand": {
+			"UpdateAgent.ChangeMintsNextVersionOrNoOps": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
+				"source": "({ before, after, command }) => {\n\t\t\tconst config = command.configuration\n\t\t\tconst unchanged = [\n\t\t\t\tconfig.name === before.agent.name,\n\t\t\t\tconfig.harness === before.agent.harness,\n\t\t\t\t((config.replies_only ?? before.agent.replies_only) === true) ===\n\t\t\t\t\t(before.agent.replies_only === true),\n\t\t\t\tconfig.model.id === before.agent.model_id,\n\t\t\t\tconfig.model.provider_credential_id === before.agent.provider_credential_id,\n\t\t\t\tconfig.model.effort === before.agent.model_effort,\n\t\t\t\tconfig.system === (before.agent.has_system ? before.agent.system : null),\n\t\t\t\tconfig.description === (before.agent.has_description ? before.agent.description : null),\n\t\t\t\tconfig.mcp_servers === before.agent.mcp_servers,\n\t\t\t\tconfig.tools === before.agent.tools,\n\t\t\t\tconfig.skills === before.agent.skills,\n\t\t\t\tconfig.metadata === before.agent.metadata,\n\t\t\t].every((same) => same)\n\t\t\treturn [\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\t[\n\t\t\t\t\t[\n\t\t\t\t\t\tunchanged,\n\t\t\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t[\n\t\t\t\t\t\t!unchanged,\n\t\t\t\t\t\tafter.agent.version === before.agent.version + 1,\n\t\t\t\t\t\tafter.agent.current_version_id === command.next_version_id,\n\t\t\t\t\t\tafter.agent.name === config.name,\n\t\t\t\t\t\tafter.agent.harness === config.harness,\n\t\t\t\t\t\tafter.agent.replies_only === (config.replies_only ?? before.agent.replies_only),\n\t\t\t\t\t\tafter.agent.model_id === config.model.id,\n\t\t\t\t\t\tafter.agent.provider_credential_id === config.model.provider_credential_id,\n\t\t\t\t\t\tafter.agent.model_effort === config.model.effort,\n\t\t\t\t\t\tafter.agent.has_system === (config.system !== null),\n\t\t\t\t\t\tafter.agent.system === (config.system ?? \"\"),\n\t\t\t\t\t\tafter.agent.has_description === (config.description !== null),\n\t\t\t\t\t\tafter.agent.description === (config.description ?? \"\"),\n\t\t\t\t\t\tafter.agent.mcp_servers === config.mcp_servers,\n\t\t\t\t\t\tafter.agent.tools === config.tools,\n\t\t\t\t\t\tafter.agent.skills === config.skills,\n\t\t\t\t\t\tafter.agent.metadata === config.metadata,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t].some((ok) => ok),\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
-			"Automation.ARunIsRoutedOnceAndBeforeItIsReported": {
+			"UpdateAgent.UnchangedConfigMintsNothing": {
 				"kind": "transition",
-				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"automation.run_routed\" || canRouteRun(before, event.run),\n\t\t\t)"
+				"source": "({ before, after, command }) => {\n\t\t\tconst config = command.configuration\n\t\t\treturn [\n\t\t\t\tbefore.agent.status !== \"active\",\n\t\t\t\tconfig.name !== before.agent.name,\n\t\t\t\tconfig.harness !== before.agent.harness,\n\t\t\t\t((config.replies_only ?? before.agent.replies_only) === true) !==\n\t\t\t\t\t(before.agent.replies_only === true),\n\t\t\t\tconfig.model.id !== before.agent.model_id,\n\t\t\t\tconfig.model.provider_credential_id !== before.agent.provider_credential_id,\n\t\t\t\tconfig.model.effort !== before.agent.model_effort,\n\t\t\t\tconfig.system !== (before.agent.has_system ? before.agent.system : null),\n\t\t\t\tconfig.description !== (before.agent.has_description ? before.agent.description : null),\n\t\t\t\tconfig.mcp_servers !== before.agent.mcp_servers,\n\t\t\t\tconfig.tools !== before.agent.tools,\n\t\t\t\tconfig.skills !== before.agent.skills,\n\t\t\t\tconfig.metadata !== before.agent.metadata,\n\t\t\t\t[\n\t\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
 			},
-			"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+			"AdmitSession.OnlyActiveAgentAndEnvironmentAdmitSession": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"RouteAutomationRun\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (command.verdict._tag !== \"Failed\") {\n\t\t\t\treturn after.status === before.status\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.status === \"paused\",\n\t\t\t\t\tcommand.verdict.unrecoverable,\n\t\t\t\t\tcommand.revision === before.revision,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+				"source": "({ before, after }) =>\n\t\t\tbefore.agent.status === \"active\" &&\n\t\t\tbefore.environment.status === \"active\" &&\n\t\t\tbefore.session._tag === \"Uninitialized\" &&\n\t\t\tafter.session._tag === \"Idle\" &&\n\t\t\tafter.session.turn === 0"
 			},
-			"AutomationRunControl.ResolutionNamesAnOpenedWait": {
-				"kind": "invariant",
-				"source": "(state) => state.resolution === null || state.wait !== null"
-			},
-			"AutomationRunControl.ClosedRunsHaveNoActiveWait": {
-				"kind": "invariant",
-				"source": "(state) => state.stop === undefined || state.wait === null"
-			},
-			"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": {
+			"AdmitSession.PinnedVersionWithinAgentHead": {
 				"kind": "transition",
-				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation_run.wait_resolved\" ||\n\t\t\t\t\t[\n\t\t\t\t\t\tbefore.wait !== null,\n\t\t\t\t\t\tbefore.wait?.node === event.node,\n\t\t\t\t\t\t(before.wait?.visit ?? 1) === (event.visit ?? 1),\n\t\t\t\t\t\tbefore.resolution === null,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t)"
+				"source": "({ before, command, events }) => {\n\t\t\tconst pinned = command.agent_version ?? before.agent.version\n\t\t\treturn (\n\t\t\t\tbefore.agent.version >= 1 &&\n\t\t\t\tpinned >= 1 &&\n\t\t\t\tpinned <= before.agent.version &&\n\t\t\t\tevents.length === 1 &&\n\t\t\t\tevents.every(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent.agent_id === command.agent_id &&\n\t\t\t\t\t\tevent.agent_version === pinned &&\n\t\t\t\t\t\tevent.environment_id === command.environment_id,\n\t\t\t\t)\n\t\t\t)\n\t\t}"
 			},
-			"AutomationRunControl.AnOpenWaitCannotBeReplaced": {
+			"AdmitSession.AdmissionKeepsTheCredentialsItWasGiven": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.wait === null ||\n\t\t\tbefore.resolution !== null ||\n\t\t\tafter.stop !== undefined ||\n\t\t\t[\n\t\t\t\tbefore.wait.node === after.wait?.node,\n\t\t\t\t(before.wait.visit ?? 1) === (after.wait?.visit ?? 1),\n\t\t\t].every((same) => same)"
+				"source": "({ command, events }) =>\n\t\t\tevents.every((event) => event.mcp_server_credentials === command.mcp_server_credentials)"
 			},
-			"AutomationRunControl.AClosedRunRemainsClosed": {
+			"AdmitSession.AdmissionLeavesAgentAndEnvironmentUnchanged": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.stop === after.stop"
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\tafter.agent.name === before.agent.name,\n\t\t\t\tafter.agent.model_id === before.agent.model_id,\n\t\t\t\tafter.agent.has_system === before.agent.has_system,\n\t\t\t\tafter.agent.system === before.agent.system,\n\t\t\t\tafter.agent.has_description === before.agent.has_description,\n\t\t\t\tafter.agent.description === before.agent.description,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t\tafter.environment.name === before.environment.name,\n\t\t\t].every((ok) => ok)"
 			},
-			"AutomationRunControl.StepsOnlyAppend": {
+			"AdmitSessionWithMessages.OnlyActiveAgentAndEnvironmentAdmitSession": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) ||\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) + 1"
+				"source": "({ before, after }) =>\n\t\t\tbefore.agent.status === \"active\" &&\n\t\t\tbefore.environment.status === \"active\" &&\n\t\t\tbefore.session._tag === \"Uninitialized\" &&\n\t\t\tafter.session._tag === \"Idle\" &&\n\t\t\tafter.session.turn === 0"
+			},
+			"AdmitSessionWithMessages.PinnedVersionWithinAgentHead": {
+				"kind": "transition",
+				"source": "({ before, command, events }) => {\n\t\t\tconst pinned = command.agent_version ?? before.agent.version\n\t\t\treturn (\n\t\t\t\tbefore.agent.version >= 1 &&\n\t\t\t\tpinned >= 1 &&\n\t\t\t\tpinned <= before.agent.version &&\n\t\t\t\tevents.length === 1 &&\n\t\t\t\tevents.every(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent.agent_id === command.agent_id &&\n\t\t\t\t\t\tevent.agent_version === pinned &&\n\t\t\t\t\t\tevent.environment_id === command.environment_id,\n\t\t\t\t)\n\t\t\t)\n\t\t}"
+			},
+			"AdmitSessionWithMessages.AdmissionKeepsTheCredentialsItWasGiven": {
+				"kind": "transition",
+				"source": "({ command, events }) =>\n\t\t\tevents.every((event) => event.mcp_server_credentials === command.mcp_server_credentials)"
+			},
+			"AdmitSessionWithMessages.AdmissionKeepsTheInitialPlan": {
+				"kind": "transition",
+				"source": "({ command, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent.initial_messages !== undefined &&\n\t\t\t\t\tevent.initial_messages.count === command.initial_messages.count &&\n\t\t\t\t\tevent.initial_messages.messages === command.initial_messages.messages,\n\t\t\t)"
+			},
+			"AdmitSessionWithMessages.AdmissionLeavesAgentAndEnvironmentUnchanged": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.agent.current_version_id === before.agent.current_version_id,\n\t\t\t\tafter.agent.name === before.agent.name,\n\t\t\t\tafter.agent.model_id === before.agent.model_id,\n\t\t\t\tafter.agent.has_system === before.agent.has_system,\n\t\t\t\tafter.agent.system === before.agent.system,\n\t\t\t\tafter.agent.has_description === before.agent.has_description,\n\t\t\t\tafter.agent.description === before.agent.description,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t\tafter.environment.name === before.environment.name,\n\t\t\t].every((ok) => ok)"
+			},
+			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
+				"kind": "transition",
+				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule)"
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
 				"kind": "transition",
 				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text)"
 			},
-			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
+			"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphText(command.graph, command.text)"
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t].every((ok) => ok)"
 			},
-			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
+			"AdmitAutomation.PinnedVersionWithinAgentHead": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
+				"source": "({ before, command }) =>\n\t\t\tcommand.agent_version === null || command.agent_version <= before.agent.version"
+			},
+			"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.capacity.reserved < MAX_LIVE_AUTOMATIONS,\n\t\t\t\tafter.capacity.reserved === before.capacity.reserved + 1,\n\t\t\t].every((ok) => ok)"
+			},
+			"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t].every((ok) => ok)"
+			},
+			"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.session._tag === \"Uninitialized\",\n\t\t\t\tafter.session._tag === \"Running\",\n\t\t\t].every((ok) => ok)"
+			},
+			"OpenAutomationSession.AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued": {
+				"kind": "transition",
+				"source": "({ after, command, events }) =>\n\t\t\tafter.session._tag === \"Running\" &&\n\t\t\tafter.session.turn === 1 &&\n\t\t\tafter.session.pending_user_messages === 0 &&\n\t\t\tevents.length === (command.incoming_event === undefined ? 3 : 4)"
+			},
+			"OpenAutomationSession.AnAutomationSessionPinsAVersionWithinTheAgentHead": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\tcommand.agent_version === null || command.agent_version <= before.agent.version"
+			},
+			"OpenAutomationSession.AnAutomationSessionRecordsItsAutomation": {
+				"kind": "transition",
+				"source": "({ command, events }) =>\n\t\t\tevents.some(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.created\" && event.automation_id === command.automation_id,\n\t\t\t)"
+			},
+			"OpenAutomationSession.FirstTurnAdmissionKeepsGivenCredentials": {
+				"kind": "transition",
+				"source": "({ command, events }) =>\n\t\t\tevents.some(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.created\" &&\n\t\t\t\t\tevent.mcp_server_credentials === command.mcp_server_credentials &&\n\t\t\t\t\tevent.machine_credentials === command.machine_credentials,\n\t\t\t)"
+			},
+			"OpenAutomationSession.OpeningAnAutomationSessionLeavesAgentAndEnvironmentUnchanged": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t].every((ok) => ok)"
+			},
+			"RouteAutomationRun.ARunIsRoutedOnceAndBeforeItIsReported": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 || runIsUnrouted(before.automation, before.run, command.run)"
+			},
+			"RouteAutomationRun.ARoutedRunIsSettledOrClaimed": {
+				"kind": "transition",
+				"source": "({ after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\tafter.run.report === (command.verdict._tag === \"Agent\" ? \"routed\" : \"settled\")"
+			},
+			"RouteAutomationRun.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.status === before.automation.status ||\n\t\t\tBoolean.every([\n\t\t\t\tcommand.verdict._tag === \"Failed\" && command.verdict.unrecoverable,\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tafter.automation.status === \"paused\",\n\t\t\t\tcommand.revision === before.automation.revision,\n\t\t\t])"
+			},
+			"RecordAutomationRunStarted.OnlyAPendingRunStarts": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\t\tevents.length === 0 || runIsPending(before.automation, before.run, command.run)"
+			},
+			"RecordAutomationRunStarted.AStartedRunIsSettled": {
+				"kind": "transition",
+				"source": "({ after, events }) =>\n\t\t\t\tevents.length === 0 || after.run.report === \"settled\""
+			},
+			"RecordAutomationRunFailed.OnlyAPendingRunFails": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 || runIsPending(before.automation, before.run, command.run)"
+			},
+			"RecordAutomationRunFailed.AFailedRunIsSettled": {
+				"kind": "transition",
+				"source": "({ after, events }) =>\n\t\t\tevents.length === 0 || after.run.report === \"settled\""
+			},
+			"RecordAutomationRunFailed.AFailedRunPausesOnlyAnActiveAutomation": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.automation.status === before.automation.status ||\n\t\t\tBoolean.every([before.automation.status === \"active\", after.automation.status === \"paused\"])"
+			},
+			"RecordAutomationRunFailed.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.status === before.automation.status ||\n\t\t\tBoolean.every([command.unrecoverable, command.revision === before.automation.revision])"
 			},
 			"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.run.stop === undefined,\n\t\t\t\t\tbefore.run.cancellation_requested !== true,\n\t\t\t\t\tbefore.run.delegation?.type === \"agent\" &&\n\t\t\t\t\t\tbefore.run.delegation.session_id === command.session_id &&\n\t\t\t\t\t\tbefore.run.delegation.turn === command.previous_turn,\n\t\t\t\t\tbefore.session._tag === \"Idle\" && before.session.turn === command.previous_turn,\n\t\t\t\t\tafter.session._tag === \"Running\" && after.session.turn === command.previous_turn + 1,\n\t\t\t\t\tafter.run.delegation?.type === \"agent\" &&\n\t\t\t\t\t\tafter.run.delegation.session_id === command.session_id &&\n\t\t\t\t\t\tafter.run.delegation.turn === command.previous_turn + 1,\n\t\t\t\t])"
 			},
-			"Session.OnlyTheCurrentTurnCanRecordASpendBlock": {
+			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.model_spend_blocked\" ||\n\t\t\t\t\t(before._tag === \"Running\" &&\n\t\t\t\t\t\t!before.interrupted &&\n\t\t\t\t\t\tbefore.turn === event.turn &&\n\t\t\t\t\t\tafter._tag === \"Running\" &&\n\t\t\t\t\t\tafter.turn === event.turn &&\n\t\t\t\t\t\tafter.model_spend_stop === event.reason),\n\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\t[\n\t\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t\t(command.agent_version ?? before.agent.version) === before.automation.agent_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\t(command.agent_version ?? before.agent.version) <= before.agent.version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
-			"Session.ChangingTheSpendLimitKeepsTheCurrentTurn": {
+			"UpdateAutomation.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.model_spend_limit_changed\") ||\n\t\t\t((before._tag === \"Idle\" || before._tag === \"Running\") &&\n\t\t\t\t(after._tag === \"Idle\" || after._tag === \"Running\") &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\tafter.turn === before.turn)"
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t].some((ok) => ok)"
 			},
-			"BeginModelUsage.OnlyConfirmedSpendBelowTheLimitStartsARequest": {
+			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tafter.usage.requests_started === before.usage.requests_started ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\tbefore.session.model_spend_stop === undefined &&\n\t\t\t\t(before.session.model_spend_limit_micro_usd === undefined ||\n\t\t\t\t\t(before.usage.known_cost_micro_usd < before.session.model_spend_limit_micro_usd &&\n\t\t\t\t\t\tbefore.usage.requests_started === before.usage.requests_settled &&\n\t\t\t\t\t\tbefore.usage.unpriced_requests === 0)))"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableAutomationSchedule(command.schedule)"
 			},
-			"Session.ASpendBlockOverridesTheReply": {
+			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tbefore.interrupted ||\n\t\t\tbefore.model_spend_stop === undefined ||\n\t\t\tevents.length === 0 ||\n\t\t\t(!events.some((event) => event._tag === \"agent.message\" || event._tag === \"agent.thinking\") &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) => event._tag === \"span.model_request_end\" && event.is_error === true,\n\t\t\t\t) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === before.model_spend_stop,\n\t\t\t\t))"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphText(command.graph, command.text)"
 			},
-			"AutomationRunControl.AcceptedCancellationClosesAsCancelled": {
-				"kind": "invariant",
-				"source": "(state) =>\n\t\t\tstate.cancellation_requested !== true ||\n\t\t\tstate.stop === undefined ||\n\t\t\tstate.stop === \"cancelled\""
-			},
-			"AutomationRunControl.AcceptedCancellationRemainsRequested": {
+			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.cancellation_requested !== true || after.cancellation_requested === true"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\t[\n\t\t\t\tcommand.expected_revision === before.automation.revision,\n\t\t\t\t[before.automation.status === \"active\", before.automation.status === \"paused\"].some(\n\t\t\t\t\t(live) => live,\n\t\t\t\t),\n\t\t\t\tafter.automation.revision === before.automation.revision + 1,\n\t\t\t\tafter.automation.status === before.automation.status,\n\t\t\t].every((ok) => ok)"
 			},
-			"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": {
+			"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
 				"kind": "transition",
-				"source": "({ before, events }) =>\n\t\t\tevents.length === 0 || !before.claimed"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.activation ===\n\t\t\t([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tchangesSchedule(command.schedule, before.automation),\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t].every((ok) => ok)\n\t\t\t\t? before.automation.activation + 1\n\t\t\t\t: before.automation.activation)"
 			},
-			"WorkflowActionDispatch.ClaimedActionsStayClaimed": {
+			"RequestToolAction.ARequestWaitsInItsOwnTurn": {
 				"kind": "transition",
-				"source": "({ before, after }) => !before.claimed || after.claimed"
+				"source": "({ before, after }) =>\n\t\t\tbefore.call.status !== \"\" ||\n\t\t\tafter.call.status === \"\" ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\t!before.session.interrupted &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.call.turn === before.session.turn &&\n\t\t\t\tafter.session.awaiting_calls === before.session.awaiting_calls + 1)"
 			},
-			"Session.UpdatingTitleOrMetadataKeepsTheSessionState": {
+			"PublishMcpToolResult.OnlyTheAuthorizedCallPublishesAResult": {
 				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.updated\") ||\n\t\t\t(sessionWasAdmitted(before) &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\t((before._tag !== \"Idle\" && before._tag !== \"Running\") ||\n\t\t\t\t\t((after._tag === \"Idle\" || after._tag === \"Running\") && after.turn === before.turn)))"
+				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t[\n\t\t\t\tbefore.call.mcp_result_published === false,\n\t\t\t\tbefore.call.session_id === command.session_id,\n\t\t\t\tbefore.call.tool_use_id === command.result.tool_use_id,\n\t\t\t\tbefore.call.turn === command.turn,\n\t\t\t\tbefore.call.awaits === \"confirmation\",\n\t\t\t\tbefore.call.status === \"allowed\" || before.call.status === \"denied\",\n\t\t\t\tcommand.result.mcp === true,\n\t\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t\t\tbefore.session.open_model_request_id === command.model_request_start_id &&\n\t\t\t\t\tbefore.session.turn === command.turn,\n\t\t\t\tafter.call.mcp_result_published === true,\n\t\t\t].every((ok) => ok)"
 			},
-			"CreateAgent.NewAgentKeepsItsDeclaredSkills": {
+			"SendSystemMessage.SystemContextGrowsOnAnActiveSession": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.skills === command.skills"
+				"source": "({ before, after }) =>\n\t\t\t((before.session._tag === \"Idle\" && !before.session.initial_messages_remaining) ||\n\t\t\t\t(before.session._tag === \"Running\" && !before.session.paused)) &&\n\t\t\tafter.system.length > before.system.length"
+			},
+			"ConfirmTool.APartialAnswerReportsOnlyTheOutstandingCalls": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
+			},
+			"ConfirmTool.AnAnswerMatchesItsSessionAndCall": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\tbefore.call.session_id === command.session_id &&\n\t\t\tbefore.call.tool_use_id === command.tool_use_id"
+			},
+			"ConfirmTool.OnlyAPendingCallOfTheRunningTurnIsConfirmed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"confirmation\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t!before.session.interrupted &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\t(after.call.status === \"allowed\" || after.call.status === \"denied\")"
+			},
+			"ConfirmTool.AnAnswerKeepsTheTurn": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t(after.session._tag === \"Running\" && after.session.turn === before.session.turn)"
+			},
+			"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
+			},
+			"ReturnCustomToolResult.AResultMatchesItsSessionAndCall": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\tbefore.call.session_id === command.session_id &&\n\t\t\tbefore.call.tool_use_id === command.custom_tool_use_id"
+			},
+			"ReturnCustomToolResult.OnlyAPendingCallOfTheRunningTurnGetsAResult": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"result\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t!before.session.interrupted &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\tafter.call.status === \"returned\""
+			},
+			"ReturnCustomToolResult.AResultKeepsTheTurn": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t(after.session._tag === \"Running\" && after.session.turn === before.session.turn)"
+			},
+			"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.automation.revision === command.expected_revision,\n\t\t\t\t\tafter.automation.status === \"archived\",\n\t\t\t\t])"
+			},
+			"WriteMemory.APresentPreconditionFindsTheMemory": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\t[command.precondition.type !== \"present\", before.memory.status === \"present\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"WriteMemory.AHashPreconditionMatchesTheStoredContent": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\tcommand.precondition.type !== \"content_sha256\" ||\n\t\t\t[\n\t\t\t\tbefore.memory.status === \"present\",\n\t\t\t\t[\n\t\t\t\t\tbefore.memory.content_sha256 === command.precondition.content_sha256,\n\t\t\t\t\tbefore.memory.content_sha256 === command.content_sha256,\n\t\t\t\t].some((ok) => ok),\n\t\t\t].every((ok) => ok)"
+			},
+			"WriteMemory.OnlyAnActiveStoreIsWritten": {
+				"kind": "transition",
+				"source": "({ before }) => before.store.status === \"active\""
+			},
+			"WriteMemory.AWriteLeavesTheMemoryPresentWithItsContent": {
+				"kind": "transition",
+				"source": "({ after, command }) =>\n\t\t\t[\n\t\t\t\tafter.memory.status === \"present\",\n\t\t\t\tafter.memory.memory_store_id === command.memory_store_id,\n\t\t\t\tafter.memory.path === command.path,\n\t\t\t\tafter.memory.content_sha256 === command.content_sha256,\n\t\t\t].every((ok) => ok)"
+			},
+			"WriteMemory.ANewMemoryCountsOnceAndWithinTheLimit": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.store.memory_count ===\n\t\t\t\t\tbefore.store.memory_count + (before.memory.status === \"present\" ? 0 : 1),\n\t\t\t\tafter.store.memory_count <= MAX_MEMORIES_PER_STORE,\n\t\t\t].every((ok) => ok)"
+			},
+			"WriteMemory.ANewPathCommitsOnlyAtTheLayoutItWasCheckedAgainst": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\t[\n\t\t\t\tbefore.memory.status === \"present\",\n\t\t\t\tbefore.store.layout_version === command.layout_version,\n\t\t\t].some((ok) => ok)"
+			},
+			"WriteMemory.AnAbsentPreconditionNeverOverwrites": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\t[command.precondition.type !== \"absent\", before.memory.status !== \"present\"].some((ok) => ok)"
+			},
+			"WriteMemory.AnExclusivePreconditionNeverOverwrites": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\t[command.precondition.type !== \"exclusive\", before.memory.status !== \"present\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"DeleteMemory.AnExpectedHashIsTheStoredHash": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\t[\n\t\t\t\tcommand.expected_content_sha256 === null,\n\t\t\t\tbefore.memory.content_sha256 === command.expected_content_sha256,\n\t\t\t].some((ok) => ok)"
+			},
+			"DeleteMemory.ADeleteRemovesOnePresentMemory": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.store.status === \"active\",\n\t\t\t\tbefore.memory.status === \"present\",\n\t\t\t\tafter.memory.status === \"deleted\",\n\t\t\t\tafter.store.memory_count === before.store.memory_count - 1,\n\t\t\t].every((ok) => ok)"
+			},
+			"Checkfu.EverySessionReferencesExistingAgentVersion": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.SessionView.every((sv) =>\n\t\t\t\t[\n\t\t\t\t\tm.Agent.some((a) =>\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\ta.id === sv.state.agent_id,\n\t\t\t\t\t\t\ta.state.status !== \"\",\n\t\t\t\t\t\t\tsv.state.agent_version <= a.state.version,\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t\tm.AgentVersionByNumberView.some((av) =>\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\tav.id === `${sv.state.agent_id}@${sv.state.agent_version}`,\n\t\t\t\t\t\t\tav.state.agent_id === sv.state.agent_id,\n\t\t\t\t\t\t\tav.state.version === sv.state.agent_version,\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t].every((ok) => ok),\n\t\t\t)"
+			},
+			"Checkfu.EverySessionReferencesKnownEnvironment": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.SessionView.every((sv) =>\n\t\t\t\tm.Environment.some((e) =>\n\t\t\t\t\t[e.id === sv.state.environment_id, e.state.status !== \"\"].every((ok) => ok),\n\t\t\t\t),\n\t\t\t)"
+			},
+			"Checkfu.HostedViewsMatchAggregates": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Agent.every((a) => {\n\t\t\t\t\tconst view = m.AgentView.find((v) => v.id === a.id)\n\t\t\t\t\tif (a.state.status === \"\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.id === a.id,\n\t\t\t\t\t\tview.state.version === a.state.version,\n\t\t\t\t\t\tview.state.current_version_id === a.state.current_version_id,\n\t\t\t\t\t\tview.state.name === a.state.name,\n\t\t\t\t\t\tview.state.harness === a.state.harness,\n\t\t\t\t\t\tview.state.model.id === a.state.model_id,\n\t\t\t\t\t\t(view.state.system !== null) === a.state.has_system,\n\t\t\t\t\t\t(view.state.system ?? \"\") === a.state.system,\n\t\t\t\t\t\t(view.state.description !== null) === a.state.has_description,\n\t\t\t\t\t\t(view.state.description ?? \"\") === a.state.description,\n\t\t\t\t\t\tview.state.metadata === a.state.metadata,\n\t\t\t\t\t\t!!view.state.archived_at === (a.state.status === \"archived\"),\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.AgentView.every((v) =>\n\t\t\t\t\tm.Agent.some((a) => [a.id === v.id, a.state.status !== \"\"].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t\tm.Agent.every((a) => {\n\t\t\t\t\tif (a.state.status === \"\") {\n\t\t\t\t\t\treturn true\n\t\t\t\t\t}\n\n\t\t\t\t\tif (\n\t\t\t\t\t\tm.AgentVersionByNumberView.filter((v) => v.state.agent_id === a.id).length !==\n\t\t\t\t\t\ta.state.version\n\t\t\t\t\t) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\tconst head = m.AgentVersionByNumberView.find((v) => v.id === `${a.id}@${a.state.version}`)\n\t\t\t\t\tif (head === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\thead.state.agent_id === a.id,\n\t\t\t\t\t\thead.state.id === a.state.current_version_id,\n\t\t\t\t\t\thead.state.version === a.state.version,\n\t\t\t\t\t\thead.state.name === a.state.name,\n\t\t\t\t\t\thead.state.harness === a.state.harness,\n\t\t\t\t\t\thead.state.model.id === a.state.model_id,\n\t\t\t\t\t\t(head.state.system !== null) === a.state.has_system,\n\t\t\t\t\t\t(head.state.system ?? \"\") === a.state.system,\n\t\t\t\t\t\t(head.state.description !== null) === a.state.has_description,\n\t\t\t\t\t\t(head.state.description ?? \"\") === a.state.description,\n\t\t\t\t\t\thead.state.metadata === a.state.metadata,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.AgentVersionByNumberView.every((v) =>\n\t\t\t\t\tm.Agent.some((a) => {\n\t\t\t\t\t\tconst source = a.events\n\t\t\t\t\t\t\t.filter((event) => event._tag === \"agent.created\" || event._tag === \"agent.updated\")\n\t\t\t\t\t\t\t.find((event) => event.version === v.state.version)\n\t\t\t\t\t\tif (source === undefined) {\n\t\t\t\t\t\t\treturn false\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\ta.id === v.state.agent_id,\n\t\t\t\t\t\t\ta.state.status !== \"\",\n\t\t\t\t\t\t\tv.state.version <= a.state.version,\n\t\t\t\t\t\t\tv.id === `${a.id}@${v.state.version}`,\n\t\t\t\t\t\t\tsource.version_id === v.state.id,\n\t\t\t\t\t\t\tsource.name === v.state.name,\n\t\t\t\t\t\t\tsource.harness === v.state.harness,\n\t\t\t\t\t\t\tsource.model.id === v.state.model.id,\n\t\t\t\t\t\t\tsource.system === v.state.system,\n\t\t\t\t\t\t\tsource.description === v.state.description,\n\t\t\t\t\t\t\tsource.metadata === v.state.metadata,\n\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t}),\n\t\t\t\t),\n\t\t\t\tm.Environment.every((e) => {\n\t\t\t\t\tconst view = m.EnvironmentView.find((v) => v.id === e.id)\n\t\t\t\t\tif (e.state.status === \"\" || e.state.status === \"deleted\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.id === e.id,\n\t\t\t\t\t\tview.state.version === e.state.version,\n\t\t\t\t\t\tview.state.name === e.state.name,\n\t\t\t\t\t\tview.state.metadata === e.state.metadata,\n\t\t\t\t\t\t!!view.state.archived_at === (e.state.status === \"archived\"),\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.EnvironmentView.every((v) =>\n\t\t\t\t\tm.Environment.some((e) =>\n\t\t\t\t\t\t[e.id === v.id, e.state.status !== \"\", e.state.status !== \"deleted\"].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t\tm.Session.every((s) => {\n\t\t\t\t\tconst view = m.SessionView.find((v) => v.id === s.id)\n\t\t\t\t\tconst input = m.TurnInput.find((v) => v.id === s.id)\n\t\t\t\t\tif (!sessionWasAdmitted(s.state)) {\n\t\t\t\t\t\treturn view === undefined && input === undefined\n\t\t\t\t\t}\n\t\t\t\t\tconst created = s.events.find((event) => event._tag === \"session.created\")\n\t\t\t\t\tif (view === undefined || input === undefined || created === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\tconst identity = [\n\t\t\t\t\t\tview.state.id === s.id,\n\t\t\t\t\t\tview.state.requires_action === (s.state._tag === \"Running\" && s.state.paused),\n\t\t\t\t\t\tview.state.agent_id === created.agent_id,\n\t\t\t\t\t\tview.state.agent_version === created.agent_version,\n\t\t\t\t\t\tview.state.environment_id === created.environment_id,\n\t\t\t\t\t\tinput.state.agent_id === created.agent_id,\n\t\t\t\t\t\tinput.state.agent_version === created.agent_version,\n\t\t\t\t\t\tinput.state.environment_id === created.environment_id,\n\t\t\t\t\t\tinput.state.turn === view.state.turn,\n\t\t\t\t\t]\n\t\t\t\t\tif (s.state._tag === \"Idle\") {\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t...identity,\n\t\t\t\t\t\t\tview.state.status === \"idle\",\n\t\t\t\t\t\t\tview.state.turn === s.state.turn,\n\t\t\t\t\t\t\tsameSessionRuntime(view.state.runtime, s.state.runtime),\n\t\t\t\t\t\t\t!view.state.archived_at,\n\t\t\t\t\t\t\tinput.state.turn === s.state.turn,\n\t\t\t\t\t\t\tinput.state.input.length === 0,\n\t\t\t\t\t\t\ts.state.initial_messages_remaining === undefined\n\t\t\t\t\t\t\t\t? input.state.unsent.length <= 8\n\t\t\t\t\t\t\t\t: input.state.unsent.length + s.state.initial_messages_remaining <=\n\t\t\t\t\t\t\t\t\tMAX_SESSION_INITIAL_EVENTS,\n\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t}\n\t\t\t\t\tif (s.state._tag === \"Running\") {\n\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t...identity,\n\t\t\t\t\t\t\tview.state.status === (s.state.paused ? \"idle\" : \"running\"),\n\t\t\t\t\t\t\tview.state.turn === s.state.turn,\n\t\t\t\t\t\t\tsameSessionRuntime(view.state.runtime, s.state.runtime),\n\t\t\t\t\t\t\t!view.state.archived_at,\n\t\t\t\t\t\t\tinput.state.turn === s.state.turn,\n\t\t\t\t\t\t\tinput.state.input.length >= 1,\n\t\t\t\t\t\t\tsameSessionRuntime(input.state.runtime, s.state.runtime),\n\t\t\t\t\t\t\tinput.state.unsent.length === s.state.pending_user_messages,\n\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t}\n\t\t\t\t\tconst startedTurns = s.events.reduce(\n\t\t\t\t\t\t(highest, event) =>\n\t\t\t\t\t\t\tevent._tag === \"session.status_running\" && event.turn > highest\n\t\t\t\t\t\t\t\t? event.turn\n\t\t\t\t\t\t\t\t: highest,\n\t\t\t\t\t\t0,\n\t\t\t\t\t)\n\t\t\t\t\treturn [\n\t\t\t\t\t\t...identity,\n\t\t\t\t\t\tview.state.status === \"terminated\",\n\t\t\t\t\t\tview.state.turn === startedTurns,\n\t\t\t\t\t\tinput.state.turn === startedTurns,\n\t\t\t\t\t\t!!view.state.archived_at === s.state.archived,\n\t\t\t\t\t\tinput.state.input.length === 0,\n\t\t\t\t\t\tinput.state.unsent.length === 0,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.SessionView.every((v) =>\n\t\t\t\t\tm.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t\tm.TurnInput.every((v) =>\n\t\t\t\t\tm.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
+			},
+			"Checkfu.EnvironmentViewConfigMatchesEnvironment": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.Environment.every((e) => {\n\t\t\t\tconst view = m.EnvironmentView.find((v) => v.id === e.id)\n\t\t\t\tif (view === undefined) {\n\t\t\t\t\treturn true\n\t\t\t\t}\n\t\t\t\tif (e.state.config === null) {\n\t\t\t\t\treturn false\n\t\t\t\t}\n\t\t\t\tconst projected = view.state.config.networking\n\t\t\t\tconst committed = e.state.config.networking\n\t\t\t\treturn [\n\t\t\t\t\tview.state.description === e.state.description,\n\t\t\t\t\tprojected.type === committed.type,\n\t\t\t\t\tprojected.type !== \"limited\" ||\n\t\t\t\t\t\tcommitted.type !== \"limited\" ||\n\t\t\t\t\t\t(projected.allow_mcp_servers === committed.allow_mcp_servers &&\n\t\t\t\t\t\t\tprojected.allow_package_managers === committed.allow_package_managers &&\n\t\t\t\t\t\t\tprojected.allowed_hosts.length === committed.allowed_hosts.length &&\n\t\t\t\t\t\t\tprojected.allowed_hosts.every(\n\t\t\t\t\t\t\t\t(host, index) => host === committed.allowed_hosts[index],\n\t\t\t\t\t\t\t)),\n\t\t\t\t].every((ok) => ok)\n\t\t\t})"
+			},
+			"Checkfu.AutomationViewsMatchAutomations": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Automation.every((a) => {\n\t\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\t\tconst runs = m.AutomationRunView.find((v) => v.id === a.id)\n\t\t\t\t\tif (a.state.status === \"\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.id === a.id,\n\t\t\t\t\t\tview.state.status === a.state.status,\n\t\t\t\t\t\tview.state.runs === a.state.runs,\n\t\t\t\t\t\tview.state.activation === a.state.activation,\n\t\t\t\t\t\t(view.state.pause_reason !== null) === (a.state.status === \"paused\"),\n\t\t\t\t\t\t!!view.state.archived_at === (a.state.status === \"archived\"),\n\t\t\t\t\t\t(runs === undefined ? 0 : runs.state.recorded) === a.state.reported,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.AutomationView.every((v) =>\n\t\t\t\t\tm.Automation.some((a) => [a.id === v.id, a.state.status !== \"\"].every((ok) => ok)),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
+			},
+			"Checkfu.AutomationViewRevisionMatchesAutomation": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.Automation.every((a) => {\n\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\treturn view === undefined || view.state.revision === a.state.revision\n\t\t\t})"
+			},
+			"Checkfu.ReservedSlotsEqualLiveAutomations": {
+				"kind": "model invariant",
+				"source": "(m) => {\n\t\t\tconst live = m.Automation.filter((a) =>\n\t\t\t\t[a.state.status === \"active\", a.state.status === \"paused\"].some((ok) => ok),\n\t\t\t)\n\t\t\treturn [\n\t\t\t\tlive.every((automation) =>\n\t\t\t\t\tm.AutomationCapacity.some((capacity) => capacity.id === capacityOf(automation.state)),\n\t\t\t\t),\n\t\t\t\tm.AutomationCapacity.every(\n\t\t\t\t\t(capacity) =>\n\t\t\t\t\t\tcapacity.state.reserved ===\n\t\t\t\t\t\tlive.filter((automation) => capacity.id === capacityOf(automation.state)).length,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
+			},
+			"Checkfu.EveryArtifactVersionIsWithinItsArtifactsHead": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.ArtifactVersionView.every((v) =>\n\t\t\t\tm.Artifact.some((a) =>\n\t\t\t\t\t[\n\t\t\t\t\t\ta.id === v.state.artifact_id,\n\t\t\t\t\t\tv.id === `${a.id}@${v.state.version}`,\n\t\t\t\t\t\ta.state.status !== \"\",\n\t\t\t\t\t\tv.state.version <= a.state.version,\n\t\t\t\t\t\tv.state.version !== a.state.version || v.state.manifest === a.state.manifest,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t),\n\t\t\t)"
+			},
+			"Checkfu.EveryArtifactVersionIsRecorded": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.Artifact.every(\n\t\t\t\t(a) =>\n\t\t\t\t\tm.ArtifactVersionView.filter((v) => v.state.artifact_id === a.id).length ===\n\t\t\t\t\ta.state.version,\n\t\t\t)"
+			},
+			"Checkfu.AStoreCountsItsPresentMemories": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.MemoryStore.every(\n\t\t\t\t(store) =>\n\t\t\t\t\tstore.state.status === \"\" ||\n\t\t\t\t\tstore.state.status === \"deleted\" ||\n\t\t\t\t\tstore.state.memory_count ===\n\t\t\t\t\t\tm.Memory.filter(\n\t\t\t\t\t\t\t(memory) =>\n\t\t\t\t\t\t\t\tmemory.state.status === \"present\" && memory.state.memory_store_id === store.id,\n\t\t\t\t\t\t).length,\n\t\t\t)"
+			},
+			"Checkfu.MemoryViewsMatchMemories": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Memory.every((memory) => {\n\t\t\t\t\tconst view = m.MemoryView.find((v) => v.id === memory.id)\n\t\t\t\t\tif (memory.state.status !== \"present\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.memory_store_id === memory.state.memory_store_id,\n\t\t\t\t\t\tview.state.path === memory.state.path,\n\t\t\t\t\t\tview.state.content_sha256 === memory.state.content_sha256,\n\t\t\t\t\t\tview.state.version === memory.state.version,\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.MemoryView.every((v) =>\n\t\t\t\t\tm.Memory.some((memory) =>\n\t\t\t\t\t\t[memory.id === v.id, memory.state.status === \"present\"].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
+			},
+			"Checkfu.TheIndexListsEachStoresPresentMemories": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.MemoryIndex.every((index) =>\n\t\t\t\t\tindex.state.entries.every((entry) =>\n\t\t\t\t\t\tm.Memory.some((memory) =>\n\t\t\t\t\t\t\t[\n\t\t\t\t\t\t\t\tmemory.id === entry.id,\n\t\t\t\t\t\t\t\tmemory.state.status === \"present\",\n\t\t\t\t\t\t\t\tmemory.state.memory_store_id === index.id,\n\t\t\t\t\t\t\t\tmemory.state.path === entry.path,\n\t\t\t\t\t\t\t\tmemory.state.content_sha256 === entry.content_sha256,\n\t\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t\t),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t\tm.Memory.every(\n\t\t\t\t\t(memory) =>\n\t\t\t\t\t\tmemory.state.status !== \"present\" ||\n\t\t\t\t\t\tm.MemoryIndex.some(\n\t\t\t\t\t\t\t(index) =>\n\t\t\t\t\t\t\t\tindex.id === memory.state.memory_store_id &&\n\t\t\t\t\t\t\t\tindex.state.entries.some((entry) => entry.id === memory.id),\n\t\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
+			},
+			"Checkfu.MemoryStoreViewsMatchStores": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.MemoryStore.every((store) => {\n\t\t\t\t\tconst view = m.MemoryStoreView.find((v) => v.id === store.id)\n\t\t\t\t\tif (store.state.status === \"\" || store.state.status === \"deleted\") {\n\t\t\t\t\t\treturn view === undefined\n\t\t\t\t\t}\n\t\t\t\t\tif (view === undefined) {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn [\n\t\t\t\t\t\tview.state.name === store.state.name,\n\t\t\t\t\t\tview.state.description === store.state.description,\n\t\t\t\t\t\tview.state.metadata === store.state.metadata,\n\t\t\t\t\t\t!!view.state.archived_at === (store.state.status === \"archived\"),\n\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t}),\n\t\t\t\tm.MemoryStoreView.every((v) =>\n\t\t\t\t\tm.MemoryStore.some((store) =>\n\t\t\t\t\t\t[store.id === v.id, store.state.status !== \"\", store.state.status !== \"deleted\"].every(\n\t\t\t\t\t\t\t(ok) => ok,\n\t\t\t\t\t\t),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
+			},
+			"Checkfu.EveryTurnSettles": {
+				"kind": "eventually",
+				"source": "(m) => m.Session.every((s) => s.state._tag !== \"Running\" || s.state.paused)"
+			},
+			"Checkfu.ASessionIsAdmitted": {
+				"kind": "sometimes",
+				"source": "(m) => m.Session.some((s) => s.state._tag === \"Idle\")"
+			},
+			"Checkfu.AnAdmittedSessionCompletesATurn": {
+				"kind": "sometimes",
+				"source": "(m) =>\n\t\t\tm.Session.some((s) => s.state._tag === \"Idle\" && s.state.turn >= 1)"
+			},
+			"Checkfu.ASessionGetsAReply": {
+				"kind": "sometimes",
+				"source": "(m) => m.TurnInput.some((view) => view.state.last_reply_turn >= 1)"
+			},
+			"Checkfu.APresentMemoryIsInAStoreThatWasCreated": {
+				"kind": "relation",
+				"source": "({ memory, store }) =>\n\t\t\t\t[\n\t\t\t\t\tmemory.state.status !== \"present\",\n\t\t\t\t\tmemory.state.memory_store_id !== store.id,\n\t\t\t\t\tstore.state.status !== \"\",\n\t\t\t\t].some((ok) => ok)"
 			}
 		}
 	}

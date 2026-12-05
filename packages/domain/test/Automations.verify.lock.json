@@ -14,6 +14,10 @@
 				"kind": "invariant",
 				"source": "(s) => s.reported <= s.runs"
 			},
+			"Automation.RevisedExactlyWhenCreated": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
 			"Automation.CreatedAutomationNeverReturnsToUninitialized": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
@@ -42,6 +46,14 @@
 				"kind": "transition",
 				"source": "({\n\t\t\tbefore,\n\t\t\tafter,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) => {\n\t\t\tif (command._tag !== \"FireAutomation\" || events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\t(command.retry_at ?? 0) === before.schedule_retry_at,\n\t\t\t\tbefore.schedule_expression !== \"\" ||\n\t\t\t\t\t(before.schedule_once_at ?? 0) === command.scheduled_at,\n\t\t\t\tafter.runs ===\n\t\t\t\t\tbefore.runs + events.filter((event) => event._tag === \"automation.fired\").length,\n\t\t\t\tevents.every((event) =>\n\t\t\t\t\tevent._tag === \"automation.schedule_firing_omitted\" && event.retry_at !== undefined\n\t\t\t\t\t\t? [\n\t\t\t\t\t\t\t\tbefore.schedule_expression === \"\",\n\t\t\t\t\t\t\t\tevent.retry_at > Math.max(before.schedule_retry_at, command.scheduled_at),\n\t\t\t\t\t\t\t\tafter.schedule_retry_at === event.retry_at,\n\t\t\t\t\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t: after.last_scheduled_at === command.scheduled_at,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
+			"Automation.StaleAlarmSuspensionLeavesStatus": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
+			},
+			"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\t[\n\t\t\t\tafter.activation === before.activation,\n\t\t\t\t[\n\t\t\t\t\tcommand._tag === \"ResumeAutomation\",\n\t\t\t\t\tbefore.status === \"paused\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
 			"Automation.EveryResumeStartsANewActivation": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation.unpaused\" || after.activation === before.activation + 1,\n\t\t\t)"
@@ -54,9 +66,93 @@
 				"kind": "transition",
 				"source": "({ after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.fired\" || event.run === after.runs)"
 			},
-			"Automation.AFailedRunPausesOnlyAnActiveAutomation": {
+			"Automation.AtMostOneRunIsReportedPerCommand": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tcommand._tag !== \"RecordAutomationRunFailed\",\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[before.status === \"active\", after.status === \"paused\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
+			},
+			"Automation.OnlyCreationOrAnUpdateRevisesIt": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tafter.revision === before.revision,\n\t\t\t\t[before.status === \"\", after.revision === 1].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tafter.revision === before.revision + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.AnUpdateLeavesRunsAlone": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.updated\") ||\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tafter.reported === before.reported,\n\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t].every((ok) => ok)"
+			},
+			"AutomationRunControl.ResolutionNamesAnOpenedWait": {
+				"kind": "invariant",
+				"source": "(state) => state.resolution === null || state.wait !== null"
+			},
+			"AutomationRunControl.ClosedRunsHaveNoActiveWait": {
+				"kind": "invariant",
+				"source": "(state) => state.stop === undefined || state.wait === null"
+			},
+			"AutomationRunControl.AcceptedCancellationClosesAsCancelled": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tstate.cancellation_requested !== true ||\n\t\t\tstate.stop === undefined ||\n\t\t\tstate.stop === \"cancelled\""
+			},
+			"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation_run.wait_resolved\" ||\n\t\t\t\t\t[\n\t\t\t\t\t\tbefore.wait !== null,\n\t\t\t\t\t\tbefore.wait?.node === event.node,\n\t\t\t\t\t\t(before.wait?.visit ?? 1) === (event.visit ?? 1),\n\t\t\t\t\t\tbefore.resolution === null,\n\t\t\t\t\t].every((ok) => ok),\n\t\t\t)"
+			},
+			"AutomationRunControl.AnOpenWaitCannotBeReplaced": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.wait === null ||\n\t\t\tbefore.resolution !== null ||\n\t\t\tafter.stop !== undefined ||\n\t\t\t[\n\t\t\t\tbefore.wait.node === after.wait?.node,\n\t\t\t\t(before.wait.visit ?? 1) === (after.wait?.visit ?? 1),\n\t\t\t].every((same) => same)"
+			},
+			"AutomationRunControl.ASettledReportStaysSettled": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.report !== \"settled\" || after.report === \"settled\""
+			},
+			"AutomationRunControl.AClosedRunRemainsClosed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.stop === after.stop"
+			},
+			"AutomationRunControl.AcceptedCancellationRemainsRequested": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.cancellation_requested !== true || after.cancellation_requested === true"
+			},
+			"AutomationRunControl.StepsOnlyAppend": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) ||\n\t\t\t(after.step_count ?? 0) === (before.step_count ?? 0) + 1"
+			},
+			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
+			},
+			"RouteAutomationRun.ARunIsRoutedOnceAndBeforeItIsReported": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 || runIsUnrouted(before.automation, before.run, command.run)"
+			},
+			"RouteAutomationRun.ARoutedRunIsSettledOrClaimed": {
+				"kind": "transition",
+				"source": "({ after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\tafter.run.report === (command.verdict._tag === \"Agent\" ? \"routed\" : \"settled\")"
+			},
+			"RouteAutomationRun.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.status === before.automation.status ||\n\t\t\tBoolean.every([\n\t\t\t\tcommand.verdict._tag === \"Failed\" && command.verdict.unrecoverable,\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tafter.automation.status === \"paused\",\n\t\t\t\tcommand.revision === before.automation.revision,\n\t\t\t])"
+			},
+			"RecordAutomationRunStarted.OnlyAPendingRunStarts": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\t\tevents.length === 0 || runIsPending(before.automation, before.run, command.run)"
+			},
+			"RecordAutomationRunStarted.AStartedRunIsSettled": {
+				"kind": "transition",
+				"source": "({ after, events }) =>\n\t\t\t\tevents.length === 0 || after.run.report === \"settled\""
+			},
+			"RecordAutomationRunFailed.OnlyAPendingRunFails": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 || runIsPending(before.automation, before.run, command.run)"
+			},
+			"RecordAutomationRunFailed.AFailedRunIsSettled": {
+				"kind": "transition",
+				"source": "({ after, events }) =>\n\t\t\tevents.length === 0 || after.run.report === \"settled\""
+			},
+			"RecordAutomationRunFailed.AFailedRunPausesOnlyAnActiveAutomation": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.automation.status === before.automation.status ||\n\t\t\tBoolean.every([before.automation.status === \"active\", after.automation.status === \"paused\"])"
+			},
+			"RecordAutomationRunFailed.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.status === before.automation.status ||\n\t\t\tBoolean.every([command.unrecoverable, command.revision === before.automation.revision])"
 			},
 			"Automations.AutomationViewMatchesAutomation": {
 				"kind": "model invariant",
@@ -65,6 +161,10 @@
 			"Automations.RunLedgerHoldsEveryReportedRun": {
 				"kind": "model invariant",
 				"source": "(m) =>\n\t\t\tm.Automation.every((a) => {\n\t\t\t\tconst ledger = m.AutomationRunView.find((v) => v.id === a.id)\n\t\t\t\treturn (ledger === undefined ? 0 : ledger.state.recorded) === a.state.reported\n\t\t\t})"
+			},
+			"Automations.AutomationViewRevisionMatchesAutomation": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\tm.Automation.every((a) => {\n\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\treturn view === undefined || view.state.revision === a.state.revision\n\t\t\t})"
 			},
 			"Automations.AnAutomationFiresOnSchedule": {
 				"kind": "sometimes",
@@ -77,50 +177,6 @@
 			"Automations.AnAutomationIsArchived": {
 				"kind": "sometimes",
 				"source": "(m) => m.Automation.some((a) => a.state.status === \"archived\")"
-			},
-			"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": {
-				"kind": "transition",
-				"source": "({ before, after, command, events }) =>\n\t\t\t[\n\t\t\t\tafter.activation === before.activation,\n\t\t\t\t[\n\t\t\t\t\tcommand._tag === \"ResumeAutomation\",\n\t\t\t\t\tbefore.status === \"paused\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.activation === before.activation + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.RevisedExactlyWhenCreated": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.OnlyCreationOrAnUpdateRevisesIt": {
-				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tafter.revision === before.revision,\n\t\t\t\t[before.status === \"\", after.revision === 1].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tevents.some((event) => event._tag === \"automation.updated\"),\n\t\t\t\t\tafter.revision === before.revision + 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Automation.AnUpdateLeavesRunsAlone": {
-				"kind": "transition",
-				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.updated\") ||\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tafter.reported === before.reported,\n\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t].every((ok) => ok)"
-			},
-			"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\t\tif (command._tag !== \"RecordAutomationRunFailed\") {\n\t\t\t\t\treturn true\n\t\t\t\t}\n\t\t\t\treturn [\n\t\t\t\t\tafter.status === before.status,\n\t\t\t\t\t[command.unrecoverable, command.revision === before.revision].every((ok) => ok),\n\t\t\t\t].some((ok) => ok)\n\t\t\t}"
-			},
-			"Automations.AutomationViewRevisionMatchesAutomation": {
-				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.Automation.every((a) => {\n\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\treturn view === undefined || view.state.revision === a.state.revision\n\t\t\t})"
-			},
-			"Automation.StaleAlarmSuspensionLeavesStatus": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
-			},
-			"Automation.RoutedNeverExceedsRuns": {
-				"kind": "invariant",
-				"source": "(s) => s.routed === undefined || s.routed <= s.runs"
-			},
-			"Automation.ARunIsRoutedOnceAndBeforeItIsReported": {
-				"kind": "transition",
-				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"automation.run_routed\" || canRouteRun(before, event.run),\n\t\t\t)"
-			},
-			"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
-				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"RouteAutomationRun\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (command.verdict._tag !== \"Failed\") {\n\t\t\t\treturn after.status === before.status\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.status === \"paused\",\n\t\t\t\t\tcommand.verdict.unrecoverable,\n\t\t\t\t\tcommand.revision === before.revision,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
-			},
-			"Automation.AtMostOneRunIsReportedPerCommand": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
 			}
 		}
 	}
