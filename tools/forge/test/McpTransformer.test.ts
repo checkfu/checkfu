@@ -126,6 +126,7 @@ describe("MCP tool projection", () => {
 			"memoryStores_archiveMemoryStore",
 			"memoryStores_deleteMemoryStore",
 			"sessions_archiveSession",
+			"sessions_deleteSession",
 			"vaults_archiveCredential",
 			"vaults_archiveVault",
 			"vaults_deleteCredential",
