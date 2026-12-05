@@ -379,7 +379,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 							id: "msg_sensitive_1",
 							type: "message",
 							role: "assistant",
-							model: "claude-sonnet-4-5",
+							model: "claude-sonnet-4-6",
 							content: [],
 							stop_reason: null,
 							stop_sequence: null,
@@ -405,7 +405,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						id: "msg_ok_2",
 						type: "message",
 						role: "assistant",
-						model: "claude-sonnet-4-5",
+						model: "claude-sonnet-4-6",
 						content: [],
 						stop_reason: null,
 						stop_sequence: null,
@@ -522,7 +522,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Claude Agent", model: "claude-sonnet-4-5" },
+						body: { name: "Claude Agent", model: "claude-sonnet-4-6" },
 					})
 					const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
 					const envRes = yield* sendRequest(apiFetch, {
@@ -626,7 +626,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						id: "msg_stream_fail",
 						type: "message",
 						role: "assistant",
-						model: "claude-sonnet-4-5",
+						model: "claude-sonnet-4-6",
 						content: [],
 						stop_reason: null,
 						stop_sequence: null,
@@ -1198,7 +1198,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					model,
 					null,
 					"a".repeat(12_000),
-					normalTurns === 4 ? 190_000 : 6000,
+					normalTurns === 4 ? 990_000 : 6000,
 					3000,
 				)
 			})
@@ -1211,7 +1211,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Anthropic Fallback 2", model: "claude-sonnet-4-5" },
+						body: { name: "Anthropic Fallback 2", model: "claude-sonnet-4-6" },
 					})
 					const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
 					const envRes = yield* sendRequest(apiFetch, {
