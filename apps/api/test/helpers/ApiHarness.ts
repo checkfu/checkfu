@@ -13,7 +13,7 @@ import { buildPiProvider } from "@checkfu/harnesses/provider-runtime"
 import { withDynamicModelLookup } from "@checkfu/harnesses/internal/Providers/Runtime"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
 import { actionsExtension, customToolsExtension } from "@checkfu/harnesses/internal/Pi/PiActions"
-import { mcpRegistry } from "@checkfu/harnesses/internal/Pi/PiMcp"
+import { makeSessionMcp } from "@checkfu/harnesses/mcp"
 import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import {
 	AbortGrace,
@@ -65,7 +65,8 @@ import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts
 import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
 import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { CustomTool } from "@checkfu/domain/Mcp/McpServers"
-import { defineExtension } from "@earendil-works/pi-durable"
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server"
+import type { Tool } from "@modelcontextprotocol/server"
 import { SessionHarnessLive } from "../../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
@@ -273,8 +274,58 @@ export interface TestMcpTool {
 	readonly server: string
 	readonly name: string
 	readonly readOnly?: boolean
-	readonly parameters?: JsonObject
+	readonly parameters?: Tool["inputSchema"]
 	readonly run: (args: unknown) => string | Promise<string>
+}
+
+interface FixtureMcpState {
+	readonly kv: Map<string, string>
+	turn: number
+	tools?: string | undefined
+}
+
+const unexpectedVault = async () => ({ ok: false as const, message: "Unexpected Vault call" })
+
+const fixtureMcpFetch = (tools: ReadonlyArray<TestMcpTool>): typeof fetch => {
+	const endpoints = new Map(
+		[...new Set(tools.map((tool) => tool.server))].map((name) => [
+			`https://${name}.mcp.example/mcp`,
+			createMcpHandler(
+				() => {
+					const server = new McpServer({ name, version: "1.0.0" })
+					const inventory = tools.filter((tool) => tool.server === name)
+					server.server.registerCapabilities({ tools: {} })
+					server.server.setRequestHandler("tools/list", () => ({
+						tools: inventory.map((tool) => ({
+							name: tool.name,
+							description: `${tool.name} on ${tool.server}`,
+							inputSchema: tool.parameters ?? { type: "object" },
+							...(tool.readOnly === undefined
+								? {}
+								: { annotations: { readOnlyHint: tool.readOnly } }),
+						})),
+					}))
+					server.server.setRequestHandler("tools/call", async ({ params }) => {
+						const tool = inventory.find((candidate) => candidate.name === params.name)
+						if (tool === undefined) {
+							throw new Error(`Unexpected fixture MCP tool ${params.name}`)
+						}
+						return { content: [{ type: "text", text: await tool.run(params.arguments) }] }
+					})
+					return server
+				},
+				{ legacy: "reject" },
+			),
+		]),
+	)
+	return async (input, init) => {
+		const request = new Request(input, init)
+		const endpoint = endpoints.get(request.url)
+		if (endpoint === undefined) {
+			throw new Error(`Unexpected fixture MCP endpoint ${request.url}`)
+		}
+		return endpoint.fetch(request)
+	}
 }
 
 export const checkfuWithHarness = <E, R>(
@@ -361,75 +412,52 @@ export const makePiDurableTestLayer = (
 		readonly automationHttpNetwork?: typeof fetch
 	} = {},
 ) => {
-	const agentToolsBySession = new Map<string, string>()
+	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
+	const savedTools = new Map<string, FixtureMcpState>()
 	const sessionTools = (sessionId: string) => {
-		if (mcpTools === undefined) {
+		if (fetchMcp === undefined) {
 			return {}
 		}
-		const declared = () => {
-			const saved = agentToolsBySession.get(sessionId)
-			return saved === undefined ? [] : decodeAgentTools(saved)
-		}
-		const servers = [...new Set(mcpTools.map((tool) => tool.server))].map((server) => ({
-			binding: {
-				name: server,
-				url: `https://${server}.mcp.example/mcp`,
-				credential_id: null,
-				vault_id: null,
-			},
-			tools: {
-				status: "listed" as const,
-				tools: mcpTools
-					.filter((tool) => tool.server === server)
-					.map((tool) => ({
-						name: tool.name,
-						description: `${tool.name} on ${tool.server}`,
-						inputSchema: tool.parameters ?? { type: "object" },
-						...(tool.readOnly === undefined
-							? {}
-							: { annotations: { readOnlyHint: tool.readOnly } }),
-					})),
-			},
-		}))
-		let tools = mcpRegistry(servers, declared())
-		const toolOf = (name: string) => tools.toolOf(name)
-		const custom = () => declared().filter((tool): tool is CustomTool => tool.type === "custom")
-		const built = createCheckfuRegistry()
+		const state = savedTools.get(sessionId) ?? { kv: new Map<string, string>(), turn: 0 }
+		savedTools.set(sessionId, state)
+		const declared = () => (state.tools === undefined ? [] : decodeAgentTools(state.tools))
+		const mcp = makeSessionMcp({
+			kv: { get: (key) => state.kv.get(key), put: (key, value) => state.kv.set(key, value) },
+			vaults: { list: unexpectedVault, call: unexpectedVault, api: unexpectedVault },
+			admittedTurn: () => state.turn,
+			agentTools: declared,
+			fetch: fetchMcp,
+		})
+		const registry = createCheckfuRegistry()
 		const install = () => {
-			tools = mcpRegistry(servers, declared())
-			built.install(
-				defineExtension({
-					name: "test.mcp",
-					tools: [...tools.byName].map(([name, { binding, tool }]) => ({
-						name,
-						description: tool.description,
-						parameters: tool.inputSchema,
-						execute: async (args: unknown) => ({
-							output: [
-								{
-									type: "text" as const,
-									text: await (mcpTools
-										.find((given) => given.server === binding.name && given.name === tool.name)
-										?.run(args) ?? ""),
-								},
-							],
-						}),
-					})),
-				}),
+			for (const extension of mcp.extensions()) {
+				// These tests start with the connector tools already loaded.
+				registry.install({
+					...extension,
+					tools: extension.tools?.map(({ deferred: _deferred, ...tool }) => tool) ?? [],
+				})
+			}
+			registry.install(
+				customToolsExtension(
+					declared().filter((tool): tool is CustomTool => tool.type === "custom"),
+				),
 			)
-			built.install(customToolsExtension(custom()))
-			built.install(actionsExtension(toolOf))
 		}
 		install()
+		registry.install(actionsExtension(mcp.toolOf))
 		return {
-			registry: built,
-			mcpToolOf: toolOf,
+			registry,
+			mcpToolOf: mcp.toolOf,
 			publishMcp: async (request: HarnessTurnRequest) => {
-				if (request.tools !== undefined && !agentToolsBySession.has(sessionId)) {
-					agentToolsBySession.set(sessionId, request.tools)
-					install()
-				}
-				return false
+				state.turn = request.turn
+				state.tools ??= request.tools
+				const published = request.mcp !== undefined && mcp.publish(request.turn, request.mcp)
+				install()
+				return published && mcp.undiscovered()
+			},
+			discoverMcp: async (request: HarnessTurnRequest, signal?: AbortSignal) => {
+				await mcp.discover(request.turn, signal)
+				install()
 			},
 		}
 	}
@@ -478,7 +506,11 @@ export const makePiDurableTestLayer = (
 				),
 			},
 		)
-		return { backend, gone }
+		return {
+			backend:
+				tools.discoverMcp === undefined ? backend : { ...backend, discoverMcp: tools.discoverMcp },
+			gone,
+		}
 	}
 	const getObject = (sessionId: string) => {
 		let existing = objects.get(sessionId)
