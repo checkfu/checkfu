@@ -899,11 +899,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Recover an Automation run after a lost reply and renewed sign-in, and return to the same filtered history page during investigation",
+			"Recover an Automation run after a lost reply, then investigate and repair a failed start from filtered history",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. After reloading the linked Session, Chrome returns to the older run and refreshes its exact cursor. Phone-width sign-in keeps the same document, filter, and pending run, then focuses the explicit retry. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome returns from the linked Session to an older run and exact cursor. Phone-width sign-in preserves the pending run and its filter until explicit retry. From a later failed start, Chrome returns to the failed history, saves an available Agent, resumes the Automation, and starts a new Run explicitly. Independent reads verify the original failed receipt and the new Session's exact Agent pin.",
 	},
 	{
 		id: "browser-automation-create-recovery",

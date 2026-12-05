@@ -7,6 +7,7 @@ import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/
 import { TEST_API_KEY as WORKERD_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -862,15 +863,83 @@ it.skipIf(!required && !chrome)(
 									text: `Run #${refused.run} failed to start. ${failure.error?.message}`,
 									hasLink: false,
 								})
-								await clickLink(runPath(refused.run))
+								const failedHistory = historyPath + runSearch("failed")
+								await choose("failed")
+								await seeFilter("failed", failedHistory)
+								await clickLink(runPath(refused.run, "failed"))
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
 								await openRun(refused.run)
 								expect(
 									await evaluate<string>(
 										`document.querySelector('[aria-label="Run details"] [role="alert"]').textContent`,
 									),
-								).toBe(failure.error?.message)
+								).toContain(failure.error?.message)
 								expect(runKeys).toHaveLength(4)
 								expect(runKeys[3]).not.toEqual(runKeys[0])
+
+								const page = connectionControls(browser)
+								await page.text("Review the selected Agent before running again.")
+								expect(await page.link("Review automation")).toBe(origin + failedHistory)
+								expect(
+									await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+								).toBe(true)
+								await page.click("Review automation", "a")
+								await seeFilter("failed", failedHistory)
+								await send("Emulation.clearDeviceMetricsOverride")
+								expect(runKeys).toHaveLength(4)
+								const available = await owner.waitForPending(
+									await owner.agents.create({ name: "Available reviewer", model: "gpt-4o-mini" }),
+								)
+								await click("Edit")
+								await page.choose("workspace-agent", available.id)
+								await click("Save")
+								await until(async () => {
+									const updated = await owner.automations.retrieve(automation.id)
+									return (
+										updated.agent.id === available.id && updated.agent.version === available.version
+									)
+								}, "the repaired Automation's saved Agent pin")
+								await click("Resume")
+								await until(async () => {
+									const updated = await owner.automations.retrieve(automation.id)
+									return updated.status === "active"
+								}, "the repaired Automation is active")
+								expect(runKeys).toHaveLength(4)
+								await click("Run now")
+								const rerun = await until(async () => {
+									if (accepted === undefined || accepted.run !== refused.run + 1) {
+										return
+									}
+									const saved = await owner.automations.runs.retrieve(automation.id, accepted.run)
+									return saved.status === "started" ? saved : undefined
+								}, "a new Run using the repaired Automation")
+								expect(rerun.agent).toEqual({ id: available.id, version: available.version })
+								assert.ok(rerun.session_id)
+								const session = await owner.sessions.retrieve(rerun.session_id)
+								expect(session).toMatchObject({
+									agent: { id: available.id, version: available.version },
+									environment_id: automation.environment_id,
+								})
+								await clickLink(runPath(rerun.run))
+								await openRun(rerun.run)
+								const repairedSession = sessionPath(rerun.session_id, rerun.run)
+								await clickLink(repairedSession)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(repairedSession)} &&
+											document.querySelector('[aria-label="Session transcript"]')?.innerText.includes("Review the reading list.")`),
+									"the original task in the repaired run's Session",
+								)
+								expect(await owner.automations.runs.retrieve(automation.id, refused.run)).toEqual(
+									failure,
+								)
+								expect(runKeys).toHaveLength(5)
+								expect(runKeys[4]).not.toEqual(runKeys[3])
 							}),
 						)
 					} finally {
