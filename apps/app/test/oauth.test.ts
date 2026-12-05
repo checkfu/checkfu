@@ -435,6 +435,25 @@ describe(
 	},
 )
 
+it("refuses a malformed OAuth start form before contacting the provider", async () => {
+	const f = fixture()
+	const session = await f.signIn()
+	const response = await worker.fetch(
+		new Request(origin + "/connections/start", {
+			method: "POST",
+			headers: {
+				origin,
+				cookie: session,
+				"content-type": "application/x-www-form-urlencoded",
+			},
+			body: new Uint8Array([0xc3]),
+		}),
+		f.env,
+	)
+	expect(response.status).toBe(400)
+	expect(f.starts).toHaveLength(0)
+})
+
 it("bounds the shared OAuth form reader by bytes and refuses malformed UTF-8", async () => {
 	const read = (body: BodyInit) =>
 		readOAuthForm(
@@ -447,5 +466,5 @@ it("bounds the shared OAuth form reader by bytes and refuses malformed UTF-8", a
 	const state = "x".repeat(196_608 - "state=".length)
 	expect((await read(`state=${state}`))?.get("state")).toBe(state)
 	await expect(read(`state=${state}x`)).resolves.toBeUndefined()
-	await expect(read(new Uint8Array([0xff]))).rejects.toThrow()
+	await expect(read(new Uint8Array([0xff]))).resolves.toBeUndefined()
 })
