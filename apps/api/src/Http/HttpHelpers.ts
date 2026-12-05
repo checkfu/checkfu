@@ -116,6 +116,11 @@ export const toApiError = (err: unknown, request_id: RequestId): HandlerError =>
 	if (handlerError !== undefined) {
 		return handlerError
 	}
+	if (Predicate.isTagged(err, "CommandIdReused")) {
+		return apiError(409, "Idempotency-Key was already used for a different request.", request_id, {
+			code: ERROR_CODES.idempotencyKeyReused,
+		})
+	}
 	const rejection = rejectionAnnotationInfo(err)
 	if (rejection !== undefined) {
 		const status =

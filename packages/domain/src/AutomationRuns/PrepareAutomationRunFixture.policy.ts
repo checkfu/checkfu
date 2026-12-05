@@ -46,7 +46,7 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 						agent_id: agentId,
 						version_id: AgentVersionId.make("aver_automation_run"),
 						name: "Run agent",
-						model: { id: "test-model", provider_credential_id: "" },
+						model: { id: "test-model", provider_credential_id: "", effort: "" },
 						description: null,
 						system: null,
 						mcp_servers: NO_MCP_SERVERS,

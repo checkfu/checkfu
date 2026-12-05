@@ -9,15 +9,15 @@
 			"tools/*"
 		],
 		"catalog": {
-			"@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
-			"@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
-			"@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
-			"@alchemy.run/sql": "https://pkg.alchemy.run/@alchemy.run/sql/-/f8c5e547a6dc7a016c089957c55b8e160b6482b39c62568c6878086704d00839.tgz",
+			"@alchemy.run/cloudflare": "2.0.0-beta.88",
+			"@alchemy.run/docker": "2.0.0-beta.88",
+			"@alchemy.run/domain": "2.0.0-beta.88",
+			"@alchemy.run/sql": "2.0.0-beta.88",
 			"@checkfu/harnesses": "0.0.18",
 			"@checkfu/integrations": "0.0.2",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",
-			"@distilled.cloud/cloudflare": "https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/55b682d9ade478c8eaa1642d38571da6487a1e0949085cc4bda60f8fb948b290.tgz",
+			"@distilled.cloud/cloudflare": "https://pkg.distilled.cloud/@distilled.cloud/cloudflare/-/52355b104375ae56e968e2bc68494bd47582114bfcdbea13734c40dfc0c1e12d.tgz",
 			"@earendil-works/chord": "1.7.0",
 			"@earendil-works/pi-ai": "1.7.0",
 			"@earendil-works/pi-codemode": "1.7.0",
@@ -36,7 +36,7 @@
 			"@modelcontextprotocol/client": "2.4.0",
 			"@types/node": "26.6.6",
 			"agents": "https://pkg.pr.new/agents@015ae2611e43a894b6137f8d15d941804cf22c19",
-			"alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
+			"alchemy": "2.0.0-beta.88",
 			"effect": "4.2.0",
 			"fast-check": "4.9.0",
 			"modern-tar": "0.8.6",
@@ -94,6 +94,14 @@
 		"typescript": "catalog:"
 	},
 	"overrides": {
+		"@cloudflare/workers-types": "5.20261202.1",
+		"@distilled.cloud/acme": "https://pkg.distilled.cloud/@distilled.cloud/acme/-/2d6984abb501ed05d8571368601b45172568fb37c7a68e63c6f17f2494fdd01a.tgz",
+		"@distilled.cloud/aws": "https://pkg.distilled.cloud/@distilled.cloud/aws/-/8ff37e53220ea3bc4bea0c181f426f264f12e754cb15b132820b2aec73813dab.tgz",
+		"@distilled.cloud/aws4signer": "https://pkg.distilled.cloud/@distilled.cloud/aws4signer/-/55f970893bafbd977a1fb488492bbf607708ba294100db76cfe1f9a429973adc.tgz",
+		"@distilled.cloud/cloudflare": "https://pkg.distilled.cloud/@distilled.cloud/cloudflare/-/52355b104375ae56e968e2bc68494bd47582114bfcdbea13734c40dfc0c1e12d.tgz",
+		"@distilled.cloud/core": "https://pkg.distilled.cloud/@distilled.cloud/core/-/65b9b616c170c0cfae650def304a5404687f751826a183b2ca9bb12a390be706.tgz",
+		"@distilled.cloud/iceberg": "https://pkg.distilled.cloud/@distilled.cloud/iceberg/-/318ddaa3967d0642a820929887e1e3d943abd37861523411938b2ea1b1818c91.tgz",
+		"@distilled.cloud/s3": "https://pkg.distilled.cloud/@distilled.cloud/s3/-/25d4f654a0c6dc95aebfe816ba2296c60f26a9e9b847524aafef7fcd5fd06cb3.tgz",
 		"@opencode/util": {
 			"glob": "14.0.6",
 			"minimatch": "11.0.9"
@@ -106,10 +114,9 @@
 	},
 	"packageManager": "bun@1.4.2",
 	"patchedDependencies": {
-		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz.patch",
-		"@alchemy.run/cloudflare@https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz": "patches/@alchemy.run%2Fcloudflare@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fcloudflare%2F-%2Fe1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz.patch",
-		"alchemy@https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz": "patches/alchemy@https%3A%2F%2Fpkg.alchemy.run%2Falchemy%2F-%2F58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz.patch",
-		"@checkfu/harnesses@0.0.18": "patches/@checkfu%2Fharnesses@0.0.18.patch"
+		"@checkfu/harnesses@0.0.18": "patches/@checkfu%2Fharnesses@0.0.18.patch",
+		"@alchemy.run/domain@2.0.0-beta.88": "patches/@alchemy.run%2Fdomain@2.0.0-beta.88.patch",
+		"@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"
 	},
 	"trustedDependencies": [
 		"esbuild"

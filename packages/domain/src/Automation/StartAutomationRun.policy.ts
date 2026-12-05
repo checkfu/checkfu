@@ -44,14 +44,16 @@ const startAutomationRun = Effect.gen(function* () {
 		) {
 			const run_id = automationRunId(source.id, event.run)
 			if (controls !== undefined) {
-				yield* controls.send(
-					new QueueAutomationRunExecution({
-						run_id,
-						automation_id: source.id,
-						trigger: event.trigger,
-					}),
-					{ commandId: "workflow-queued" },
-				)
+				yield* controls
+					.send(
+						new QueueAutomationRunExecution({
+							run_id,
+							automation_id: source.id,
+							trigger: event.trigger,
+						}),
+						{ commandId: "workflow-queued" },
+					)
+					.pipe(Effect.catchTag("CommandIdReused", Effect.die))
 			}
 			yield* workflow.start(run_id, {
 				automation_id: source.id,
