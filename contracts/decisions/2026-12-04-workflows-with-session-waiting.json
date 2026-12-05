@@ -1,0 +1,7 @@
+{
+	"before": "717b7702711226114057e59edf752b6182fdd07acb2f370119066961e8b4a8e2",
+	"after": "681d836963f50ddae4729206094235a0fc6f1125f354ec94ac0ef4d05f12d6eb",
+	"change": "Adds durable workflow graphs to Automations, with draft preview, typed delivery, provider and action nodes, run history, approvals, signals, replay, cancellation, and decision feedback through HTTP and the generated clients. Workflow Sessions expose their run link alongside the existing waiting indicator.",
+	"compatibility": "Saved single-Agent Automations retain their schedule, started run receipt, and original Session turn. Session lists retain ordering and cursors when no filter changes. The requires_action filter still runs before pagination, and parked Sessions retain the idle lifecycle status. New workflow run outcomes and paths are available through the same run resources.",
+	"evidence": "The composed tree passed 130 API and listing cases, including migration and replay of retained rows, and the Session formal gate. Built Chrome checked Workflow authoring, exact approval, and waiting Session history. Installed SDK, CLI, MCP and YAML clients each found a parked Session and resumed its exact tool request in native Workerd. The Workflow runtime candidate separately passed 15 hosted Workerd cases in run 47363258707."
+}

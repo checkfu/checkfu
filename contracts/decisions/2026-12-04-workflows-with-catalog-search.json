@@ -1,0 +1,7 @@
+{
+	"before": "36f8bee896078c87975025562a7f0419b7bfd2ba1d0114885981cfcdc8d00bfb",
+	"after": "dec6c8cdc191642994739f9681bd3ac88584792c39300f3f329c940d09755d02",
+	"change": "Add durable Workflow graphs, typed inputs and triggers, detailed execution history, approval and signal controls, cancellation, replay, delivery retention, and decision calibration to the existing Automation surfaces.",
+	"compatibility": "Existing single-Agent Automations retain their creation, trigger and Run behavior. Existing Agent and Environment name filters still match literal text before pagination. Workflow status uses a forward migration after the released catalog migration.",
+	"evidence": "The Alchemy migration regression upgrades a database with the released catalog schema while retaining Agent search, parked Sessions, files, and earlier Automation Runs. Dashboard and API journeys verify catalog queries alongside Workflow authoring, approvals and exact Run reads. The registered Workerd journeys exercise the installed SDK, CLI, MCP and YAML."
+}

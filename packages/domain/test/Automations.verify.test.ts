@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ArmAutomation, EnsureAutomationAlarm } from "../src/Automation/ArmAutomation.policy.ts"
 import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
-import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import { onceTime, upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { Automations } from "../src/Automations.model.ts"
 
 class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
@@ -25,6 +25,7 @@ class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
 		"RunAutomation",
 		"FireAutomation",
 		"SuspendAutomation",
+		"RouteAutomationRun",
 		"RecordAutomationRunStarted",
 		"RecordAutomationRunFailed",
 	],
@@ -42,6 +43,9 @@ const STANDING = {
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
+	"Automation.RoutedNeverExceedsRuns": "proved",
+	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
+	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.CreatedAutomationNeverReturnsToUninitialized": "proved",
 	"Automation.ArchivedAutomationStaysArchived": "proved",
@@ -55,7 +59,7 @@ const STANDING = {
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
 	"Automation.FiredCarriesTheNewRun": "proved",
-	"Automation.RunsAreReportedInOrder": "proved",
+	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
 	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
@@ -85,6 +89,7 @@ describe("Automations Z3 formal verification", () => {
 					allow: { skipped: ["ArmAutomation", "EnsureAutomationAlarm"] },
 					opaque: [
 						sessionIdOfNextRun,
+						onceTime,
 						upcomingOccurrences,
 						decodeMcpServers,
 						decodeMcpServerCredentials,

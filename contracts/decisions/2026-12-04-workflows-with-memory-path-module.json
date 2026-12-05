@@ -1,0 +1,7 @@
+{
+	"before": "8e47817dfa5a9cdaf10da4f07dd701ec2a60a70cd8a0f6da4b8c1664562c1e70",
+	"after": "b894bde4cdc6a67f0c05834baac6bd24531929e3e7780c0de9327424166142c5",
+	"change": "Add durable Automation Workflows and their Run controls across the API, SDK, YAML, CLI and MCP.",
+	"compatibility": "Existing single-Agent Automations continue to use the same Run behavior. The SDK preserves the Schemas exports for Memory paths and uses the same absolute path expression for the lean Memory validator.",
+	"evidence": "The generated contract and SDK request tests cover both the Workflow surfaces and Memory validation. The production route budgets cover the dashboard use of the lean validators. The Workflow Workerd journeys cover durable execution and the installed clients."
+}

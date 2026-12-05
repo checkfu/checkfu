@@ -36,6 +36,8 @@ const OWNED = [
 	},
 ]
 
+const automationActivities = "packages/domain/src/Automation/AutomationRunActivities.ts"
+
 const DOMAIN = "packages/domain/src/"
 const HARNESS_INTERNAL_IMPORT = {
 	group: ["@checkfu/harnesses/internal/**"],
@@ -54,7 +56,14 @@ const confined = ({
 	readonly domain?: boolean
 	readonly host?: boolean
 } = {}): NonNullable<OxlintConfig["rules"]> => {
-	const enforced = OWNED.filter(({ owner }) => owner !== exempt)
+	const enforced = OWNED.filter(
+		({ owner }) =>
+			owner !== exempt &&
+			!(
+				owner === "packages/domain/src/Session/RunTurnActivities.ts" &&
+				exempt === automationActivities
+			),
+	)
 	return {
 		"no-restricted-imports": [
 			"error",
@@ -297,6 +306,10 @@ export default defineConfig({
 						},
 					],
 		),
+		{
+			files: [automationActivities],
+			rules: confined({ exempt: automationActivities, domain: true }),
+		},
 		{
 			files: ["**/*.story.{test,spec}.ts"],
 			rules: {

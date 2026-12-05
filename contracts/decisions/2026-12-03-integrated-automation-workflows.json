@@ -1,0 +1,7 @@
+{
+	"before": "47fc9dd976c01ed575f9a1a6a078975847cfd23d48d8adc60eeb506b7a25ce77",
+	"after": "4e33df7fee7fdf9cee953968e1f79c59bc3b6ee777ddec86a5d5d59383dae068",
+	"change": "Automation workflows expose graph authoring and tests, run history and delivery, approvals, cancellation, and replay across the applicable HTTP and client surfaces.",
+	"compatibility": "The integrated baseline retains every operation from both parent revisions. Existing single-step automation definitions continue to run. Workflow-specific controls and fields extend the existing contract.",
+	"evidence": "The HTTP description and SDK, CLI, and MCP bindings were regenerated. The domain suite exercises legacy definitions, graph execution and validation, firing limits, backfill, run history, and run controls."
+}

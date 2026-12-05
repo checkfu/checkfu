@@ -1,0 +1,7 @@
+{
+	"before": "f53d1ac790e3423e142558436d68e456d2d841a017579a3c6bac355f105afa16",
+	"after": "3564c47ebf19f543f2c2213b1da46d464792cbf4798e843abea38ac4436ab39b",
+	"change": "Expose Automation workflow graphs, run controls, delivery receipts, and execution paths alongside the standalone harness and its unconfirmed Session tool outcome.",
+	"compatibility": "Keep legacy Automation runs and the optional unconfirmed marker on existing Session tool results. Credentialed workflow actions share the harness protocol and enforce workflow-specific response bounds.",
+	"evidence": "Compare generated HTTP and Apply schemas, packaged SDK declarations, and CLI and MCP bindings with this baseline. Exercise tool access, oversized responses, and the legacy Session outcome through the registered API, native Worker, and dashboard journeys."
+}

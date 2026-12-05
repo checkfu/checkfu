@@ -1,0 +1,7 @@
+{
+	"before": "16ab453b2f2cbf1c4d95f01bf85742b844459b1b5d6ff65d6b6f0a975ea9b664",
+	"after": "f520603dec8e866a4edd74098a97e7e2b2a5b96c8301a4f144d0a8a671bb57a8",
+	"change": "Add DELETE on the run delivery route while retaining settled history and refusing replay after erasure.",
+	"compatibility": "Existing Automation endpoints and default single-agent execution remain available. Deletion is explicit, idempotent for a deleted delivery, and scoped to the selected run.",
+	"evidence": "Exercise the generated bindings, delete and read back the retained input, and verify independent run history and replay refusal after a native Worker restart."
+}

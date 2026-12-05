@@ -74,6 +74,11 @@ const pendingIdentity = {
 	key: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u)),
 	hash: fingerprint,
 }
+const PinnedAgentDependency = Schema.Struct({ id: ResourceId, version: PositiveInt })
+const validDependencyPaths = Schema.makeFilter(
+	(entries: Readonly<Record<string, string | typeof PinnedAgentDependency.Type>>) =>
+		Object.keys(entries).every((path) => validateResourceKey(path) === true),
+)
 const PendingCreate = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literals(["agent", "environment", "memory_store", "vault"]),
@@ -84,17 +89,15 @@ const PendingCreate = Schema.Union([
 		...pendingIdentity,
 		dependencies: Schema.Struct({
 			agent: Schema.Struct({
-				id: ResourceId,
-				version: PositiveInt,
+				...PinnedAgentDependency.fields,
 				path: Schema.optionalKey(resourceKey),
 			}),
 			environment_id: Schema.Struct({ id: ResourceId, path: Schema.optionalKey(resourceKey) }),
 			attachments: Schema.optionalKey(
-				Schema.Record(Schema.String, ResourceId).check(
-					Schema.makeFilter((entries) =>
-						Object.keys(entries).every((path) => validateResourceKey(path) === true),
-					),
-				),
+				Schema.Record(Schema.String, ResourceId).check(validDependencyPaths),
+			),
+			node_agents: Schema.optionalKey(
+				Schema.Record(Schema.String, PinnedAgentDependency).check(validDependencyPaths),
 			),
 		}),
 	}),

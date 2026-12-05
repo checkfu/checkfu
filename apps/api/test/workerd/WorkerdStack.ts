@@ -269,7 +269,7 @@ const ANSI_ESCAPE_RE = new RegExp(
 
 export const stripAnsi = (text: string): string => text.replaceAll(ANSI_ESCAPE_RE, "")
 
-const WORKERS = ["ApiWorker", "PiHarnessWorker"] as const
+const WORKERS = ["ApiWorker", "PiHarnessWorker", "CodemodeSandboxWorker"] as const
 
 export const boundEnv = (stage: string, worker: (typeof WORKERS)[number]): object => {
 	const saved = JSON.parse(
@@ -285,6 +285,26 @@ export const boundNames = (
 	stage: string,
 	worker: (typeof WORKERS)[number],
 ): ReadonlyArray<string> => Object.keys(boundEnv(stage, worker))
+
+export const stageObjectInventory = (stage: string, stack: string, worker: string) => {
+	const saved = JSON.parse(
+		readFileSync(
+			join(stageAlchemyDirectory(stage), "state", stack, stage, `${worker}.json`),
+			"utf8",
+		),
+	) as {
+		readonly attr: { readonly durableObjectNamespaces: Readonly<Record<string, string>> }
+		readonly bindings: ReadonlyArray<{
+			readonly data: { readonly retiringClasses?: ReadonlyArray<{ readonly className: string }> }
+		}>
+	}
+	return {
+		namespaces: Object.keys(saved.attr.durableObjectNamespaces).toSorted(),
+		retiring: saved.bindings.flatMap(({ data }) =>
+			(data.retiringClasses ?? []).map(({ className }) => className),
+		),
+	}
+}
 
 export const webhookFanoutFixture = {
 	config: "apps/api/test/workerd/WebhookFanoutFixture.stack.ts",
@@ -363,7 +383,10 @@ interface WorkerdDevOptions {
 	readonly deepSeekBaseUrl?: string
 	readonly openRouterBaseUrl?: string
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
-	readonly fixture?: typeof webhookFanoutFixture & { readonly harness?: boolean }
+	readonly fixture?: typeof webhookFanoutFixture & {
+		readonly harness?: boolean
+		readonly waitForApply?: boolean
+	}
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly oauthProviderOrigin?: string
@@ -384,7 +407,7 @@ const startAlchemyDevOnce = async (
 	const fixture = options?.fixture
 	const alchemyDirectory = stageAlchemyDirectory(stage)
 	const startedAt = Date.now()
-	if (fixture === undefined) {
+	if (fixture === undefined || fixture.harness === true) {
 		const start = performance.now()
 		const version = await waitForDocker()
 		if (process.env["CHECKFU_LOG_DOCKER_READINESS"] === "1") {
@@ -557,6 +580,7 @@ const startAlchemyDevOnce = async (
 	const waitsForHarness = fixture === undefined || fixture.harness === true
 	let harnessReady = !waitsForHarness
 	let alternateReady = !waitsForHarness
+	let applied = fixture?.waitForApply !== true
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
 	const ready = new Promise<string>((res, rej) => {
@@ -590,7 +614,10 @@ const startAlchemyDevOnce = async (
 		if (clean.includes("[AlternateHarnessWorker] ready at ")) {
 			alternateReady = true
 		}
-		if (apiUrl !== null && harnessReady && alternateReady && readyUrl === null) {
+		if (/\bDone: \d+ succeeded\b/u.test(clean)) {
+			applied = true
+		}
+		if (apiUrl !== null && harnessReady && alternateReady && applied) {
 			readyUrl = apiUrl
 			resolveReady(readyUrl)
 		}

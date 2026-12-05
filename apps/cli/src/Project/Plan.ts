@@ -59,6 +59,9 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		if (pending.kind !== "automation") {
 			return undefined
 		}
+		if (field === "node_agent") {
+			return pending.dependencies.node_agents?.[target]
+		}
 		if (field === "resources" || field === "vault_ids") {
 			const id = pending.dependencies.attachments?.[target]
 			return id === undefined ? undefined : { id }
@@ -265,22 +268,29 @@ export const planProject = (
 		removed.sort(
 			(a, b) => Number(b.remote?.type === "automation") - Number(a.remote?.type === "automation"),
 		)
-		const archivedAutomations = new Set<string>()
+		const archivedAutomations = new Map<string, Extract<Resource, { type: "automation" }>>()
 		const archivedDependencies = new Map<string, string>()
 		for (const { row, remote } of removed) {
 			if (row.action === "archive" && remote !== null) {
+				archivedDependencies.set(remote.id, row.file)
 				if (remote.type === "automation") {
-					archivedAutomations.add(remote.id)
-				} else {
-					archivedDependencies.set(remote.id, row.file)
+					archivedAutomations.set(remote.id, remote)
 				}
 			}
 		}
 		const retainedBy = new Map<string, Set<string>>()
+		const retainedAutomations: Array<{
+			readonly file: string
+			readonly automation: Extract<Resource, { type: "automation" }>
+		}> = []
 		const checkDependencies = (file: string, ids: ReadonlyArray<string>) => {
 			for (const id of ids) {
 				const dependency = archivedDependencies.get(id)
 				if (dependency !== undefined) {
+					const automation = archivedAutomations.get(id)
+					if (automation !== undefined && !retainedBy.has(dependency)) {
+						retainedAutomations.push({ file: dependency, automation })
+					}
 					const references = retainedBy.get(dependency) ?? new Set<string>()
 					references.add(file)
 					retainedBy.set(dependency, references)
@@ -334,6 +344,9 @@ export const planProject = (
 					])
 				}
 			}
+			for (const { file, automation } of retainedAutomations) {
+				checkDependencies(file, automationDependencyIds(automation))
+			}
 		}
 		const removals = removed.map((item) => {
 			const references = retainedBy.get(item.row.file)
@@ -379,7 +392,7 @@ const automationRecovery = ({
 	}
 	const replay = { agent: replayAgent }
 	const deferredAgent = deferredReferences.find(({ field }) => field === "agent")
-	if (deferredAgent !== undefined) {
+	if (deferredAgent?.field === "agent") {
 		const authored = source.document["agent"]
 		const reference =
 			typeof authored === "string"
@@ -453,7 +466,8 @@ export const detailedPlan = (plan: ProjectPlan) => [
 						{
 							from: before.get(field),
 							to:
-								(field === "agent" || field === "environment_id") && deferred.has(field)
+								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
+								(field === "nodes" && deferred.has("node_agent"))
 									? source.document[field]
 									: after.get(field),
 						},

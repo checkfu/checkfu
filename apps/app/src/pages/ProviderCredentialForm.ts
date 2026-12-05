@@ -168,7 +168,7 @@ export const ProviderCredentialForm = Html.component({
 							]),
 							Field(h, { id: "provider-credential-name", label: "Credential name" }, (attrs) => [
 								Input(h)
-									.onMount(FocusOnMount({ enabled: embedded }))
+									.onMount(FocusOnMount({ enabled: embedded, preserveFormFocus: true }))
 									.attrs({ ...attrs, required: "", maxlength: "255" })
 									.value(name)
 									.on("input", ({ value }) => Message.ChangedName({ value })),

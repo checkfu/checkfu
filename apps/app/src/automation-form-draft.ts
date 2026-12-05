@@ -1,4 +1,4 @@
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { Automation } from "./effect-ui/AutomationData.ts"
 import { contextOf, emptyContext } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 import { messageOf } from "./automation-labels.ts"
@@ -11,15 +11,20 @@ export interface AutomationDraft {
 	readonly message: string
 	readonly expression: string
 	readonly timezone: string
-	readonly agentPin?: JsonAutomation["agent"] | undefined
+	readonly onceAt?: string | undefined
+	readonly agentPin?: Automation["agent"] | undefined
 	readonly context: AutomationContext
 }
 
-export const scheduleOf = (draft: AutomationDraft) => ({
-	type: "cron" as const,
-	expression: draft.expression.trim(),
-	timezone: draft.timezone.trim(),
-})
+export const scheduleOf = (draft: AutomationDraft): Automation["schedule"] => {
+	const at = draft.onceAt?.trim()
+	if (at !== undefined && at !== "") {
+		return { type: "once", at }
+	}
+	const expression = draft.expression.trim()
+	const timezone = draft.timezone.trim()
+	return expression === "" && timezone === "" ? null : { type: "cron", expression, timezone }
+}
 
 export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -35,14 +40,15 @@ export const emptyDraft = (timezone: string): AutomationDraft => ({
 	context: emptyContext(),
 })
 
-export const draftOf = (automation: JsonAutomation): AutomationDraft => ({
+export const draftOf = (automation: Automation): AutomationDraft => ({
 	name: automation.name,
 	description: automation.description ?? "",
 	agentId: automation.agent.id,
 	environmentId: automation.environment_id,
 	message: messageOf(automation),
-	expression: automation.schedule?.expression ?? "",
-	timezone: automation.schedule?.timezone ?? "",
+	expression: automation.schedule?.type === "cron" ? automation.schedule.expression : "",
+	timezone: automation.schedule?.type === "cron" ? automation.schedule.timezone : "",
+	...(automation.schedule?.type === "once" ? { onceAt: automation.schedule.at } : {}),
 	agentPin: automation.agent,
 	context: contextOf(automation),
 })

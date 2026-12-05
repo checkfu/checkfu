@@ -1,0 +1,7 @@
+{
+	"before": "76e5717af79793381245debd7c27b31e71404ffb02b26750f996fb1f493b540e",
+	"after": "786090e8cf249f13cdbdb9636fd44b764143ad82cc1e5e1bf2b533954007994a",
+	"change": "Add workflow definitions, run controls, delivery retention, native signed events, an explicit draft MCP tool check, and Agent file references within Apply workflow nodes.",
+	"compatibility": "The draft check lists tools inside the configured credential scope without invoking tools or creating runs. Apply turns file references into the same pinned Agent objects that graph saves accept. Older lockfiles can omit the workflow step pins.",
+	"evidence": "Native Workerd verifies catalog grouping, credential scope and tool execution. Chrome and the installed clients verify the generated draft operation. The Apply regression replays a lost create response with the original pins and reconciles the unpinned step to the new Agent version."
+}

@@ -7,6 +7,9 @@ import {
 } from "@checkfu/sdk/Api"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import {
+	AutomationAgentNode,
+	AutomationNode,
+	AutomationNodeId,
 	AutomationSessionResourceInput,
 	MAX_SESSION_RESOURCES,
 	MemoryStoreParams,
@@ -26,6 +29,25 @@ const ScalarResourcePath = Schema.String.check(Schema.isPattern(localReferencePa
 const RelativeResourcePath = Schema.String.check(Schema.isMinLength(1)).annotate({
 	description: "Resource ID or a path to a resource file relative to this definition.",
 })
+
+const AgentFileReference = Schema.Struct({
+	path: Schema.String.check(Schema.isMinLength(1)),
+	version: Schema.optionalKey(PositiveInt),
+})
+
+export const projectNodeAgentReference = Schema.Union([
+	AutomationAgentNode.fields.agent.schema,
+	ScalarResourcePath,
+	AgentFileReference,
+])
+
+const ProjectAutomationNode = Schema.Union([
+	Schema.Struct({
+		...AutomationAgentNode.fields,
+		agent: Schema.optionalKey(projectNodeAgentReference),
+	}),
+	...AutomationNode.members.filter((node) => node !== AutomationAgentNode),
+]).annotate({ identifier: "AutomationNode" })
 
 const metadata = (kind: string) => ({
 	type: Schema.optionalKey(Schema.Literal(kind)),
@@ -52,15 +74,13 @@ const automationProject = Schema.Struct({
 				description: "Resources to mount for each run. Use a Vault for repository authorization.",
 			}),
 	),
-	agent: Schema.Union([
-		CreateAutomationBody.fields.agent,
-		ScalarResourcePath,
-		Schema.Struct({
-			path: Schema.String.check(Schema.isMinLength(1)),
-			version: Schema.optionalKey(PositiveInt),
-		}),
-	]),
+	agent: Schema.Union([CreateAutomationBody.fields.agent, ScalarResourcePath, AgentFileReference]),
 	environment_id: Schema.Union([CreateAutomationBody.fields.environment_id, ScalarResourcePath]),
+	nodes: Schema.optionalKey(
+		Schema.Record(AutomationNodeId, ProjectAutomationNode).annotate({
+			description: Schema.resolveAnnotations(CreateAutomationBody.fields.nodes.schema)?.description,
+		}),
+	),
 })
 
 export const projectSchemas = {

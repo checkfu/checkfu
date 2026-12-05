@@ -1,4 +1,3 @@
-import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -10,6 +9,10 @@ import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+
+const CopyReply = Component.lazy("CopyReply", () =>
+	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
+)
 
 const styles = stylex.create({
 	panel: {
@@ -92,7 +95,7 @@ export const AutomationRunReply = Html.component({
 				h.div.attrs(sx(styles.heading)).children(
 					h.h2.attrs(sx(ui.medium)).children("Task reply"),
 					canCopy
-						? CopyButton(h, {
+						? CopyReply(h, {
 								props: {
 									value: reply.text,
 									label: reply.truncated ? "Copy partial task reply" : "Copy task reply",
