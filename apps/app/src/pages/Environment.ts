@@ -5,7 +5,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -319,6 +319,16 @@ export const EnvironmentPage = Html.component({
 	},
 })
 	.make({
+		head: ({ model, queries }) => {
+			if (model.recovery === "sign-in") {
+				return [Head.title("Sign in · Checkfu")]
+			}
+			const environment = valueOf(queries.environment)
+			const error = errorOf(queries.environment)
+			return environment === undefined || error?.signedOut === true || error?.unavailable === true
+				? []
+				: [Head.title(`${environment.name} · Checkfu`)]
+		},
 		init: () => ({
 			edit: null,
 			archiveReview: null,

@@ -1,10 +1,11 @@
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
+import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
@@ -508,6 +509,20 @@ export const Webhooks = Html.component({
 	},
 })
 	.make({
+		head: ({ props, queries }) => {
+			if (
+				props._tag === "Endpoint" &&
+				!props.signedOut &&
+				AsyncResult.isSuccess(queries.endpoint)
+			) {
+				const { name, host } = queries.endpoint.value
+				return [Head.title(`${name.trim() || host} · Checkfu`)]
+			}
+			if (props._tag === "Delivery" && AsyncResult.isSuccess(queries.delivery)) {
+				return [Head.title(`Webhook delivery ${shortId(queries.delivery.value.id)} · Checkfu`)]
+			}
+			return []
+		},
 		init: () => ({
 			sendingTest: false,
 			testUnconfirmed: false,

@@ -117,10 +117,18 @@ export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
 export const coreSectionFor = (path: string): SidebarEntry | undefined =>
 	sidebar.find(({ href }) => path === href || path.startsWith(`${href}/`))
 
+const newPageTitles: Partial<Record<CoreRoute["_tag"], string>> = {
+	NewSession: "New session",
+	NewAgent: "New agent",
+	NewEnvironment: "New environment",
+	NewAutomation: "New automation",
+	NewArtifact: "New artifact",
+	NewMemoryStore: "New memory store",
+	NewVault: "New vault",
+}
+
 export const corePageTitle = (route: CoreRoute): string | undefined =>
-	route._tag === "NewAutomation"
-		? "New automation"
-		: coreSectionFor(DashboardRoute.printPath(route))?.title
+	newPageTitles[route._tag] ?? coreSectionFor(DashboardRoute.printPath(route))?.title
 
 export const navigationIcon = <M>(h: Html.H<M>, name: string) =>
 	h.svg

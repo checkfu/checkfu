@@ -4,7 +4,7 @@ import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Schema, Stream } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -209,6 +209,13 @@ export const VaultDetail = Html.component({
 	},
 })
 	.make({
+		head: ({ model, queries }) => {
+			const vault = model.removed ?? valueOf(queries.vault)
+			const error = errorOf(queries.vault)
+			return vault === undefined || error?.signedOut === true || error?.unavailable === true
+				? []
+				: [Head.title(`${vault.display_name} · Checkfu`)]
+		},
 		init: () => ({
 			watch: null,
 			before: "",
