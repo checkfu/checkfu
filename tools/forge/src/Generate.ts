@@ -9,6 +9,9 @@ import {
 	writeFileSync,
 } from "node:fs"
 import { dirname, join, posix, relative, resolve } from "node:path"
+import { channels } from "@checkfu/integrations/channels"
+import { webhooks } from "@checkfu/integrations/webhooks"
+import { InboundBindingType } from "@checkfu/sdk/InboundSources"
 import { parse } from "@cloudflare/forge"
 import { generateApplySchemas } from "./ApplySchemas.ts"
 import { generateCliFiles } from "./CliTransformer.ts"
@@ -53,6 +56,20 @@ const harnessLimits = (): string => {
 	)
 }
 
+const inboundSourceNames = (): string => {
+	const names = Object.fromEntries(
+		InboundBindingType.literals.map((source) => [
+			source,
+			source === "webhook"
+				? "Signed webhook"
+				: source === "discord"
+					? channels.discord.name
+					: webhooks[source].name,
+		]),
+	)
+	return `// Generated from the installed Integrations catalog and the Checkfu inbound binding types.\nexport const inboundSourceNames = ${JSON.stringify(names, null, "\t")} as const\n`
+}
+
 export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	if (harnessProtocol("Limits") !== harnessLimits()) {
 		throw new Error("The installed harness package limits must match the Checkfu SDK limits.")
@@ -90,6 +107,10 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		{
 			relativePath: "packages/sdk/src/WebhookUrl.ts",
 			content: harnessProtocol("Network"),
+		},
+		{
+			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
+			content: inboundSourceNames(),
 		},
 		...cliFiles.map((file) => ({
 			relativePath: `${generatedDirectories.cli}/${file.path}`,
