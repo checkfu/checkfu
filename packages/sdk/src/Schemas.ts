@@ -8,9 +8,11 @@ import {
 	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
+import { MAX_MEMORY_PATH_LENGTH } from "./MemoryPath.ts"
 import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
+export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
@@ -1661,7 +1663,6 @@ export type MemoryId = typeof MemoryId.Type
 
 export const MAX_MEMORIES_PER_STORE = 1000
 export const MAX_MEMORY_CONTENT_BYTES = 100_000
-export const MAX_MEMORY_PATH_LENGTH = 256
 export const MAX_MEMORY_STORE_NAME_LENGTH = 256
 export const MAX_MEMORY_STORE_DESCRIPTION_LENGTH = 1024
 
@@ -1672,12 +1673,6 @@ export const MemoryStoreName = Schema.String.check(
 export const MemoryStoreDescription = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_MEMORY_STORE_DESCRIPTION_LENGTH),
 )
-
-export const MemoryPath = Schema.String.check(
-	Schema.isMaxLength(MAX_MEMORY_PATH_LENGTH),
-	Schema.isPattern(ABSOLUTE_PATH, { expected: "an absolute path such as /notes/todo.md" }),
-)
-export type MemoryPath = typeof MemoryPath.Type
 
 export const RecordedMemoryPath = Schema.String.check(
 	Schema.isMinLength(1),

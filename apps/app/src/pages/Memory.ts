@@ -1,6 +1,6 @@
 import { memoryStoreWrites } from "../resource-writes-api.ts"
 import type { CreateMemoryBody, UpdateMemoryBody } from "@checkfu/sdk/Api"
-import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/Schemas"
+import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/MemoryPath"
 import type { JsonMemory } from "@checkfu/sdk/client"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
