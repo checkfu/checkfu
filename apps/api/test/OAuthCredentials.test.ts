@@ -306,6 +306,61 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(refreshes).toBe(2)
 	})
 
+	it.each(["expired", "erased"] as const)(
+		"checks OAuth again when custody is %s during the authority read",
+		async (change) => {
+			const checking = deferred<void>()
+			const release = deferred<boolean>()
+			let now = original.expires_at - 1
+			const live = vi
+				.fn(async () => true)
+				.mockImplementationOnce(() => {
+					checking.resolve()
+					return release.promise
+				})
+			const f = fixture({ live, now: () => now })
+			const upstream = await startScriptedMcpServer()
+			closing.push(() => upstream.close())
+			const vault = makeVaultMcp(
+				f.custody,
+				(input, init) => fetch(new Request(upstream.url, new Request(input, init))),
+				f.credentials.resolve,
+			)
+			closing.push(() => vault.drop())
+			const authorization = f.credentials.authorization(credential)
+			if (authorization === null) {
+				throw new Error("Expected the original authorization.")
+			}
+			const echo = { name: "echo", description: "Echo text.", inputSchema: { type: "object" } }
+			const call = vault.call(
+				credential,
+				"session",
+				server,
+				echo,
+				{ text: "once" },
+				change,
+				authorization,
+			)
+			await checking.promise
+			now = original.expires_at
+			if (change === "erased") {
+				f.custody.erase(credential)
+			}
+			release.resolve(true)
+			if (change === "erased") {
+				expect(await call).toMatchObject({ ok: false })
+				expect(f.sent).toHaveLength(0)
+				expect(upstream.methods).toEqual([])
+				return
+			}
+			expect(await call).toMatchObject({ ok: true })
+			expect(f.sent).toHaveLength(1)
+			expect(upstream.methods.filter((method) => method === "tools/call")).toEqual(["tools/call"])
+			expect(new Set(upstream.authorizations)).toEqual(new Set([`Bearer ${reply.access_token}`]))
+			expect(f.credentials.authorization(credential)).toBe(authorization)
+		},
+	)
+
 	it("renews an access token that lapses in flight and lists the tools once more", async () => {
 		const upstream = await startScriptedMcpServer()
 		closing.push(() => upstream.close())

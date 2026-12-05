@@ -118,6 +118,8 @@ export const makeOAuthCredentials = (
 		)
 		return promise
 	}
+	const expired = (grant: StoredOAuthGrant): boolean =>
+		grant.expires_at !== null && grant.expires_at <= options.now()
 	const resolve: CredentialResolver = async (credentialId, url, signal, expectedAuthorization) => {
 		try {
 			let refreshed = false
@@ -161,56 +163,68 @@ export const makeOAuthCredentials = (
 					return { refused: AUTHORIZE }
 				}
 				const { epoch, phase } = grant.lifecycle
-				if (
-					phase === "refreshing" ||
-					(phase === "ready" && grant.expires_at !== null && grant.expires_at <= options.now())
-				) {
-					if (refreshed) {
-						return { refused: AUTHORIZE }
-					}
-					const inFlight = flights.get(credentialId)
-					const promise =
-						phase === "refreshing"
-							? inFlight?.epoch === epoch
-								? inFlight.promise
-								: null
-							: refresh(credentialId, grant)
-					if (promise === null) {
-						grants.lose(credentialId, epoch)
-						return { refused: AUTHORIZE }
-					}
-					const refused = await waiting(promise, signal)
-					if (refused !== null) {
-						return { refused }
-					}
-					refreshed = true
-					continue
-				}
-				if (phase !== "ready" || grant.access_token === null) {
+				if (phase !== "ready" && phase !== "refreshing") {
 					return { refused: AUTHORIZE }
 				}
-				const token = grant.access_token
-				const valid = () => {
-					const next = grants.read(credentialId)
-					return (
-						base.valid() &&
-						next.type === "held" &&
-						next.grant.lifecycle.phase === "ready" &&
-						next.grant.lifecycle.epoch === epoch &&
-						next.grant.access_token === token &&
-						(next.grant.expires_at === null || next.grant.expires_at > options.now())
-					)
+				if (phase === "ready" && !expired(grant)) {
+					const token = grant.access_token
+					if (token === null) {
+						return { refused: AUTHORIZE }
+					}
+					const heldAccess = () => {
+						const next = grants.read(credentialId)
+						return base.valid() &&
+							next.type === "held" &&
+							next.grant.lifecycle.phase === "ready" &&
+							next.grant.lifecycle.epoch === epoch &&
+							next.grant.access_token === token
+							? next.grant
+							: null
+					}
+					const valid = () => {
+						const current = heldAccess()
+						return current !== null && !expired(current)
+					}
+					if (!(await options.live(credentialId))) {
+						return { refused: CHANGED }
+					}
+					const checked = heldAccess()
+					if (checked === null) {
+						return { refused: CHANGED }
+					}
+					if (!expired(checked)) {
+						return {
+							held: { auth: base.held.auth, token },
+							valid,
+							rejected: () => {
+								grants.rejectAccess(credentialId, epoch, token)
+							},
+						} satisfies CredentialResolution
+					}
+					// The token expired during the live check, before any tool request was sent.
+					if (refreshed) {
+						return { refused: CHANGED }
+					}
 				}
-				if (!(await options.live(credentialId)) || !valid()) {
-					return { refused: CHANGED }
+				if (refreshed) {
+					return { refused: AUTHORIZE }
 				}
-				return {
-					held: { auth: base.held.auth, token },
-					valid,
-					rejected: () => {
-						grants.rejectAccess(credentialId, epoch, token)
-					},
-				} satisfies CredentialResolution
+				const inFlight = flights.get(credentialId)
+				const promise =
+					phase === "refreshing"
+						? inFlight?.epoch === epoch
+							? inFlight.promise
+							: null
+						: refresh(credentialId, grant)
+				if (promise === null) {
+					grants.lose(credentialId, epoch)
+					return { refused: AUTHORIZE }
+				}
+				const refused = await waiting(promise, signal)
+				if (refused !== null) {
+					return { refused }
+				}
+				refreshed = true
 			}
 		} catch {
 			return { refused: AUTHORIZE }
