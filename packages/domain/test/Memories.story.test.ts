@@ -165,6 +165,11 @@ describe("Memories", () => {
 			),
 			Story.then(store, new MemoryStoreUpdated({ name: "Preferences", description: "" })),
 			Story.view(MemoryStoreView, store, { name: "Preferences", description: "", updated_at: t1 }),
+			Story.state(store, {
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t1),
+				archived_at: null,
+			}),
 
 			Story.clock(t2),
 			Story.when(new ArchiveMemoryStore({ memory_store_id: store.id })),
@@ -172,6 +177,12 @@ describe("Memories", () => {
 			Story.when(new ArchiveMemoryStore({ memory_store_id: store.id })),
 			Story.then(store),
 			Story.view(MemoryStoreView, store, { archived_at: t2 }),
+			Story.state(store, {
+				status: "archived",
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t2),
+				archived_at: DateTime.toEpochMillis(t2),
+			}),
 			Story.when(
 				new UpdateMemoryStore({ memory_store_id: store.id, changes: { name: "Read-only now" } }),
 			),
@@ -270,6 +281,11 @@ describe("Memories", () => {
 			Story.then(store),
 
 			Story.state(store, { status: "active", memory_count: 2 }),
+			Story.state(notes, {
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t1),
+				archived_at: null,
+			}),
 			Story.view(MemoryView, notes, {
 				content: "spaces",
 				version: 2,

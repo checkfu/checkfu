@@ -29,6 +29,7 @@ import {
 } from "../src/Environment/UpdateEnvironment.command.ts"
 import { Environments } from "../src/Environments.model.ts"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+import { EMPTY_RESOURCE_TIMESTAMPS } from "../src/ResourceTimestamps.ts"
 
 const story = Story.make(Environments)
 
@@ -63,7 +64,11 @@ describe("Environments", () => {
 		}
 		const oldState = { ...retained, status: "active" as const }
 		const state = Schema.decodeSync(snapshot)({ schema_version: 1, state: oldState })
-		expect(state).toEqual({ ...oldState, metadata: EMPTY_RESOURCE_METADATA })
+		expect(state).toEqual({
+			...oldState,
+			metadata: EMPTY_RESOURCE_METADATA,
+			...EMPTY_RESOURCE_TIMESTAMPS,
+		})
 		expect(Schema.encodeSync(snapshot)(state)).toEqual({ schema_version: 1, state })
 		for (const [_tag, version] of [
 			["environment.created", 1],
@@ -76,6 +81,66 @@ describe("Environments", () => {
 				metadata: EMPTY_RESOURCE_METADATA,
 			})
 		}
+	})
+
+	it.effect("records when the environment was created, updated and archived", () => {
+		const env = Environment.ref("env_timestamps")
+		return story(
+			Story.clock(t0),
+			Story.when(
+				new CreateEnvironment({
+					environment_id: env.id,
+					name: "Timed",
+					description: null,
+					config: unrestrictedConfig,
+				}),
+			),
+			Story.then(
+				env,
+				new EnvironmentCreated({
+					version: 1,
+					name: "Timed",
+					description: null,
+					config: unrestrictedConfig,
+				}),
+			),
+			Story.state(env, {
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t0),
+				archived_at: null,
+			}),
+			Story.clock(t1),
+			Story.when(
+				new UpdateEnvironment({
+					environment_id: env.id,
+					expected_version: 1,
+					changes: { name: "Retimed" },
+				}),
+			),
+			Story.then(
+				env,
+				new EnvironmentUpdated({
+					version: 2,
+					name: "Retimed",
+					description: null,
+					config: unrestrictedConfig,
+				}),
+			),
+			Story.state(env, {
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t1),
+				archived_at: null,
+			}),
+			Story.clock(t2),
+			Story.when(new ArchiveEnvironment({ environment_id: env.id })),
+			Story.then(env, new EnvironmentArchived()),
+			Story.state(env, {
+				status: "archived",
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t2),
+				archived_at: DateTime.toEpochMillis(t2),
+			}),
+		)
 	})
 
 	it.effect("is well defined", () =>

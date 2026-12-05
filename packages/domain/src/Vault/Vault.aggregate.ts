@@ -6,6 +6,11 @@ import {
 	ResourceConfigurationVersion,
 	StoredResourceMetadata,
 } from "../ResourceMetadata.ts"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { CredentialDetached } from "./ArchiveCredential.command.ts"
 import { ArchiveVault, VaultArchived } from "./ArchiveVault.command.ts"
 import { ConfirmVaultSealed, VaultSecretsSealed } from "./ConfirmVaultSealed.command.ts"
@@ -33,6 +38,7 @@ export const VaultState = Schema.Struct({
 	last_attached: Schema.String,
 	releasing: Schema.String,
 	sealed: Schema.Boolean,
+	...resourceTimestampFields,
 })
 export type VaultState = typeof VaultState.Type
 
@@ -57,6 +63,7 @@ export class Vault extends Domain.Aggregate("Vault", {
 		last_attached: "",
 		releasing: "",
 		sealed: false,
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [
 		CreateVault,
@@ -220,7 +227,7 @@ export class Vault extends Domain.Aggregate("Vault", {
 			[state.status === "archived", state.status === "deleted"].some((ended) => ended)
 				? { ...state, sealed: true }
 				: state,
-		"vault.created": (state, e) =>
+		"vault.created": (state, e, envelope) =>
 			state.status === ""
 				? {
 						status: "active" as const,
@@ -233,12 +240,16 @@ export class Vault extends Domain.Aggregate("Vault", {
 						last_attached: "",
 						releasing: "",
 						sealed: false,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 					}
 				: state,
-		"vault.renamed": (state, e) =>
+		"vault.renamed": (state, e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
+						updated_at: millisOf(envelope),
 						display_name: e.display_name,
 						metadata: e.metadata ?? state.metadata,
 						configuration_version: state.configuration_version + 1,
@@ -273,11 +284,13 @@ export class Vault extends Domain.Aggregate("Vault", {
 			].every((ok) => ok)
 				? { ...state, releasing: e.next }
 				: state,
-		"vault.archived": (state) =>
+		"vault.archived": (state, _e, envelope) =>
 			state.status === "active"
 				? {
 						...state,
 						status: "archived" as const,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
 						storing: 0,
 						held: 0,
 						erasing: state.erasing + state.held + state.storing,

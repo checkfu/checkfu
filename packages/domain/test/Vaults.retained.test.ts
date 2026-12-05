@@ -75,6 +75,9 @@ it("reads both retained snapshot formats and keeps the scoped encoding", () => {
 		custody: "held",
 		url_claim: originalClaim,
 		auth: expect.any(String),
+		created_at: 0,
+		updated_at: 0,
+		archived_at: null,
 	})
 	expect(decodeCredentialAuth(recovered.auth)).toEqual(Option.some(scopedAuth))
 	expect(decode({ schema_version: 1, state: recovered })).toEqual(recovered)

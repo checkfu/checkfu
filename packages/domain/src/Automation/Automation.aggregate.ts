@@ -1,6 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
+import {
+	EMPTY_RESOURCE_TIMESTAMPS,
+	millisOf,
+	resourceTimestampFields,
+} from "../ResourceTimestamps.ts"
 import { ArchiveAutomation, AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { AutomationId, sessionIdOfNextRun } from "./Automation.id.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
@@ -41,6 +46,7 @@ export const AutomationState = Schema.Struct({
 	environment_id: Schema.String,
 	schedule_expression: Schema.String,
 	schedule_timezone: Schema.String,
+	...resourceTimestampFields,
 })
 export type AutomationState = typeof AutomationState.Type
 
@@ -81,6 +87,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		environment_id: "",
 		schedule_expression: "",
 		schedule_timezone: "",
+		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [
 		CreateAutomation,
@@ -327,10 +334,13 @@ export class Automation extends Domain.Aggregate("Automation", {
 		RunAutomation: (state) => ({ run: state.runs }),
 	},
 	evolve: {
-		"automation.created": (state, e) =>
+		"automation.created": (state, e, envelope) =>
 			state.status === ""
 				? {
 						...state,
+						created_at: millisOf(envelope),
+						updated_at: millisOf(envelope),
+						archived_at: null,
 						status: "active" as const,
 						revision: 1,
 						...(e.capacity_id === undefined ? {} : { capacity_id: e.capacity_id }),
@@ -341,16 +351,24 @@ export class Automation extends Domain.Aggregate("Automation", {
 						schedule_timezone: e.schedule?.timezone ?? "",
 					}
 				: state,
-		"automation.paused": (state) =>
-			state.status === "active" ? { ...state, status: "paused" as const } : state,
-		"automation.unpaused": (state, e) =>
-			state.status === "paused"
-				? { ...state, status: "active" as const, activation: e.activation }
+		"automation.paused": (state, _e, envelope) =>
+			state.status === "active"
+				? { ...state, status: "paused" as const, updated_at: millisOf(envelope) }
 				: state,
-		"automation.updated": (state, e) =>
+		"automation.unpaused": (state, e, envelope) =>
+			state.status === "paused"
+				? {
+						...state,
+						status: "active" as const,
+						activation: e.activation,
+						updated_at: millisOf(envelope),
+					}
+				: state,
+		"automation.updated": (state, e, envelope) =>
 			[state.status === "active", state.status === "paused"].some((live) => live)
 				? {
 						...state,
+						updated_at: millisOf(envelope),
 						revision: e.revision,
 						activation: e.activation,
 						agent_id: e.agent_id,
@@ -360,12 +378,18 @@ export class Automation extends Domain.Aggregate("Automation", {
 						schedule_timezone: e.schedule?.timezone ?? "",
 					}
 				: state,
-		"automation.archived": (state) =>
+		"automation.archived": (state, _e, envelope) =>
 			[state.status === "active", state.status === "paused"].some((live) => live)
-				? { ...state, status: "archived" as const }
+				? {
+						...state,
+						status: "archived" as const,
+						updated_at: millisOf(envelope),
+						archived_at: millisOf(envelope),
+					}
 				: state,
-		"automation.fired": (state, e) => ({
+		"automation.fired": (state, e, envelope) => ({
 			...state,
+			updated_at: millisOf(envelope),
 			runs: e.run,
 			last_scheduled_at: e.scheduled_at === null ? state.last_scheduled_at : e.scheduled_at,
 		}),

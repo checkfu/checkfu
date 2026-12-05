@@ -279,11 +279,22 @@ describe("Vaults", () => {
 			Story.when(new ArchiveVault({ vault_id: vault.id, expected_configuration_version: 0 })),
 			Story.rejected(new VaultConfigurationConflict({ vault_id: vault.id })),
 			Story.view(VaultView, vault, { display_name: "Alice B", created_at: t0, updated_at: t1 }),
+			Story.state(vault, {
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t1),
+				archived_at: null,
+			}),
 			Story.clock(t2),
 			Story.when(new ArchiveVault({ vault_id: vault.id })),
 			...sealed,
 			Story.then(vault, new VaultArchived({ next: "" }), new VaultSecretsSealed()),
 			Story.view(VaultView, vault, { archived_at: t2, updated_at: t2 }),
+			Story.state(vault, {
+				status: "archived",
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t2),
+				archived_at: DateTime.toEpochMillis(t2),
+			}),
 			Story.when(new ArchiveVault({ vault_id: vault.id })),
 			Story.then(vault),
 			Story.when(new UpdateVault({ vault_id: vault.id, changes: { display_name: "Late" } })),
@@ -549,6 +560,11 @@ describe("Vaults", () => {
 			Story.when(new RotateCredential({ vault_id: vault.id, credential_id: credential.id })),
 			Story.then(credential, new CredentialRotated()),
 			Story.view(CredentialView, credential, { display_name: "Renamed", updated_at: t2 }),
+			Story.state(credential, {
+				created_at: DateTime.toEpochMillis(t0),
+				updated_at: DateTime.toEpochMillis(t2),
+				archived_at: null,
+			}),
 			Story.when(
 				new UpdateCredential({
 					vault_id: vault.id,
@@ -576,7 +592,13 @@ describe("Vaults", () => {
 				),
 				Story.then(credential, new CredentialArchived({ vault_id: vault.id })),
 				Story.then(urlOf(GITHUB), new CredentialUrlFreed()),
-				Story.state(credential, { status: "archived", custody: "erasing" }),
+				Story.state(credential, {
+					status: "archived",
+					custody: "erasing",
+					created_at: DateTime.toEpochMillis(t0),
+					updated_at: DateTime.toEpochMillis(t1),
+					archived_at: DateTime.toEpochMillis(t1),
+				}),
 				Story.state(vault, { held: 0, erasing: 1 }),
 				Story.view(CredentialView, credential, {
 					custody: "erasing",
