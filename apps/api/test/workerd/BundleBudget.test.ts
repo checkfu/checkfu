@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { measureBundle } from "./BundleBudget.ts"
 
 const dirs: Array<string> = []
-const bundle = (files: Record<string, string>): string => {
+const bundle = (files: Record<string, string | Uint8Array>): string => {
 	const dir = mkdtempSync(join(tmpdir(), "checkfu-bundle-"))
 	dirs.push(dir)
 	for (const [name, source] of Object.entries(files)) {
@@ -47,6 +47,18 @@ describe("bundle measurement", () => {
 		expect(measured.totalBytes).toBe(Object.values(shipped).join("").length)
 		expect(measured.startupCpuMs).toBeGreaterThan(0)
 		expect(measured.harnessSources).toEqual([harness])
+	})
+
+	it("measures a Worker that imports a compiled Wasm module", async () => {
+		const entry = [
+			'import wasm from "./vm.wasm"',
+			'if (!(wasm instanceof WebAssembly.Module)) throw new Error("Expected compiled Wasm")',
+		].join("\n")
+		const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0)
+		const dir = bundle({ "Entry.js": entry, "vm.wasm": wasm })
+		const measured = await measureBundle(dir, "Entry.js")
+		expect(measured.eagerFiles).toEqual(["Entry.js", "vm.wasm"])
+		expect(measured.eagerBytes).toBe(Buffer.byteLength(entry) + wasm.byteLength)
 	})
 
 	it("measures an entry that leaves a timer running", async () => {

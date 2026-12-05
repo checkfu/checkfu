@@ -66,6 +66,7 @@ export const groups = {
 		"ApiRoles",
 		"MemoryStat",
 		"PiSession",
+		"WorkflowTools",
 	]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
 	harnesses: workerd("acceptance", ["Harnesses"]),
@@ -83,6 +84,11 @@ export const groups = {
 	]),
 	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
 	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
+	"workflow-workerd": workerd("acceptance", [
+		"AutomationWorkflows",
+		"AutomationWorkflowRestarts",
+		"WorkflowJudgment",
+	]),
 	domain: {
 		cwd: "packages/domain",
 		script: "test",

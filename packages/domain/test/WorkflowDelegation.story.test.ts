@@ -1,0 +1,172 @@
+import * as Domain from "@alchemy.run/domain"
+import * as InMemory from "@alchemy.run/domain/InMemory"
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import { expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
+import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import { pendingRunNumbers } from "../src/Automation/AutomationRunLedger.ts"
+import {
+	OpenAutomationRunExecution,
+	RequestAutomationRunCancellation,
+} from "../src/Automation/AutomationRunLifecycle.command.ts"
+import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
+import { RecordAutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
+import { RunAutomation } from "../src/Automation/RunAutomation.command.ts"
+import {
+	StartWorkflowChild,
+	StartWorkflowChildDecision,
+} from "../src/Automation/WorkflowDelegation.decisions.ts"
+
+class WorkflowChildAdmission extends Domain.Model("WorkflowChildAdmission", {
+	aggregates: [Automation, AutomationRunControl],
+	decisions: [StartWorkflowChildDecision],
+}) {}
+
+it.effect(
+	"commits one child and its parent ownership together across retries and cancellation",
+	() => {
+		let now = 1000
+		const platform = InMemory.make({ now: () => now })
+		const child = AutomationId.make("auto_child")
+		const parent = AutomationId.make("auto_parent")
+		const run_id = automationRunId(parent, 1)
+		const firing = new StartWorkflowChild({
+			automation_id: child,
+			position: 1,
+			parent: { run_id, activity: "child", ancestors: [parent] },
+			delivery: { source: "manual", body: "null" },
+		})
+		return Effect.gen(function* () {
+			const automations = yield* Automation
+			const controls = yield* AutomationRunControl
+			const children = yield* StartWorkflowChildDecision
+			yield* automations.send(
+				new CreateAutomation({
+					automation_id: child,
+					name: "Child",
+					description: null,
+					agent_id: "agent_1",
+					agent_version: 1,
+					environment_id: "env_1",
+					text: "Process",
+					schedule: null,
+				}),
+			)
+			expect((yield* children.send(firing, { commandId: "before-open" })).events).toEqual([])
+			yield* controls.send(
+				new OpenAutomationRunExecution({
+					run_id,
+					automation_id: parent,
+					trigger: "manual",
+					deadline: 2000,
+				}),
+			)
+			const send = children.send(firing, { commandId: "first-child" })
+			const [first, repeated] = yield* Effect.all([send, send], { concurrency: "unbounded" })
+			const childRun = automationRunId(child, 1)
+			expect(first.events).toMatchObject([
+				{ _tag: "automation.fired", run: 1, parent: { run_id } },
+				{
+					_tag: "automation_run.delegation_started",
+					position: 1,
+					delegation: { type: "child", run_id: childRun },
+				},
+			])
+			expect(repeated).toEqual(first)
+			yield* controls.send(new RequestAutomationRunCancellation({ run_id }))
+			expect((yield* children.send(firing, { commandId: "after-cancel" })).events).toEqual([])
+			expect((yield* controls.get(run_id)).delegation).toEqual({ type: "child", run_id: childRun })
+			const cancelledBeforeAdmission = automationRunId(parent, 2)
+			yield* controls.send(
+				new OpenAutomationRunExecution({
+					run_id: cancelledBeforeAdmission,
+					automation_id: parent,
+					trigger: "manual",
+					deadline: 2000,
+				}),
+			)
+			yield* controls.send(
+				new RequestAutomationRunCancellation({ run_id: cancelledBeforeAdmission }),
+			)
+			const refused = yield* children.send(
+				new StartWorkflowChild({
+					automation_id: child,
+					position: 1,
+					delivery: firing.delivery,
+					parent: { ...firing.parent, run_id: cancelledBeforeAdmission },
+				}),
+				{ commandId: "cancel-won" },
+			)
+			expect(refused.events).toEqual([])
+			const expired = automationRunId(parent, 3)
+			yield* controls.send(
+				new OpenAutomationRunExecution({
+					run_id: expired,
+					automation_id: parent,
+					trigger: "manual",
+					deadline: 2000,
+				}),
+			)
+			now = 2000
+			const tooLate = yield* children.send(
+				new StartWorkflowChild({
+					automation_id: child,
+					position: 1,
+					delivery: firing.delivery,
+					parent: { ...firing.parent, run_id: expired },
+				}),
+				{ commandId: "deadline-won" },
+			)
+			expect(tooLate.events).toEqual([])
+			expect((yield* automations.get(child)).runs).toBe(1)
+
+			// Fill the real ledger beyond the symbolic proof's short-list bound.
+			const limit = MAX_AUTOMATION_INFLIGHT_RUNS
+			for (let run = 1; run < limit; run += 1) {
+				yield* automations.send(new RunAutomation({ automation_id: child }))
+			}
+			const atCapacity = automationRunId(parent, 4)
+			yield* controls.send(
+				new OpenAutomationRunExecution({
+					run_id: atCapacity,
+					automation_id: parent,
+					trigger: "manual",
+					deadline: 3000,
+				}),
+			)
+			const admission = new StartWorkflowChild({
+				automation_id: child,
+				position: 1,
+				delivery: firing.delivery,
+				parent: { ...firing.parent, run_id: atCapacity },
+			})
+			expect((yield* children.send(admission, { commandId: "at-capacity" })).events).toEqual([])
+			expect((yield* controls.get(atCapacity)).delegation).toBeUndefined()
+			yield* automations.send(
+				new RecordAutomationRunStarted({
+					automation_id: child,
+					run: limit,
+					trigger: "manual",
+					scheduled_at: null,
+					agent_id: "agent_1",
+					agent_version: 1,
+				}),
+			)
+			expect(
+				(yield* children.send(admission, { commandId: "after-out-of-order-report" })).events,
+			).toMatchObject([
+				{ _tag: "automation.fired", run: limit + 1 },
+				{ _tag: "automation_run.delegation_started" },
+			])
+			const pending = [...pendingRunNumbers(yield* automations.get(child), undefined, "asc")]
+			expect(pending).toHaveLength(limit)
+			expect(pending.at(-1)).toBe(limit + 1)
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(WorkflowChildAdmission.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
+		)
+	},
+)

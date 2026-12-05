@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { automationPath, automationRunPathOf } from "../automation-run-path.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { readSessionPosition, sessionOrigin, sessionPath } from "../session-navigation.ts"
@@ -17,7 +18,6 @@ import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-title.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
-import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
@@ -53,6 +53,9 @@ import {
 	transcriptMatches,
 } from "./SessionTranscript.ts"
 
+const ArchiveConfirmation = Component.lazy("ActionConfirmation", () =>
+	import("../effect-ui/ConfirmAction.ts").then(({ ActionConfirmation }) => ActionConfirmation),
+)
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
 )
@@ -738,6 +741,10 @@ export const SessionDetail = Html.component({
 					: null
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
+			const automation = session.automation_run
+			const automationHref =
+				automation === undefined ? undefined : automationPath(automation.automation_id)
+			const runHref = automation === undefined ? undefined : automationRunPathOf(automation)
 			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
 			const jumpToLatest =
 				latestTranscriptMessage(events) === undefined
@@ -793,14 +800,19 @@ export const SessionDetail = Html.component({
 					],
 				}),
 				!archived && reviewingArchive
-					? ConfirmAction(h, {
-							id: archiveConfirmationId,
-							label: model.archive === "pending" ? "Archiving…" : "Archive session",
-							description:
-								"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
-							pending: model.archive === "pending",
-							confirm: Message.ConfirmArchive(),
-							cancel: Message.CancelArchive(),
+					? ArchiveConfirmation(h, {
+							props: {
+								id: archiveConfirmationId,
+								label: model.archive === "pending" ? "Archiving…" : "Archive session",
+								description:
+									"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
+								pending: model.archive === "pending",
+							},
+							onEmit: {
+								Confirm: () => Message.ConfirmArchive(),
+								Cancel: () => Message.CancelArchive(),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading archive confirmation…"),
 						})
 					: null,
 				review !== undefined && history !== undefined && (!open || !waiting.has(review))
@@ -969,6 +981,20 @@ export const SessionDetail = Html.component({
 								]),
 								...Description(h, "Model", [(session.runtime ?? session.agent).model.id]),
 								...Description(h, "Tokens", [tokens.toLocaleString()]),
+								...(automationHref === undefined
+									? []
+									: Description(h, "Automation", [
+											routeLink(h, automationHref, to(automationHref))
+												.attrs(sx(ui.underlined))
+												.children("Open automation"),
+										])),
+								...(runHref === undefined
+									? []
+									: Description(h, "Run", [
+											routeLink(h, runHref, to(runHref))
+												.attrs(sx(ui.underlined))
+												.children("Open run"),
+										])),
 							]),
 							h.div.children(
 								Button(h, { size: "sm", variant: "outline" })

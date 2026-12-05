@@ -5,14 +5,22 @@ import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 
 const Kind = Schema.Literals(["agent", "environment", "vault"])
 export const WorkspaceChoiceKind = Schema.Literals(["agent", "environment"])
-export const Text = Schema.Literals(["name", "description", "message", "expression", "timezone"])
+export const TriggerMode = Schema.Literals(["cron", "once", "manual"])
+export const Text = Schema.Literals([
+	"name",
+	"description",
+	"message",
+	"expression",
+	"timezone",
+	"onceAt",
+])
 export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
 export const Recovery = Schema.NullOr(
 	Schema.Literals(["signed-out", "ready-to-retry", "changed-scope"]),
 )
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
-	SetScheduled: { scheduled: Schema.Boolean },
+	SetTrigger: { trigger: TriggerMode },
 	ChangeChoice: { kind: WorkspaceChoiceKind, id: Schema.String },
 	OpenSetup: { kind: WorkspaceChoiceKind },
 	CloseSetup: { id: Schema.optionalKey(Schema.String) },

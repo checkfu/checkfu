@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema"
 import * as YAML from "yaml"
 import { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
+import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { formatProjectLockfile, projectLockfileName } from "./Lockfile.ts"
 import {
 	agentProjectDefinition,
@@ -77,6 +78,16 @@ export const parseAgentDefinition = (text: string): CreateAgentBody => {
 	}
 	return decodeAgent(fillProjectProse(body, prose, "system"))
 }
+
+const decodeAutomationGraph = Schema.decodeUnknownSync(AutomationGraph, {
+	onExcessProperty: "error",
+})
+
+export const parseAutomationGraph = (text: string): AutomationGraph =>
+	decodeAutomationGraph(parseProjectDocument(text, "mapping").body)
+
+export const automationGraphYaml = (graph: typeof AutomationGraph.Encoded): string =>
+	YAML.stringify(graph, { lineWidth: 0 })
 
 export const agentDefinitionYaml = ({
 	name,

@@ -23,12 +23,13 @@ describe("resource timestamps", () => {
 	for (const [name, snapshot, initial] of cases) {
 		it(`reads a ${name} snapshot saved before it kept timestamps`, () => {
 			const codec = Schema.toCodecJson(snapshot)
-			const { schema_version } = Schema.encodeSync(codec)(initial) as {
+			const { schema_version, state } = Schema.encodeSync(codec)(initial) as {
 				readonly schema_version: number
+				readonly state: Schema.JsonObject
 			}
-			const { created_at: _c, updated_at: _u, archived_at: _a, ...untimed } = initial
+			const { created_at: _c, updated_at: _u, archived_at: _a, ...untimed } = state
 			expect(Schema.decodeSync(codec)({ schema_version, state: untimed })).toEqual({
-				...untimed,
+				...initial,
 				...EMPTY_RESOURCE_TIMESTAMPS,
 			})
 		})

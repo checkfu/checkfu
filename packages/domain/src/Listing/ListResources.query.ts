@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
+	AutomationRunStatus,
 	AutomationTrigger,
 	PositiveInt,
 	ResourceListCursor,
@@ -33,6 +34,7 @@ export class ListResources extends Domain.Query(
 			session_id: Schema.optionalKey(Schema.String),
 			trigger_type: Schema.optionalKey(AutomationTrigger),
 			has_error: Schema.optionalKey(Schema.Boolean),
+			run_status: Schema.optionalKey(AutomationRunStatus),
 			statuses: Schema.optionalKey(
 				Schema.NonEmptyArray(SessionStatus).check(Schema.isMaxLength(12)),
 			),

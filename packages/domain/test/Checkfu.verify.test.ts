@@ -1,3 +1,4 @@
+import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
 import {
@@ -57,7 +58,12 @@ import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.i
 import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
-import { isUsableSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import {
+	isUsableAutomationSchedule,
+	onceTime,
+	upcomingOccurrences,
+} from "../src/Automation/Schedule.ts"
+import { isUsableGraphText } from "../src/Automation/Graph.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -102,6 +108,7 @@ import {
 } from "../src/Session/AdmitSession.command.ts"
 import { AdmitMountedSessionDecision } from "../src/Session/AdmitMountedSession.decision.ts"
 import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
+import { StartWorkflowChildDecision } from "../src/Automation/WorkflowDelegation.decisions.ts"
 import { EnsureTurnStarted } from "../src/Session/EnsureTurnStarted.policy.ts"
 
 class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
@@ -116,20 +123,22 @@ class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
 	views: ["AgentView", "AgentVersionByNumberView", "EnvironmentView", "SessionView"],
 }) {}
 
-// Variable-participant admissions and guarded archives have dedicated verification and integration tests.
+// Variable-participant admissions, guarded archives, and child admission have dedicated proof and replay tests.
 const CheckfuProofBase: Model.Any & (new (_: never) => object) = Checkfu
 class CheckfuInductiveModel extends CheckfuProofBase {
 	static override readonly decisions = Checkfu.decisions.filter(
 		(decision) =>
 			decision !== AdmitMountedSessionDecision &&
 			decision !== ArchiveAgentIfCurrentDecision &&
-			decision !== ArchiveEnvironmentIfCurrentDecision,
+			decision !== ArchiveEnvironmentIfCurrentDecision &&
+			decision !== StartWorkflowChildDecision,
 	)
 	static override readonly commands = Checkfu.commands.filter(
 		(command) =>
 			command !== AdmitMountedSessionDecision.command &&
 			command !== ArchiveAgentIfCurrentDecision.command &&
-			command !== ArchiveEnvironmentIfCurrentDecision.command,
+			command !== ArchiveEnvironmentIfCurrentDecision.command &&
+			command !== StartWorkflowChildDecision.command,
 	)
 	// The explorer cannot read EnsureTurnStarted and only finds out on a walk, after a full search it
 	// then repeats without it. Leaving it out runs that search once. EnsureTurnStarted.test.ts covers it.
@@ -320,6 +329,9 @@ const STANDING = {
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
+	"Automation.RoutedNeverExceedsRuns": "proved",
+	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
+	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.CreatedAutomationNeverReturnsToUninitialized": "proved",
 	"Automation.ArchivedAutomationStaysArchived": "proved",
@@ -333,11 +345,23 @@ const STANDING = {
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
 	"Automation.FiredCarriesTheNewRun": "proved",
-	"Automation.RunsAreReportedInOrder": "proved",
+	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
 	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
+	"AutomationRunControl.ResolutionNamesAnOpenedWait": "proved",
+	"AutomationRunControl.ClosedRunsHaveNoActiveWait": "proved",
+	"AutomationRunControl.AcceptedCancellationClosesAsCancelled": "proved",
+	"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": "proved",
+	"AutomationRunControl.AnOpenWaitCannotBeReplaced": "proved",
+	"AutomationRunControl.AClosedRunRemainsClosed": "proved",
+	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
+	"AutomationRunControl.StepsOnlyAppend": "proved",
+	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
+	"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": "proved",
+	"WorkflowActionDispatch.ClaimedActionsStayClaimed": "proved",
+	"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": "proved",
 	"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
@@ -377,6 +401,7 @@ const STANDING = {
 	"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": "proved",
 	"AdmitAutomation.PinnedVersionWithinAgentHead": "proved",
 	"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": "proved",
+	"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": "proved",
 	"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": "proved",
 	"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",
 	"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": "proved",
@@ -389,6 +414,7 @@ const STANDING = {
 	"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": "proved",
 	"UpdateAutomation.AChangedEnvironmentIsActive": "proved",
 	"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": "proved",
+	"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": "proved",
 	"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
 	"WriteMemory.APresentPreconditionFindsTheMemory": "proved",
 	"WriteMemory.AHashPreconditionMatchesTheStoredContent": "proved",
@@ -655,6 +681,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"ResumeAutomation",
 			"ArchiveAutomation",
 			"RunAutomation",
+			"ReplayAutomationRun",
 			"ReserveArtifact",
 			"CreateArtifact",
 			"AddArtifactVersion",
@@ -696,13 +723,17 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 25_000,
+				decisionPathLimits: new Map([[UpdateAutomationDecision, 16_384]]),
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
 				allow: ALLOW_EXPLORATION,
 				opaque: [
+					removeRunFromPendingEntries,
 					sessionIdOfNextRun,
-					isUsableSchedule,
+					isUsableAutomationSchedule,
+					onceTime,
+					isUsableGraphText,
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,
@@ -759,15 +790,17 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		expect(report.explored.idle.filter((policy) => policy !== INTERRUPT_POLICY)).toEqual([
 			"ArmAutomation",
 			"EnsureAutomationAlarm",
+			"RunAutomationPoll",
 			"StartAutomationRun",
 			"EnsureAutomationRunStarted",
+			"SignalAutomationRunWait",
 			"FreeAutomationSlot",
 			"ExpireArtifactReservations",
 			"ReleaseArtifactBytes",
 			"ExpireFileReservations",
 			"ReleaseFileBytes",
 		])
-		expect(report.explored.sagas).toEqual(["RunTurn"])
+		expect(report.explored.sagas.toSorted()).toEqual(["ExecuteAutomationRun", "RunTurn"])
 		expect(report.explored.unstarted).toEqual([])
 		expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
 			"PublishWebhookEvents",
@@ -1378,7 +1411,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				row.state.name,
 				row.state.agent_version,
 				row.state.activation,
-				row.state.schedule?.expression ?? "",
+				row.state.schedule?.type === "cron" ? row.state.schedule.expression : "",
 			]),
 		).toEqual([["Updated Automation", 1, 1, "0 12 * * *"]])
 		expect(

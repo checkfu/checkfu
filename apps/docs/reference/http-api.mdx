@@ -66,26 +66,28 @@ Agent versions and Webhook deliveries return newest first. Memories sort by path
 
 ## Idempotency
 
-Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) on create requests and event sends to make retries safe. Repeating the same key and body returns the original result; reusing a key with a different body returns `409` `idempotency_key_reused`.
+Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) on the requests below to make retries safe. Repeating the same key and body returns the original result. Reusing a key with a different body returns `409` `idempotency_key_reused`.
 
-| Method   | Endpoint                                        | Key      |
-| :------- | :---------------------------------------------- | :------- |
-| `POST`   | `/v1/agents`                                    | Optional |
-| `POST`   | `/v1/environments`                              | Optional |
-| `POST`   | `/v1/sessions`                                  | Optional |
-| `POST`   | `/v1/sessions/{session_id}/events`              | Optional |
-| `POST`   | `/v1/automations`                               | Required |
-| `POST`   | `/v1/automations/{automation_id}/run`           | Optional |
-| `POST`   | `/v1/artifacts`                                 | Optional |
-| `POST`   | `/v1/artifacts/{artifact_id}/publication`       | Optional |
-| `DELETE` | `/v1/artifacts/{artifact_id}/publication`       | Optional |
-| `POST`   | `/v1/artifacts/{artifact_id}/data/{collection}` | Optional |
-| `POST`   | `/v1/files`                                     | Optional |
-| `POST`   | `/v1/vaults`                                    | Optional |
-| `POST`   | `/v1/vaults/{vault_id}/credentials`             | Optional |
-| `POST`   | `/v1/webhooks`                                  | Optional |
-| `POST`   | `/v1/webhooks/{webhook_id}/rotate-secret`       | Optional |
-| `POST`   | `/v1/memory_stores`                             | Optional |
+| Method   | Endpoint                                         | Key      |
+| :------- | :----------------------------------------------- | :------- |
+| `POST`   | `/v1/agents`                                     | Optional |
+| `POST`   | `/v1/environments`                               | Optional |
+| `POST`   | `/v1/sessions`                                   | Optional |
+| `POST`   | `/v1/sessions/{session_id}/events`               | Optional |
+| `POST`   | `/v1/automations`                                | Required |
+| `POST`   | `/v1/automations/{automation_id}/run`            | Optional |
+| `POST`   | `/v1/automations/{automation_id}/run_with_input` | Optional |
+| `POST`   | `/v1/automation_runs/{automation_run_id}/rerun`  | Optional |
+| `POST`   | `/v1/artifacts`                                  | Optional |
+| `POST`   | `/v1/artifacts/{artifact_id}/publication`        | Optional |
+| `DELETE` | `/v1/artifacts/{artifact_id}/publication`        | Optional |
+| `POST`   | `/v1/artifacts/{artifact_id}/data/{collection}`  | Optional |
+| `POST`   | `/v1/files`                                      | Optional |
+| `POST`   | `/v1/vaults`                                     | Optional |
+| `POST`   | `/v1/vaults/{vault_id}/credentials`              | Optional |
+| `POST`   | `/v1/webhooks`                                   | Optional |
+| `POST`   | `/v1/webhooks/{webhook_id}/rotate-secret`        | Optional |
+| `POST`   | `/v1/memory_stores`                              | Optional |
 
 Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 

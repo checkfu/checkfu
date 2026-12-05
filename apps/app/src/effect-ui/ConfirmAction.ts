@@ -1,8 +1,10 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import type { Html } from "@effect/ui/html"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
 import { FocusOnMount } from "./FocusOnMount.ts"
 
 const styles = stylex.create({
@@ -49,3 +51,31 @@ export const ConfirmAction = <M>(
 				),
 			),
 	]).attrs({ id: options.id, role: "group", "aria-labelledby": options.id + "-description" })
+
+const ConfirmationEvent = UiSchema.TaggedEnum({ Confirm: {}, Cancel: {} })
+
+export const ActionConfirmation = Html.component({
+	name: "ActionConfirmation",
+	props: Schema.Struct({
+		id: Schema.String,
+		label: Schema.String,
+		description: Schema.String,
+		pending: Schema.Boolean,
+	}),
+	model: Schema.Struct({}),
+	message: ConfirmationEvent,
+	events: ConfirmationEvent,
+	restore: false,
+}).make({
+	init: () => ({}),
+	update: {
+		Confirm: ($) => $.emit(ConfirmationEvent.Confirm()),
+		Cancel: ($) => $.emit(ConfirmationEvent.Cancel()),
+	},
+	view: (h) =>
+		ConfirmAction(h, {
+			...h.props,
+			confirm: ConfirmationEvent.Confirm(),
+			cancel: ConfirmationEvent.Cancel(),
+		}),
+})

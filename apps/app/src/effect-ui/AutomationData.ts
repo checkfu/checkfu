@@ -19,11 +19,14 @@ const MachineBinding = Schema.Struct({
 	env: Schema.optionalKey(Schema.String),
 })
 export const CustomTools = Schema.Literals(["refuse", "wait"])
-const Schedule = Schema.Struct({
-	type: Schema.Literal("cron"),
-	expression: Schema.String,
-	timezone: Schema.String,
-})
+const Schedule = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("cron"),
+		expression: Schema.String,
+		timezone: Schema.String,
+	}),
+	Schema.Struct({ type: Schema.Literal("once"), at: Schema.String }),
+])
 export const Automation = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("automation"),
@@ -56,6 +59,8 @@ export const Automation = Schema.Struct({
 	machine_credentials: Schema.Array(MachineBinding),
 	custom_tools: CustomTools,
 	run_count: Schema.Finite,
+	started_count: Schema.optionalKey(Schema.Finite),
+	skipped_count: Schema.optionalKey(Schema.Finite),
 	upcoming_runs_at: Schema.Array(Schema.String),
 })
 export type Automation = typeof Automation.Type
@@ -68,6 +73,7 @@ export const Draft = Schema.Struct({
 	message: Schema.String,
 	expression: Schema.String,
 	timezone: Schema.String,
+	onceAt: Schema.optional(Schema.String),
 	agentPin: Schema.optional(PinnedAgent),
 	context: Schema.Struct({
 		resources: Workspace.fields.resources,

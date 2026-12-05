@@ -10,6 +10,7 @@ import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type {
 	AutomationRunQueued,
+	AutomationRunResource,
 	CreateAgentBody,
 	CreateAutomationBody,
 	CreateSessionBody,
@@ -21,6 +22,7 @@ import type {
 	ListSessionsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
+	TestAutomationBody,
 } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
@@ -121,11 +123,9 @@ export const installCodingClients = async () => {
 					options?: Parameters<typeof runCli>[2],
 				): Promise<T> => JSON.parse(await runCli(args, body, options)) as T
 				const applyProject = (cwd: string, mode: "--dry-run" | "--yes") =>
-					cli<ReadonlyArray<{ readonly action: string; readonly id?: string }>>(
-						["apply", ".", mode],
-						undefined,
-						{ cwd },
-					)
+					cli<
+						ReadonlyArray<{ readonly file: string; readonly action: string; readonly id?: string }>
+					>(["apply", ".", mode], undefined, { cwd })
 				const sdk = async <T>(operation: string, body: unknown): Promise<T> => {
 					const child = execute(process.execPath, [bridge, baseUrl, TEST_API_KEY, operation], {
 						cwd: consumer,
@@ -301,6 +301,50 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					createAutomation,
 					runAutomation,
+					checkWorkflowTools: (
+						surface: "cli" | "sdk" | "yaml",
+						body: Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">,
+					) =>
+						surface === "sdk"
+							? sdk("checkWorkflowTools", body)
+							: cli(["automations", "test-tools"], body, { yaml: surface === "yaml" }),
+					previewWorkflow: (surface: "cli" | "sdk", body: typeof TestAutomationBody.Encoded) =>
+						surface === "sdk" ? sdk("previewWorkflow", body) : cli(["automations", "test"], body),
+					runWorkflow: (surface: "cli" | "sdk", id: string, delivery: Schema.Json) =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("runWorkflow", { id, delivery })
+							: cli<typeof AutomationRunQueued.Encoded>(
+									["automations", "run-with-input", "--automation-id", id],
+									{ input: delivery },
+								),
+					retrieveWorkflow: (id: string) =>
+						cli<typeof AutomationRunResource.Encoded>([
+							"automation-runs",
+							"retrieve",
+							"--automation-run-id",
+							id,
+						]),
+					replayWorkflow: (surface: "cli" | "sdk", id: string, start: string, key: string) =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("replayWorkflow", { id, start, key })
+							: cli<typeof AutomationRunQueued.Encoded>([
+									"automation-runs",
+									"rerun",
+									"--automation-run-id",
+									id,
+									"--start",
+									start,
+									"--idempotency-key",
+									key,
+								]),
+					deleteDelivery: (surface: "cli" | "sdk", id: string) =>
+						surface === "sdk"
+							? sdk("deleteDelivery", { id })
+							: cli(["automation-runs", "delete-delivery", "--automation-run-id", id]),
+					cancelWorkflow: (surface: "cli" | "sdk", id: string) =>
+						surface === "sdk"
+							? sdk("cancelWorkflow", { id })
+							: cli(["automation-runs", "cancel", "--automation-run-id", id]),
 					createInboundBinding: (
 						surface: "cli" | "sdk",
 						body: typeof InboundBindingInput.Encoded,
@@ -438,32 +482,63 @@ export const installCodingClients = async () => {
 									],
 						)
 					},
-					applyAutomation: async (body: typeof CreateAutomationBody.Encoded) => {
-						const project = join(root, "project")
+					applyAutomation: async (
+						body: typeof CreateAutomationBody.Encoded,
+						nodeAgent?: {
+							readonly node: string
+							readonly definition: typeof CreateAgentBody.Encoded
+						},
+					) => {
+						const project = await mkdtemp(join(root, "project-"))
 						const directory = join(project, "automations")
 						await mkdir(directory, { recursive: true })
 						const file = join(directory, "connected.yaml")
-						await writeFile(file, stringify(body))
+						const expectedActions = nodeAgent === undefined ? ["create"] : ["create", "create"]
+						const authored =
+							nodeAgent === undefined
+								? body
+								: {
+										...body,
+										nodes: {
+											...body.nodes,
+											[nodeAgent.node]: {
+												...body.nodes?.[nodeAgent.node],
+												agent: "../agents/override.yaml",
+											},
+										},
+									}
+						if (nodeAgent !== undefined) {
+							const agents = join(project, "agents")
+							await mkdir(agents, { recursive: true })
+							await writeFile(join(agents, "override.yaml"), stringify(nodeAgent.definition))
+						}
+						await writeFile(file, stringify(authored))
 						const preview = await applyProject(project, "--dry-run")
-						expect(preview.map(({ action }) => action)).toEqual(["create"])
+						expect(preview.map(({ action }) => action)).toEqual(expectedActions)
 						const applied = await applyProject(project, "--yes")
-						expect(applied.map(({ action }) => action)).toEqual(["create"])
-						const id = applied[0]?.id
+						expect(applied.map(({ action }) => action)).toEqual(expectedActions)
+						const id = applied.find(({ file }) => file === "./automations/connected.yaml")?.id
 						expect(id).toMatch(/^auto_/u)
 						if (id === undefined) {
 							throw new Error("The applied automation has no ID")
 						}
-						expect((await applyProject(project, "--yes")).map(({ action }) => action)).toEqual([
-							"unchanged",
-						])
+						expect((await applyProject(project, "--yes")).map(({ action }) => action)).toEqual(
+							expectedActions.map(() => "unchanged"),
+						)
 						return {
 							id,
+							nodeAgentId: applied.find(({ file }) => file === "./agents/override.yaml")?.id,
 							updateContext: async (change: Parameters<typeof automationContextEdit>[0]) => {
-								await writeFile(file, stringify({ ...body, ...automationContextEdit(change) }))
+								const changed = { action: "update", id }
+								await writeFile(file, stringify({ ...authored, ...automationContextEdit(change) }))
 								const preview = await applyProject(project, "--dry-run")
-								expect(preview.map(({ action }) => action)).toEqual(["update"])
+								expect(preview.map(({ action }) => action)).toEqual(
+									nodeAgent === undefined ? ["update"] : ["unchanged", "update"],
+								)
 								const applied = await applyProject(project, "--yes")
-								expect(applied).toMatchObject([{ action: "update", id }])
+								expect(applied).toMatchObject(
+									nodeAgent === undefined ? [changed] : [{ action: "unchanged" }, changed],
+								)
 							},
 							run: () => runAutomation("cli", id, crypto.randomUUID()),
 							archive: () => cli(["automations", "archive", "--automation-id", id]),
@@ -588,6 +663,25 @@ export const codingMcpClient = async (
 		schedule,
 		createAutomation,
 		runAutomation,
+		checkWorkflowTools: (body: Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">) =>
+			call("automations_testTools", { body }),
+		previewWorkflow: (body: typeof TestAutomationBody.Encoded) =>
+			call("automations_testAutomation", { body }),
+		deleteDelivery: (automation_run_id: string) =>
+			call("automationRuns_deleteDelivery", { path: { automation_run_id } }),
+		cancelWorkflow: (automation_run_id: string) =>
+			call("automationRuns_cancel", { path: { automation_run_id } }),
+		runWorkflow: (automation_id: string, input: Schema.Json) =>
+			call<typeof AutomationRunQueued.Encoded>("automations_runWithInput", {
+				path: { automation_id },
+				body: { input },
+			}),
+		replayWorkflow: (automation_run_id: string, start: string, idempotency_key: string) =>
+			call<typeof AutomationRunQueued.Encoded>("automationRuns_rerun", {
+				path: { automation_run_id },
+				query: { start },
+				idempotency_key,
+			}),
 		eventTools: async () => {
 			const { tools } = await client.listTools()
 			expect(tools.map(({ name }) => name)).toEqual(

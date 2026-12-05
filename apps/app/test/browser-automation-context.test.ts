@@ -310,6 +310,37 @@ it.skipIf(!required && !chrome)(
 												document.querySelector('[aria-label="Session transcript"]')?.innerText.includes(${JSON.stringify(reply)})`),
 										`the completed ${trigger} transcript`,
 									)
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('aside[aria-label="Session activity and settings"] a')].some(link =>
+												link.getAttribute("href") === ${JSON.stringify("/automations/" + automationId)} &&
+												link.textContent.trim() === "Open automation"
+											)`),
+										"the Session link to the originating Automation",
+									)
+									expect((await owner.sessions.retrieve(sessionId)).automation_run).toMatchObject({
+										run_id: run.id,
+										automation_id: automationId,
+									})
+									await navigate(session)
+									const runPath = `/automations/${automationId}/runs/${run.run}`
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												if (location.pathname !== ${JSON.stringify(session)} || location.search !== "") return false
+												const link = document.querySelector('aside[aria-label="Session activity and settings"] a[href=' + JSON.stringify(${JSON.stringify(runPath)}) + ']')
+												if (!(link instanceof HTMLAnchorElement)) return false
+												link.click()
+												return true
+											})()`),
+										"the direct Session URL links to its exact run",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify(runPath)} &&
+												document.querySelector('[aria-label="Automation result"]')?.textContent.includes("Completed") === true`),
+										"the original outcome appears on the linked Run page",
+									)
 								},
 							}
 							await scheduledAutomationJourney({

@@ -1,14 +1,40 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
+import {
+	AutomationRunIncoming,
+	AutomationRunStatus,
+	AutomationRunStep,
+	DEFAULT_AUTOMATION_GRAPH,
+} from "@checkfu/sdk/AutomationRuns"
+import {
+	AutomationIncomingTrigger,
+	AutomationPlatformTriggers,
+	AutomationPollingShape,
+} from "@checkfu/sdk/AutomationTriggers"
 import { ApiError, apiRequest, checkfu } from "../api.ts"
-import { RunHistoryFilter } from "../automation-run-path.ts"
-import { Automation } from "./AutomationData.ts"
-import { AutomationChanged } from "./AutomationCache.ts"
+import { RunHistoryFilter } from "../automation-run-filter.ts"
+import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
+import { Automation as AutomationDetails } from "./AutomationData.ts"
+import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
+const Automation = Schema.Struct({
+	...AutomationDetails.fields,
+	workflow: WorkflowOverview,
+	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
+	triggers: Schema.optionalKey(
+		Schema.Struct({ incoming: Schema.Array(AutomationIncomingTrigger) }),
+	),
+	polling: Schema.optionalKey(AutomationPollingShape),
+	last_poll: Schema.optionalKey(
+		Schema.Struct({ at: Schema.String, problem: Schema.NullOr(Schema.String) }),
+	),
+})
+
 const Id = Schema.Struct({ id: Schema.String })
-const RunScope = Schema.optionalKey(Schema.String)
-type RunReadFailure = { readonly error: typeof CollectionError.Type; readonly retryable: boolean }
+const RunTarget = Schema.Struct({ run: Schema.Finite, scope: Schema.optionalKey(Schema.String) })
+const ScopedRun = { ...Id.fields, ...RunTarget.fields }
+type RunReadFailure = typeof CollectionError.Type & { readonly retryable: boolean }
 const RunHistory = Schema.Struct({
 	...Id.fields,
 	filter: RunHistoryFilter,
@@ -37,18 +63,33 @@ const FirstTurn = Schema.Struct({
 	),
 })
 const Run = Schema.Struct({
+	id: Schema.String,
+	automation_id: Schema.String,
 	run: Schema.Finite,
-	status: Schema.Literals(["started", "failed"]),
+	status: AutomationRunStatus,
+	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	result: Schema.optionalKey(Schema.String),
+	wait: Schema.optionalKey(
+		Schema.Struct({
+			node: Schema.String,
+			kind: Schema.Literals(["delay", "approval", "signal"]),
+			visit: Schema.optionalKey(Schema.Int),
+			message: Schema.NullOr(Schema.String),
+			expires_at: Schema.String,
+		}),
+	),
 	trigger: Schema.Union([
-		Schema.Struct({ type: Schema.Literal("manual") }),
+		Schema.Struct({ type: Schema.Literals(["manual", "platform", "poll"]) }),
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.String }),
 	]),
+	incoming: Schema.optionalKey(AutomationRunIncoming),
 	session_id: Schema.NullOr(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 	first_turn: Schema.optionalKey(FirstTurn),
 	created_at: Schema.String,
 })
-const RunPage = Schema.Struct({
+export type AutomationRunRow = typeof Run.Type
+export const RunPage = Schema.Struct({
 	rows: Schema.Array(Run),
 	cursor: Schema.NullOr(Schema.String),
 	next: Schema.NullOr(Schema.String),
@@ -63,7 +104,12 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.automations.retrieve(id, signal),
+			try: async (signal) => {
+				const automation = await checkfu.automations.retrieve(id, signal)
+				const start = automation.start ?? DEFAULT_AUTOMATION_GRAPH.start
+				const nodes = automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes
+				return { ...automation, workflow: describeWorkflow({ start, nodes }) }
+			},
 			catch: collectionError,
 		}),
 	)
@@ -72,11 +118,12 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 	"dashboard/GetAutomationRun",
 	{
-		args: { ...Id.fields, run: Schema.Finite, scope: RunScope },
+		args: ScopedRun,
 		success: Schema.Struct({
 			...Run.fields,
 			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
 		}),
+		tags: [AutomationRunsChanged],
 		error: CollectionError,
 		staleTime: 0,
 	},
@@ -98,19 +145,13 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 				return result
 			},
 			catch: (error): RunReadFailure => ({
-				error: collectionError(error),
+				...collectionError(error),
 				retryable: error instanceof ApiError && error.status === 503,
 			}),
 		})
 		const retryUnavailable = (failure: RunReadFailure) =>
-			failure.retryable
-				? Effect.sleep("250 millis").pipe(Effect.andThen(read))
-				: Effect.fail(failure)
-		return read.pipe(
-			Effect.catch(retryUnavailable),
-			Effect.catch(retryUnavailable),
-			Effect.mapError(({ error }) => error),
-		)
+			failure.retryable ? Effect.sleep(250).pipe(Effect.andThen(read)) : Effect.fail(failure)
+		return read.pipe(Effect.catch(retryUnavailable), Effect.catch(retryUnavailable))
 	})
 }
 
@@ -119,6 +160,7 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 	{
 		args: RunHistory,
 		page: RunPage,
+		tags: [AutomationRunsChanged],
 		items: (page: typeof RunPage.Type) => page.rows,
 		key: ({ run }) => String(run),
 		cursor: Schema.String,
@@ -134,17 +176,16 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor) ?? firstPage
-				const paging = { limit: 20, ...(page === undefined ? {} : { page }) }
-				const response = await (filter === "all"
-					? apiRequest("automations.runs.list", {
-							path: { automation_id: id },
-							query: { ...paging, order: "desc" },
-							signal,
-						})
-					: apiRequest("automationRuns.list", {
-							query: { ...paging, automation_id: id, has_error: filter === "failed" },
-							signal,
-						}))
+				const response = await apiRequest("automations.runs.list", {
+					path: { automation_id: id },
+					query: {
+						order: "desc",
+						limit: 20,
+						...(page === undefined ? {} : { page }),
+						...(filter === "all" ? {} : { status: filter }),
+					},
+					signal,
+				})
 				return { rows: response.data, cursor: page ?? null, next: response.next_page }
 			},
 			catch: collectionError,
@@ -160,11 +201,8 @@ export const automationRunHistoryEntries = (id: string, current?: typeof RunHist
 export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 	"dashboard/ReloadAutomation",
 	{
-		args: RunHistory,
-		invalidates: (history) => [
-			GetAutomation.entry({ id: history.id }),
-			...automationRunHistoryEntries(history.id, history),
-		],
+		args: Id,
+		invalidates: ({ id }) => [GetAutomation.entry({ id }), AutomationRunsChanged],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -173,12 +211,13 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>()(
 	"dashboard/ReloadAutomationRuns",
 	{
-		args: { ...RunHistory.fields, run: Schema.optionalKey(Schema.Finite), scope: RunScope },
-		invalidates: ({ id, run, scope, ...history }) => [
-			...automationRunHistoryEntries(id, { id, ...history }),
-			...(run === undefined
-				? []
-				: [GetAutomationRun.entry({ id, run, ...(scope === undefined ? {} : { scope }) })]),
+		args: {
+			...RunHistory.fields,
+			runs: Schema.Array(RunTarget),
+		},
+		invalidates: ({ runs, ...history }) => [
+			...automationRunHistoryEntries(history.id, history),
+			...runs.map((run) => GetAutomationRun.entry({ id: history.id, ...run })),
 		],
 	},
 ) {
@@ -188,7 +227,7 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 export class ReloadRequestedRun extends Command.Service<ReloadRequestedRun>()(
 	"dashboard/ReloadRequestedRun",
 	{
-		args: { ...Id.fields, run: Schema.Finite, scope: Schema.String },
+		args: ScopedRun,
 		invalidates: (args) => [GetAutomationRun.entry(args)],
 	},
 ) {

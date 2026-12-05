@@ -10,7 +10,7 @@ import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import { ApiError, checkfu, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
+import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -52,7 +52,11 @@ import { parseSessionTestAccounts, SessionTestAccounts } from "../agent-test-set
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
-import { AttachmentRecovery, AttachmentSignIn, finishAttachmentSignIn } from "./AttachmentSignIn.ts"
+import {
+	AttachmentRecovery,
+	AttachmentSignIn,
+	finishAttachmentSignIn,
+} from "./attachment-recovery.ts"
 
 const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
@@ -310,7 +314,8 @@ class ReadSourceMessage extends Command.Service<ReadSourceMessage>()(
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const [message] = await checkfu.sessions.startingEvents(id, signal)
+				const { readStartingEvents } = await import("../session-schedule.ts")
+				const [message] = await readStartingEvents(id, signal)
 				return Message.SourceMessageLoaded({ message: message ?? null })
 			} catch (error) {
 				return Message.SourceMessageFailed({ signedOut: isSignedOut(error) })
@@ -1427,8 +1432,12 @@ const SessionForm = Html.component({
 			return h.div.children(
 				attachmentSignIn
 					? AttachmentSignIn(h, {
-							authenticated: Message.AttachmentAuthenticated(),
-							dismiss: Message.DismissAttachmentSignIn(),
+							props: {},
+							onEmit: {
+								Authenticated: () => Message.AttachmentAuthenticated(),
+								Dismissed: () => Message.DismissAttachmentSignIn(),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 						})
 					: null,
 				editor,

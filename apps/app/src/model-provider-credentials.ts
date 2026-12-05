@@ -10,19 +10,15 @@ export const providerNames = {
 	openai: "OpenAI",
 	anthropic: "Anthropic",
 	openrouter: "OpenRouter",
+	typesafe: "TypeSafe System One",
 	deepseek: "DeepSeek",
 } as const satisfies Record<ProviderCredentialProvider, string>
-export const Provider = Schema.Literals([
-	"openai",
-	"anthropic",
-	"openrouter",
-	"deepseek",
-] satisfies ReadonlyArray<ProviderCredentialProvider>)
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
 	/^pcrd_[0-9a-f]{32}$/u.test(value)
 export const isProvider = (value: string): value is ProviderCredentialProvider =>
 	Object.hasOwn(providerNames, value)
+export const Provider = Schema.Literals(Object.keys(providerNames).filter(isProvider))
 export type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
 type CredentialLabel = Omit<CredentialChoice, "id"> & { readonly id: string }
 const credentialLabel = ({ display_name, provider }: CredentialLabel) =>

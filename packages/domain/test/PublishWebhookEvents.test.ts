@@ -252,11 +252,16 @@ describe("PublishWebhookEvents policy", () => {
 	it("covers the domain publication types together with vault publishing and the test-delivery endpoint", () => {
 		const produced = PublishWebhookEvents.definition.on.map(({ tag }) => {
 			const event =
-				tag === "automation.fired" ||
-				tag === "automation.run_started" ||
-				tag === "automation.run_failed"
-					? { _tag: tag, trigger: "schedule" as const, run: 1 }
-					: { _tag: tag }
+				tag === "automation_run.wait_opened"
+					? { _tag: tag, automation_id: AutomationId.make("auto_fixture") }
+					: tag === "automation.fired" ||
+						  tag === "automation.run_started" ||
+						  tag === "automation.run_failed" ||
+						  tag === "automation.run_skipped" ||
+						  tag === "automation.run_completed" ||
+						  tag === "automation.run_cancelled"
+						? { _tag: tag, trigger: "schedule" as const, run: 1 }
+						: { _tag: tag }
 			const notification = notificationOf({ source: { id: "fixture" }, event })
 			expect(notification, tag).toBeDefined()
 			return notification?.event_type
@@ -471,14 +476,14 @@ describe("PublishWebhookEvents policy", () => {
 				const runEvents = published.filter((event) =>
 					event.event_type.startsWith("automation_run."),
 				)
-				expect(runEvents.map((event) => event.event_type)).toEqual([
-					"automation_run.started",
-					"automation_run.succeeded",
-				])
-				expect(
-					runEvents.every((event) => event.resource_id === automationRunId(automationId, 2)),
-				).toBe(true)
-				expect(new Set(runEvents.map((event) => event.event_id)).size).toBe(2)
+				for (const run of [1, 2]) {
+					expect(
+						runEvents.flatMap((event) =>
+							event.resource_id === automationRunId(automationId, run) ? [event.event_type] : [],
+						),
+					).toEqual(["automation_run.started", "automation_run.succeeded"])
+				}
+				expect(new Set(runEvents.map((event) => event.event_id)).size).toBe(4)
 
 				const agentEvent = byType.get("agent.created")
 				expect(agentEvent?.event_id).toMatch(/^evt_agent_agent_pub_1_\d+$/)

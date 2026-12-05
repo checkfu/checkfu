@@ -72,6 +72,8 @@ In Markdown files, YAML frontmatter holds the structured fields. The Markdown bo
 
 An Automation file can reference local files in place of resource IDs. `agent: ../agents/support.md` points at the version this apply creates or confirms. Editing the agent moves the Automation to the new version on the next apply. To pin a specific version, write `{ path: ../agents/support.md, version: 3 }`.
 
+Both forms also work in the `agent` field of an Agent workflow step. Resolve the path from the Automation file. Applying just that file also includes the referenced Agent in the plan.
+
 An Automation can mount a Memory Store and attach a Vault by relative path, as shown above. The paths resolve to the IDs recorded by apply. Use the [Vault credential API](/concepts/vaults) to add or rotate tokens. Project files and locks carry resource configuration and IDs.
 
 For Memory Stores, Vaults and Automations, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.

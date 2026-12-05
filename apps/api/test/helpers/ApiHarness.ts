@@ -33,6 +33,9 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
+import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/SystemOne.ts"
+import { WorkflowHttp } from "@checkfu/domain/Automation/WorkflowHttp.external"
+import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -330,6 +333,8 @@ export const makePiDurableTestLayer = (
 		webhookSender,
 		webhookAutoDrain,
 		webhookPublicationCompleted,
+		systemOneNetwork = fetch,
+		automationHttpNetwork = fetch,
 	}: {
 		readonly env?: Record<string, string>
 		readonly platform?: typeof Domain.InMemory
@@ -345,6 +350,8 @@ export const makePiDurableTestLayer = (
 		readonly webhookSender?: WebhookHttpSender
 		readonly webhookAutoDrain?: boolean
 		readonly webhookPublicationCompleted?: (event: WebhookEventPublication) => void
+		readonly systemOneNetwork?: typeof fetch
+		readonly automationHttpNetwork?: typeof fetch
 	} = {},
 ) => {
 	const agentToolsBySession = new Map<string, string>()
@@ -972,6 +979,8 @@ export const makePiDurableTestLayer = (
 			Layer.provide(FileBytesLive.pipe(Layer.provide(fileStore.layer))),
 			Layer.provide(OutputsSaverRecorded.pipe(Layer.provide(fileStore.layer))),
 			Layer.provide(SessionInputsLive),
+			Layer.provide(SystemOneJudgmentLive),
+			Layer.provide(WorkflowHttp.toLayer(makeAutomationHttp())),
 			Layer.provide(WebhookEventsRuntimeLive),
 		),
 	).pipe(Layer.provide(executorLayer))
@@ -1038,6 +1047,8 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
 		Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(envOverrides))),
+		Layer.provideMerge(Layer.succeed(SystemOneNetwork, systemOneNetwork)),
+		Layer.provideMerge(Layer.succeed(AutomationHttpNetwork, automationHttpNetwork)),
 		Layer.provideMerge(TestRuntimeContext),
 	)
 	const layer = memoryCallsLive.pipe(Layer.provideMerge(base))
