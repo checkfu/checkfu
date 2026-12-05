@@ -63,6 +63,7 @@ const Message = UiSchema.TaggedEnum({
 	SelectedSource: { type: InboundSource },
 	SelectedAutomation: { id: Schema.String },
 	ToggleManualAutomation: {},
+	ToggleEndpointScope: {},
 	Create: { fields: Fields },
 	Created: { reveal: Reveal },
 	CreateUncertain: { id: Schema.NullOr(Schema.String) },
@@ -160,7 +161,7 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeIncomingEndpoint
 
 const endpointHref = (endpoint: typeof InboundEndpoint.Type, origin: string | undefined) =>
 	origin === undefined ? endpoint.path : new URL(endpoint.path, origin).href
-const automationHref = ({ automation_id }: typeof InboundEndpoint.Type) =>
+const automationHref = ({ automation_id }: Pick<typeof InboundEndpoint.Type, "automation_id">) =>
 	`/automations/${encodeURIComponent(automation_id)}`
 
 export const Integrations = Html.component({
@@ -173,6 +174,7 @@ export const Integrations = Html.component({
 		source: InboundSource,
 		automation: Schema.String,
 		manualAutomation: Schema.Boolean,
+		automationEndpointsOnly: Schema.Boolean,
 		version: Schema.Int,
 		reveal: Schema.NullOr(Reveal),
 		creating: Schema.Boolean,
@@ -198,6 +200,7 @@ export const Integrations = Html.component({
 			source: props.source !== undefined && isSource(props.source) ? props.source : "webhook",
 			automation: props.automation ?? "",
 			manualAutomation: false,
+			automationEndpointsOnly: props.automation !== undefined,
 			version: 0,
 			reveal: null,
 			creating: false,
@@ -211,6 +214,8 @@ export const Integrations = Html.component({
 			SelectedSource: ($, { type }) => $.evolve({ source: type }),
 			SelectedAutomation: ($, { id }) => $.evolve({ automation: id }),
 			ToggleManualAutomation: ($) => $.evolve({ manualAutomation: !$.model.manualAutomation }),
+			ToggleEndpointScope: ($) =>
+				$.evolve({ automationEndpointsOnly: !$.model.automationEndpointsOnly }),
 			Create: ($, { fields }) =>
 				$.model.creating || $.model.createRecovery !== null || $.model.reveal !== null
 					? $.model
@@ -261,6 +266,7 @@ export const Integrations = Html.component({
 				source,
 				automation,
 				manualAutomation,
+				automationEndpointsOnly,
 				version,
 				reveal,
 				creating,
@@ -278,6 +284,11 @@ export const Integrations = Html.component({
 			const destinationPage = valueOf(h.queries.destination)
 			const destinations = destinationPage?.items ?? []
 			const destination = destinations.find(({ id }) => id === automation)
+			const scoped = automationEndpointsOnly && automation !== ""
+			const endpoints = scoped
+				? page?.items.filter((binding) => binding.automation_id === automation)
+				: page?.items
+			const destinationHref = automationHref({ automation_id: automation })
 			const labelFor = distinctOptionLabels(
 				destinations.map(({ id, name }) => ({ id, text: name })),
 			)
@@ -495,7 +506,25 @@ export const Integrations = Html.component({
 							"Use your public Checkfu API URL with the endpoint path shown here.",
 						]),
 				h.section.attrs({ "aria-label": "Incoming endpoints", ...sx(styles.stack) }).children(
-					h.h2.attrs(sx(ui.label)).children("Incoming endpoints"),
+					h.div
+						.attrs(sx(styles.row))
+						.children(
+							h.h2.attrs(sx(ui.label)).children("Incoming endpoints"),
+							automation === ""
+								? null
+								: Button(h, { size: "sm", variant: "outline" })
+										.attr("aria-pressed", String(scoped))
+										.on("click", Message.ToggleEndpointScope())
+										.children("This automation only"),
+						),
+					scoped
+						? h.p.attrs(sx(ui.hint)).children(
+								"For ",
+								routeLink(h, destinationHref, navigate(destinationHref))
+									.attrs(sx(ui.underlined))
+									.children(destination?.name ?? automation),
+							)
+						: null,
 					error === undefined
 						? null
 						: Callout(h, "error", [
@@ -507,11 +536,16 @@ export const Integrations = Html.component({
 					page === undefined && error === undefined
 						? h.p.attr("role", "status").children("Loading endpoints…")
 						: null,
-					page?.items.length === 0 && page.more._tag === "End"
-						? h.p.attrs(sx(ui.hint)).children("No incoming endpoints.")
+					endpoints?.length === 0 && page?.more._tag === "End"
+						? h.p
+								.attr("role", "status")
+								.attrs(sx(ui.hint))
+								.children(
+									scoped ? "No incoming endpoints for this automation." : "No incoming endpoints.",
+								)
 						: null,
 					revokeError === null ? null : Callout(h, "error", [revokeError]),
-					page?.items.map((binding) =>
+					endpoints?.map((binding) =>
 						h.div
 							.key(binding.id)
 							.attrs({ id: binding.id, ...sx(styles.card, styles.stack) })

@@ -305,10 +305,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.browserIntegrationCatalog,
 		expectedCases: 1,
 		promise:
-			"Open the integration catalog from the dashboard navigation and open supported provider, MCP, webhook, and channel setup with the integration selected",
+			"Open supported integration setup and manage incoming endpoints for a selected Automation without losing the draft",
 		surfaces: ["ui"],
 		boundary:
-			"At phone width, Chrome finds setup actions above catalog reference entries and sees the first action without scrolling. A reference-only result can be restored while its category and search stay active. Chrome follows supported setup links through the production dashboard with controlled API replies.",
+			"At phone width, Chrome finds setup actions above catalog reference entries and restores the category and search. It follows supported setup links, finds an Automation's endpoint beyond an unrelated first page, and toggles the scope without clearing the draft or sending a write.",
 		notApplicable: "The dashboard catalog opens preselected setup forms",
 	},
 	{

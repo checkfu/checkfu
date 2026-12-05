@@ -63,8 +63,10 @@ it.skipIf(!required && !chrome)(
 			public_key: "11".repeat(32),
 		}
 		const savedId = "inb_000000000000000000000002"
+		const otherEndpointId = "inb_000000000000000000000000"
 		const inventoryCursor = "inb_000000000000000000000001"
 		let inventoryContinuations = 0
+		let mixedInventory = false
 		let writes = 0
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
@@ -98,7 +100,19 @@ it.skipIf(!required && !chrome)(
 					return Response.json(vault)
 				case "/v1/inbound_bindings":
 					if (url.searchParams.get("page") === null) {
-						return Response.json({ data: [], next_page: inventoryCursor })
+						return Response.json({
+							data: mixedInventory
+								? [
+										{
+											id: otherEndpointId,
+											path: `/v1/incoming/${otherEndpointId}`,
+											type: "webhook",
+											automation_id: duplicate.id,
+										},
+									]
+								: [],
+							next_page: inventoryCursor,
+						})
 					}
 					expect(url.searchParams.get("page")).toBe(inventoryCursor)
 					inventoryContinuations += 1
@@ -118,7 +132,9 @@ it.skipIf(!required && !chrome)(
 				case "/v1/automations": {
 					const page = url.searchParams.get("page")
 					if (page === null) {
-						return Response.json({ data: [archived], next_page: "second" })
+						return mixedInventory
+							? Response.json({ data: [automation, duplicate], next_page: null })
+							: Response.json({ data: [archived], next_page: "second" })
 					}
 					continuations.push(page)
 					if (page === "second") {
@@ -471,6 +487,40 @@ it.skipIf(!required && !chrome)(
 					expect(
 						await evaluate<boolean>('document.getElementById("created-endpoint-secret") === null'),
 					).toBe(true)
+
+					mixedInventory = true
+					await send("Page.navigate", {
+						url: origin + `/integrations?source=discord&automation=${automation.id}`,
+					})
+					await selected("#incoming-automation-id", automation.id)
+					const endpointIds = () =>
+						evaluate<
+							Array<string>
+						>(`[...document.querySelectorAll('section[aria-label="Incoming endpoints"] input[readonly]')]
+							.map(input => input.id.replace('-endpoint-url', ''))`)
+					await until(
+						() =>
+							evaluate<boolean>(`[...document.querySelectorAll('section[aria-label="Incoming endpoints"] button')]
+								.some(button => button.textContent === 'More endpoints')`),
+						"the first page of the selected Automation's endpoints",
+					)
+					expect(await endpointIds()).toEqual([])
+					expect(await noEndpoints()).toBe(false)
+					await click("More endpoints", "button")
+					await until(
+						async () => (await endpointIds()).includes(savedId),
+						"the selected Automation's endpoint",
+					)
+					expect(await endpointIds()).toEqual([savedId])
+
+					await fill("#incoming-application_id", discord.application_id)
+					await click("This automation only", "button")
+					expect(await endpointIds()).toEqual([otherEndpointId, savedId])
+					await click("This automation only", "button")
+					expect(await endpointIds()).toEqual([savedId])
+					await selected("#incoming-application_id", discord.application_id)
+					await selected("#incoming-automation-id", automation.id)
+					expect(writes).toBe(2)
 				}),
 			apiKey,
 		)
