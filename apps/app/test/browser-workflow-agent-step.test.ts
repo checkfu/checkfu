@@ -318,7 +318,7 @@ it.skipIf(!required && !chrome)(
 								"Acknowledge a return for intake.",
 							])
 
-							await withDashboard(
+							const extended = await withDashboard(
 								apiFetch,
 								(origin) =>
 									withChrome(chrome, async (browser) => {
@@ -354,13 +354,19 @@ it.skipIf(!required && !chrome)(
 											"Index this response: {{nodes.handoff.output.text}}",
 										)
 										await click("Save workflow")
+										await until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Selected workflow node"] dt')].some(entry =>
+												entry.textContent.trim() === 'Step task' && entry.nextElementSibling.textContent.trim() === 'Index this response: {{nodes.handoff.output.text}}')`),
+											"the saved Agent task in the read-only map",
+										)
+										return until(async () => {
+											const current = await client.automations.retrieve(automation.id)
+											return current.revision === automation.revision + 2 ? current : undefined
+										}, "the inserted Agent step and awaited predecessor")
 									}),
 								TEST_API_KEY,
 							)
-							const extended = await until(async () => {
-								const current = await client.automations.retrieve(automation.id)
-								return current.revision === automation.revision + 2 ? current : undefined
-							}, "the inserted Agent step and awaited predecessor")
 							expect(extended.nodes.handoff).toEqual({
 								type: "agent",
 								prompt: handoff,
