@@ -54,11 +54,6 @@ runs:
             sha256: "94f472a96bd454a679fbed69ec129e3020dde4276349e7b7c24e0dd125035cff",
           },
           {
-            dependency: "@checkfu/harnesses",
-            pin: manifest.workspaces.catalog["@checkfu/harnesses"],
-            sha256: "b2d6b1366416c3ec80279c2960ffc8b4464994995dcb3aa3aef07b0ba6354e82",
-          },
-          {
             dependency: "alchemy",
             pin: manifest.workspaces.catalog.alchemy,
             sha256: "d58277aba65c9d6b519e3b440b94caab7875474f8466c67d2ae1ed3450b0eed8",
