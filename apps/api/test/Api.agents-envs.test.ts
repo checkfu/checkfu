@@ -858,6 +858,93 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("keeps an agent's reasoning effort on each version and sends it with that version's turns", async () => {
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model, context) =>
+			makeAssistantReply(model, null, `Echo ${extractLastUserText(context)}`, 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const provider = yield* Harness
+					const json = (res: Response) => Effect.promise(() => res.json())
+					const modelOf = (body: unknown) => (body as { model: unknown }).model
+					const created = yield* json(
+						yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/agents",
+							headers: AUTH_HEADERS,
+							body: { name: "Thinker", model: { id: "gpt-4o-mini", effort: "high" } },
+						}),
+					)
+					const id = (created as { id: string }).id
+					expect(modelOf(created)).toEqual({ id: "gpt-4o-mini", effort: "high" })
+					const update = (body: unknown) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, {
+								method: "POST",
+								path: `/v1/agents/${id}`,
+								headers: AUTH_HEADERS,
+								body,
+							}),
+							json,
+						)
+					const kept = yield* update({ model: "gpt-4o-mini", system: "Think." })
+					expect(kept).toMatchObject({
+						version: 2,
+						model: { id: "gpt-4o-mini", effort: "high" },
+					})
+					const lowered = yield* update({ model: { id: "gpt-4o-mini", effort: "low" } })
+					expect(lowered).toMatchObject({ version: 3, model: { id: "gpt-4o-mini", effort: "low" } })
+					const cleared = yield* update({ model: { id: "gpt-4o-mini", effort: null } })
+					expect(cleared).toMatchObject({ version: 4, model: { id: "gpt-4o-mini" } })
+					expect(modelOf(cleared)).toEqual({ id: "gpt-4o-mini" })
+					const read = yield* json(
+						yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/agents/${id}`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect(modelOf(read)).toEqual({ id: "gpt-4o-mini" })
+					const versions = (yield* json(
+						yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/agents/${id}/versions`,
+							headers: AUTH_HEADERS,
+						}),
+					)) as { data: ReadonlyArray<{ version: number; model: unknown }> }
+					expect(
+						versions.data
+							.map(({ version, model }) => [version, model] as const)
+							.toSorted(([a], [b]) => a - b),
+					).toEqual([
+						[1, { id: "gpt-4o-mini", effort: "high" }],
+						[2, { id: "gpt-4o-mini", effort: "high" }],
+						[3, { id: "gpt-4o-mini", effort: "low" }],
+						[4, { id: "gpt-4o-mini" }],
+					])
+					for (const agent_version of [1, 3, 4]) {
+						yield* provider.runTurn({
+							segment: 1,
+							session_id: SessionId.make(`sess_effort_${agent_version}`),
+							agent_id: id,
+							agent_version,
+							environment_id: "env_1",
+							resources: [],
+							turn: 1,
+							input: ["think"],
+							last_reply_turn: 0,
+						})
+					}
+					expect(requests.map((request) => request.effort)).toEqual(["high", "low", undefined])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("honors top-level agent_version with object agent refs", async () => {
 		const seenContexts: Array<ReadonlyArray<{ readonly role: string; readonly text: string }>> = []
 

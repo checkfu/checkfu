@@ -1,6 +1,7 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Domain from "@alchemy.run/domain"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import {
@@ -24,6 +25,7 @@ export const AgentState = Schema.Struct({
 	replies_only: Schema.optionalKey(Schema.Boolean),
 	model_id: Schema.String,
 	provider_credential_id: Schema.String,
+	model_effort: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
 	has_system: Schema.Boolean,
 	system: Schema.String,
 	has_description: Schema.Boolean,
@@ -53,6 +55,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		harness: "pi",
 		model_id: "",
 		provider_credential_id: "",
+		model_effort: "",
 		has_system: false,
 		system: "",
 		has_description: false,
@@ -79,6 +82,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					s.harness === "pi",
 					s.model_id === "",
 					s.provider_credential_id === "",
+					s.model_effort === "",
 					!s.has_system,
 					s.system === "",
 					!s.has_description,
@@ -112,6 +116,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.replies_only === before.replies_only,
 					after.model_id === before.model_id,
 					after.provider_credential_id === before.provider_credential_id,
+					after.model_effort === before.model_effort,
 					after.has_system === before.has_system,
 					after.system === before.system,
 					after.has_description === before.has_description,
@@ -135,6 +140,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.replies_only === before.replies_only,
 					after.model_id === before.model_id,
 					after.provider_credential_id === before.provider_credential_id,
+					after.model_effort === before.model_effort,
 					after.has_system === before.has_system,
 					after.system === before.system,
 					after.has_description === before.has_description,
@@ -180,6 +186,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						...(e.replies_only === undefined ? {} : { replies_only: e.replies_only }),
 						model_id: e.model.id,
 						provider_credential_id: e.model.provider_credential_id,
+						model_effort: e.model.effort,
 						has_system: e.system !== null,
 						system: e.system ?? "",
 						has_description: e.description !== null,
@@ -203,6 +210,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						...(e.replies_only === undefined ? {} : { replies_only: e.replies_only }),
 						model_id: e.model.id,
 						provider_credential_id: e.model.provider_credential_id,
+						model_effort: e.model.effort,
 						has_system: e.system !== null,
 						system: e.system ?? "",
 						has_description: e.description !== null,

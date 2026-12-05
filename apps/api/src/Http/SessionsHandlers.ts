@@ -20,7 +20,7 @@ import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
-import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -348,6 +348,8 @@ const sessionCreationRange = (query: {
 	}
 }
 
+const isAgentEffort = Schema.is(AgentEffort)
+
 const pinnedAgent = ({
 	agent_id,
 	type,
@@ -365,7 +367,11 @@ const pinnedAgent = ({
 	version,
 	name,
 	harness,
-	model,
+	model: {
+		id: model.id,
+		provider_credential_id: model.provider_credential_id,
+		...(isAgentEffort(model.effort) ? { effort: model.effort } : {}),
+	},
 	system,
 	description,
 	mcp_servers,

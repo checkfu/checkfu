@@ -108,7 +108,7 @@ export const agentDefinitionYaml = ({
 			model:
 				typeof model === "string"
 					? model
-					: model.provider_credential_id === undefined
+					: model.provider_credential_id === undefined && model.effort === undefined
 						? model.id
 						: model,
 			...(description === undefined || description === null ? {} : { description }),
