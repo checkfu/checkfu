@@ -69,7 +69,7 @@ describe("ListResources", () => {
 					agent_id: AgentId.make(`agent_list_${n}`),
 					version_id: AgentVersionId.make(`aver_list_${n}`),
 					name: `Agent ${n}`,
-					model: { id: "gpt-4o-mini", provider_credential_id: "" },
+					model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
 					system: null,
 					description: null,
 				})

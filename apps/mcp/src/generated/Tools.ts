@@ -103,6 +103,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											type: "string",
 											minLength: 1,
 										},
+										effort: {
+											anyOf: [
+												{
+													type: "string",
+													enum: ["low", "medium", "high", "xhigh", "max"],
+												},
+												{
+													type: "null",
+												},
+											],
+											description:
+												"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
+										},
 										provider_credential_id: {
 											anyOf: [
 												{
@@ -997,6 +1010,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										id: {
 											type: "string",
 											minLength: 1,
+										},
+										effort: {
+											anyOf: [
+												{
+													type: "string",
+													enum: ["low", "medium", "high", "xhigh", "max"],
+												},
+												{
+													type: "null",
+												},
+											],
+											description:
+												"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
 										},
 										provider_credential_id: {
 											anyOf: [

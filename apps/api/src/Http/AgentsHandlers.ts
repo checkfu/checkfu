@@ -1,4 +1,4 @@
-import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
 	harnessModelProvider,
@@ -54,6 +54,7 @@ import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -166,13 +167,23 @@ const validateManagedModelTool = (
 	return conflict === null ? Effect.void : reject(400, conflict)
 }
 
+const isAgentEffort = Schema.is(AgentEffort)
+
 const storedModel = (model: AgentModelWithCredential): AgentModel => ({
 	id: model.id,
 	provider_credential_id: model.provider_credential_id ?? "",
+	effort: model.effort ?? "",
 })
 
-const publicModel = ({ id, provider_credential_id }: AgentModel): AgentModelWithCredential =>
-	provider_credential_id === "" ? { id } : { id, provider_credential_id }
+const publicModel = ({
+	id,
+	provider_credential_id,
+	effort,
+}: AgentModel): AgentModelWithCredential => ({
+	id,
+	...(provider_credential_id === "" ? {} : { provider_credential_id }),
+	...(isAgentEffort(effort) ? { effort } : {}),
+})
 
 const publicAgent = ({ metadata, current_version_id: _versionId, ...agent }: AgentSnapshot) => ({
 	...agent,
@@ -328,7 +339,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					name: state.name,
 					harness: state.harness,
 					...(state.replies_only === undefined ? {} : { replies_only: state.replies_only }),
-					model: { id: state.model_id, provider_credential_id: state.provider_credential_id },
+					model: {
+						id: state.model_id,
+						provider_credential_id: state.provider_credential_id,
+						effort: state.model_effort,
+					},
 					system: state.has_system ? state.system : null,
 					description: state.has_description ? state.description : null,
 					mcp_servers: decodeMcpServers(state.mcp_servers),
@@ -591,9 +606,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								? undefined
 								: ProviderCredentialId.make(head.provider_credential_id)
 							: submittedModel.provider_credential_id
+					const effort =
+						submittedModel.effort === undefined
+							? isAgentEffort(head.model_effort)
+								? head.model_effort
+								: undefined
+							: submittedModel.effort
 					const model = {
 						id: submittedModel.id,
 						...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
+						...(effort === undefined ? {} : { effort }),
 					}
 					if (
 						named.harness !== undefined ||

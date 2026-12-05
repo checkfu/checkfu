@@ -99,7 +99,7 @@ describe("PublishWebhookEvents policy", () => {
 						version_id: "aver_retained",
 						name: "Earlier Agent",
 						harness: "pi",
-						model: { id: "gpt-4o-mini", provider_credential_id: "" },
+						model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
 						metadata: EMPTY_RESOURCE_METADATA,
 						system: null,
 						description: null,
@@ -322,7 +322,7 @@ describe("PublishWebhookEvents policy", () => {
 					agent_id: agentId,
 					version_id: AgentVersionId.make("aver_pub_1"),
 					name: "Publisher Agent",
-					model: { id: "gpt-4o-mini", provider_credential_id: "" },
+					model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
 					system: "TOP_SECRET_SYSTEM_PROMPT_SHOULD_NOT_BE_SENT",
 					description: "desc",
 				})

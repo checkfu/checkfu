@@ -59,6 +59,16 @@ The DeepSeek harness can also run DeepSeek V4.1 Flash through OpenRouter. Set `O
 
 Antigravity runs Google's Python SDK in a container. Grok Build runs the unified 2.x release that uses Cursor's agent harness and communicates with Checkfu over ACP. Both use the deployment's Chat Completions provider. OpenRouter and Cloudflare AI Gateway are built in, and you can configure Vercel AI Gateway as a custom provider. [Models and providers](/concepts/models-and-providers)
 
+## Reasoning effort
+
+Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to trade speed and cost for more reasoning on each turn. The Pi harness uses the closest level the model supports; other harnesses ignore it. Leave it unset to use the harness default.
+
+```ts
+await client.agents.create({ name: "Support", model: { id: "gpt-5.4", effort: "high" } })
+```
+
+An update that sends `model` without `effort` keeps the current effort, and `effort: null` clears it. Changing the effort saves a new version.
+
 ## Versions
 
 A change to the Agent definition saves a new version. An update with unchanged values keeps the current version. Each Session keeps its pinned version for its whole life.

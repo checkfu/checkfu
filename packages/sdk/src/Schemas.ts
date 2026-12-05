@@ -196,8 +196,16 @@ export const cloudflareDecisionModel = (model: string) =>
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
 
+export const AGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
+export const AgentEffort = Schema.Literals(AGENT_EFFORTS)
+export type AgentEffort = typeof AgentEffort.Type
+
 export const AgentModelWithCredential = Schema.Struct({
 	...AgentModel.fields,
+	effort: Schema.optionalKey(Schema.NullOr(AgentEffort)).annotate({
+		description:
+			"Reasoning effort for the agent's turns. The harness uses the closest level the model supports. Unset uses the harness default; on update, null clears it and omitting it keeps the current effort.",
+	}),
 	provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
 		description:
 			"An inference credential for this agent's model. Null uses deployment credentials.",

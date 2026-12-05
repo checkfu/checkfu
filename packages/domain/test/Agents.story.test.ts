@@ -67,6 +67,7 @@ describe("Agents", () => {
 				model: {
 					id: standardConfiguration.model.id,
 					provider_credential_id: "pcrd_00000000000000000000000000000001",
+					effort: "high",
 				},
 				name: "Provider key example",
 				version,
@@ -77,6 +78,8 @@ describe("Agents", () => {
 			expect(() => Schema.decodeSync(codec)(missingHarness)).toThrow()
 			const { provider_credential_id: _credential, ...model } = fact.model
 			expect(() => Schema.decodeSync(codec)({ ...fact, model })).toThrow()
+			const { effort: _effort, ...effortless } = fact.model
+			expect(Schema.decodeSync(codec)({ ...fact, model: effortless }).model.effort).toBe("")
 		}
 	})
 
@@ -135,12 +138,51 @@ describe("Agents", () => {
 			),
 			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
 				id: first,
-				model: { ...config.model, provider_credential_id: one },
+				model: { ...config.model, provider_credential_id: one, effort: "" },
 			}),
 			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
 				id: second,
-				model: { ...config.model, provider_credential_id: two },
+				model: { ...config.model, provider_credential_id: two, effort: "" },
 			}),
+		)
+	})
+
+	it.effect("pins a new agent version when only its reasoning effort changes", () => {
+		const agent = Agent.ref("agent_effort_change")
+		const first = AgentVersionId.make("aver_effort_first")
+		const second = AgentVersionId.make("aver_effort_second")
+		const config = { ...standardConfiguration, name: "Effort example" }
+		const model = (effort: string) => ({
+			...config.model,
+			provider_credential_id: "",
+			effort,
+		})
+		return story(
+			Story.given(
+				agent,
+				new AgentCreated({ ...config, model: model("high"), version: 1, version_id: first }),
+			),
+			Story.when(
+				new UpdateAgent({
+					agent_id: agent.id,
+					expected_version: 1,
+					next_version_id: second,
+					configuration: { ...config, model: model("low") },
+				}),
+			),
+			Story.then(
+				agent,
+				new AgentUpdated({ ...config, model: model("low"), version: 2, version_id: second }),
+			),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+				id: first,
+				model: model("high"),
+			}),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
+				id: second,
+				model: model("low"),
+			}),
+			Story.view(AgentView, agent, { version: 2, model: model("low") }),
 		)
 	})
 
@@ -445,7 +487,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Coding Assistant",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: "You are helpful.",
 				description: "General coding agent",
 				created_at: t0,
@@ -458,7 +500,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 1,
 				name: "Coding Assistant",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: "You are helpful.",
 				description: "General coding agent",
 				created_at: t0,
@@ -552,7 +594,7 @@ describe("Agents", () => {
 				version: 2,
 				current_version_id: v2,
 				name: "Reviewer",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: "Review every pull request carefully.",
 				description: "Code reviewer",
 				created_at: t0,
@@ -565,7 +607,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 1,
 				name: "Reviewer",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: null,
 				description: null,
 				created_at: t0,
@@ -576,7 +618,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 2,
 				name: "Reviewer",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: "Review every pull request carefully.",
 				description: "Code reviewer",
 				created_at: t1,
@@ -694,7 +736,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Worker",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: "Run tasks.",
 				description: null,
 				created_at: t0,
@@ -825,7 +867,7 @@ describe("Agents", () => {
 				version: 9,
 				current_version_id: v[8]!,
 				name: "Planner III",
-				model: { id: "gpt-5.5", provider_credential_id: "" },
+				model: { id: "gpt-5.5", provider_credential_id: "", effort: "" },
 				system: null,
 				description: "",
 				created_at: t0,
@@ -838,7 +880,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 2,
 				name: "Planner II",
-				model: { id: "gpt-5.4", provider_credential_id: "" },
+				model: { id: "gpt-5.4", provider_credential_id: "", effort: "" },
 				system: "Plan.",
 				description: "Plans work",
 				created_at: t1,
@@ -889,7 +931,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				...head,
-				model: { ...head.model, provider_credential_id: "" },
+				model: { ...head.model, provider_credential_id: "", effort: "" },
 				created_at: t0,
 				updated_at: t0,
 				archived_at: null,

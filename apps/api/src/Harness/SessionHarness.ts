@@ -40,7 +40,7 @@ import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggre
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
+import { AgentEffort, MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
 import {
 	artifactsOf,
 	filesOf,
@@ -62,6 +62,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
@@ -123,6 +124,8 @@ export const recordSettledToolEvents = (
 	args: { readonly session_id: SessionId; readonly turn: number; readonly segment: number },
 	events: ReadonlyArray<ToolEvent>,
 ) => retryRecording(recordToolEvents({ ...args, events }), args.session_id)
+
+const isAgentEffort = Schema.is(AgentEffort)
 
 export const AgentVersionLookupTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AgentVersionLookupTimeout",
@@ -705,6 +708,7 @@ export const SessionHarnessLive = boundedHarness(
 						provider: resolved.provider,
 						modelId: resolved.modelId,
 						...(modelCredentialId === undefined ? {} : { modelCredentialId }),
+						...(isAgentEffort(version.model.effort) ? { effort: version.model.effort } : {}),
 						system: version.system,
 						systemContext,
 						...(args.unattended === undefined ? {} : { unattended: args.unattended }),
