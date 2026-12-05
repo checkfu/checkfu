@@ -1,5 +1,6 @@
 import type { ConsistencyTimeout, WaitTimeout } from "@alchemy.run/domain"
 import { AutomationPlatformTrigger } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -31,11 +32,39 @@ class PlatformAutomationOriginUnavailable extends Data.TaggedError(
 	"PlatformAutomationOriginUnavailable",
 )<{ readonly message: string }> {}
 
+type ListingPage = ListingStore["Service"]["page"]
+interface PlatformSubscriptions {
+	readonly capacityId: string
+	readonly page: (request: Parameters<ListingPage>[1]) => ReturnType<ListingPage>
+}
+
+export const PlatformAutomationSubscriptions = Context.Reference<
+	((event: WebhookEventPublication) => Effect.Effect<PlatformSubscriptions | null>) | null
+>("Checkfu/PlatformAutomationSubscriptions", { defaultValue: () => null })
+
 export const makePlatformAutomationDispatch = (listing: ListingStore["Service"]) =>
 	Effect.gen(function* () {
 		const automations = yield* Automation
 		const views = yield* AutomationView
 		const sessions = yield* SessionView
+		const scopedSubscriptions = yield* PlatformAutomationSubscriptions
+		const subscriptions =
+			scopedSubscriptions ??
+			((event) =>
+				Effect.succeed<PlatformSubscriptions>({
+					capacityId: AUTOMATION_CAPACITY,
+					page: (page) =>
+						listing.page(
+							{
+								kind: "automation",
+								include_archived: false,
+								agent_id: null,
+								order: "asc",
+								created_through: event.occurred_at,
+							},
+							page,
+						),
+				}))
 
 		const identifyProducer = Effect.fn(function* (
 			event: WebhookEventPublication,
@@ -99,6 +128,10 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			if (!isPlatformEvent(event.event_type)) {
 				return
 			}
+			const scope = yield* subscriptions(event)
+			if (scope === null) {
+				return
+			}
 			// Resolve the source only when a subscription matches, and share the result across pages.
 			const publication = yield* Effect.cached(
 				Effect.gen(function* () {
@@ -125,22 +158,13 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			let after: string | undefined
 			let retry: AutomationRevisionConflict | ConsistencyTimeout | WaitTimeout | undefined
 			do {
-				const page = yield* listing.page(
-					{
-						kind: "automation",
-						include_archived: false,
-						agent_id: null,
-						order: "asc",
-						created_through: event.occurred_at,
-					},
-					{ after, take: MAX_LIVE_AUTOMATIONS },
-				)
+				const page = yield* scope.page({ after, take: MAX_LIVE_AUTOMATIONS })
 				const retries = yield* Effect.forEach(
 					page.entries,
 					Effect.fn(function* ({ id: raw }) {
 						const id = AutomationId.make(raw)
 						const committed = yield* automations.get(id)
-						if (committed.status !== "active" || capacityOf(committed) !== AUTOMATION_CAPACITY) {
+						if (committed.status !== "active" || capacityOf(committed) !== scope.capacityId) {
 							return
 						}
 						const subscriber = yield* Effect.result(readSubscriber(id, committed.revision))
