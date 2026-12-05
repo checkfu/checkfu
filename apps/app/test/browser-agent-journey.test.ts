@@ -2265,24 +2265,27 @@ it.skipIf(!required && !chrome)(
 								await fill("session-task", prompt)
 								await fill("session-start-spend-limit", "invalid limit")
 								await fill("session-setup-agent", "Reading list helper")
+								await click("Browse models")
+								await fill("session-setup-model", "lab/no-matching-reading-model")
 								await until(
 									() =>
-										evaluate<boolean>(`(() => {
-											const input = document.getElementById("session-setup-model")
-											if (!input || input.disabled) return false
-											input.focus()
-											return document.activeElement === input
-										})()`),
-									"the Model picker",
+										evaluate<boolean>(`document.querySelector("#session-setup-models")?.innerText.includes("No matching models") &&
+											document.querySelector("#session-setup-model")?.value === "lab/no-matching-reading-model"`),
+									"an unmatched model ID that stays editable",
 								)
-								modelId = await until(
+								expect(await owner.agents.list().then(({ data }) => data)).toEqual([])
+								const [catalogModel] = (await owner.models.list({ limit: 1 })).data
+								assert.ok(catalogModel)
+								modelId = catalogModel.id
+								await fill("session-setup-model", modelId.slice(0, -1))
+								await click(modelId)
+								await until(
 									() =>
-										evaluate<string | null>(
-											`document.querySelector("#session-setup-models option")?.value ?? null`,
-										),
-									"a model offered by the production catalog",
+										evaluate<boolean>(`document.querySelector("#session-setup-models")?.hidden &&
+											document.activeElement?.id === "session-setup-model" &&
+											document.activeElement.value === ${JSON.stringify(modelId)}`),
+									"the selected catalog model with focus restored",
 								)
-								await fill("session-setup-model", modelId)
 								await fill("session-setup-instructions", instructions)
 								await click("Create agent")
 								await until(
