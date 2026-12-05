@@ -16,7 +16,7 @@
 		"@checkfu/integrations": "catalog:",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/ui": "workspace:*",
-		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9d672ab",
+		"@effect/ui": "catalog:",
 		"@stylexjs/stylex": "0.19.2",
 		"effect": "catalog:",
 		"fflate": "0.8.3"

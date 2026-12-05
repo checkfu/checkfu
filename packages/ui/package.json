@@ -25,7 +25,7 @@
 		"test": "vitest run --pool=threads --no-allowOnly --passWithNoTests"
 	},
 	"dependencies": {
-		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9d672ab",
+		"@effect/ui": "catalog:",
 		"@stylexjs/stylex": "0.19.2",
 		"effect": "catalog:"
 	},
