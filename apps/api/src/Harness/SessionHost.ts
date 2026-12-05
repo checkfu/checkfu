@@ -10,10 +10,7 @@ import type { SessionHostCalls } from "./SessionHostCalls.ts"
 import type { McpListOutcome, VaultMcpRemote } from "@checkfu/harnesses/mcp"
 import type { ToolResultFile } from "@checkfu/harnesses/workspace"
 
-export const TURN_CODE_UPDATE_STRATEGY = {
-	mode: "deferred",
-	maxDelay: "12 minutes",
-} as const
+export { TURN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 
 type Calls = typeof SessionHostCalls
 
