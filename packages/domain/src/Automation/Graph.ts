@@ -565,12 +565,16 @@ const httpProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyAr
 	return problems
 }
 
+export const isWorkflowListReference = (template: string): boolean => {
+	const parts = parseTemplate(template)
+	return parts?.length === 1 && parts[0]?.kind === "reference"
+}
+
 const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
 	if (node.type !== "each") {
 		return []
 	}
-	const parts = parseTemplate(node.items)
-	return parts?.length === 1 && parts[0]?.kind === "reference"
+	return isWorkflowListReference(node.items)
 		? httpProblems(id, node.do)
 		: [`${id}: items must be a single reference to a list.`]
 }

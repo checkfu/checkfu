@@ -1,5 +1,5 @@
 import { branchExits } from "@checkfu/domain/Automation/WorkflowLoop"
-import { AutomationNode } from "@checkfu/sdk/Schemas"
+import { AutomationNode, MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -10,6 +10,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import { Schema, Stream } from "effect"
 import { WorkflowAgentIdentity, WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
 import { agentPaths, workflowAgentChecks, WorkflowAgentVersion } from "./WorkflowAgentStep.ts"
+import { eachSummary } from "./WorkflowEachEditor.ts"
 import * as stylex from "@stylexjs/stylex"
 
 export const approvalPaths = [
@@ -39,6 +40,11 @@ export const toolPaths = [
 export const childPaths = [
 	["out", "On completion", "End workflow"],
 	["error", "On child run error", "Fail run"],
+] as const
+
+export const eachPaths = [
+	["out", "On completion", "End workflow"],
+	["error", "On item error", "Fail run"],
 ] as const
 
 type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
@@ -497,6 +503,23 @@ function selectedStep<M>(
 						? []
 						: Description(h, label, [target === null ? endLabel : destination(target)])
 				}),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "each") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Items", [h.code.attrs(sx(styles.detail)).children(node.items)]),
+				...Description(h, "Action", [eachSummary(node)]),
+				...Description(h, "Item limit", [String(node.max_items ?? MAX_AUTOMATION_EACH_ITEMS)]),
+				...Description(h, "Concurrent actions", [String(node.concurrency ?? 1)]),
+				...eachPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
 			]),
 			details,
 		)

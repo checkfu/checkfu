@@ -44,6 +44,7 @@ import {
 import {
 	approvalPaths,
 	childPaths,
+	eachPaths,
 	automationWorkflowMap,
 	mapTargets,
 	forwardDestinations,
@@ -128,6 +129,14 @@ import {
 	emptyChildDraft,
 	workflowChildFields,
 } from "./WorkflowChildEditor.ts"
+import {
+	EachDraft,
+	eachDraftOf,
+	eachNodeOf,
+	emptyEachDraft,
+	workflowEachFields,
+} from "./WorkflowEachEditor.ts"
+import { ScriptSourceInput, workflowScriptSource } from "./WorkflowScriptSource.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -188,7 +197,6 @@ const BranchFocus = Schema.Struct({
 	comparison: Schema.optionalKey(Schema.Finite),
 })
 const StepTimeoutInput = Html.ref("AutomationWorkflow.stepTimeout", "input")
-const ScriptSourceInput = Html.ref("AutomationWorkflow.scriptSource", "textarea")
 const WaitSignalInput = Html.ref("AutomationWorkflow.waitSignal", "input")
 const AgentModeButton = Html.ref("AutomationWorkflow.agentMode", "button")
 const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
@@ -227,6 +235,7 @@ const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("mcp"), value: McpDraft }),
 	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
 	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
+	Schema.Struct({ kind: Schema.Literal("each"), value: EachDraft }),
 ])
 type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
 function initialStepDraft(kind: ConfiguredStepDraft["kind"]): ConfiguredStepDraft {
@@ -237,6 +246,8 @@ function initialStepDraft(kind: ConfiguredStepDraft["kind"]): ConfiguredStepDraf
 			return { kind, value: emptyOpenApiDraft }
 		case "run":
 			return { kind, value: emptyChildDraft }
+		case "each":
+			return { kind, value: emptyEachDraft }
 	}
 }
 function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
@@ -247,6 +258,8 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 			return openApiNodeOf(draft.value)
 		case "run":
 			return childNodeOf(draft.value, parent)
+		case "each":
+			return eachNodeOf(draft.value)
 	}
 }
 const Message = UiSchema.TaggedEnum({
@@ -1131,29 +1144,14 @@ function scriptFields(
 			? undefined
 			: `Enter a script with up to ${MAX_AUTOMATION_CODE_LENGTH.toLocaleString()} characters.`
 	return [
-		Field(
+		workflowScriptSource(
 			h,
-			{
-				id: `workflow-${id}-script`,
-				label: "JavaScript",
-				description:
-					"Read the incoming payload from trigger.body and earlier results from nodes. Return a JSON value.",
-				...(error === undefined ? {} : { error }),
-			},
-			(attrs) => [
-				Textarea(h, { invalid: error !== undefined, style: styles.source })
-					.ref(ScriptSourceInput.at(id))
-					.attrs({
-						...attrs,
-						rows: "6",
-						maxlength: String(MAX_AUTOMATION_CODE_LENGTH),
-						spellcheck: "false",
-						autocapitalize: "off",
-					})
-					.value(invalidSource ?? node.script)
-					.disabled(busy)
-					.on("input", ({ value }) => Message.ScriptSource({ id, value })),
-			],
+			id,
+			invalidSource ?? node.script,
+			"Read the incoming payload from trigger.body and earlier results from nodes. Return a JSON value.",
+			error,
+			busy,
+			(value) => Message.ScriptSource({ id, value }),
 		),
 		stepTimeoutField(h, id, node, invalidTimeout, busy),
 		guardFields,
@@ -1712,7 +1710,8 @@ const AutomationWorkflow = Html.component({
 				const configured =
 					next === undefined
 						? undefined
-						: next.type === "run" && previous.type === "run"
+						: (next.type === "run" && previous.type === "run") ||
+							  (next.type === "each" && previous.type === "each")
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
 								? { ...previous, ...next, then: previous.then }
@@ -2220,7 +2219,13 @@ const AutomationWorkflow = Html.component({
 											title: "Would run another Automation",
 											description: "Preview stops before starting the child run.",
 										}
-									: undefined
+									: previewStep === "each"
+										? {
+												title: "Would run an action for each item",
+												description:
+													"Preview checks the list and stops before running any actions.",
+											}
+										: undefined
 					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
@@ -2245,6 +2250,7 @@ const AutomationWorkflow = Html.component({
 			const configuringStep =
 				model.stepInsertKind === "mcp" ||
 				model.stepInsertKind === "openapi" ||
+				model.stepInsertKind === "each" ||
 				model.stepInsertKind === "run"
 					? model.stepInsertKind
 					: undefined
@@ -2277,7 +2283,12 @@ const AutomationWorkflow = Html.component({
 					(draft) => Message.EditActionGuard({ id, draft }),
 					Message.RemoveActionGuard({ id }),
 				)
-			const editConfiguredStep = (field: string, id: string | null, draft: ConfiguredStepDraft) => {
+			const editConfiguredStep = (
+				fieldId: string,
+				id: string | null,
+				draft: ConfiguredStepDraft,
+			) => {
+				const field = `workflow-${fieldId}`
 				switch (draft.kind) {
 					case "mcp":
 						return workflowMcpFields(h, field, draft.value, model.busy, (value) =>
@@ -2290,6 +2301,10 @@ const AutomationWorkflow = Html.component({
 					case "run":
 						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "run", value } }),
+						)
+					case "each":
+						return workflowEachFields(h, fieldId, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
 						)
 				}
 			}
@@ -2495,26 +2510,38 @@ const AutomationWorkflow = Html.component({
 							),
 					]
 				}
-				if (node.type === "tool" || node.type === "run") {
+				if (node.type === "tool" || node.type === "run" || node.type === "each") {
 					const targets = forwardDestinations(graph, id)
 					const draft =
 						model.configuredDrafts[id] ??
 						(node.type === "run"
 							? { kind: "run", value: childDraftOf(node) }
-							: node.target.type === "mcp"
-								? { kind: "mcp", value: mcpDraftOf({ ...node, target: node.target }) }
-								: { kind: "openapi", value: openApiDraftOf({ ...node, target: node.target }) })
+							: node.type === "each"
+								? { kind: "each", value: eachDraftOf(node) }
+								: node.target.type === "mcp"
+									? { kind: "mcp", value: mcpDraftOf({ ...node, target: node.target }) }
+									: { kind: "openapi", value: openApiDraftOf({ ...node, target: node.target }) })
 					return [
-						...editConfiguredStep(`workflow-${id}`, id, draft),
+						...editConfiguredStep(id, id, draft),
 						node.type === "tool" ? editGuard(id, node) : null,
 						h.div
 							.attrs({
 								role: "group",
-								"aria-label": node.type === "run" ? "Child run outcomes" : "Tool outcomes",
+								"aria-label":
+									node.type === "run"
+										? "Child run outcomes"
+										: node.type === "each"
+											? "For each outcomes"
+											: "Tool outcomes",
 								...sx(styles.row),
 							})
 							.children(
-								(node.type === "run" ? childPaths : toolPaths).map(([exit, label, endLabel]) => {
+								(node.type === "run"
+									? childPaths
+									: node.type === "each"
+										? eachPaths
+										: toolPaths
+								).map(([exit, label, endLabel]) => {
 									const target =
 										exit === "refused"
 											? node.type === "tool"
@@ -2759,7 +2786,7 @@ const AutomationWorkflow = Html.component({
 												.attrs(sx(styles.branch))
 												.children(
 													...editConfiguredStep(
-														`workflow-${configuringStep}-add`,
+														`${configuringStep}-add`,
 														null,
 														model.newStep ?? initialStepDraft(configuringStep),
 													),
