@@ -8,7 +8,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
@@ -368,6 +368,22 @@ const Memory = Html.component({
 	},
 })
 	.make({
+		head: ({ model, props, queries }) => {
+			if (model.signInRequired) {
+				return [Head.title("Sign in · Checkfu")]
+			}
+			const store = value(queries.store)
+			const entry = value(queries.entry)
+			if (store === undefined || errorOf(queries.store)?.signedOut === true) {
+				return []
+			}
+			if (props.id === undefined) {
+				return [Head.title(`${store.name} · Checkfu`)]
+			}
+			return entry === undefined || errorOf(queries.entry)?.signedOut === true
+				? []
+				: [Head.title(`${entry.path} · ${store.name} · Checkfu`)]
+		},
 		init: () => ({
 			folderDraft: null,
 			path: null,

@@ -14,6 +14,7 @@ import { returnTo, signInSearch } from "../return-to.ts"
 import {
 	CoreArtifactOutlet,
 	coreArtifactLocation,
+	corePageTitle,
 	coreSectionFor,
 	coreSidebarGroups,
 	navigationIcon,
@@ -119,13 +120,16 @@ class ReturnToSignIn extends Command.Service<ReturnToSignIn>()("dashboard/Return
 	)
 }
 
-const pageTitles: Partial<Record<DashboardRoute["_tag"], string>> = {
-	SignIn: "Sign in",
-	NewAutomation: "New automation",
-	NotFound: "Page not found",
-}
 const dashboardTitle = (route: DashboardRoute) => {
-	const page = pageTitles[route._tag] ?? coreSectionFor(DashboardRoute.printPath(route))?.title
+	if (route._tag === "Home") {
+		return "Checkfu"
+	}
+	const page =
+		route._tag === "SignIn"
+			? "Sign in"
+			: route._tag === "NotFound"
+				? "Page not found"
+				: corePageTitle(route)
 	return page === undefined ? "Checkfu" : `${page} · Checkfu`
 }
 
