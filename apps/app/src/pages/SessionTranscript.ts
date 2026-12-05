@@ -129,16 +129,17 @@ function bubble<M>(
 	speaker: "You" | "Agent",
 	content: View.Children<M, never>,
 	truncated = false,
-	reply?: string,
+	reply?: { readonly id: string; readonly text: string },
 ) {
 	const label = h.p.attrs(sx(ui.eyebrow)).children(speaker)
 	return h.div.attrs(sx(styles.stack, speaker === "You" && styles.panel)).children(
-		reply === undefined || reply.trim() === ""
+		reply === undefined || reply.text.trim() === ""
 			? label
 			: h.div.attrs(sx(styles.turnFooter)).children(
 					label,
 					CopyReply(h, {
-						props: { value: reply, label: truncated ? "Copy partial reply" : "Copy reply" },
+						key: reply.id,
+						props: { value: reply.text, label: truncated ? "Copy partial reply" : "Copy reply" },
 						fallback: () => h.span.children(),
 					}),
 				),
@@ -172,7 +173,10 @@ function entry<M>(
 			return bubble(h, "You", matchedText(h, textOf(event.content, "\n"), match))
 		case "agent.message": {
 			const text = textOf(event.content)
-			return bubble(h, "Agent", matchedText(h, text, match), event.truncated === true, text)
+			return bubble(h, "Agent", matchedText(h, text, match), event.truncated === true, {
+				id: event.id,
+				text,
+			})
 		}
 		case "agent.thinking":
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
