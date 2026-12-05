@@ -22,6 +22,112 @@ const sections = [
 ] as const
 
 it.skipIf(!required && !chrome)(
+	"keeps desktop navigation and account controls reachable in a short window",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(() =>
+					withDashboard(apiFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 1200,
+								height: 360,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
+							await send("Page.navigate", { url: origin + "/sessions" })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await evaluate<void>("document.querySelector('button[type=\"submit\"]').click()")
+							await until(
+								() =>
+									evaluate<boolean>(
+										'document.querySelector("main h1")?.textContent === "Sessions"',
+									),
+								"the signed-in Sessions screen",
+							)
+							const geometry = () =>
+								evaluate<{
+									accountVisible: boolean
+									navScroll: number
+									pageScroll: number
+									footerTop: number
+								}>(`(() => {
+									const button = document.querySelector('button[aria-label="Sign out"]')
+									const footer = button.getBoundingClientRect()
+									return {
+										accountVisible: footer.top >= 0 && footer.bottom <= innerHeight,
+										navScroll: document.querySelector('nav[aria-label="Main"]').scrollTop,
+										pageScroll: scrollY,
+										footerTop: footer.top,
+									}
+								})()`)
+							const initial = await geometry()
+							expect(initial.accountVisible).toBe(true)
+							const point = await evaluate<{ x: number; y: number }>(`(() => {
+								const rect = document.querySelector('nav[aria-label="Main"]').getBoundingClientRect()
+								return { x: rect.left + rect.width / 2, y: rect.top + 20 }
+							})()`)
+							await send("Input.dispatchMouseEvent", {
+								type: "mouseWheel",
+								...point,
+								deltaX: 0,
+								deltaY: 1000,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const nav = document.querySelector('nav[aria-label="Main"]')
+										const last = nav.querySelector('a[href="/webhooks"]').getBoundingClientRect()
+										const bounds = nav.getBoundingClientRect()
+										return nav.scrollTop > 0 && last.top >= bounds.top && last.bottom <= bounds.bottom + 0.5
+									})()`),
+								"the lowest navigation section reached by scrolling the sidebar",
+							)
+							expect(await geometry()).toMatchObject({
+								accountVisible: true,
+								pageScroll: initial.pageScroll,
+								footerTop: initial.footerTop,
+							})
+
+							const key = async (code: string, windowsVirtualKeyCode: number, modifiers = 0) => {
+								const input = { code, key: code, windowsVirtualKeyCode, modifiers }
+								await send("Input.dispatchKeyEvent", {
+									...input,
+									type: "keyDown",
+									...(code === "Enter" ? { text: "\r" } : {}),
+								})
+								await send("Input.dispatchKeyEvent", { ...input, type: "keyUp" })
+							}
+							await evaluate<void>(
+								"document.querySelector('button[aria-label=\"Sign out\"]').focus()",
+							)
+							await key("Tab", 9, 8)
+							await key("Tab", 9, 8)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"Webhooks",
+							)
+							await key("Enter", 13)
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === "/webhooks" &&
+										document.querySelector('nav[aria-label="Main"] [aria-current="page"]')?.textContent.trim() === "Webhooks" &&
+										document.querySelector("main h1")?.textContent.trim() === "Webhooks"`),
+								"Webhooks reached with the keyboard",
+							)
+							expect((await geometry()).accountVisible).toBe(true)
+						}),
+					),
+				)
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"finds archived Agents, Environments, Automations, and Memory stores from their catalogs",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
