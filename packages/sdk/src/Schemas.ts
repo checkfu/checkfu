@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
 import { AGENT_HARNESSES } from "./AgentInput.ts"
 export { AGENT_HARNESSES } from "./AgentInput.ts"
@@ -1897,23 +1898,6 @@ export const AutomationSessionInputs = Schema.Struct({
 export type AutomationSessionInputs = typeof AutomationSessionInputs.Type
 
 export const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a-f]{24}$/u))
-export const EndpointWebhookSource = Schema.Literals([
-	"clerk",
-	"paddle",
-	"polar",
-	"resend",
-	"stripe",
-])
-export const isEndpointWebhookSource = Schema.is(EndpointWebhookSource)
-export const InboundBindingType = Schema.Literals([
-	"webhook",
-	"discord",
-	"github",
-	"linear",
-	"notion",
-	...EndpointWebhookSource.literals,
-])
-
 const inboundBindingFields = {
 	id: InboundBindingId,
 	type: InboundBindingType,

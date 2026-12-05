@@ -12,6 +12,7 @@ import type * as HttpClientError from "effect/http/HttpClientError"
 import type { JsonSchema } from "effect/JsonSchema"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { EndpointWebhookSource } from "./InboundSources.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
@@ -79,7 +80,6 @@ import {
 	CronExpression,
 	AutomationSnapshot,
 	InboundBinding,
-	EndpointWebhookSource,
 	InboundBindingId,
 	InboundBindingPage,
 	InboundSetup,

@@ -20,7 +20,7 @@ import {
 } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { isEndpointWebhookSource } from "@checkfu/sdk/Schemas"
+import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
 import {
 	createBinding,

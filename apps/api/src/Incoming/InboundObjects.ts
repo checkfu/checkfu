@@ -25,7 +25,7 @@ import {
 	WEBHOOK_ENDPOINT_ACCOUNT,
 	webhooks,
 } from "@checkfu/integrations/webhooks"
-import { isEndpointWebhookSource } from "@checkfu/sdk/Schemas"
+import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
 import type {
 	InboundBinding,

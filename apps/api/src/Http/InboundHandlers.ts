@@ -1,5 +1,5 @@
 import { webhooks } from "@checkfu/integrations/webhooks"
-import { isEndpointWebhookSource } from "@checkfu/sdk/Schemas"
+import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"

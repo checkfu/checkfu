@@ -1,4 +1,4 @@
-import { EndpointWebhookSource } from "@checkfu/sdk/Schemas"
+import { EndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
