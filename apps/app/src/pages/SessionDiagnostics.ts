@@ -29,6 +29,7 @@ import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.t
 import { modelRequestsOf, toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
 import { SessionToolCall } from "./SessionToolCall.ts"
+import { SessionDeletion } from "./SessionDeletion.ts"
 
 const styles = stylex.create({
 	section: {
@@ -508,7 +509,11 @@ class ExportTrace extends Command.Service<ExportTrace>()("dashboard/ExportSessio
 
 export const SessionDiagnostics = Html.component({
 	name: "SessionDiagnostics",
-	props: Schema.Struct({ session: SessionSnapshot, canChange: Schema.Boolean }),
+	props: Schema.Struct({
+		session: SessionSnapshot,
+		canChange: Schema.Boolean,
+		returnHref: Schema.String,
+	}),
 	model: Schema.Struct({
 		filter: EventFilter,
 		cursors: Schema.Array(Schema.String),
@@ -612,6 +617,7 @@ export const SessionDiagnostics = Html.component({
 							},
 						}),
 				exportError === null ? null : Callout(h, "error", [exportError]),
+				SessionDeletion(h, { props: { sessionId: session.id, returnHref: h.props.returnHref } }),
 				h.details.attrs(sx(styles.events)).children(
 					h.summary.attrs(sx(ui.body, styles.eventSummary)).children("Recorded events"),
 					h.section

@@ -1145,6 +1145,7 @@ export const SessionDetail = Html.component({
 										key: session.id,
 										props: {
 											session,
+											returnHref: sessionOrigin(h.props.from)?.href ?? "/sessions",
 											canChange:
 												open && session.status === "idle" && waiting.size === 0 && !model.sending,
 										},
