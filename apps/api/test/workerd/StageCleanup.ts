@@ -28,7 +28,7 @@ const R2BucketState = Schema.fromJsonString(
 const D1_OBJECT = "cloudflare-runtime-D1DatabaseObject"
 const R2_OBJECT = "cloudflare-runtime-R2BucketObject"
 
-const localObjectFile = (namespace: string, name: string): string => {
+export const localObjectFile = (namespace: string, name: string): string => {
 	const key = createHash("sha256").update(namespace).digest()
 	const id = createHmac("sha256", key).update(name).digest().subarray(0, 16)
 	const mac = createHmac("sha256", key).update(id).digest().subarray(0, 16)

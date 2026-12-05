@@ -1,4 +1,7 @@
 import assert from "node:assert/strict"
+import { existsSync, readdirSync } from "node:fs"
+import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
@@ -56,6 +59,7 @@ import {
 	startScriptedCustomHarnessServer,
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
+import { localObjectFile } from "./StageCleanup.ts"
 import {
 	hasInlineImageCaption,
 	richMcpFile,
@@ -65,6 +69,7 @@ import {
 } from "./RichMcpToolJourney.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import {
+	stageAlchemyDirectory,
 	startAlchemyDev,
 	stripAnsi,
 	TEST_API_KEY,
@@ -3170,6 +3175,60 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 				{ turn: 1, status: "settled", usage },
 				{ turn: 2, status: "settled", usage },
 			])
+	},
+)
+
+const runtimeHasStorage = (className: "PiSession" | "DurableHarnessSession", id: string) => {
+	const local = join(stageAlchemyDirectory(worker.stage), "local")
+	const namespace = readdirSync(local).find((name) => name.endsWith(`-${className}`))
+	assert.ok(namespace, `Missing the ${className} namespace.`)
+	const database = join(local, namespace, localObjectFile(namespace, id))
+	if (!existsSync(database)) {
+		return false
+	}
+	using storage = new DatabaseSync(database, { readOnly: true })
+	const tables = storage.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all()
+	return (
+		tables.some(
+			({ name }) =>
+				typeof name === "string" && !name.startsWith("_cf_") && !name.startsWith("sqlite_"),
+		) ||
+		(tables.some(({ name }) => name === "_cf_KV") &&
+			storage.prepare("SELECT 1 FROM _cf_KV LIMIT 1").get() !== undefined)
+	)
+}
+
+it.for(AGENT_HARNESSES)(
+	"erases the stored %s Session runtime and removes its public history",
+	{ tags: ["acceptance"], timeout: 120_000 },
+	async (harness) => {
+		const { apiFetch, apiJson, createResource, replyAfterTurn, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Session erasure",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Session erasure" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, beforeRefusalPrompt, 1)).toBe(beforeRefusalReply)
+		expect((await listAllEvents(session.id)).some(({ type }) => type === "agent.message")).toBe(
+			true,
+		)
+		const className = harness === "pi" ? "PiSession" : "DurableHarnessSession"
+		expect(runtimeHasStorage(className, session.id)).toBe(true)
+
+		const path = `/v1/sessions/${session.id}`
+		expect(await apiJson(path, { method: "DELETE" })).toEqual({
+			status: 200,
+			body: { id: session.id, type: "session_deleted" },
+		})
+		expect(runtimeHasStorage(className, session.id)).toBe(false)
+		expect((await apiFetch(`${path}/events`)).status).toBe(404)
+		expect((await apiFetch(path)).status).toBe(404)
+		expect((await apiFetch(path, { method: "DELETE" })).status).toBe(404)
 	},
 )
 

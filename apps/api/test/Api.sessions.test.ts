@@ -5568,6 +5568,67 @@ describe("Session delete", () => {
 		}
 	})
 
+	it.each(["delete", "archive"] as const)(
+		"stops a previously archived turn before erasing it after %s",
+		async (firstAction) => {
+			const modelEntered = Promise.withResolvers<void>()
+			const modelRelease = Promise.withResolvers<void>()
+			const { layer, closeAll, actionDelivery, erasedConversations } = makePiDurableTestLayer(
+				async (model, _context, signal) => {
+					modelEntered.resolve()
+					await Promise.race([
+						modelRelease.promise,
+						new Promise<void>((resolve) => {
+							signal?.addEventListener("abort", () => resolve(), { once: true })
+						}),
+					])
+					return makeAssistantReply(model, null, "late", 1, 1)
+				},
+			)
+			actionDelivery.beforeAbort = Effect.never
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const session = yield* createIdleSession(apiFetch)
+						const path = `/v1/sessions/${session.id}`
+						const sent = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `${path}/events`,
+							headers: AUTH_HEADERS,
+							body: { events: [{ type: "user.message", content: messageContent("Wait") }] },
+						})
+						expect(sent.status).toBe(200)
+						yield* Effect.promise(() => modelEntered.promise).pipe(Effect.timeout("5 seconds"))
+						const remove = () =>
+							sendRequest(apiFetch, { method: "DELETE", path, headers: AUTH_HEADERS })
+						const first = yield* firstAction === "archive"
+							? sendRequest(apiFetch, {
+									method: "POST",
+									path: `${path}/archive`,
+									headers: AUTH_HEADERS,
+								})
+							: remove()
+						expect(first.status).toBe(firstAction === "archive" ? 200 : 503)
+						expect(erasedConversations).toEqual([])
+						const stillWaiting = yield* remove()
+						expect(stillWaiting.status).toBe(503)
+						expect(stillWaiting.headers.get("x-should-retry")).toBe("true")
+						expect(erasedConversations).toEqual([])
+
+						actionDelivery.beforeAbort = Effect.void
+						const removed = yield* remove()
+						expect(removed.status).toBe(200)
+						expect(erasedConversations).toEqual([session.id])
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				modelRelease.resolve()
+				await closeAll()
+			}
+		},
+	)
+
 	it("stops a running turn before erasing the session", async () => {
 		const modelRelease = Promise.withResolvers<void>()
 		const { layer, closeAll, erasedConversations } = makePiDurableTestLayer(
