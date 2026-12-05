@@ -1018,6 +1018,11 @@ it.skipIf(!required && !chrome)(
 								})()`),
 										"the uploaded File in the Artifact form",
 									)
+									await until(
+										() =>
+											evaluate<boolean>('document.activeElement?.id === "artifact-create-name"'),
+										"focus on the Artifact name after the selected File loads",
+									)
 									await fill("artifact-create-name", shareName)
 									await fill("artifact-create-path", "../outside.txt")
 									await until(
