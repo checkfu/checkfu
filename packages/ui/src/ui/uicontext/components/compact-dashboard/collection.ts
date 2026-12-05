@@ -35,7 +35,7 @@ export const PageHeader = <
 		...header,
 		details:
 			id === undefined
-				? null
+				? undefined
 				: h.p.attrs({ title: id, ...sx(headerStyles.id, ui.codeMuted) }).children(
 						shortId(id),
 						CopyIdButton(h, {
