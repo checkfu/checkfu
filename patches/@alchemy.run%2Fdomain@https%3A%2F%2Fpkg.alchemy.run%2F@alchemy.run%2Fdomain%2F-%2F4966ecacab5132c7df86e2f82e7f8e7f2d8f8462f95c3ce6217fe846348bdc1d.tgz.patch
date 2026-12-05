@@ -1584,7 +1584,16 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
      for (let grew = true; grew;) {
          grew = false;
          for (const view of views)
-@@ -828,7 +881,7 @@
+@@ -713,6 +766,8 @@
+         let reacting;
+         /** The delivery a policy is handling, and how many commands it has sent or scheduled for it. */
+         let delivering;
++        const fencedViews = new Set();
++        const journaledViews = new Set(policies.flatMap((policy) => [...policy.readsViews]));
+         /** The saga step in progress, and how many commands it has sent or scheduled. */
+         let stepping;
+         /** What gives the commands being sent their ids: the step of a saga, or the delivery of an event. */
+@@ -828,7 +883,7 @@
           * for each `evolve`, then `emit` with the state before and after. The
           * policies and views that read the view get what it emits.
           */
@@ -1593,30 +1602,84 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              const site = { module: view.definition.module, node: view.definition.node };
              const tag = tagOf(event);
              const from = view.sources.get(origin);
-@@ -838,6 +891,7 @@
+@@ -836,12 +891,14 @@
+             if (tag === undefined || from === undefined || !consumes(view, tag, from, cls))
+                 return;
              const entry = sequence.trail[at];
-             const envelope = Value.obj({
+-            const envelope = Value.obj({
++            const envelopeFields = {
                  id: idOf(source) ?? Value.undef,
 +                ...positionFields(position),
                  at: entry.inputs.now,
                  commandId: entry.inputs.commandId,
                  correlationId: entry.inputs.commandId,
-@@ -864,7 +918,13 @@
+-            });
++            };
++            const envelope = Value.obj(envelopeFields);
+             const routing = Value.obj({ event, source, state, envelope });
+             const tags = [];
+             for (const { route, key } of yield* routesOf(view, tag, from, routing, source)) {
+@@ -855,7 +912,8 @@
+                 }
+                 const context = { key: ref, source, state, envelope, at: entry.inputs.now };
+                 const where = sequence.views.findIndex((slot) => slot.view === view && same(slot.key, key));
+-                const current = where < 0 ? undefined : sequence.views[where].state;
++                const previous = sequence.views[where];
++                const current = previous?.state;
+                 const before = view.stateful ? (current ?? view.initial) : Value.nil;
+                 const evolve = view.stateful
+                     ? yield* handlerOf(view, "evolve", tag, from, route)
+@@ -864,11 +922,6 @@
                  if (evolve) {
                      const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
                      after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
 -                    const next = { view, key, state: after };
-+                }
+-                    if (where < 0)
+-                        sequence.views.push(next);
+-                    else
+-                        sequence.views[where] = next;
+                 }
+                 const emit = yield* handlerOf(view, "emit", tag, from, route);
+                 const made = !view.declared
+@@ -883,6 +936,37 @@
+                             ? [event]
+                             : [];
+                 const emitted = made.filter((out) => out._tag !== "Undef");
 +                const checkpoint = canReadSnapshot(view) ? position : undefined;
++                let journal = previous?.journal;
++                const keyText = textOf(key);
++                if (checkpoint !== undefined && keyText !== undefined && journaledViews.has(view.cls)) {
++                    const saved = journal ?? [];
++                    const length = saved.length;
++                    const stream = key._tag === "Str"
++                        ? Value.str(`${view.name}/${key.value}`)
++                        : Value.term("String", `(str.++ ${Smt.string(`${view.name}/`).text} ${keyText})`);
++                    journal = [...saved, ...emitted.map((out, index) => Value.obj({
++                            event: out,
++                            state: after ?? Value.nil,
++                            envelope: Value.obj({
++                                ...envelopeFields,
++                                id: key,
++                                stream,
++                                seq: Value.num(length + index + 1),
++                            }),
++                        }))];
++                }
 +                if (evolve || checkpoint !== undefined) {
 +                    const next = {
 +                        view, key, state: after,
 +                        ...(checkpoint === undefined ? {} : { checkpoint }),
++                        ...(journal === undefined ? {} : { journal }),
 +                    };
-                     if (where < 0)
-                         sequence.views.push(next);
-                     else
-@@ -1044,6 +1104,7 @@
++                    if (where < 0)
++                        sequence.views.push(next);
++                    else
++                        sequence.views[where] = next;
++                }
+                 tags.push(...emitted.map((out) => tagOf(out) ?? "?"));
+                 for (const [nth, out] of emitted.entries()) {
+                     const emittedClass = out._tag === "Obj" ? out.brand?.cls : undefined;
+@@ -1044,6 +1128,7 @@
                  ...sent,
              });
              for (const [nth, event] of applied.events.entries()) {
@@ -1624,7 +1687,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
                  for (const policy of policies)
                      if (policy.from === agg.cls && policy.on.includes(cls))
-@@ -1053,11 +1114,12 @@
+@@ -1053,11 +1138,12 @@
                              id: instance.id,
                              event,
                              parent: at,
@@ -1638,7 +1701,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              }
              return applied;
          }, Effect.tapError((error) => Effect.sync(() => {
-@@ -1200,7 +1262,8 @@
+@@ -1200,7 +1286,8 @@
              for (const part of parts) {
                  const instance = sequence.instances[part.instance];
                  const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
@@ -1648,7 +1711,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                      const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
                      for (const policy of policies)
                          if (policy.from === part.agg.cls && policy.on.includes(cls))
-@@ -1210,12 +1273,13 @@
+@@ -1210,12 +1297,13 @@
                                  id: instance.id,
                                  event,
                                  parent: at,
@@ -1663,7 +1726,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  }
              }
              return applied;
-@@ -1360,7 +1424,26 @@
+@@ -1360,7 +1448,26 @@
                  })),
                  schedule: native(`${agg.name}.schedule`, ([command, options], site) => Effect.succeed(effect(() => schedule(agg, command, options, site)))),
                  unschedule: native(`${agg.name}.unschedule`, ([target, id], site) => Effect.succeed(effect(() => unschedule(agg, target, id, site)))),
@@ -1691,7 +1754,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              }),
          ]));
          /** The run of a saga under a key, if a policy has started or signalled one. */
-@@ -1371,11 +1454,17 @@
+@@ -1371,11 +1478,17 @@
              return undefined;
          };
          const keyOf = (target) => target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
@@ -1713,7 +1776,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
          };
          /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
          const signal = (saga, key, deferred, value, site) => {
-@@ -1391,20 +1480,21 @@
+@@ -1391,20 +1504,21 @@
                      key,
                      input: undefined,
                      journal: new Map(),
@@ -1740,7 +1803,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  sequence.queue.push({ resume: index });
              return Effect.succeed(Value.undef);
          };
-@@ -1428,7 +1518,7 @@
+@@ -1428,7 +1542,7 @@
                      key: existing?.key ?? key,
                      input,
                      journal: new Map(),
@@ -1749,7 +1812,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                      waiting: undefined,
                      done: false,
                  };
-@@ -1448,10 +1538,41 @@
+@@ -1448,10 +1562,75 @@
                  }),
              }),
          ]));
@@ -1777,7 +1840,41 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
 +                    // This reader only follows a fence that matches the modeled checkpoint exactly.
 +                    if (!at || at.seq !== version.value || !same(at.stream, stream))
 +                        return yield* Value.notTranslated(site, `reads ${view.name} outside its modeled source checkpoint`);
++                    if (delivering)
++                        fencedViews.add(slot);
 +                    return slot.state === undefined ? Value.none : Value.some(slot.state);
++                })))),
++                list: native(`${view.name}.list`, ([target, readOptions], site) => Effect.succeed(effect(() => Effect.gen(function* () {
++                    const key = keyOf(target);
++                    const fields = readOptions?._tag === "Obj" ? readOptions.fields : {};
++                    const { order, after, take } = fields;
++                    const known = key !== undefined && textOf(key) !== undefined &&
++                        (readOptions === undefined || readOptions._tag === "Undef" || readOptions._tag === "Obj") &&
++                        Object.keys(fields).every((field) => field === "order" || field === "after" || field === "take") &&
++                        (order === undefined || order._tag === "Undef" ||
++                            (order._tag === "Str" && (order.value === "asc" || order.value === "desc"))) &&
++                        (after === undefined || after._tag === "Undef" || (after._tag === "Num" && Number.isSafeInteger(after.value) && after.value >= 0)) &&
++                        (take === undefined || take._tag === "Undef" || (take._tag === "Num" && Number.isSafeInteger(take.value) && take.value >= 0));
++                    if (!known)
++                        return yield* Value.notTranslated(site, `pages ${view.name} with options the explorer cannot follow`);
++                    const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++                    if (slot?.journal === undefined || !delivering || !fencedViews.has(slot))
++                        return yield* Value.notTranslated(site, `pages ${view.name} without a modeled source fence in this delivery`);
++                    const cursor = after?._tag === "Num" ? after.value : undefined;
++                    const limit = take?._tag === "Num" ? take.value : undefined;
++                    const descending = order?._tag === "Str" && order.value === "desc";
++                    const page = descending
++                        ? slot.journal.slice(0, cursor === undefined ? undefined : Math.max(0, cursor - 1)).reverse()
++                        : slot.journal.slice(cursor ?? 0);
++                    const entries = page.slice(0, limit);
++                    const last = entries.at(-1);
++                    const envelope = last?._tag === "Obj" ? last.fields.envelope : undefined;
++                    return Value.obj({
++                        entries: { _tag: "Arr", items: entries },
++                        cursor: page.length > entries.length && envelope?._tag === "Obj"
++                            ? envelope.fields.seq
++                            : Value.nil,
++                    });
 +                })))),
 +            }),
 +        ]));
@@ -1791,7 +1888,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              const decision = decisions.find((decision) => decision.cls === host);
              if (decision)
                  return Value.obj({
-@@ -1546,6 +1667,13 @@
+@@ -1546,6 +1725,13 @@
                  });
              }));
          });
@@ -1805,7 +1902,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
          interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
              const name = signalOf(deferred);
              if (name === undefined)
-@@ -1554,7 +1682,7 @@
+@@ -1554,7 +1740,7 @@
                  const frame = working;
                  if (!frame)
                      return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
@@ -1814,7 +1911,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  if (value)
                      return Effect.succeed(value);
                  frame.waiting = name;
-@@ -1624,7 +1752,7 @@
+@@ -1624,7 +1810,7 @@
                  sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
                  sequence.endings.push({
                      saga: saga.name,
@@ -1823,7 +1920,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                      at: sequence.trail.length,
                  });
              }
-@@ -1679,15 +1807,15 @@
+@@ -1679,15 +1865,15 @@
                  // Reactions that wait at the same time run in no set order: this one may go last.
                  // One is moved after each command a caller sends, so the orders tried grow with
                  // the reactions, not with every way to shuffle them.
@@ -1845,7 +1942,15 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  if (options.faults.reorder &&
                      !sequence.moved &&
                      !trigger.deferred &&
-@@ -1720,6 +1848,7 @@
+@@ -1709,6 +1895,7 @@
+                     refused: false,
+                 };
+                 delivering = delivery;
++                fencedViews.clear();
+                 const asked = sequence.calls.length;
+                 const rejection = yield* interpreter
+                     .evaluate(policy.node, interpreter.moduleEnv(policy.module))
+@@ -1720,6 +1907,7 @@
                          state: trigger.state ?? Value.undef,
                          envelope: Value.obj({
                              id: trigger.id,
@@ -1933,16 +2038,18 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    readonly done: boolean;
  }
  
-@@ -527,6 +546,8 @@
+@@ -527,6 +546,10 @@
    readonly key: V;
    /** `undefined` once the view deleted the key. */
    readonly state: V | undefined;
 +  /** The source checkpoint even when the view does not have a state value. */
 +  readonly checkpoint?: SourcePosition;
++  /** Entries the view itself emitted, in its own cursor order. */
++  readonly journal?: ReadonlyArray<V>;
  }
  
  /** A call to an external system: the answer is an input the solver picks. */
-@@ -547,8 +568,14 @@
+@@ -547,8 +570,14 @@
    readonly resume: number;
  }
  
@@ -1957,7 +2064,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    /** What the event came from, as the policy is given it: a ref, or a view's key. */
    readonly source: V;
    /** The id of what the event came from. */
-@@ -668,6 +695,20 @@
+@@ -668,6 +697,20 @@
      : value?._tag === "Term" && value.term.sort === "String"
        ? value.term.text
        : undefined;
@@ -1978,7 +2085,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  
  /**
   * The key an `AI.Process` declared by name carries. Nothing of
-@@ -908,28 +949,54 @@
+@@ -908,28 +951,54 @@
      });
    }
  
@@ -2054,7 +2161,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    });
  
    const policies: Array<PolicyImpl> = [];
-@@ -954,7 +1021,7 @@
+@@ -954,7 +1023,7 @@
          on: cls.definition.on,
          module: handler.module,
          node: handler.node,
@@ -2063,7 +2170,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
        });
    }
    const sagas: Array<SagaImpl> = [];
-@@ -1045,11 +1112,12 @@
+@@ -1045,11 +1114,12 @@
        .filter((name) => !rules.possible.includes(name))
        .map((name) => `${model.modelName}.${name}`),
    );
@@ -2079,7 +2186,16 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ),
    );
    for (let grew = true; grew;) {
-@@ -1435,12 +1503,12 @@
+@@ -1426,6 +1496,8 @@
+     let reacting: string | undefined;
+     /** The delivery a policy is handling, and how many commands it has sent or scheduled for it. */
+     let delivering: Scope | undefined;
++    const fencedViews = new Set<ViewSlot>();
++    const journaledViews = new Set(policies.flatMap((policy) => [...policy.readsViews]));
+     /** The saga step in progress, and how many commands it has sent or scheduled. */
+     let stepping: Scope | undefined;
+     /** What gives the commands being sent their ids: the step of a saga, or the delivery of an event. */
+@@ -1435,12 +1507,12 @@
            /** Names the run: the commands its steps send get ids from it. */
            readonly id: string;
            readonly journal: Map<string, Journaled>;
@@ -2094,7 +2210,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          }
        | undefined;
      let stopped: Value.Stop | undefined;
-@@ -1591,6 +1659,7 @@
+@@ -1591,6 +1663,7 @@
        state: V,
        event: V,
        at: number,
@@ -2102,7 +2218,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ) => Eval<void> = Effect.fnUntraced(function* (
        view: ViewImpl,
        origin: unknown,
-@@ -1598,6 +1667,7 @@
+@@ -1598,6 +1671,7 @@
        state: V,
        event: V,
        at: number,
@@ -2110,30 +2226,80 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ) {
        const site: Site = { module: view.definition.module, node: view.definition.node };
        const tag = tagOf(event);
-@@ -1607,6 +1677,7 @@
+@@ -1605,12 +1679,14 @@
+       const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+       if (tag === undefined || from === undefined || !consumes(view, tag, from, cls)) return;
        const entry = sequence.trail[at]!;
-       const envelope = Value.obj({
+-      const envelope = Value.obj({
++      const envelopeFields = {
          id: idOf(source) ?? Value.undef,
 +        ...positionFields(position),
          at: entry.inputs.now,
          commandId: entry.inputs.commandId,
          correlationId: entry.inputs.commandId,
-@@ -1634,7 +1705,13 @@
+-      });
++      };
++      const envelope = Value.obj(envelopeFields);
+       const routing = Value.obj({ event, source, state, envelope });
+       const tags: Array<string> = [];
+       for (const { route, key } of yield* routesOf(view, tag, from, routing, source)) {
+@@ -1625,7 +1701,8 @@
+         }
+         const context = { key: ref, source, state, envelope, at: entry.inputs.now };
+         const where = sequence.views.findIndex((slot) => slot.view === view && same(slot.key, key));
+-        const current = where < 0 ? undefined : sequence.views[where]!.state;
++        const previous = sequence.views[where];
++        const current = previous?.state;
+         const before = view.stateful ? (current ?? view.initial) : Value.nil;
+         const evolve = view.stateful
+           ? yield* handlerOf(view, "evolve", tag, from, route)
+@@ -1634,9 +1711,6 @@
          if (evolve) {
            const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
            after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
 -          const next: ViewSlot = { view, key, state: after };
-+        }
+-          if (where < 0) sequence.views.push(next);
+-          else sequence.views[where] = next;
+         }
+         const emit = yield* handlerOf(view, "emit", tag, from, route);
+         const made = !view.declared
+@@ -1655,6 +1729,35 @@
+               ? [event]
+               : [];
+         const emitted = made.filter((out) => out._tag !== "Undef");
 +        const checkpoint = canReadSnapshot(view) ? position : undefined;
++        let journal = previous?.journal;
++        const keyText = textOf(key);
++        if (checkpoint !== undefined && keyText !== undefined && journaledViews.has(view.cls)) {
++          const saved = journal ?? [];
++          const length = saved.length;
++          const stream = key._tag === "Str"
++            ? Value.str(`${view.name}/${key.value}`)
++            : Value.term("String", `(str.++ ${Smt.string(`${view.name}/`).text} ${keyText})`);
++          journal = [...saved, ...emitted.map((out, index) => Value.obj({
++            event: out,
++            state: after ?? Value.nil,
++            envelope: Value.obj({
++              ...envelopeFields,
++              id: key,
++              stream,
++              seq: Value.num(length + index + 1),
++            }),
++          }))];
++        }
 +        if (evolve || checkpoint !== undefined) {
 +          const next: ViewSlot = {
 +            view, key, state: after,
 +            ...(checkpoint === undefined ? {} : { checkpoint }),
++            ...(journal === undefined ? {} : { journal }),
 +          };
-           if (where < 0) sequence.views.push(next);
-           else sequence.views[where] = next;
-         }
-@@ -1863,6 +1940,7 @@
++          if (where < 0) sequence.views.push(next);
++          else sequence.views[where] = next;
++        }
+         tags.push(...emitted.map((out) => tagOf(out) ?? "?"));
+         for (const [nth, out] of emitted.entries()) {
+           const emittedClass = out._tag === "Obj" ? out.brand?.cls : undefined;
+@@ -1863,6 +1966,7 @@
            ...sent,
          });
          for (const [nth, event] of applied.events.entries()) {
@@ -2141,7 +2307,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
            for (const policy of policies)
              if (policy.from === agg.cls && policy.on.includes(cls))
-@@ -1872,6 +1950,7 @@
+@@ -1872,6 +1976,7 @@
                  id: instance.id,
                  event,
                  parent: at,
@@ -2149,7 +2315,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
                  key: `${at}/${nth}/${policy.name}`,
                });
            for (const view of located.views)
-@@ -1883,6 +1962,7 @@
+@@ -1883,6 +1988,7 @@
                  Value.undef,
                  event,
                  at,
@@ -2157,7 +2323,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
                );
          }
          return applied;
-@@ -2056,7 +2136,8 @@
+@@ -2056,7 +2162,8 @@
          for (const part of parts) {
            const instance = sequence.instances[part.instance]!;
            const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
@@ -2167,7 +2333,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
              const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
              for (const policy of policies)
                if (policy.from === part.agg.cls && policy.on.includes(cls))
-@@ -2066,12 +2147,13 @@
+@@ -2066,12 +2173,13 @@
                    id: instance.id,
                    event,
                    parent: at,
@@ -2182,7 +2348,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            }
          }
          return applied;
-@@ -2296,9 +2378,38 @@
+@@ -2296,9 +2404,38 @@
            unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
              Effect.succeed(effect(() => unschedule(agg, target, id, site))),
            ),
@@ -2224,7 +2390,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            ),
          }),
        ]),
-@@ -2311,12 +2422,15 @@
+@@ -2311,12 +2448,15 @@
      };
      const keyOf = (target: V | undefined): V | undefined =>
        target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
@@ -2246,7 +2412,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      };
  
      /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
-@@ -2341,19 +2455,21 @@
+@@ -2341,19 +2481,21 @@
            key,
            input: undefined,
            journal: new Map(),
@@ -2273,7 +2439,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
        return Effect.succeed(Value.undef);
      };
  
-@@ -2397,7 +2513,7 @@
+@@ -2397,7 +2539,7 @@
            key: existing?.key ?? key,
            input,
            journal: new Map(),
@@ -2282,7 +2448,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            waiting: undefined,
            done: false,
          };
-@@ -2428,9 +2544,50 @@
+@@ -2428,9 +2570,86 @@
        ]),
      );
  
@@ -2318,7 +2484,43 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
 +                  site,
 +                  `reads ${view.name} outside its modeled source checkpoint`,
 +                );
++              if (delivering) fencedViews.add(slot);
 +              return slot.state === undefined ? Value.none : Value.some(slot.state);
++            }))),
++          ),
++          list: native(`${view.name}.list`, ([target, readOptions], site) =>
++            Effect.succeed(effect(() => Effect.gen(function* () {
++              const key = keyOf(target);
++              const fields = readOptions?._tag === "Obj" ? readOptions.fields : {};
++              const { order, after, take } = fields;
++              const known =
++                key !== undefined && textOf(key) !== undefined &&
++                (readOptions === undefined || readOptions._tag === "Undef" || readOptions._tag === "Obj") &&
++                Object.keys(fields).every((field) => field === "order" || field === "after" || field === "take") &&
++                (order === undefined || order._tag === "Undef" ||
++                  (order._tag === "Str" && (order.value === "asc" || order.value === "desc"))) &&
++                (after === undefined || after._tag === "Undef" || (after._tag === "Num" && Number.isSafeInteger(after.value) && after.value >= 0)) &&
++                (take === undefined || take._tag === "Undef" || (take._tag === "Num" && Number.isSafeInteger(take.value) && take.value >= 0));
++              if (!known)
++                return yield* Value.notTranslated(site, `pages ${view.name} with options the explorer cannot follow`);
++              const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++              if (slot?.journal === undefined || !delivering || !fencedViews.has(slot))
++                return yield* Value.notTranslated(site, `pages ${view.name} without a modeled source fence in this delivery`);
++              const cursor = after?._tag === "Num" ? after.value : undefined;
++              const limit = take?._tag === "Num" ? take.value : undefined;
++              const descending = order?._tag === "Str" && order.value === "desc";
++              const page = descending
++                ? slot.journal.slice(0, cursor === undefined ? undefined : Math.max(0, cursor - 1)).reverse()
++                : slot.journal.slice(cursor ?? 0);
++              const entries = page.slice(0, limit);
++              const last = entries.at(-1);
++              const envelope = last?._tag === "Obj" ? last.fields.envelope : undefined;
++              return Value.obj({
++                entries: { _tag: "Arr", items: entries },
++                cursor: page.length > entries.length && envelope?._tag === "Obj"
++                  ? envelope.fields.seq!
++                  : Value.nil,
++              });
 +            }))),
 +          ),
 +        }),
@@ -2333,7 +2535,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
        const decision = decisions.find((decision) => decision.cls === host);
        if (decision)
          return Value.obj({
-@@ -2535,6 +2692,13 @@
+@@ -2535,6 +2754,13 @@
          }),
        );
      });
@@ -2347,7 +2549,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
        const name = signalOf(deferred);
        if (name === undefined)
-@@ -2546,7 +2710,7 @@
+@@ -2546,7 +2772,7 @@
            const frame = working;
            if (!frame)
              return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
@@ -2356,7 +2558,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            if (value) return Effect.succeed(value);
            frame.waiting = name;
            // Nothing that handles a failure handles a saga that is waiting.
-@@ -2650,7 +2814,7 @@
+@@ -2650,7 +2876,7 @@
          sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
          sequence.endings.push({
            saga: saga.name,
@@ -2365,7 +2567,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            at: sequence.trail.length,
          });
        } else {
-@@ -2711,16 +2875,16 @@
+@@ -2711,16 +2937,16 @@
          // Reactions that wait at the same time run in no set order: this one may go last.
          // One is moved after each command a caller sends, so the orders tried grow with
          // the reactions, not with every way to shuffle them.
@@ -2388,7 +2590,15 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          if (
            options.faults.reorder &&
            !sequence.moved &&
-@@ -2760,6 +2924,7 @@
+@@ -2744,6 +2970,7 @@
+           refused: false,
+         };
+         delivering = delivery;
++        fencedViews.clear();
+         const asked = sequence.calls.length;
+         const rejection = yield* interpreter
+           .evaluate(policy.node, interpreter.moduleEnv(policy.module))
+@@ -2760,6 +2987,7 @@
                      state: trigger.state ?? Value.undef,
                      envelope: Value.obj({
                        id: trigger.id,

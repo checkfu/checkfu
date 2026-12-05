@@ -18,6 +18,8 @@ Policies and directly sourced views receive the aggregate event's actual stream 
 
 The explorer follows policy reads of a directly keyed, single-source view when the requested stream and version match its applied checkpoint. View dependencies are discovered from the policy source and the explorer preserves the distinction between a committed missing value and a missing checkpoint.
 
+After a policy reads an exact, committed view checkpoint, the explorer can follow unfiltered pages of that same view journal during the delivery. Entries keep the original command identity and use the view’s own stream and sequence. The view’s cursor can differ from the source sequence when a source event has no journal entry.
+
 The policy explorer follows durable signals with names built from typed input. It keeps the first result for each name and resumes only the wait for that name. The Workflow fixture covers delivery before and after the wait starts and verifies that a later Session turn cannot consume the original turn’s wait.
 
 The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
