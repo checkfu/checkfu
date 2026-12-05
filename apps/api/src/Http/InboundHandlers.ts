@@ -1,3 +1,5 @@
+import { webhooks } from "@checkfu/integrations/webhooks"
+import { isEndpointWebhookSource } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -27,6 +29,15 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
 						const inbound = yield* service
+						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
+							const events: ReadonlyArray<string> = webhooks[payload.type].events
+							if (!events.includes(payload.event)) {
+								return yield* reject(
+									400,
+									"Choose an event supported by the selected webhook source.",
+								)
+							}
+						}
 						const binding = yield* inbound.create(yield* randomId(random, "inb"), payload)
 						return binding === null ? yield* reject(404, "Active deployment not found.") : binding
 					}),
@@ -58,8 +69,14 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 							params.binding_id,
 							Redacted.value(payload.signing_secret),
 						)
+						if (saved === "invalid") {
+							return yield* reject(
+								400,
+								"Use the signing secret from the settings of the selected webhook endpoint.",
+							)
+						}
 						if (!saved) {
-							return yield* reject(404, "Linear endpoint not found.")
+							return yield* reject(404, "Incoming endpoint not found.")
 						}
 					}),
 				)
@@ -73,6 +90,11 @@ const signatureHeaders = [
 	"webhook-id",
 	"webhook-timestamp",
 	"webhook-signature",
+	"svix-id",
+	"svix-timestamp",
+	"svix-signature",
+	"stripe-signature",
+	"paddle-signature",
 	"x-signature-ed25519",
 	"x-signature-timestamp",
 	"x-hub-signature-256",

@@ -415,6 +415,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Independent MCP client over the public protocol, production HTTP/domain, and independent SDK readback",
 	},
 	{
+		id: "inbound-native-webhook-sources",
+		feature: "inbound-integrations",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise: "Run an Automation once for each configured native webhook source",
+		surfaces: ["api"],
+		boundary:
+			"Workerd imports and replaces endpoint secrets for Clerk, Resend, Polar, Stripe and Paddle. Independent signers exercise event selection, signature checks, redelivery and the stored Session.",
+	},
+	{
 		id: "inbound-integrations",
 		feature: "inbound-integrations",
 		group: "project",
@@ -469,6 +479,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome and the production dashboard connected to Workerd, one-time signing secret entered into an independent synthetic sender, and native automation history with a simulated model",
 		notApplicable: "This case exercises the dashboard configuration and navigation controls",
+	},
+	{
+		id: "browser-inbound-stripe",
+		feature: "inbound-integrations",
+		group: "browser",
+		file: suite.browserInbound,
+		promise: "Configure a Stripe endpoint and run the selected Automation once",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome configures the event and signing secret. Native Workerd receives the signed delivery twice. An HTTP read verifies one new Run and the selected Session.",
 	},
 	{
 		id: "browser-inbound-native-credentials",

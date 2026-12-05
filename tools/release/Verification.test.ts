@@ -964,6 +964,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	}
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
+		{ id: "inbound-native-webhook-sources", surfaces: ["api"], status: "unverified" },
 		{ id: "inbound-integrations", surfaces: ["api", "cli", "sdk"], status: "unverified" },
 		{ id: "connected-channel-reply", surfaces: ["api"], status: "passed" },
 		{ id: "inbound-endpoint-list-mcp", surfaces: ["mcp"], status: "unverified" },

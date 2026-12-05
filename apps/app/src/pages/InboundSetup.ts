@@ -1,3 +1,4 @@
+import { EndpointWebhookSource } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -8,6 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { ListIncomingEndpoints } from "../effect-ui/InboundData.ts"
+import { sources } from "../incoming-setup-paths.ts"
 import { confirmBinding, readBindingSetup, setBindingSecret } from "../inbound-endpoints.ts"
 
 const styles = stylex.create({
@@ -27,7 +29,7 @@ const Message = UiSchema.TaggedEnum({
 	Failed: { message: Schema.String },
 })
 const Action = UiSchema.TaggedEnum({
-	Linear: { secret: Secret },
+	SetSecret: { secret: Secret },
 	CheckNotion: {},
 	ConfirmNotion: { token: Secret },
 })
@@ -35,13 +37,14 @@ const Action = UiSchema.TaggedEnum({
 class UpdateSetup extends Command.Service<UpdateSetup>()("dashboard/UpdateInboundSetup", {
 	args: { id: Schema.String, action: Action },
 	success: Message,
-	invalidates: ({ action }) => (action._tag === "Linear" ? [ListIncomingEndpoints.entry({})] : []),
+	invalidates: ({ action }) =>
+		action._tag === "SetSecret" ? [ListIncomingEndpoints.entry({})] : [],
 }) {
 	static readonly layer = this.toLayer(({ id, action }) =>
 		Effect.promise(async (signal) => {
 			try {
 				switch (action._tag) {
-					case "Linear":
+					case "SetSecret":
 						await setBindingSecret(id, Redacted.value(action.secret), signal)
 						return Message.Completed({ setup: null })
 					case "CheckNotion": {
@@ -71,7 +74,7 @@ export const InboundSetup = Html.component({
 	name: "InboundSetup",
 	props: Schema.Struct({
 		id: Schema.String,
-		provider: Schema.Literals(["linear", "notion"]),
+		provider: Schema.Literals(["linear", "notion", ...EndpointWebhookSource.literals]),
 		needsSecret: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -90,7 +93,7 @@ export const InboundSetup = Html.component({
 				$.model.pending
 					? $.model
 					: $.evolve({ pending: true, error: null }).run(
-							UpdateSetup.make({ id: $.props.id, action: Action.Linear({ secret }) }),
+							UpdateSetup.make({ id: $.props.id, action: Action.SetSecret({ secret }) }),
 						),
 			CheckNotion: ($) =>
 				$.model.pending
@@ -112,7 +115,8 @@ export const InboundSetup = Html.component({
 		},
 		view: (h, { pending, setup, form, error }) => {
 			const failure = error === null ? null : Callout(h, "error", [error])
-			if (h.props.provider === "linear") {
+			if (h.props.provider !== "notion") {
+				const source = sources[h.props.provider]
 				return h.details.attrs({ open: h.props.needsSecret ? "" : undefined }).children(
 					h.summary
 						.attrs(sx(ui.body, styles.summary))
@@ -127,10 +131,9 @@ export const InboundSetup = Html.component({
 							Field(
 								h,
 								{
-									id: `${h.props.id}-linear-secret`,
-									label: "Linear signing secret",
-									description:
-										"Create the webhook with this URL in Linear, then copy the secret from its settings.",
+									id: `${h.props.id}-signing-secret`,
+									label: `${source} signing secret`,
+									description: `Create the webhook with this URL in ${source}, then copy its endpoint signing secret.`,
 								},
 								(attrs) => [
 									Input(h)
