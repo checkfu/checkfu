@@ -7,6 +7,7 @@ import type { Group } from "./Journeys.ts"
 import { verifySource } from "./VerifySource.ts"
 
 const root = resolve(import.meta.dirname, "../..")
+const reportDirectory = process.env["CHECKFU_JOURNEY_REPORT_DIR"]
 const usage = `Usage: bun run verify [all|${groupNames.join("|")}] [--full]
        bun run verify release <qualified-directory> <integrity> <output-directory> <tag>`
 
@@ -27,7 +28,24 @@ const runGroup = (group: Group, full: boolean) => {
 	if (group === "browser" && bun(["run", "--cwd", "apps/app", "build"]) !== 0) {
 		return 1
 	}
-	return bun(["run", "--cwd", cwd, script, ...files, ...(full ? [] : ["--tagsFilter", tag])], env)
+	return bun(
+		[
+			"run",
+			"--cwd",
+			cwd,
+			script,
+			...files,
+			...(full ? [] : ["--tagsFilter", tag]),
+			...(reportDirectory === undefined
+				? []
+				: [
+						"--reporter=default",
+						"--reporter=json",
+						`--outputFile.json=${resolve(root, reportDirectory, `${group}.json`)}`,
+					]),
+		],
+		env,
+	)
 }
 
 const [action = "all", ...inputs] = process.argv.slice(2)
@@ -60,6 +78,9 @@ if (action === "release") {
 	}
 	if (full && selected.some((group) => groups[group].script !== "test:workerd")) {
 		throw new Error("Use --full with a Workerd test group.")
+	}
+	if (reportDirectory !== undefined) {
+		await mkdir(resolve(root, reportDirectory), { recursive: true })
 	}
 	const failed = selected.filter((group) => runGroup(group, full) !== 0)
 	if (failed.length > 0) {

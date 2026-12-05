@@ -156,6 +156,15 @@ jobs:
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
+          CHECKFU_JOURNEY_REPORT_DIR: ${{ runner.temp }}/verification
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-${{ matrix.group }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/verification/${{ matrix.group }}.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
   release:
     name: Write the deployment bundle
