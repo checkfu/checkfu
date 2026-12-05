@@ -203,6 +203,7 @@
       "dependencies": {
         "@checkfu/authoring": "workspace:*",
         "@checkfu/harnesses": "catalog:",
+        "@checkfu/integrations": "catalog:",
         "@checkfu/mcp": "workspace:*",
         "@checkfu/sdk": "workspace:*",
         "@cloudflare/forge": "catalog:",
