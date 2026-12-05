@@ -8,12 +8,13 @@ import { NonEmptyString, PositiveInt, ToolResult } from "./SessionTypes.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
 import { McpToolResultPublished, ToolConfirmation } from "./ToolConfirmation.aggregate.ts"
 import type { ToolConfirmationState } from "./ToolConfirmation.aggregate.ts"
-import { toolConfirmationId } from "./ToolConfirmation.id.ts"
+import { ToolConfirmationId } from "./ToolConfirmation.id.ts"
 import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 
 export class PublishMcpToolResult extends Domain.Command("PublishMcpToolResult", {
 	input: {
 		session_id: SessionId,
+		confirmation_id: ToolConfirmationId,
 		turn: PositiveInt,
 		model_request_start_id: NonEmptyString,
 		result: ToolResult,
@@ -36,7 +37,7 @@ export const canPublishMcpResult = (
 export class PublishMcpToolResultDecision extends Domain.Decision(PublishMcpToolResult, {
 	reads: { call: ToolConfirmation, session: Session },
 	keyOf: (cmd) => ({
-		call: toolConfirmationId(cmd.session_id, cmd.result.tool_use_id),
+		call: cmd.confirmation_id,
 		session: cmd.session_id,
 	}),
 	decide: ({ call, session }, cmd) => {
