@@ -132,6 +132,8 @@ import {
 	ToolConfirmationResult,
 	GitHubRepositoryResource,
 	MAX_SESSION_RESOURCES,
+	AgentSkills,
+	MAX_AGENT_SKILLS,
 	MemoryStoreResource,
 	MemoryContent,
 	MemoryId,
@@ -747,6 +749,11 @@ export const CreateAgentBody = Schema.Struct({
 				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom).",
 		}),
 	),
+	skills: Schema.optionalKey(
+		AgentSkills.annotate({
+			description: `Skills mounted into every session of this agent, up to ${MAX_AGENT_SKILLS}. A session's own skill resource for the same artifact replaces the agent's.`,
+		}),
+	),
 })
 export type CreateAgentBody = typeof CreateAgentBody.Type
 
@@ -786,6 +793,9 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	tools: Schema.optionalKey(
 		AgentToolsInput.annotate({ description: "Replacement list of the agent's tool declarations" }),
+	),
+	skills: Schema.optionalKey(
+		AgentSkills.annotate({ description: "Replacement list of the agent's skills" }),
 	),
 })
 export type UpdateAgentBody = typeof UpdateAgentBody.Type

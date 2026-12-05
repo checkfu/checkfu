@@ -190,12 +190,20 @@ export const desiredBody = (
 	}
 }
 
+const matchingSkillPins = (saved: Schema.JsonArray, desired: Schema.JsonArray): Schema.JsonArray =>
+	saved.map((skill, index) => {
+		const wanted = desired[index]
+		return isJsonObject(skill) && isJsonObject(wanted) && wanted["version"] === undefined
+			? Object.fromEntries(Object.entries(skill).filter(([key]) => key !== "version"))
+			: skill
+	})
+
 export const configurationFields = (
 	kind: ResourceKind,
 	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
 ) =>
 	kind === "agent"
-		? { mcp_servers: [], tools: [], replies_only: false, metadata: {}, ...body }
+		? { mcp_servers: [], tools: [], skills: [], replies_only: false, metadata: {}, ...body }
 		: kind === "automation"
 			? {
 					...automationSessionDefaults,
@@ -225,6 +233,16 @@ export const configurationChanges = (
 					isJsonArray(value)
 				) {
 					return comparableTools(matchingToolForm(previous, value)) !== comparableTools(value)
+				}
+				if (
+					current.type === "agent" &&
+					key === "skills" &&
+					isJsonArray(previous) &&
+					isJsonArray(value)
+				) {
+					return (
+						canonicalProjectJson(matchingSkillPins(previous, value)) !== canonicalProjectJson(value)
+					)
 				}
 				return canonicalProjectJson(previous) !== canonicalProjectJson(value)
 			},

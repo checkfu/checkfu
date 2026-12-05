@@ -30,6 +30,15 @@ import {
 	UpdateAgent,
 } from "../src/Agent/UpdateAgent.command.ts"
 import { Agents } from "../src/Agents.model.ts"
+import { SessionResourceId } from "../src/Session/SessionResource.ts"
+import {
+	NO_AGENT_SKILLS,
+	NO_SKILL_HISTORY,
+	pinnedAgentSkills,
+	withAgentSkillMounts,
+	appendSkillHistory,
+	encodeAgentSkills,
+} from "../src/Agent/AgentSkills.ts"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import {
 	NO_AGENT_TOOLS,
@@ -52,6 +61,7 @@ const standardConfiguration = {
 	description: null,
 	mcp_servers: NO_MCP_SERVERS,
 	tools: NO_AGENT_TOOLS,
+	skills: NO_AGENT_SKILLS,
 } as const
 
 describe("Agents", () => {
@@ -80,6 +90,8 @@ describe("Agents", () => {
 			expect(() => Schema.decodeSync(codec)({ ...fact, model })).toThrow()
 			const { effort: _effort, ...effortless } = fact.model
 			expect(Schema.decodeSync(codec)({ ...fact, model: effortless }).model.effort).toBe("")
+			const { skills: _skills, ...earlier } = fact
+			expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(earlier))).toEqual(fact)
 		}
 	})
 
@@ -249,6 +261,76 @@ describe("Agents", () => {
 			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), { harness: "pi" }),
 			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
 				harness: "opencode",
+			}),
+		)
+	})
+
+	it.effect("versions an agent's skills and keeps each version's list", () => {
+		const agent = Agent.ref("agent_skills")
+		const v1 = AgentVersionId.make("aver_skills_1")
+		const v2 = AgentVersionId.make("aver_skills_2")
+		const stored = {
+			artifact_id: "art_pdf",
+			version: 3,
+			manifest: "manifest_pdf",
+			name: "pdf-forms",
+			description: "Fill in PDF forms.",
+		}
+		const listed = [{ type: "skill", artifact_id: "art_pdf", version: 3 }] as const
+		const skills = encodeAgentSkills([stored])!
+		const config = { ...standardConfiguration, name: "Skilled", skills }
+		const history = appendSkillHistory(
+			appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skills),
+			skills,
+			2,
+			NO_AGENT_SKILLS,
+		)
+		const head = { version: 2, skills: NO_AGENT_SKILLS, skill_history: history }
+		expect(pinnedAgentSkills(head, 1)).toBe(skills)
+		expect(pinnedAgentSkills(head, 2)).toBe(NO_AGENT_SKILLS)
+		const mount = {
+			...stored,
+			id: SessionResourceId.make("sesrsc_sess_1_skill_0"),
+			type: "skill" as const,
+			mount_path: "/mnt/skills/pdf-forms",
+		}
+		expect(withAgentSkillMounts("sess_1", [], skills)).toEqual([mount])
+		expect(
+			withAgentSkillMounts(
+				"sess_1",
+				[{ ...mount, id: SessionResourceId.make("sesrsc_own"), version: 1 }],
+				skills,
+			),
+		).toEqual([{ ...mount, id: "sesrsc_own", version: 1 }])
+		return story(
+			Story.when(new CreateAgent({ ...config, agent_id: agent.id, version_id: v1 })),
+			Story.then(agent, new AgentCreated({ ...config, version: 1, version_id: v1 })),
+			Story.when(
+				new UpdateAgent({
+					agent_id: agent.id,
+					expected_version: 1,
+					next_version_id: v2,
+					configuration: config,
+				}),
+			),
+			Story.then(agent),
+			Story.state(agent, { version: 1, skills }),
+			Story.when(
+				new UpdateAgent({
+					agent_id: agent.id,
+					expected_version: 1,
+					next_version_id: v2,
+					configuration: { ...config, skills: NO_AGENT_SKILLS },
+				}),
+			),
+			Story.then(
+				agent,
+				new AgentUpdated({ ...config, skills: NO_AGENT_SKILLS, version: 2, version_id: v2 }),
+			),
+			Story.state(agent, { version: 2, skills: NO_AGENT_SKILLS, skill_history: history }),
+			Story.view(AgentView, agent, { version: 2, skills: [] }),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+				skills: listed,
 			}),
 		)
 	})

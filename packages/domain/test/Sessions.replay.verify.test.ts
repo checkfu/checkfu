@@ -1,3 +1,8 @@
+import {
+	pinnedAgentSkills,
+	appendSkillHistory,
+	decodeAgentSkills,
+} from "../src/Agent/AgentSkills.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
 import { Story } from "@alchemy.run/domain/Story"
@@ -53,6 +58,9 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						decodeMcpServerCredentials,
 						decodeMachineCredentials,
 						decodeAgentTools,
+						decodeAgentSkills,
+						appendSkillHistory,
+						pinnedAgentSkills,
 						addToolUseId,
 						removeToolUseId,
 						decodeSystemMessage,

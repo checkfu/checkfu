@@ -5,6 +5,7 @@ import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsSaver, OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
 import { SessionInputs, SessionInputsRefused } from "../src/Automation/SessionInputs.external.ts"
 import { encodeSessionInputs } from "../src/Automation/AutomationTypes.ts"
+import { encodeAgentSkills } from "../src/Agent/AgentSkills.ts"
 import type { AutomationSessionInputs } from "../src/Automation/AutomationTypes.ts"
 import { MemoryStoreCreated } from "../src/Memory/CreateMemoryStore.command.ts"
 import { MemoryStore } from "../src/Memory/MemoryStore.aggregate.ts"
@@ -248,10 +249,12 @@ const opened = (
 	{ name, text }: { readonly name: string; readonly text: string } = config,
 	{
 		resources,
+		skills,
 		custom_tools,
 		incomingContext,
 	}: {
 		readonly resources?: SessionResources
+		readonly skills?: { readonly text: string; readonly mounts: SessionResources }
 		readonly custom_tools?: "refuse" | "wait"
 		readonly incomingContext?: string
 	} = {},
@@ -271,6 +274,7 @@ const opened = (
 			},
 			unattended: { custom_tools: custom_tools ?? "refuse" },
 			resources: resources ?? [],
+			...(skills === undefined ? {} : { agent_skills: skills.text }),
 			...(resources === undefined ? {} : { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
 		}),
 		...(incomingContext === undefined
@@ -286,7 +290,7 @@ const opened = (
 		agent_version,
 		environment_id: environment.id,
 		turn: 1,
-		resources: resources ?? [],
+		resources: resources ?? skills?.mounts ?? [],
 		unattended: { custom_tools: custom_tools ?? "refuse" },
 	}),
 	Story.succeed(Harness.runTurn, {
@@ -602,6 +606,61 @@ describe("Checkfu automations", () => {
 			),
 		)
 	})
+
+	it.effect(
+		"mounts the skills of the pinned agent version in a session opened without inputs",
+		() => {
+			const skill = {
+				artifact_id: "art_pdf",
+				version: 2,
+				manifest: "manifest_pdf",
+				name: "pdf-forms",
+				description: "Fill in PDF forms.",
+			}
+			const mount = {
+				id: SessionResourceId.make(`sesrsc_${sessionOf(1).id}_skill_0`),
+				type: "skill" as const,
+				artifact_id: skill.artifact_id,
+				version: skill.version,
+				manifest: skill.manifest,
+				name: skill.name,
+				mount_path: "/mnt/skills/pdf-forms",
+				description: skill.description,
+			}
+			return story(
+				world[0]!,
+				Story.given(
+					agent,
+					new AgentCreated({
+						harness: "pi",
+						mcp_servers: NO_MCP_SERVERS,
+						tools: NO_AGENT_TOOLS,
+						skills: encodeAgentSkills([skill])!,
+						version: 1,
+						version_id: v1,
+						...agentFields,
+					}),
+					new AgentUpdated({
+						harness: "pi",
+						mcp_servers: NO_MCP_SERVERS,
+						tools: NO_AGENT_TOOLS,
+						version: 2,
+						version_id: v2,
+						...agentFields,
+					}),
+				),
+				world[2]!,
+				Story.when(admit({ agent_version: 1 })),
+				Story.then(automation, new AutomationCreated({ ...config, agent_version: 1 })),
+				Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
+				Story.when(new RunAutomation({ automation_id: automation.id })),
+				Story.then(automation, manual(1), startedOn(1, null)),
+				Story.replied({ run: 1 }),
+				...opened(1, 1, config, { skills: { text: encodeAgentSkills([skill])!, mounts: [mount] } }),
+				Story.view(SessionView, sessionOf(1), { resources: [mount] }),
+			)
+		},
+	)
 
 	it.effect("reports a success and then a failure for their own manual runs", () =>
 		story(

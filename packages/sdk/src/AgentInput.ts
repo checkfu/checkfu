@@ -30,6 +30,7 @@ export const normalizeAgentCreateBody = ({
 	metadata,
 	mcp_servers,
 	tools,
+	skills,
 }: CreateAgentBody) => ({
 	name,
 	harness: harness ?? DEFAULT_AGENT_HARNESS,
@@ -40,4 +41,5 @@ export const normalizeAgentCreateBody = ({
 	...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
 	...(mcp_servers?.length ? { mcp_servers } : {}),
 	...(tools?.length ? { tools } : {}),
+	...(skills?.length ? { skills } : {}),
 })

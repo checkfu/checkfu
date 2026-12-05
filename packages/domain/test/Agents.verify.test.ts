@@ -1,3 +1,8 @@
+import {
+	pinnedAgentSkills,
+	appendSkillHistory,
+	decodeAgentSkills,
+} from "../src/Agent/AgentSkills.ts"
 import { Story } from "@alchemy.run/domain/Story"
 import {
 	decodeAgentTools,
@@ -24,6 +29,7 @@ const STANDING = {
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
 	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
+	"CreateAgent.NewAgentKeepsItsDeclaredSkills": "proved",
 	"CreateAgent.NewAgentStartsAtVersionOne": "proved",
 	"UpdateAgent.AnExpectedVersionIsTheHeadVersion": "proved",
 	"UpdateAgent.ChangeMintsNextVersionOrNoOps": "proved",
@@ -48,7 +54,14 @@ describe("Agents Z3 formal verification", () => {
 					apis: [AgentsApi],
 					story,
 					walks: { count: 50 },
-					opaque: [decodeMcpServers, decodeMcpServerCredentials, decodeAgentTools],
+					opaque: [
+						decodeMcpServers,
+						decodeMcpServerCredentials,
+						decodeAgentTools,
+						decodeAgentSkills,
+						appendSkillHistory,
+						pinnedAgentSkills,
+					],
 					lock: "./Agents.verify.lock.json",
 					require: { proved: PROVED },
 				})

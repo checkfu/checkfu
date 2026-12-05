@@ -31,6 +31,7 @@ const agent: JsonAgent = {
 	system: null,
 	description: null,
 	mcp_servers: servers,
+	skills: [],
 	tools: [],
 	created_at: AT,
 	updated_at: AT,

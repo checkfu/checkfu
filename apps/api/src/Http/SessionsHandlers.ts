@@ -140,7 +140,7 @@ import {
 import { ReturnCustomToolResultDecision } from "@checkfu/domain/Session/ReturnCustomToolResult.decision"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
-import { makeSessionInputs, repositoryName } from "./SessionInputs.ts"
+import { makeSessionInputs, repositoryName, withAgentSkills } from "./SessionInputs.ts"
 import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
 import {
 	CheckfuApi,
@@ -677,7 +677,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		if (overObjectSockets && connectSessionView === undefined) {
 			return yield* Effect.die(new Error("SessionView is not pushed over object sockets."))
 		}
-		const { credentialsFor, requestedResource } = yield* makeSessionInputs
+		const { credentialsFor, pinnedSkills, requestedResource } = yield* makeSessionInputs
 
 		const waitForPinnedAgentVersion = (agentId: string, version: number, timeout: Duration.Input) =>
 			Effect.gen(function* () {
@@ -842,15 +842,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						replay = sessionWasAdmitted(committed)
 					}
 					const given = replay
-						? { agent_version: agentVersion, text: NO_MCP_SERVER_CREDENTIALS, machine: undefined }
+						? {
+								agent_version: agentVersion,
+								text: NO_MCP_SERVER_CREDENTIALS,
+								machine: undefined,
+								skills: yield* pinnedSkills(agentId, agentVersion),
+							}
 						: yield* credentialsFor(agentId, agentVersion, environmentId, payload).pipe(
 								Effect.catchTags(missing),
 							)
+					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
 					const resources = replay
 						? []
 						: yield* decodeResources(
 								yield* Effect.forEach(
-									yield* Effect.forEach(payload.resources ?? [], requestedResource),
+									yield* Effect.forEach(mounting, requestedResource),
 									(resource, index) =>
 										Effect.map(
 											idempotencyKey === undefined
@@ -901,7 +907,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...missing,
 					}
 					// The host looks up the original command receipt before deciding against the current state.
-					const send = asked.some((resource) => resource.type !== "github_repository")
+					const send = mounting.some((resource) => resource.type !== "github_repository")
 						? admitMounted.send(
 								new AdmitMountedSession({
 									...admission,

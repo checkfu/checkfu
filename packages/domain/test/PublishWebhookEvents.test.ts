@@ -1,4 +1,5 @@
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
 import { encodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
@@ -319,6 +320,7 @@ describe("PublishWebhookEvents policy", () => {
 					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
+					skills: NO_AGENT_SKILLS,
 					agent_id: agentId,
 					version_id: AgentVersionId.make("aver_pub_1"),
 					name: "Publisher Agent",

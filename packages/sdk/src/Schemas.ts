@@ -504,6 +504,30 @@ export const ResourceMetadataPatch = Schema.Record(
 	Schema.NullOr(MetadataValue),
 ).check(MetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
 
+export const SkillMountParams = Schema.Struct({
+	type: Schema.Literal("skill"),
+	artifact_id: ResourceId.annotate({
+		description:
+			"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+	}),
+	version: Schema.optionalKey(
+		PositiveInt.annotate({ description: "Version to use (default: the current version)" }),
+	),
+})
+
+export const MAX_SESSION_SKILLS = 16
+export const MAX_AGENT_SKILLS = 16
+
+export const AgentSkills = Schema.Array(SkillMountParams).check(
+	Schema.isMaxLength(MAX_AGENT_SKILLS),
+	Schema.makeFilter(
+		(skills) =>
+			new Set(skills.map((skill) => skill.artifact_id)).size === skills.length ||
+			"Each skill artifact can be listed once.",
+	),
+)
+export type AgentSkills = typeof AgentSkills.Type
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -517,6 +541,7 @@ export const AgentSnapshot = Schema.Struct({
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
 	tools: AgentTools,
+	skills: AgentSkills,
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
@@ -1036,7 +1061,6 @@ export const FileMount = Schema.Struct({
 })
 export type FileMount = typeof FileMount.Type
 
-export const MAX_SESSION_SKILLS = 16
 export const MAX_SKILL_NAME_LENGTH = 64
 export const MAX_SKILL_DESCRIPTION_LENGTH = 1024
 export const MAX_SKILL_FILE_BYTES = 256 * 1024
@@ -2084,17 +2108,6 @@ export const ArtifactMountParams = Schema.Struct({
 		).annotate({
 			description: `Directory name under ${ARTIFACT_MOUNT_ROOT}. Defaults to a name derived from the artifact's name.`,
 		}),
-	),
-})
-
-export const SkillMountParams = Schema.Struct({
-	type: Schema.Literal("skill"),
-	artifact_id: ResourceId.annotate({
-		description:
-			"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
-	}),
-	version: Schema.optionalKey(
-		PositiveInt.annotate({ description: "Version to use (default: the current version)" }),
 	),
 })
 

@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { StoredAgentSkillsText } from "../Agent/AgentSkills.ts"
 import { AutomationId, WorkflowSessionLink } from "../Automation/Automation.id.ts"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -38,6 +39,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	mcp_server_credentials: Schema.optionalKey(McpServerCredentialsText),
 	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: SessionResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+	agent_skills: Schema.optionalKey(StoredAgentSkillsText),
 	initial_messages: Schema.optionalKey(InitialMessages),
 	vault_ids: SessionVaultIds.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed([])),

@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema"
 import { decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
 import { AgentMetadata, AgentModel } from "./AgentTypes.ts"
 import { Agent } from "./Agent.aggregate.ts"
+import { decodeAgentSkills } from "./AgentSkills.ts"
 
 export const AgentSnapshot = Schema.Struct({
 	...PublicAgentSnapshot.fields,
@@ -13,7 +14,7 @@ export const AgentSnapshot = Schema.Struct({
 export type AgentSnapshot = typeof AgentSnapshot.Type
 
 export class AgentView extends Domain.View("AgentView", {
-	version: 12,
+	version: 13,
 	from: [Agent],
 	key: Agent,
 	state: Schema.NullOr(AgentSnapshot),
@@ -32,6 +33,7 @@ export class AgentView extends Domain.View("AgentView", {
 			description: e.description,
 			mcp_servers: decodeMcpServers(e.mcp_servers),
 			tools: decodeAgentTools(e.tools),
+			skills: decodeAgentSkills(e.skills),
 			metadata: e.metadata,
 			created_at: ctx.at,
 			updated_at: ctx.at,
@@ -52,6 +54,7 @@ export class AgentView extends Domain.View("AgentView", {
 						description: e.description,
 						mcp_servers: decodeMcpServers(e.mcp_servers),
 						tools: decodeAgentTools(e.tools),
+						skills: decodeAgentSkills(e.skills),
 						metadata: e.metadata,
 						updated_at: ctx.at,
 					},

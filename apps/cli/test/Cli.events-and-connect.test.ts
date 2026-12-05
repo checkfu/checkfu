@@ -2602,6 +2602,7 @@ describe("CLI sessions:events and sessions connect", () => {
 						description: null,
 						system: null,
 						model: { id: "gpt-6.2-sol" },
+						skills: [],
 						tools: [],
 						created_at: "2026-11-22T00:00:00.000Z",
 						updated_at: "2026-11-22T00:00:00.000Z",

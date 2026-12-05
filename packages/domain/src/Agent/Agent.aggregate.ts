@@ -11,6 +11,7 @@ import {
 } from "../ResourceTimestamps.ts"
 import { AgentMetadata, NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
+import { NO_AGENT_SKILLS, NO_SKILL_HISTORY, appendSkillHistory } from "./AgentSkills.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
 import { AgentCreated } from "./CreateAgent.command.ts"
@@ -32,6 +33,10 @@ export const AgentState = Schema.Struct({
 	description: Schema.String,
 	mcp_servers: Schema.String,
 	tools: Schema.String,
+	skills: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SKILLS))),
+	skill_history: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(NO_SKILL_HISTORY)),
+	),
 	metadata: AgentMetadata,
 	...resourceTimestampFields,
 })
@@ -62,6 +67,8 @@ export class Agent extends Domain.Aggregate("Agent", {
 		description: "",
 		mcp_servers: "",
 		tools: "",
+		skills: NO_AGENT_SKILLS,
+		skill_history: NO_SKILL_HISTORY,
 		metadata: EMPTY_RESOURCE_METADATA,
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
@@ -123,6 +130,8 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.description === before.description,
 					after.mcp_servers === before.mcp_servers,
 					after.tools === before.tools,
+					after.skills === before.skills,
+					after.skill_history === before.skill_history,
 					after.metadata === before.metadata,
 				].every((ok) => ok),
 			].some((ok) => ok),
@@ -193,6 +202,13 @@ export class Agent extends Domain.Aggregate("Agent", {
 						description: e.description ?? "",
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
+						skills: e.skills,
+						skill_history: appendSkillHistory(
+							state.skill_history,
+							state.skills,
+							e.version,
+							e.skills,
+						),
 						metadata: e.metadata,
 						created_at: millisOf(envelope),
 						updated_at: millisOf(envelope),
@@ -217,6 +233,13 @@ export class Agent extends Domain.Aggregate("Agent", {
 						description: e.description ?? "",
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
+						skills: e.skills,
+						skill_history: appendSkillHistory(
+							state.skill_history,
+							state.skills,
+							e.version,
+							e.skills,
+						),
 						metadata: e.metadata,
 						updated_at: millisOf(envelope),
 					}

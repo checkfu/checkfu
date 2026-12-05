@@ -1,3 +1,8 @@
+import {
+	pinnedAgentSkills,
+	appendSkillHistory,
+	decodeAgentSkills,
+} from "../src/Agent/AgentSkills.ts"
 import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import { AUTOMATION_CAPACITY } from "../src/Automation/AutomationCapacity.id.ts"
 import { AutomationArchived } from "../src/Automation/ArchiveAutomation.command.ts"
@@ -17,6 +22,7 @@ import {
 	upcomingOccurrences,
 } from "../src/Automation/Schedule.ts"
 import { isUsableGraphText } from "../src/Automation/Graph.ts"
+import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import {
 	AutomationRuns,
 	AutomationRunsApi,
@@ -137,6 +143,7 @@ const STANDING = {
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
+	"CreateAgent.NewAgentKeepsItsDeclaredSkills": "proved",
 	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentStartsAtVersionOne": "proved",
 	"Environment.ArchivedNeverReactivates": "proved",
@@ -235,6 +242,9 @@ describe("Automation runs Z3 formal verification", () => {
 						decodeMcpServers,
 						decodeMcpServerCredentials,
 						decodeAgentTools,
+						decodeAgentSkills,
+						appendSkillHistory,
+						pinnedAgentSkills,
 						addToolUseId,
 						removeToolUseId,
 						decodeSystemMessage,
@@ -242,6 +252,7 @@ describe("Automation runs Z3 formal verification", () => {
 						isToolResultJson,
 						toolResultText,
 					],
+					decisionPathLimits: new Map([[OpenAutomationSessionDecision, 16_384]]),
 					allow: { skipped: ["EnsureAutomationRunStarted"] },
 					lock: "./AutomationRuns.verify.lock.json",
 					require: { proved: PROVED },

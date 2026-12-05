@@ -24,6 +24,8 @@ import {
 	stringifyTerminalSafeJson,
 } from "../src/TerminalOutput.ts"
 import { evaluateTransform, formatOutput } from "../src/Transform.ts"
+import { configurationChanges } from "../src/Project/Resources.ts"
+import type { Agent } from "@checkfu/sdk/Api"
 
 const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
 	typeof input === "string" || "href" in input ? new Request(input, init) : input
@@ -1441,5 +1443,46 @@ describe("Transform and formatOutput", () => {
 			readonly b: unknown
 		}
 		expect(duplicated.a).toBe(duplicated.b)
+	})
+})
+
+describe("agent skill pins", () => {
+	const saved = {
+		type: "agent",
+		id: "agent_1",
+		name: "Skilled",
+		description: null,
+		system: null,
+		harness: "pi",
+		model: { id: "fixture-model" },
+		mcp_servers: [],
+		tools: [],
+		skills: [{ type: "skill", artifact_id: "art_pdf", version: 2 }],
+		metadata: {},
+		version: 1,
+		created_at: "2026-12-01T00:00:00Z",
+		updated_at: "2026-12-01T00:00:00Z",
+		archived_at: null,
+	} as unknown as Agent
+	const body = (
+		skills: ReadonlyArray<{ readonly artifact_id: string; readonly version?: number }>,
+	) =>
+		({
+			name: "Skilled",
+			model: { id: "fixture-model" },
+			skills: skills.map((skill) => ({ type: "skill", ...skill })),
+		}) as never
+
+	it("treats the version the API pinned as the one a definition left out", () => {
+		expect(configurationChanges(saved, body([{ artifact_id: "art_pdf" }]))).toEqual({})
+	})
+
+	it("reports a different pin or a different skill", () => {
+		expect(
+			Object.keys(configurationChanges(saved, body([{ artifact_id: "art_pdf", version: 1 }]))),
+		).toEqual(["skills"])
+		expect(Object.keys(configurationChanges(saved, body([{ artifact_id: "art_review" }])))).toEqual(
+			["skills"],
+		)
 	})
 })

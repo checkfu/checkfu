@@ -1,4 +1,5 @@
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
@@ -390,6 +391,7 @@ describe("Automation alarms", () => {
 				harness: "pi",
 				mcp_servers: NO_MCP_SERVERS,
 				tools: NO_AGENT_TOOLS,
+				skills: NO_AGENT_SKILLS,
 				agent_id: AgentId.make("agent_alarm"),
 				version_id: AgentVersionId.make("aver_alarm"),
 				name: "Reporter",

@@ -31,6 +31,8 @@ import {
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
+import { decodeAgentSkills } from "@checkfu/domain/Agent/AgentSkills"
+import type { AgentSkills } from "@checkfu/domain/Agent/AgentSkills"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -88,6 +90,16 @@ const isFileMountPath = Schema.is(FileMountPath)
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
 export const repositoryName = (url: string): string => url.slice(url.lastIndexOf("/") + 1)
+
+export const withAgentSkills = (
+	resources: ReadonlyArray<CreateSessionResource>,
+	skills: AgentSkills,
+): ReadonlyArray<CreateSessionResource> => {
+	const chosen = new Set(
+		resources.flatMap((resource) => (resource.type === "skill" ? [resource.artifact_id] : [])),
+	)
+	return [...resources, ...skills.filter((skill) => !chosen.has(skill.artifact_id))]
+}
 
 export const makeSessionInputs = Effect.gen(function* () {
 	const agentVersionsByNumber = yield* AgentVersionByNumberView
@@ -149,7 +161,11 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 			const version =
 				pinned === head.version
-					? { mcp_servers: decodeMcpServers(head.mcp_servers), tools: decodeAgentTools(head.tools) }
+					? {
+							mcp_servers: decodeMcpServers(head.mcp_servers),
+							tools: decodeAgentTools(head.tools),
+							skills: decodeAgentSkills(head.skills),
+						}
 					: yield* agentVersionsByNumber
 							.waitFor(
 								agentVersionLookupKey(agentId, pinned),
@@ -214,7 +230,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 			const requested = payload.machine_credentials ?? []
 			if (requested.length === 0) {
-				return { agent_version: pinned, text, machine: undefined }
+				return { agent_version: pinned, text, machine: undefined, skills: version.skills }
 			}
 			const places = yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))
 			const machine = resolveMachineCredentials({
@@ -230,7 +246,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (machineText === undefined) {
 				return yield* reject(400, "The session's machine credentials are too long.")
 			}
-			return { agent_version: pinned, text, machine: machineText }
+			return { agent_version: pinned, text, machine: machineText, skills: version.skills }
 		})
 
 	const resolveResource = Effect.fn(function* (
@@ -335,8 +351,9 @@ export const makeSessionInputs = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs)
-			const resources = yield* Effect.forEach(inputs.resources, (resource) =>
-				resolveResource(resource, purpose),
+			const resources = yield* Effect.forEach(
+				withAgentSkills(inputs.resources, given.skills),
+				(resource) => resolveResource(resource, purpose),
 			)
 			const placed = yield* Effect.forEach(resources, (resource, index) =>
 				Effect.map(idempotentId(digest, "sesrsc", ["automation", ownerId, index]), (id) => ({
@@ -353,8 +370,22 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		})
 
+	const pinnedSkills = (agentId: AgentId, agentVersion: number | null) =>
+		Effect.gen(function* () {
+			const head = yield* agents.get(agentId)
+			const pinned = agentVersion ?? head.version
+			if (pinned === head.version) {
+				return decodeAgentSkills(head.skills)
+			}
+			const version = Option.getOrNull(
+				yield* agentVersionsByNumber.get(agentVersionLookupKey(agentId, pinned)),
+			)
+			return version?.skills ?? []
+		})
+
 	return {
 		credentialsFor,
+		pinnedSkills,
 		requestedResource: (resource: CreateSessionResource) => resolveResource(resource),
 		resolve,
 	}

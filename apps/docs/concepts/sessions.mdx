@@ -119,7 +119,7 @@ Attach resources when you create the Session; they cannot be added later (see [C
 }
 ```
 
-A Skill is an [Artifact](/concepts/artifacts) with a `SKILL.md` at its root (plus any files it references), mounted read-only at `/mnt/skills/<name>`. For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-github-repo).
+A Skill is an [Artifact](/concepts/artifacts) with a `SKILL.md` at its root (plus any files it references), mounted read-only at `/mnt/skills/<name>`. The Agent's [skills](/concepts/agents#skills) are mounted too, after the Session's own resources. For GitHub repositories, see [Work on a GitHub repository](/guides/work-on-a-github-repo).
 
 ## Outputs
 
