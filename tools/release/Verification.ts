@@ -1569,7 +1569,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome drops one File through the production dashboard and HTTP handlers. A multi-file drop uploads nothing, and dropping another File during the upload leaves the original in progress. At phone width, the long filename is announced while the reply is held, and Cancel fits before and after the lost reply. The next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
+			"Chrome drops one File through the production dashboard and HTTP handlers. A multi-file drop uploads nothing, and dropping another File during the upload leaves the original in progress. At phone width, the long filename is announced while the reply is held, and Cancel fits before and after the lost reply. An expired-session refusal opens sign-in in place. A refused key leaves the upload parked. Successful sign-in reads the list and restores keyboard focus to Retry, which uses the original key only when selected. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{

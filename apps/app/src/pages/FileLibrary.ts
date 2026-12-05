@@ -190,6 +190,7 @@ const Message = UiSchema.TaggedEnum({
 	Deleted: ReviewedFile,
 	DeleteFailed: { ...FileKey, issue: DeleteIssue },
 })
+const Events = UiSchema.TaggedEnum({ ChangedUpload: { pending: Schema.Boolean } })
 
 type Message = typeof Message.Type
 const FileRowLink = Html.ref("FileLibrary.file", "a")
@@ -221,6 +222,7 @@ export const FileLibrary = Html.component({
 		deleted: Schema.NullOr(Schema.Struct(ReviewedFile)),
 	}),
 	message: Message,
+	events: Events,
 	restore: false,
 	queries: {
 		files: {
@@ -280,10 +282,11 @@ export const FileLibrary = Html.component({
 				),
 			FocusSearch: ($) => $.run(HtmlCommand.focus(SearchInput, () => Component.noop)),
 			Uploaded: ($, { id }) =>
-				$.evolve({ draft: null, uploadBlocked: false }).run(
-					Navigate.make({ href: libraryHref("", id) }),
-				),
-			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
+				$.evolve({ draft: null, uploadBlocked: false })
+					.emit(Events.ChangedUpload({ pending: false }))
+					.run(Navigate.make({ href: libraryHref("", id) })),
+			UploadBlocked: ($, { blocked }) =>
+				$.evolve({ uploadBlocked: blocked }).emit(Events.ChangedUpload({ pending: blocked })),
 			Change: ($, { draft }) => $.evolve({ draft }),
 			Search: ($) =>
 				$.evolve({ draft: null }).run(
@@ -361,8 +364,8 @@ export const FileLibrary = Html.component({
 		view: (h, { draft, uploadBlocked, deletion, deleted }) => {
 			const filename = queryOf(h.props.filename)
 			const id = h.props.file || undefined
-			const files = valueOf(h.queries.files)
 			const listError = errorOf(h.queries.files)
+			const files = listError?.signedOut === true ? undefined : valueOf(h.queries.files)
 			const file = valueOf(h.queries.file)
 			const fileError = errorOf(h.queries.file)
 			const confirming = id !== undefined && deletion?.id === id ? deletion : undefined
@@ -574,7 +577,7 @@ export const FileLibrary = Html.component({
 				PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." }),
 				h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
 					WorkspaceFileUpload(h, {
-						props: "upload",
+						props: "library",
 						onEmit: { Uploaded: Message.Uploaded, Blocked: Message.UploadBlocked },
 					}),
 				),
