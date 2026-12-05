@@ -1438,7 +1438,27 @@ diff --git a/lib/Prove/internal/Symbolic.d.ts b/lib/Prove/internal/Symbolic.d.ts
 diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSearch.js
 --- a/lib/Explore/internal/ModelSearch.js
 +++ b/lib/Explore/internal/ModelSearch.js
-@@ -73,6 +73,18 @@
+@@ -20,6 +20,19 @@
+ import * as Symbolic from "../../Prove/internal/Symbolic.js";
+ import * as Value from "../../Prove/internal/Value.js";
+ import { lift, stateTags, tagOf } from "./Search.js";
++/** Default key routing keeps this snapshot on one aggregate stream. */
++const canReadSnapshot = (view) => {
++    const def = view.cls.definition;
++    return (view.kind === "view" &&
++        view.stateful &&
++        view.keyedBy !== undefined &&
++        view.sources.size === 1 &&
++        view.sources.values().next().value === view.keyedBy &&
++        def.keyOf === undefined &&
++        def.computed === undefined &&
++        (def.middleware?.length ?? 0) === 0 &&
++        (def.rejects?.length ?? 0) === 0);
++};
+ /**
+  * The first `length` commands of a story. What an external system answered
+  * after the last of them belongs to what came next, which is cut off.
+@@ -73,6 +86,18 @@
      : value?._tag === "Term" && value.term.sort === "String"
          ? value.term.text
          : undefined;
@@ -1457,7 +1477,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
  /**
   * The key an `AI.Process` declared by name carries. Nothing of
   * `@alchemy.run/ai` is imported: a policy that holds a process is only
-@@ -275,32 +287,52 @@
+@@ -275,32 +300,60 @@
              on: def.on ?? [],
          });
      }
@@ -1481,6 +1501,8 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
 +        ];
 +        const visited = new Set();
 +        const touches = new Set();
++        const readsViews = new Set();
++        let unknown = false;
 +        while (pending.length > 0) {
 +            const { node: body, env } = pending.pop();
 +            if (visited.has(body))
@@ -1520,30 +1542,49 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
 +                    continue;
 +                const host = value.success.value;
 +                if ((model.sagas ?? []).includes(host))
-+                    return undefined;
++                    unknown = true;
 +                if (aggregates.some((agg) => agg.cls === host))
 +                    touches.add(host);
 +                for (const decision of decisions)
 +                    if (decision.cls === host)
 +                        for (const agg of Object.values(decision.aggs))
 +                            touches.add(agg.cls);
++                const view = views.find((view) => view.cls === host);
++                if (view && canReadSnapshot(view)) {
++                    readsViews.add(host);
++                    for (const source of view.sources.keys())
++                        touches.add(source);
++                }
 +            }
          }
 -        return writes;
-+        return touches;
++        return { touches: unknown ? undefined : touches, readsViews };
      });
      const policies = [];
      for (const cls of model.definitions.policies) {
-@@ -323,7 +355,7 @@
+@@ -323,7 +376,7 @@
                  on: cls.definition.on,
                  module: handler.module,
                  node: handler.node,
 -                writes: yield* writesOf(handler.module, handler.node),
-+                touches: yield* touchesOf(handler.module, handler.node),
++                ...(yield* touchesOf(handler.module, handler.node)),
              });
      }
      const sagas = [];
-@@ -828,7 +860,7 @@
+@@ -400,9 +453,9 @@
+         .map((name) => `${model.modelName}.${name}`), ...Object.keys(model.sometimes ?? {})
+         .filter((name) => !rules.possible.includes(name))
+         .map((name) => `${model.modelName}.${name}`));
+-    // Only what something depends on is followed: a policy reacts to it, an invariant reads
+-    // it, or a view that is followed reads it.
+-    const wanted = new Set(views.filter((view) => named.has(view.name) || policies.some((policy) => policy.from === view.cls)));
++    // Follow views the API or a rule names, policies depend on, or other followed views read.
++    const wanted = new Set(views.filter((view) => named.has(view.name) ||
++        policies.some((policy) => policy.from === view.cls || policy.readsViews.has(view.cls))));
+     for (let grew = true; grew;) {
+         grew = false;
+         for (const view of views)
+@@ -828,7 +881,7 @@
           * for each `evolve`, then `emit` with the state before and after. The
           * policies and views that read the view get what it emits.
           */
@@ -1552,7 +1593,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              const site = { module: view.definition.module, node: view.definition.node };
              const tag = tagOf(event);
              const from = view.sources.get(origin);
-@@ -838,6 +870,7 @@
+@@ -838,6 +891,7 @@
              const entry = sequence.trail[at];
              const envelope = Value.obj({
                  id: idOf(source) ?? Value.undef,
@@ -1560,7 +1601,22 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  at: entry.inputs.now,
                  commandId: entry.inputs.commandId,
                  correlationId: entry.inputs.commandId,
-@@ -1044,6 +1077,7 @@
+@@ -864,7 +918,13 @@
+                 if (evolve) {
+                     const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
+                     after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
+-                    const next = { view, key, state: after };
++                }
++                const checkpoint = canReadSnapshot(view) ? position : undefined;
++                if (evolve || checkpoint !== undefined) {
++                    const next = {
++                        view, key, state: after,
++                        ...(checkpoint === undefined ? {} : { checkpoint }),
++                    };
+                     if (where < 0)
+                         sequence.views.push(next);
+                     else
+@@ -1044,6 +1104,7 @@
                  ...sent,
              });
              for (const [nth, event] of applied.events.entries()) {
@@ -1568,7 +1624,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
                  for (const policy of policies)
                      if (policy.from === agg.cls && policy.on.includes(cls))
-@@ -1053,11 +1087,12 @@
+@@ -1053,11 +1114,12 @@
                              id: instance.id,
                              event,
                              parent: at,
@@ -1582,7 +1638,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              }
              return applied;
          }, Effect.tapError((error) => Effect.sync(() => {
-@@ -1200,7 +1235,8 @@
+@@ -1200,7 +1262,8 @@
              for (const part of parts) {
                  const instance = sequence.instances[part.instance];
                  const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
@@ -1592,7 +1648,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                      const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
                      for (const policy of policies)
                          if (policy.from === part.agg.cls && policy.on.includes(cls))
-@@ -1210,12 +1246,13 @@
+@@ -1210,12 +1273,13 @@
                                  id: instance.id,
                                  event,
                                  parent: at,
@@ -1607,7 +1663,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  }
              }
              return applied;
-@@ -1360,7 +1397,26 @@
+@@ -1360,7 +1424,26 @@
                  })),
                  schedule: native(`${agg.name}.schedule`, ([command, options], site) => Effect.succeed(effect(() => schedule(agg, command, options, site)))),
                  unschedule: native(`${agg.name}.unschedule`, ([target, id], site) => Effect.succeed(effect(() => unschedule(agg, target, id, site)))),
@@ -1635,7 +1691,49 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
              }),
          ]));
          /** The run of a saga under a key, if a policy has started or signalled one. */
-@@ -1679,15 +1735,15 @@
+@@ -1448,10 +1531,41 @@
+                 }),
+             }),
+         ]));
++        const viewClients = new Map(located.views.filter(canReadSnapshot).map((view) => [
++            view.cls,
++            Value.obj({
++                get: native(`${view.name}.get`, ([target, readOptions], site) => Effect.succeed(effect(() => Effect.gen(function* () {
++                    const key = keyOf(target);
++                    const fence = readOptions?._tag === "Obj" && Object.keys(readOptions.fields).length === 1
++                        ? readOptions.fields.atLeast
++                        : undefined;
++                    const stream = fence?._tag === "Obj" ? fence.fields.stream : undefined;
++                    const version = fence?._tag === "Obj" ? fence.fields.version : undefined;
++                    if (key === undefined || textOf(key) === undefined ||
++                        stream === undefined || textOf(stream) === undefined || version?._tag !== "Num")
++                        return yield* Value.notTranslated(site, `reads ${view.name} without a known source fence`);
++                    if (options.faults.reorder && delivering) {
++                        const policy = policies.find(({ name }) => name === reacting);
++                        if (!policy?.readsViews.has(view.cls))
++                            return yield* Value.notTranslated(site, `reads ${view.name} through a reference whose delivery order the explorer cannot check`);
++                    }
++                    const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++                    const at = slot?.checkpoint;
++                    // A lower bound does not pin the state to either the fence or the latest value.
++                    // This reader only follows a fence that matches the modeled checkpoint exactly.
++                    if (!at || at.seq !== version.value || !same(at.stream, stream))
++                        return yield* Value.notTranslated(site, `reads ${view.name} outside its modeled source checkpoint`);
++                    return slot.state === undefined ? Value.none : Value.some(slot.state);
++                })))),
++            }),
++        ]));
+         interpreter.hooks.service = (host) => {
+             const agg = byClass.get(host);
+             if (agg)
+                 return clients.get(agg);
++            const view = viewClients.get(host);
++            if (view)
++                return view;
+             const decision = decisions.find((decision) => decision.cls === host);
+             if (decision)
+                 return Value.obj({
+@@ -1679,15 +1793,15 @@
                  // Reactions that wait at the same time run in no set order: this one may go last.
                  // One is moved after each command a caller sends, so the orders tried grow with
                  // the reactions, not with every way to shuffle them.
@@ -1657,7 +1755,7 @@ diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSea
                  if (options.faults.reorder &&
                      !sequence.moved &&
                      !trigger.deferred &&
-@@ -1720,6 +1776,7 @@
+@@ -1720,6 +1834,7 @@
                          state: trigger.state ?? Value.undef,
                          envelope: Value.obj({
                              id: trigger.id,
@@ -1677,7 +1775,40 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  import * as Value from "../../Prove/internal/Value.ts";
  import type { Move } from "./Search.ts";
  import { lift, stateTags, tagOf } from "./Search.ts";
-@@ -391,11 +391,8 @@
+@@ -326,6 +326,9 @@
+     readonly state?: unknown;
+     readonly initial?: unknown;
+     readonly keyOf?: unknown;
++    readonly computed?: unknown;
++    readonly middleware?: ReadonlyArray<unknown>;
++    readonly rejects?: ReadonlyArray<unknown>;
+     readonly evolve?: Readonly<Record<string, unknown>>;
+     readonly events?: ReadonlyArray<{ readonly tag: string }>;
+     readonly emit?: Readonly<Record<string, unknown>>;
+@@ -353,6 +356,22 @@
+   readonly on: ReadonlyArray<unknown>;
+ }
+ 
++/** Default key routing keeps this snapshot on one aggregate stream. */
++const canReadSnapshot = (view: ViewImpl): boolean => {
++  const def = view.cls.definition;
++  return (
++    view.kind === "view" &&
++    view.stateful &&
++    view.keyedBy !== undefined &&
++    view.sources.size === 1 &&
++    view.sources.values().next().value === view.keyedBy &&
++    def.keyOf === undefined &&
++    def.computed === undefined &&
++    (def.middleware?.length ?? 0) === 0 &&
++    (def.rejects?.length ?? 0) === 0
++  );
++};
++
+ interface SystemClass {
+   readonly systemName: string;
+   readonly ops: Readonly<Record<string, ExternalSystem.OpSpec>>;
+@@ -391,11 +410,9 @@
    readonly module: Module;
    /** The handler's construction: the argument of `toLayer`. */
    readonly node: Node;
@@ -1688,10 +1819,20 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
 -  readonly writes: ReadonlySet<unknown> | undefined;
 +  /** Aggregates the handler can read or write; unknown when it names a saga. */
 +  readonly touches: ReadonlySet<unknown> | undefined;
++  readonly readsViews: ReadonlySet<unknown>;
  }
  
  interface SagaClass {
-@@ -547,8 +544,14 @@
+@@ -527,6 +544,8 @@
+   readonly key: V;
+   /** `undefined` once the view deleted the key. */
+   readonly state: V | undefined;
++  /** The source checkpoint even when the view does not have a state value. */
++  readonly checkpoint?: SourcePosition;
+ }
+ 
+ /** A call to an external system: the answer is an input the solver picks. */
+@@ -547,8 +566,14 @@
    readonly resume: number;
  }
  
@@ -1706,7 +1847,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
    /** What the event came from, as the policy is given it: a ref, or a view's key. */
    readonly source: V;
    /** The id of what the event came from. */
-@@ -668,6 +671,20 @@
+@@ -668,6 +693,20 @@
      : value?._tag === "Term" && value.term.sort === "String"
        ? value.term.text
        : undefined;
@@ -1727,7 +1868,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
  
  /**
   * The key an `AI.Process` declared by name carries. Nothing of
-@@ -908,28 +925,47 @@
+@@ -908,28 +947,54 @@
      });
    }
  
@@ -1758,6 +1899,8 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
 +    ];
 +    const visited = new Set<Node>();
 +    const touches = new Set<unknown>();
++    const readsViews = new Set<unknown>();
++    let unknown = false;
 +    while (pending.length > 0) {
 +      const { node: body, env } = pending.pop()!;
 +      if (visited.has(body)) continue;
@@ -1784,28 +1927,49 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
 +        }
 +        if (value.success._tag !== "Host") continue;
 +        const host = value.success.value;
-+        if ((model.sagas ?? []).includes(host)) return undefined;
++        if ((model.sagas ?? []).includes(host)) unknown = true;
 +        if (aggregates.some((agg) => agg.cls === host)) touches.add(host);
 +        for (const decision of decisions)
 +          if (decision.cls === host)
 +            for (const agg of Object.values(decision.aggs)) touches.add(agg.cls);
++        const view = views.find((view) => view.cls === host);
++        if (view && canReadSnapshot(view)) {
++          readsViews.add(host);
++          for (const source of view.sources.keys()) touches.add(source);
++        }
 +      }
      }
 -    return writes;
-+    return touches;
++    return { touches: unknown ? undefined : touches, readsViews };
    });
  
    const policies: Array<PolicyImpl> = [];
-@@ -954,7 +990,7 @@
+@@ -954,7 +1019,7 @@
          on: cls.definition.on,
          module: handler.module,
          node: handler.node,
 -        writes: yield* writesOf(handler.module, handler.node),
-+        touches: yield* touchesOf(handler.module, handler.node),
++        ...(yield* touchesOf(handler.module, handler.node)),
        });
    }
    const sagas: Array<SagaImpl> = [];
-@@ -1591,6 +1627,7 @@
+@@ -1045,11 +1110,12 @@
+       .filter((name) => !rules.possible.includes(name))
+       .map((name) => `${model.modelName}.${name}`),
+   );
+-  // Only what something depends on is followed: a policy reacts to it, an invariant reads
+-  // it, or a view that is followed reads it.
++  // Follow views the API or a rule names, policies depend on, or other followed views read.
+   const wanted = new Set(
+     views.filter(
+-      (view) => named.has(view.name) || policies.some((policy) => policy.from === view.cls),
++      (view) =>
++        named.has(view.name) ||
++        policies.some((policy) => policy.from === view.cls || policy.readsViews.has(view.cls)),
+     ),
+   );
+   for (let grew = true; grew;) {
+@@ -1591,6 +1657,7 @@
        state: V,
        event: V,
        at: number,
@@ -1813,7 +1977,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ) => Eval<void> = Effect.fnUntraced(function* (
        view: ViewImpl,
        origin: unknown,
-@@ -1598,6 +1635,7 @@
+@@ -1598,6 +1665,7 @@
        state: V,
        event: V,
        at: number,
@@ -1821,7 +1985,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
      ) {
        const site: Site = { module: view.definition.module, node: view.definition.node };
        const tag = tagOf(event);
-@@ -1607,6 +1645,7 @@
+@@ -1607,6 +1675,7 @@
        const entry = sequence.trail[at]!;
        const envelope = Value.obj({
          id: idOf(source) ?? Value.undef,
@@ -1829,7 +1993,22 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          at: entry.inputs.now,
          commandId: entry.inputs.commandId,
          correlationId: entry.inputs.commandId,
-@@ -1863,6 +1902,7 @@
+@@ -1634,7 +1703,13 @@
+         if (evolve) {
+           const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
+           after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
+-          const next: ViewSlot = { view, key, state: after };
++        }
++        const checkpoint = canReadSnapshot(view) ? position : undefined;
++        if (evolve || checkpoint !== undefined) {
++          const next: ViewSlot = {
++            view, key, state: after,
++            ...(checkpoint === undefined ? {} : { checkpoint }),
++          };
+           if (where < 0) sequence.views.push(next);
+           else sequence.views[where] = next;
+         }
+@@ -1863,6 +1938,7 @@
            ...sent,
          });
          for (const [nth, event] of applied.events.entries()) {
@@ -1837,7 +2016,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
            for (const policy of policies)
              if (policy.from === agg.cls && policy.on.includes(cls))
-@@ -1872,6 +1912,7 @@
+@@ -1872,6 +1948,7 @@
                  id: instance.id,
                  event,
                  parent: at,
@@ -1845,7 +2024,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
                  key: `${at}/${nth}/${policy.name}`,
                });
            for (const view of located.views)
-@@ -1883,6 +1924,7 @@
+@@ -1883,6 +1960,7 @@
                  Value.undef,
                  event,
                  at,
@@ -1853,7 +2032,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
                );
          }
          return applied;
-@@ -2056,7 +2098,8 @@
+@@ -2056,7 +2134,8 @@
          for (const part of parts) {
            const instance = sequence.instances[part.instance]!;
            const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
@@ -1863,7 +2042,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
              const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
              for (const policy of policies)
                if (policy.from === part.agg.cls && policy.on.includes(cls))
-@@ -2066,12 +2109,13 @@
+@@ -2066,12 +2145,13 @@
                    id: instance.id,
                    event,
                    parent: at,
@@ -1878,7 +2057,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            }
          }
          return applied;
-@@ -2296,9 +2340,38 @@
+@@ -2296,9 +2376,38 @@
            unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
              Effect.succeed(effect(() => unschedule(agg, target, id, site))),
            ),
@@ -1920,7 +2099,58 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
            ),
          }),
        ]),
-@@ -2711,16 +2784,16 @@
+@@ -2428,9 +2537,50 @@
+       ]),
+     );
+ 
++    const viewClients = new Map<unknown, V>(
++      located.views.filter(canReadSnapshot).map((view) => [
++        view.cls,
++        Value.obj({
++          get: native(`${view.name}.get`, ([target, readOptions], site) =>
++            Effect.succeed(effect(() => Effect.gen(function* () {
++              const key = keyOf(target);
++              const fence = readOptions?._tag === "Obj" && Object.keys(readOptions.fields).length === 1
++                ? readOptions.fields.atLeast
++                : undefined;
++              const stream = fence?._tag === "Obj" ? fence.fields.stream : undefined;
++              const version = fence?._tag === "Obj" ? fence.fields.version : undefined;
++              if (key === undefined || textOf(key) === undefined ||
++                  stream === undefined || textOf(stream) === undefined || version?._tag !== "Num")
++                return yield* Value.notTranslated(site, `reads ${view.name} without a known source fence`);
++              if (options.faults.reorder && delivering) {
++                const policy = policies.find(({ name }) => name === reacting);
++                if (!policy?.readsViews.has(view.cls))
++                  return yield* Value.notTranslated(
++                    site,
++                    `reads ${view.name} through a reference whose delivery order the explorer cannot check`,
++                  );
++              }
++              const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++              const at = slot?.checkpoint;
++              // A lower bound does not pin the state to either the fence or the latest value.
++              // This reader only follows a fence that matches the modeled checkpoint exactly.
++              if (!at || at.seq !== version.value || !same(at.stream, stream))
++                return yield* Value.notTranslated(
++                  site,
++                  `reads ${view.name} outside its modeled source checkpoint`,
++                );
++              return slot.state === undefined ? Value.none : Value.some(slot.state);
++            }))),
++          ),
++        }),
++      ]),
++    );
++
+     interpreter.hooks.service = (host) => {
+       const agg = byClass.get(host);
+       if (agg) return clients.get(agg);
++      const view = viewClients.get(host);
++      if (view) return view;
+       const decision = decisions.find((decision) => decision.cls === host);
+       if (decision)
+         return Value.obj({
+@@ -2711,16 +2861,16 @@
          // Reactions that wait at the same time run in no set order: this one may go last.
          // One is moved after each command a caller sends, so the orders tried grow with
          // the reactions, not with every way to shuffle them.
@@ -1943,7 +2173,7 @@ diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSea
          if (
            options.faults.reorder &&
            !sequence.moved &&
-@@ -2760,6 +2833,7 @@
+@@ -2760,6 +2910,7 @@
                      state: trigger.state ?? Value.undef,
                      envelope: Value.obj({
                        id: trigger.id,
