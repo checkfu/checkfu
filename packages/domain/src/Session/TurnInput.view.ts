@@ -18,7 +18,7 @@ import {
 	ResourceId,
 	Unattended,
 } from "./SessionTypes.ts"
-import { truncateText } from "./TextBounds.ts"
+import { truncateText } from "@checkfu/sdk/Schemas"
 
 export const TurnInputState = Schema.Struct({
 	agent_id: ResourceId,

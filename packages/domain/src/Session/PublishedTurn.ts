@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText, PositiveInt } from "./SessionTypes.ts"
-import { truncateText } from "./TextBounds.ts"
+import { truncateText } from "@checkfu/sdk/Schemas"
 
 export const PublishedTurn = Schema.Struct({
 	turn: PositiveInt,

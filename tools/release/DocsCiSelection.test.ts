@@ -53,7 +53,7 @@ it("selects the executable documentation task for guides and their fixtures", ()
 			["apps/api/src/Http/OpenApiTools.ts", true],
 			["apps/api/src/Http/HttpHelpers.ts", true],
 			["packages/domain/src/Mcp/McpServers.ts", true],
-			["packages/domain/src/Session/TextBounds.ts", true],
+			["packages/sdk/src/TextBounds.ts", true],
 			["tools/release/DocsFileTransfers.test.ts", true],
 			["tools/release/DocsHttpReference.test.ts", true],
 			["tools/release/example-fixture.ts", true],

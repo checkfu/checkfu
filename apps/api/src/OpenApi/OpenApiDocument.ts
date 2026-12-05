@@ -1,4 +1,4 @@
-import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import { truncateText } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as JsonPointer from "effect/JsonPointer"
 import type * as JsonSchema from "effect/JsonSchema"

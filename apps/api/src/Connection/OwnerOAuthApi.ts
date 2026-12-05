@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import { truncateText } from "@checkfu/sdk/Schemas"
 import { ConfirmCredentialStored } from "@checkfu/domain/Vault/ConfirmCredentialStored.command"
 import { ConfirmCredentialStoredDecision } from "@checkfu/domain/Vault/ConfirmCredentialStored.decision"
 import { CreateCredential } from "@checkfu/domain/Vault/CreateCredential.command"
