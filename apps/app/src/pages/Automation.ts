@@ -26,6 +26,7 @@ import { readSchedulePreset } from "../automation-schedule-preset.ts"
 import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,
+	automationRunHistoryAnchor,
 	automationRunPath,
 	automationRunSessionPath,
 	readRunHistoryFilter,
@@ -44,6 +45,7 @@ import {
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { FocusHistoryRow } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -781,8 +783,14 @@ export const Automation = Html.component({
 								automationRunSessionPath(session_id, automation.id, run, filter, pageForRun(run)),
 								"Open session",
 							)
-				const runLink = (run: number, label: string) =>
-					link(automationRunPath(automation.id, run, filter, pageForRun(run)), label)
+				const runLink = (run: number, label: string, table: boolean) => {
+					const href = automationRunPath(automation.id, run, filter, pageForRun(run))
+					const anchor = automationRunHistoryAnchor(run)
+					return routeLink(h, href, Message.Link({ href }))
+						.attrs({ id: table ? anchor : undefined, ...sx(ui.link) })
+						.onMount(FocusHistoryRow({ anchor }))
+						.children(label)
+				}
 				const when = ({ created_at }: RunRow) =>
 					h.time
 						.attrs({ datetime: created_at, ...sx(styles.runTime) })
@@ -844,7 +852,11 @@ export const Automation = Html.component({
 											rowKey: ({ run }) => String(run),
 											empty,
 											columns: [
-												{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
+												{
+													key: "run",
+													heading: "Run",
+													cell: ({ run }) => runLink(run, `#${run}`, true),
+												},
 												{ key: "trigger", heading: "Trigger", cell: triggerLabel },
 												{ key: "status", heading: "Result", cell: resultBadge },
 												{ key: "session", heading: "Session", cell: sessionLink },
@@ -860,7 +872,10 @@ export const Automation = Html.component({
 												.children(
 													h.div
 														.attrs(sx(styles.row, styles.runCardHeader))
-														.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
+														.children(
+															runLink(item.run, `Run #${item.run}`, false),
+															resultBadge(item),
+														),
 													h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
 													h.div.attrs(sx(ui.body)).children(sessionLink(item)),
 												),

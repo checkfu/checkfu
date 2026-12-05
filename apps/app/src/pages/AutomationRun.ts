@@ -16,6 +16,7 @@ import { firingLabel } from "../automation-firing-label.ts"
 import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,
+	automationRunHistoryAnchor,
 	automationRunPath,
 	readAutomationRunNumber,
 	readRunHistoryFilter,
@@ -23,7 +24,7 @@ import {
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { capturesOutputs } from "../session-capture.ts"
@@ -398,6 +399,8 @@ export const AutomationRun = Html.component({
 			const problem = errorOf(h.queries.run)
 			const toolOutcomeError = errorOf(h.queries.toolOutcome)
 			const history = automationPath(id, filter, page)
+			const returnToRun =
+				run === undefined ? history : withAnchor(history, automationRunHistoryAnchor(run.run))
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
@@ -438,7 +441,7 @@ export const AutomationRun = Html.component({
 					breadcrumb: [
 						link("/automations", "Automations"),
 						h.span.attr("aria-hidden", "true").children(" / "),
-						link(history, automation?.name ?? "Run history"),
+						link(returnToRun, automation?.name ?? "Run history"),
 					],
 					...(result === undefined
 						? {}

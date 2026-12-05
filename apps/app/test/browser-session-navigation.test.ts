@@ -242,7 +242,7 @@ it.skipIf(!required && !chrome)(
 								title,
 							}),
 						)
-					await startSession("River Maps")
+					const riverMaps = await startSession("River Maps")
 					for (let index = 1; index <= 24; index++) {
 						await startSession(`Reading note ${index}`)
 					}
@@ -261,6 +261,41 @@ it.skipIf(!required && !chrome)(
 								return true
 							})`),
 									label,
+								)
+							const returnToSessions = async (label: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const link = [...document.querySelectorAll('main nav[aria-label="Breadcrumb"] a')]
+												.find(node => node.textContent.trim() === ${JSON.stringify(label)})
+											link?.focus()
+											return !!link && document.activeElement === link
+										})()`),
+									`the ${label} breadcrumb is ready for keyboard activation`,
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+							}
+							const focusOnRiverMaps = () =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const link = document.activeElement
+											return link?.matches('[aria-label="Session results"] a') &&
+												link.pathname === ${JSON.stringify("/sessions/" + riverMaps.id)} &&
+												link.getClientRects().length > 0
+										})()`),
+									"keyboard focus on the exact River Maps row after returning",
 								)
 							const search = async (text: string) => {
 								await until(
@@ -455,7 +490,7 @@ it.skipIf(!required && !chrome)(
 							)
 							const detail = await evaluate<string>(`location.pathname + location.search`)
 							await navigate(detail)
-							await click("main a", "Sessions")
+							await returnToSessions("Sessions")
 							await until(
 								() =>
 									evaluate<boolean>(
@@ -464,6 +499,7 @@ it.skipIf(!required && !chrome)(
 								"the session list after using the breadcrumb",
 							)
 							expect(await evaluate<string>(`location.pathname + location.search`)).toBe(list)
+							await focusOnRiverMaps()
 							expect(
 								await evaluate<string>(`document.querySelector('#session-list-status').value`),
 							).toBe("idle")
@@ -648,8 +684,9 @@ it.skipIf(!required && !chrome)(
 							})
 							const savedSessionPath = await evaluate<string>("location.pathname + location.search")
 							await navigate(savedSessionPath)
-							await click("main a", "Agent sessions")
+							await returnToSessions("Agent sessions")
 							await row("River Maps")
+							await focusOnRiverMaps()
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
 								filteredHistory,
 							)
@@ -1217,12 +1254,33 @@ it.skipIf(!required && !chrome)(
 									code: "Enter",
 									windowsVirtualKeyCode: 13,
 								})
+								const backToList = `main a[href="${list}#session-history-${session.id}"]`
 								await until(
 									() =>
 										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(destination)} &&
 										document.querySelector("main h1")?.textContent === ${JSON.stringify(session.title)} &&
-										!!document.querySelector('main a[href="${list}"]')`),
+										!!document.querySelector(${JSON.stringify(backToList)})`),
 									"the exact Session with the filtered-list return link",
+								)
+								await evaluate(`document.querySelector(${JSON.stringify(backToList)}).focus()`)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									text: "\r",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(list)} &&
+											document.activeElement === (${title})`),
+									"the original long Session link regains keyboard focus at phone width",
 								)
 							}),
 						)

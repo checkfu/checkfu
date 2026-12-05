@@ -542,6 +542,30 @@ it.skipIf(!required && !chrome)(
 										})`),
 										href,
 									)
+								const returnToRunHistory = async (href: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const link = [...document.querySelectorAll('main nav[aria-label="Breadcrumb"] a')]
+													.find(node => node.pathname + node.search === ${JSON.stringify(href)})
+												link?.focus()
+												return !!link && document.activeElement === link
+											})()`),
+										"the run history breadcrumb is ready for keyboard activation",
+									)
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+									})
+								}
 								const openRun = (number: number) =>
 									until(
 										() =>
@@ -602,7 +626,7 @@ it.skipIf(!required && !chrome)(
 								await click("Refresh status")
 								await seeLinkedStatus("Idle")
 								expect(sessionReads).toHaveLength(2)
-								await clickLink(historyPath)
+								await returnToRunHistory(historyPath)
 								await seeRuns(newest.run)
 								expect(await evaluate<string>("document.title")).toBe(
 									`${automation.name} · Checkfu`,
@@ -665,9 +689,27 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + olderSession })
 								await clickLink(olderRunPath)
 								await openRun(first.run)
-								await clickLink(olderHistoryPath)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await returnToRunHistory(olderHistoryPath)
 								await seeFilter("started", olderHistoryPath)
 								expect(await seeRuns(first.run)).toMatchObject([{ session: olderSession }])
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const link = document.activeElement
+											return link?.matches('[aria-label="Runs"] a') &&
+												link.pathname + link.search === ${JSON.stringify(olderRunPath)} &&
+												link.textContent.trim() === ${JSON.stringify(`Run #${first.run}`)} &&
+												link.getClientRects().length > 0
+										})()`),
+									"keyboard focus on the original run card after returning to the older page",
+								)
+								await send("Emulation.clearDeviceMetricsOverride")
 								const readsBeforeRefresh = olderPageReads
 								await click("Refresh runs")
 								await until(

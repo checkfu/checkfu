@@ -903,7 +903,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome returns from the linked Session to an older run and exact cursor. Phone-width sign-in preserves the pending run and its filter until explicit retry. From a later failed start, Chrome returns to the failed history, saves an available Agent, resumes the Automation, and starts a new Run explicitly. Independent reads verify the original failed receipt and the new Session's exact Agent pin.",
+			"Chrome returns from the linked Session to an older run and exact cursor, then uses the keyboard to return focus to that run in narrow history. Phone-width sign-in preserves the pending run and its filter until explicit retry. After a failed start, Chrome replaces the unavailable Agent and starts a new Run explicitly. Independent reads verify the original failed receipt and the new Session's Agent pin.",
 	},
 	{
 		id: "browser-automation-create-recovery",
@@ -1792,7 +1792,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Read pinned Agent revisions, open history within an Agent, filter saved Sessions, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome opens a Session from another page by its exact ID without scanning the list, handles an unknown ID, and returns to the same filtered page. It also finds an older title with a server request that retains status and resets the cursor, restores scoped Agent revision history after reloading a Session, and verifies archived Agent lookup, browser titles and narrow detail layout.",
+			"Chrome opens a Session by its exact ID without scanning the list and handles an unknown ID. The breadcrumb returns keyboard focus to the exact Session row on both the filtered older page and the pinned Agent's history. Chrome also verifies server-side title lookup, cursor reset, archived Agent lookup, tab titles, and narrow detail layout.",
 	},
 	{
 		id: "browser-session-list-narrow",

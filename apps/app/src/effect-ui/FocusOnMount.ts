@@ -23,3 +23,34 @@ export const FocusOnMount = Mount.make(
 			return Component.noop
 		}),
 )
+
+export const FocusHistoryRow = Mount.make(
+	"dashboard/FocusHistoryRow",
+	{ args: { anchor: Schema.String } },
+	(element: HTMLElement, { anchor }) =>
+		Effect.sync(() => {
+			const document = element.ownerDocument
+			const view = document.defaultView
+			const hash = `#${encodeURIComponent(anchor)}`
+			if (view?.location.hash === hash) {
+				const href = view.location.href
+				view.requestAnimationFrame(() => {
+					const active = document.activeElement
+					const focusAtPageStart =
+						active === null ||
+						active === document.body ||
+						active === element ||
+						active.matches("main, main h1")
+					if (
+						view.location.href === href &&
+						element.isConnected &&
+						element.getClientRects().length > 0 &&
+						focusAtPageStart
+					) {
+						element.focus()
+					}
+				})
+			}
+			return Component.noop
+		}),
+)

@@ -640,7 +640,10 @@ export const SessionDetail = Html.component({
 			}
 			const session = valueOf(h.queries.session)
 			const problem = errorOf(h.queries.session)
-			const origin = sessionOrigin(h.props.from) ?? { href: "/sessions", label: "Sessions" }
+			const origin = sessionOrigin(h.props.from ?? "/sessions", session?.id) ?? {
+				href: "/sessions",
+				label: "Sessions",
+			}
 			const historyLink = () =>
 				routeLink(h, origin.href, to(origin.href)).attrs(sx(ui.underlined)).children(origin.label)
 			if (session === undefined) {
