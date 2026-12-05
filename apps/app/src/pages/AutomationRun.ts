@@ -398,7 +398,13 @@ export const AutomationRun = Html.component({
 											]),
 								run.session_id !== null && run.first_turn?.status === "completed"
 									? AutomationRunReply(h, {
-											props: { sessionId: run.session_id, endSeq: run.first_turn.event_seq },
+											props: {
+												reply: { sessionId: run.session_id, endSeq: run.first_turn.event_seq },
+												turnHref: sessionPath(run.session_id, {
+													from: automationRunPath(id, run.run, filter, page),
+													turn: 1,
+												}),
+											},
 											fallback: (result) =>
 												h.p
 													.attrs({ role: "status", ...sx(ui.hint) })

@@ -7,7 +7,8 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
-import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 
@@ -28,8 +29,10 @@ const styles = stylex.create({
 		display: "flex",
 		alignItems: "center",
 		justifyContent: "space-between",
+		flexWrap: "wrap",
 		gap: space.sm,
 	},
+	actions: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	reply: {
 		maxInlineSize: "76ch",
 		maxBlockSize: "24rem",
@@ -39,7 +42,7 @@ const styles = stylex.create({
 })
 const key = { sessionId: Schema.String, endSeq: Schema.Int }
 const Reply = Schema.NullOr(Schema.Struct({ text: Schema.String, truncated: Schema.Boolean }))
-const Message = UiSchema.TaggedEnum({ Retry: {} })
+const Message = UiSchema.TaggedEnum({ Retry: {}, OpenTurn: {} })
 
 class ReadReply extends Query.Service<ReadReply>()("dashboard/ReadRunTaskReply", {
 	args: key,
@@ -78,15 +81,18 @@ class ReloadReply extends Command.Service<ReloadReply>()("dashboard/ReloadRunTas
 
 export const AutomationRunReply = Html.component({
 	name: "AutomationRunReply",
-	props: Schema.Struct(key),
+	props: Schema.Struct({ reply: Schema.Struct(key), turnHref: Schema.String }),
 	model: Schema.Null,
 	message: Message,
 	restore: false,
-	queries: { reply: { query: ReadReply, args: ({ props }) => props, dropPrevious: true } },
+	queries: { reply: { query: ReadReply, args: ({ props }) => props.reply, dropPrevious: true } },
 })
 	.make({
 		init: () => null,
-		update: { Retry: ($) => $.run(ReloadReply.make($.props)) },
+		update: {
+			Retry: ($) => $.run(ReloadReply.make($.props.reply)),
+			OpenTurn: ($) => $.run(Navigate.make({ href: $.props.turnHref })),
+		},
 		view: (h) => {
 			const reply = valueOf(h.queries.reply)
 			const problem = errorOf(h.queries.reply)
@@ -95,14 +101,19 @@ export const AutomationRunReply = Html.component({
 			return h.section.attrs({ "aria-label": "Task reply", ...sx(styles.panel) }).children(
 				h.div.attrs(sx(styles.heading)).children(
 					h.h2.attrs(sx(ui.medium)).children("Task reply"),
-					canCopy
-						? CopyReply(h, {
-								props: {
-									value: reply.text,
-									label: reply.truncated ? "Copy partial task reply" : "Copy task reply",
-								},
-							})
-						: null,
+					h.div.attrs(sx(styles.actions)).children(
+						routeLink(h, h.props.turnHref, Message.OpenTurn())
+							.attrs(sx(ui.hint, ui.underlined))
+							.children("View turn in session"),
+						canCopy
+							? CopyReply(h, {
+									props: {
+										value: reply.text,
+										label: reply.truncated ? "Copy partial task reply" : "Copy task reply",
+									},
+								})
+							: null,
+					),
 				),
 				problem !== undefined
 					? Callout(h, "error", [
