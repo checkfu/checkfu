@@ -187,6 +187,7 @@ const changeOf = ({
 				agent_id: null,
 				status: LISTED,
 				file_name_search: listingSearchKey(event.filename),
+				...(event.origin_session_id === "" ? {} : { file_session_id: event.origin_session_id }),
 			}
 		case "file.deleted":
 			return { kind: "file", id, created_at, agent_id: null, status: DELETED }
@@ -199,7 +200,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 10
+export const LISTING_VERSION = 11
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

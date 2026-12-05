@@ -3375,7 +3375,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session's outputs")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory.",
+				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.outputs",
@@ -3930,6 +3930,12 @@ const Files = HttpApiGroup.make("files")
 				filename: Schema.optionalKey(
 					Schema.String.check(Schema.isMaxCodePoints(MAX_FILE_NAME_LENGTH)).annotate({
 						description: "Case-insensitive, literal substring of the filename",
+					}),
+				),
+				session_id: Schema.optionalKey(
+					SessionId.annotate({
+						description:
+							"Only files this session saved from its outputs directory, across every turn",
 					}),
 				),
 			},

@@ -117,7 +117,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["environments.retrieve", "GET", "/v1/environments/{environment_id}", 0],
 	["environments.update", "POST", "/v1/environments/{environment_id}", 24],
 	["files.delete", "DELETE", "/v1/files/{file_id}", 0],
-	["files.list", "GET", "/v1/files", 0, ["page", "limit", "order", "filename"]],
+	["files.list", "GET", "/v1/files", 0, ["page", "limit", "order", "filename", "session_id"]],
 	["files.retrieve", "GET", "/v1/files/{file_id}", 0],
 	["inboundBindings.confirm", "POST", "/v1/inbound_bindings/{binding_id}/confirm", 56],
 	["inboundBindings.create", "POST", "/v1/inbound_bindings", 24],

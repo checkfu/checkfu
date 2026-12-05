@@ -32,6 +32,7 @@ export interface ListQuery {
 	readonly filename_contains?: string
 	readonly deployment_id?: ListingFilter["deployment_id"]
 	readonly memory_store_id?: ListingFilter["memory_store_id"]
+	readonly session_id?: ListingFilter["session_id"]
 	readonly statuses?: ListingFilter["statuses"]
 	readonly requires_action?: boolean
 	readonly trigger_type?: ListingFilter["trigger_type"]
@@ -275,6 +276,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					...(input.memory_store_id === undefined
 						? {}
 						: { memory_store_id: input.memory_store_id }),
+					...(input.session_id === undefined ? {} : { session_id: input.session_id }),
 					...(input.statuses === undefined ? {} : { statuses: input.statuses }),
 					...(input.requires_action === undefined
 						? {}

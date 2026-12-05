@@ -2997,6 +2997,14 @@ const filesListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -3018,6 +3026,13 @@ const filesListCommand = CommandMake(
 		),
 		filename: FlagString("filename").pipe(
 			FlagWithDescription("Case-insensitive, literal substring of the filename"),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Only files this session saved from its outputs directory, across every turn",
+			),
 			FlagOptional,
 		),
 	},
@@ -4920,7 +4935,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory.",
+		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 	),
 	CommandWithExamples([
 		{

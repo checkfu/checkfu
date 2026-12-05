@@ -61,6 +61,7 @@ export const listingPage = (
 			? []
 			: [sql`file_name_search LIKE ${containsPattern(filter.filename_contains)} ESCAPE '!'`]),
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
+		...(filter.session_id === undefined ? [] : [sql`file_session_id = ${filter.session_id}`]),
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
 		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
 		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
@@ -99,7 +100,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
 				)
-				// D1 permits only 100 bindings per statement. Each row has seventeen columns.
+				// D1 permits only 100 bindings per statement. Each row has eighteen columns.
 				// Replaying the current status also fills the action flag on rows from the old schema.
 				yield* Effect.forEach(
 					Arr.chunksOf(rows, 5),
@@ -117,6 +118,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 								session_agent_version: row.session_agent_version ?? null,
 								session_title_search: row.session_title_search ?? null,
 								file_name_search: row.file_name_search ?? null,
+								file_session_id: row.file_session_id ?? null,
 								deployment_id: row.deployment_id ?? null,
 								run_trigger: row.run_trigger ?? null,
 								run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
@@ -149,6 +151,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						session_agent_version = COALESCE(excluded.session_agent_version, listing.session_agent_version),
 						session_title_search = COALESCE(excluded.session_title_search, listing.session_title_search),
 						file_name_search = COALESCE(excluded.file_name_search, listing.file_name_search),
+						file_session_id = COALESCE(excluded.file_session_id, listing.file_session_id),
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),

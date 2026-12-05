@@ -43,6 +43,7 @@ export interface ListingChange {
 	readonly session_agent_version?: number
 	readonly session_title_search?: string
 	readonly file_name_search?: string
+	readonly file_session_id?: string
 	readonly deployment_id?: string
 	readonly memory_store_ids?: ReadonlyArray<string>
 	readonly run_trigger?: AutomationTrigger
@@ -67,6 +68,7 @@ export interface ListingFilter {
 	readonly filename_contains?: string
 	readonly deployment_id?: string
 	readonly memory_store_id?: string
+	readonly session_id?: string
 	readonly trigger_type?: AutomationTrigger
 	readonly has_error?: boolean
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
@@ -166,6 +168,7 @@ export const makeListingStoreMemory = () => {
 						(filter.filename_contains === undefined ||
 							row.file_name_search?.includes(filter.filename_contains) === true) &&
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
+						(filter.session_id === undefined || row.file_session_id === filter.session_id) &&
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
 						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&
 						(filter.memory_store_id === undefined ||

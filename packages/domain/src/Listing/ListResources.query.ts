@@ -30,6 +30,7 @@ export class ListResources extends Domain.Query(
 			filename_contains: Schema.optionalKey(Schema.String),
 			deployment_id: Schema.optionalKey(Schema.String),
 			memory_store_id: Schema.optionalKey(Schema.String),
+			session_id: Schema.optionalKey(Schema.String),
 			trigger_type: Schema.optionalKey(AutomationTrigger),
 			has_error: Schema.optionalKey(Schema.Boolean),
 			statuses: Schema.optionalKey(

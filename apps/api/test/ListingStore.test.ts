@@ -38,7 +38,8 @@ const sqliteDdl =
 	migration("../migrations/0004_session_title_search.sql") +
 	migration("../migrations/0005_file_name_search.sql") +
 	migration("../migrations/0006_session_requires_action.sql") +
-	migration("../migrations/0007_resource_name_search.sql")
+	migration("../migrations/0007_resource_name_search.sql") +
+	migration("../migrations/0008_file_session_id.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -292,6 +293,32 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 				expect(head.cursor).not.toBeNull()
 				const tail = yield* listing.page(search, { after: head.cursor ?? undefined, take: 1 })
 				expect(ids(tail)).toEqual(["oldest"])
+				expect(tail.cursor).toBeNull()
+			}),
+		),
+	)
+
+	it.effect("pages only the Files a session produced", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const produced = (id: string, time: number, session: string) => ({
+					...row("file", id, time),
+					file_session_id: session,
+				})
+				yield* listing.record([
+					produced("first", 1, "sesn_a"),
+					produced("other", 2, "sesn_b"),
+					row("file", "upload", 3),
+					produced("second", 4, "sesn_a"),
+					produced("removed", 5, "sesn_a"),
+				])
+				yield* listing.record([row("file", "removed", 9, DELETED)])
+				const bySession = { ...filter({ kind: "file", order: "desc" }), session_id: "sesn_a" }
+				const head = yield* listing.page(bySession, { after: undefined, take: 1 })
+				expect(ids(head)).toEqual(["second"])
+				const tail = yield* listing.page(bySession, { after: head.cursor ?? undefined, take: 1 })
+				expect(ids(tail)).toEqual(["first"])
 				expect(tail.cursor).toBeNull()
 			}),
 		),
@@ -824,6 +851,7 @@ describe("D1 listing queries", () => {
 			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('agent', 'retained-agent', 9, NULL, 1)",
 		)
 		sqlite.exec(migration("../migrations/0007_resource_name_search.sql"))
+		sqlite.exec(migration("../migrations/0008_file_session_id.sql"))
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })

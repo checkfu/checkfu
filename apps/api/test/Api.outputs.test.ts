@@ -234,6 +234,47 @@ describe("A session's outputs", () => {
 				}),
 		))
 
+	it("lists every file a session saved across turns, apart from uploads and other sessions", () =>
+		withSessions((apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession }) =>
+			Effect.gen(function* () {
+				const sessionA = yield* createSession
+				const sessionB = yield* createSession
+				for (const turn of [1, 2]) {
+					for (const session of [sessionA, sessionB]) {
+						onTurn(() => void workspaceFiles(session.id).set(`${OUTPUTS}/t${turn}.txt`, `${turn}`))
+						yield* replyAndSave(session.id, [`Turn ${turn}.`], turn)
+					}
+				}
+				const upload = yield* sendRequest(apiFetch, {
+					method: "POST",
+					path: "/v1/files?filename=upload.txt",
+					headers: { ...AUTH_HEADERS, "content-type": "text/plain", "content-length": "8" },
+					rawBody: "uploaded",
+				})
+				expect(upload.status).toBe(201)
+				const page = (query: string) =>
+					Effect.flatMap(
+						request(apiFetch, "GET", `/v1/files?${query}`),
+						json<{ data: ReadonlyArray<FileBody>; next_page: string | null }>,
+					)
+				const head = yield* page(`session_id=${sessionA.id}&limit=1`)
+				expect(head.data.map((file) => [file.origin.session_id, file.origin.path])).toEqual([
+					[sessionA.id, "t2.txt"],
+				])
+				expect(head.next_page).not.toBeNull()
+				const tail = yield* page(
+					`session_id=${sessionA.id}&limit=1&page=${encodeURIComponent(head.next_page ?? "")}`,
+				)
+				expect(tail.data.map((file) => [file.origin.session_id, file.origin.path])).toEqual([
+					[sessionA.id, "t1.txt"],
+				])
+				expect(tail.next_page).toBeNull()
+				const all = yield* page(`session_id=${sessionB.id}`)
+				expect(all.data.map((file) => file.origin.path)).toEqual(["t2.txt", "t1.txt"])
+				expect((yield* page("limit=10")).data.map((file) => file.origin.type)).toContain("upload")
+			}),
+		))
+
 	it("answers with no record before a turn replies, and 404 for a session that does not exist", () =>
 		withSessions((apiFetch, { createSession, outputs }) =>
 			Effect.gen(function* () {
