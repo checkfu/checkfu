@@ -1237,10 +1237,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(404, `Session ${id} not found.`)
 					}
 					const archived = yield* sessions.send(new ArchiveSession({ session_id: id }))
-					const stopped = archived.events.find(
-						(event) => event._tag === "session.status_terminated",
+					const view = Option.getOrNull(
+						yield* sessionViews
+							.get(Session.ref(id), { atLeast: archived })
+							.pipe(orCommitted(Effect.succeedNone)),
 					)
-					if (stopped !== undefined && stopped.running_turn !== null) {
+					if (view === null) {
+						return yield* deleteUnfinished(id, "its runtime could not be read")
+					}
+					const {
+						entries: [termination],
+					} = yield* sessionViews.list(Session.ref(id), {
+						take: 1,
+						order: "desc",
+						where: { _tag: "session.status_terminated" },
+					})
+					const stopped = termination?.event
+					if (stopped?._tag === "session.status_terminated" && stopped.running_turn !== null) {
 						yield* harness
 							.interrupt({
 								session_id: id,
@@ -1252,14 +1265,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									deleteUnfinished(id, "its running turn could not be stopped"),
 								),
 							)
-					}
-					const view = Option.getOrNull(
-						yield* sessionViews
-							.get(Session.ref(id), { atLeast: archived })
-							.pipe(orCommitted(Effect.succeedNone)),
-					)
-					if (view === null) {
-						return yield* deleteUnfinished(id, "its runtime could not be read")
 					}
 					yield* harness
 						.eraseSession({ session_id: id, generation: view.runtime?.generation ?? 0 })
