@@ -326,9 +326,9 @@ it.skipIf(!required && !chrome)(
 									() =>
 										evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Selected workflow node"] dt')].some(term =>
 										term.textContent.trim() === "Question" &&
-										term.nextElementSibling.textContent.trim() === "Which queue should receive this request?"
+										term.nextElementSibling.textContent.trim() === "Is the request ready?"
 									)`),
-									"the readable question after saving the Workflow",
+									"the readable question for the selected step after saving the Workflow",
 								)
 							}),
 						)
