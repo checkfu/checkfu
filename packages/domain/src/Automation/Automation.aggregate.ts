@@ -85,7 +85,8 @@ export const AutomationState = Schema.Struct({
 		),
 	),
 	routed_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
-	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
+	firing_window_start: NonNegativeInt,
+	firing_window_count: NonNegativeInt,
 	last_scheduled_at: NonNegativeInt,
 	// Zero means no retry is pending, including in snapshots written before retries.
 	schedule_retry_at: Schema.optionalKey(PositiveInt).pipe(
@@ -113,7 +114,7 @@ export const AutomationState = Schema.Struct({
 })
 export type AutomationState = typeof AutomationState.Type
 
-export const AUTOMATION_STATE_SCHEMA_VERSION = 1 as const
+export const AUTOMATION_STATE_SCHEMA_VERSION = 2 as const
 
 export const AutomationStateSnapshot = versionedSnapshot({
 	current: AUTOMATION_STATE_SCHEMA_VERSION,
@@ -177,6 +178,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 		reported: 0,
 		last_scheduled_at: 0,
 		schedule_retry_at: 0,
+		firing_window_start: 0,
+		firing_window_count: 0,
 		activation: 0,
 		revision: 0,
 		agent_id: "",
@@ -700,7 +703,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			...(e.delivery_replay_fenced === true
 				? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
 				: {}),
-			recent_firings: recordAutomationFiring(state, millisOf(envelope)),
+			...recordAutomationFiring(state, millisOf(envelope)),
 			...(e.scheduled_at === null
 				? {}
 				: { last_scheduled_at: e.scheduled_at, schedule_retry_at: 0 }),

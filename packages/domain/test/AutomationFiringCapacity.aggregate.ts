@@ -21,10 +21,8 @@ export class ObserveFiringCapacity extends Domain.Command("ObserveFiringCapacity
 		now: NonNegativeInt,
 		runs: NonNegativeInt,
 		reported: NonNegativeInt,
-		recent_firings: Schema.Array(NonNegativeInt).check(
-			Schema.isMinLength(MAX_AUTOMATION_FIRINGS_PER_MINUTE),
-			Schema.isMaxLength(MAX_AUTOMATION_FIRINGS_PER_MINUTE),
-		),
+		firing_window_start: NonNegativeInt,
+		firing_window_count: NonNegativeInt,
 	},
 	events: [FiringCapacityObserved],
 }) {}
@@ -39,11 +37,11 @@ export class AutomationFiringCapacity extends Domain.Aggregate("AutomationFiring
 		InFlightCapacityTakesPrecedence: ({ command, after }) =>
 			(after.limit === "in_flight") ===
 			command.runs - command.reported >= MAX_AUTOMATION_INFLIGHT_RUNS,
-		AnExpiredFiringOpensTheWindowAtItsDeadline: ({ command, after }) =>
+		AFullWindowRefusesUntilItsDeadline: ({ command, after }) =>
 			after.limit === "in_flight" ||
 			(after.limit === null) ===
-				(command.recent_firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE ||
-					command.recent_firings.some((at) => at + AUTOMATION_FIRING_WINDOW_MS <= command.now)),
+				(command.firing_window_count < MAX_AUTOMATION_FIRINGS_PER_MINUTE ||
+					command.firing_window_start + AUTOMATION_FIRING_WINDOW_MS <= command.now),
 	},
 	decide: {
 		ObserveFiringCapacity: (_state, command) => [

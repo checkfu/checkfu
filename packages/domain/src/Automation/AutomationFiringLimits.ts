@@ -11,8 +11,12 @@ export const AUTOMATION_FIRING_WINDOW_MS = 60_000
 interface FiringHistory {
 	readonly runs: number
 	readonly reported: number
-	readonly recent_firings?: ReadonlyArray<number>
+	readonly firing_window_start: number
+	readonly firing_window_count: number
 }
+
+const windowOpen = (state: FiringHistory, now: number): boolean =>
+	now < state.firing_window_start + AUTOMATION_FIRING_WINDOW_MS
 
 export const automationFiringLimit = (
 	state: FiringHistory,
@@ -21,24 +25,18 @@ export const automationFiringLimit = (
 	if (state.runs - state.reported >= MAX_AUTOMATION_INFLIGHT_RUNS) {
 		return "in_flight" as const
 	}
-	const firings = state.recent_firings ?? []
-	if (firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE) {
-		return null
-	}
-	const cutoff = now - AUTOMATION_FIRING_WINDOW_MS
-	// At the history limit, every timestamp must be recent to refuse a firing.
-	const atCapacity =
-		firings.length === MAX_AUTOMATION_FIRINGS_PER_MINUTE
-			? firings.every((at) => at > cutoff)
-			: firings.filter((at) => at > cutoff).length >= MAX_AUTOMATION_FIRINGS_PER_MINUTE
-	return atCapacity ? "per_minute" : null
+	return windowOpen(state, now) && state.firing_window_count >= MAX_AUTOMATION_FIRINGS_PER_MINUTE
+		? "per_minute"
+		: null
 }
 
 export const recordAutomationFiring = (state: FiringHistory, at: number) =>
-	[
-		...(state.recent_firings ?? []).filter((firing) => firing > at - AUTOMATION_FIRING_WINDOW_MS),
-		at,
-	].slice(-MAX_AUTOMATION_FIRINGS_PER_MINUTE)
+	windowOpen(state, at)
+		? {
+				firing_window_start: state.firing_window_start,
+				firing_window_count: state.firing_window_count + 1,
+			}
+		: { firing_window_start: at, firing_window_count: 1 }
 
 export const hasAutomationFiringCapacity = (state: FiringHistory, now: number): boolean =>
 	automationFiringLimit(state, now) === null
