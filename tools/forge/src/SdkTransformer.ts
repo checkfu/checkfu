@@ -82,16 +82,17 @@ const generateOperationBindingsFile = (
 	})
 	out("}")
 	out()
-	out("export const SDK_OPERATION_BINDINGS = [")
+	out(
+		'type FetchOperationBinding = Omit<SdkOperationBinding, "apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety" | "supportsPending">',
+	)
+	out()
+	// Keep request metadata shared so the browser can omit CLI and retry metadata.
+	out("export const SDK_FETCH_BINDINGS = [")
 	out.indent(() => {
 		for (const op of operations) {
 			out("{")
 			out.indent(() => {
 				out("operationId: ", JSON.stringify(op.operationId), ",")
-				out("apiGroup: ", JSON.stringify(op.apiGroup), ",")
-				out("apiEndpoint: ", JSON.stringify(op.apiEndpoint), ",")
-				out("member: ", JSON.stringify(op.operationId), ",")
-				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
 				out("httpMethod: ", JSON.stringify(op.httpMethod), ",")
 				out("path: ", JSON.stringify(op.path), ",")
 				out("pathParams: ", JSON.stringify(op.pathParams.map((param) => param.wireName)), ",")
@@ -104,15 +105,32 @@ const generateOperationBindingsFile = (
 					",",
 				)
 				out("kind: ", JSON.stringify(op.kind), ",")
-				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
 				out("supportsIdempotencyKey: ", op.supportsIdempotencyKey, ",")
 				out("requiresIdempotencyKey: ", op.requiresIdempotencyKey, ",")
 				out("hasBody: ", op.hasBody, ",")
 				out("bodyRequired: ", op.bodyRequired, ",")
-				out("supportsPending: ", op.supportsPending, ",")
 				if (op.noContent) {
 					out("noContent: true,")
 				}
+			})
+			out("},")
+		}
+	})
+	out("] as const satisfies ReadonlyArray<FetchOperationBinding>")
+
+	out()
+	out("export const SDK_OPERATION_BINDINGS = [")
+	out.indent(() => {
+		for (const [index, op] of operations.entries()) {
+			out("{")
+			out.indent(() => {
+				out(`...SDK_FETCH_BINDINGS[${index}],`)
+				out("apiGroup: ", JSON.stringify(op.apiGroup), ",")
+				out("apiEndpoint: ", JSON.stringify(op.apiEndpoint), ",")
+				out(`member: SDK_FETCH_BINDINGS[${index}].operationId,`)
+				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
+				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
+				out("supportsPending: ", op.supportsPending, ",")
 			})
 			out("},")
 		}

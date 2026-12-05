@@ -5,12 +5,14 @@ import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
-import { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
+import { SDK_FETCH_BINDINGS } from "./generated/OperationBindings.ts"
+import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
 import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
 type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
+type WireBinding = (typeof SDK_FETCH_BINDINGS)[number]
 type BindingOf<Op extends OperationId> = Extract<Binding, { readonly operationId: Op }>
 
 export type OperationId = Binding["operationId"] & keyof CheckfuOperations
@@ -163,11 +165,11 @@ const indexOr = (value: unknown): number | undefined =>
 const listOr = (value: unknown): ReadonlyArray<unknown> | undefined =>
 	Array.isArray(value) ? value : undefined
 
-const bindings: ReadonlyMap<string, Binding> = new Map(
-	SDK_OPERATION_BINDINGS.map((binding) => [binding.operationId, binding]),
+const bindings: ReadonlyMap<string, WireBinding> = new Map(
+	SDK_FETCH_BINDINGS.map((binding) => [binding.operationId, binding]),
 )
 
-const bindingOf = (operationId: string): Binding => {
+const bindingOf = (operationId: string): WireBinding => {
 	const binding = bindings.get(operationId)
 	if (binding === undefined) {
 		throw new Error(`Unknown operation ${operationId}.`)
@@ -180,7 +182,7 @@ const undeclaredIn = <Value>(
 	declared: ReadonlyArray<string>,
 ): ReadonlyArray<string> => Object.keys(supplied ?? {}).filter((name) => !declared.includes(name))
 
-const urlOf = (binding: Binding, input: RawInput): string => {
+const urlOf = (binding: WireBinding, input: RawInput): string => {
 	const extraPath = undeclaredIn(input.path, binding.pathParams)
 	if (extraPath.length > 0) {
 		throw new Error(`${binding.operationId} takes no path parameter ${extraPath.join(", ")}.`)
