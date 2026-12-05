@@ -1,3 +1,4 @@
+import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
 import { UiSchema } from "@effect/ui"
 import { Effect } from "effect"
 import { ApiError, checkfu } from "../api.ts"
@@ -31,7 +32,7 @@ const project = (
 	id: credential.id,
 	vault_id: credential.vault_id,
 	display_name: credential.display_name,
-	scope: credential.auth.scope,
+	scope: scopedCredentialAuth(credential.auth).scope,
 })
 
 async function listCredentials(

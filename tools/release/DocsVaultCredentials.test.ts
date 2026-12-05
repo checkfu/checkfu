@@ -21,7 +21,6 @@ const decodeRequest = Schema.decodeUnknownSync(
 			method: Schema.String,
 			path: Schema.String,
 			displayName: Schema.optionalKey(Schema.String),
-			format: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			auth: Schema.optionalKey(Schema.JsonObject),
 			tokenMatches: Schema.optionalKey(Schema.Boolean),
 		}),
@@ -53,11 +52,7 @@ const vault = {
 	metadata: {},
 	custody: { storing: 0, held: 0, erasing: 0 },
 }
-const auth = {
-	type: "static_secret",
-	scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
-	send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-}
+const auth = { type: "static_bearer", mcp_server_url: "https://mcp.example.com/mcp" }
 const credentials = "/v1/vaults/" + vault.id + "/credentials"
 globalThis.fetch = async (input, init) => {
 	const request = new Request(input, init)
@@ -72,7 +67,6 @@ globalThis.fetch = async (input, init) => {
 		console.log(JSON.stringify({
 			method: request.method,
 			path,
-			format: request.headers.get("Checkfu-Credential-Format"),
 			auth: rules,
 			tokenMatches: token === process.env.DOCS_MCP_TOKEN,
 		}))
@@ -167,7 +161,6 @@ it(
 					{
 						method: "POST",
 						path: "/v1/vaults/vlt_docs_example/credentials",
-						format: "scoped",
 						auth: {
 							type: "static_secret",
 							scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
