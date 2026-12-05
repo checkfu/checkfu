@@ -36,6 +36,7 @@ import {
 	automationWorkflowMap,
 	mapTargets,
 	forwardDestinations,
+	revealWorkflowCard,
 	waitExitLabel,
 } from "./AutomationWorkflowMap.ts"
 import {
@@ -109,6 +110,7 @@ const styles = stylex.create({
 	insertFields: {
 		display: "grid",
 		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+		alignItems: "start",
 		gap: space.sm,
 	},
 
@@ -1262,33 +1264,39 @@ const AutomationWorkflow = Html.component({
 	restore: false,
 })
 	.make({
-		init: ({ props }) => ({
-			map: props.map,
-			selected: props.selected,
-			graph: props.graph,
-			invalidTimeouts: {},
-			invalidWaitSignals: {},
-			decisionConfidenceDrafts: {},
-			criterionDrafts: {},
-			stepInsertKind: "if",
-			stepInsertPosition: null,
-			prompt: props.prompt,
-			source: null,
-			baseSource: null,
-			confirmDiscard: false,
-			sample: "{}",
-			sampleMeta: { body: null },
-			preview: null,
-			toolCheck: null,
-			busy: false,
-			error: null,
-			baseRevision: props.revision,
-			baseGraph: canonicalJson(props.graph),
-			basePrompt: props.prompt,
-			saveScope: null,
-			saveRecovery: null,
-			saveReview: null,
-		}),
+		init: ($) => {
+			const { props } = $
+			const editor = $.set({
+				map: props.map,
+				selected: props.selected,
+				graph: props.graph,
+				invalidTimeouts: {},
+				invalidWaitSignals: {},
+				decisionConfidenceDrafts: {},
+				criterionDrafts: {},
+				stepInsertKind: "if",
+				stepInsertPosition: null,
+				prompt: props.prompt,
+				source: null,
+				baseSource: null,
+				confirmDiscard: false,
+				sample: "{}",
+				sampleMeta: { body: null },
+				preview: null,
+				toolCheck: null,
+				busy: false,
+				error: null,
+				baseRevision: props.revision,
+				baseGraph: canonicalJson(props.graph),
+				basePrompt: props.prompt,
+				saveScope: null,
+				saveRecovery: null,
+				saveReview: null,
+			})
+			return props.selected === props.graph.start
+				? editor
+				: editor.run(revealWorkflowCard(props.selected))
+		},
 		update: {
 			Recipe: ($, { id }) => {
 				const recipe = workflowRecipes[id]
@@ -1361,7 +1369,10 @@ const AutomationWorkflow = Html.component({
 							stepInsertPosition: null,
 							preview: null,
 							toolCheck: null,
-						}).run(HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop))
+						}).run(
+							revealWorkflowCard(step.selected),
+							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
+						)
 			},
 			Replace: ($, { id, node, focus }) => {
 				if ($.model.busy) {
