@@ -19,10 +19,10 @@ export class AgentToolUse extends Domain.Event("agent.tool_use", {
 	input: ToolInput,
 }) {}
 
-export class AgentToolResult extends Domain.Event(
-	"agent.tool_result",
-	SessionEventFields["agent.tool_result"],
-) {}
+export class AgentToolResult extends Domain.Event("agent.tool_result", {
+	...SessionEventFields["agent.tool_result"],
+	content: ToolResult.fields.content,
+}) {}
 
 export class AgentMcpToolUse extends Domain.Event("agent.mcp_tool_use", {
 	...SessionEventFields["agent.mcp_tool_use"],
