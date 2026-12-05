@@ -1,0 +1,7 @@
+{
+	"before": "1965c25457a41419ab3ae254ea7c77ab004e5c3bbfad5046b37ad7de326d12bc",
+	"after": "dec6c8cdc191642994739f9681bd3ac88584792c39300f3f329c940d09755d02",
+	"change": "Add durable Automation Workflows, their Run controls and history, and Workflow operations in the generated SDK metadata.",
+	"compatibility": "Existing single-Agent Automation creation, triggers and Runs keep their behavior. The SDK retains complete operation descriptors and a separate browser request table. A compact generated encoding preserves the browser request fields while keeping Workflow controls within route budgets.",
+	"evidence": "The SDK fetch tests compare the browser request fields to the operation descriptors across the entire catalog. Dashboard production bundle checks enforce the route budgets. The Workflow browser and Workerd journeys exercise authoring, approvals, exact Run reads, and the installed SDK, CLI, MCP and YAML."
+}

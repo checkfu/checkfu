@@ -1,0 +1,7 @@
+{
+	"before": "ee1dcec399583c2f9f6df247a28338351c2209569d31d3b644cb2885865b5ac5",
+	"after": "37569e51543c58770937d576ed24ee6aefd575a6b1329c1abf17910e46305743",
+	"change": "Expose Workflow graphs, preview, typed inputs and triggers, approvals, signals, cancellation, delivery deletion and replay, and decision feedback. Run history reports the exact Agent revision and Session for each recorded Agent step. The SDK also adds durable application tool recovery.",
+	"compatibility": "The Agent step field is optional. Existing stored steps decode without it. Started workflow history reads its terminal Agent revision from the original run receipt. Existing Automation requests and YAML documents need no changes. CLI and MCP use the same run response.",
+	"evidence": "HTTP run detail and listing preserve both pinned Agent revisions after the Agents advance. The Chrome run path links to the exact saved revision. The registered Worker restart and installed YAML journeys verify step provenance, and the credential-revocation journey verifies the configured repeat limit."
+}

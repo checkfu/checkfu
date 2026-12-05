@@ -193,7 +193,7 @@ let temporaryDirectorySequence = 0
 
 export const makeTestServer = (
 	handler?: ModelHandler,
-	options?: { readonly pendingProjectWrites?: boolean },
+	options?: { readonly pendingProjectWrites?: boolean; readonly typesafeKey?: string },
 ) =>
 	Effect.gen(function* () {
 		const effective: Required<ModelHandler> = {
@@ -298,7 +298,14 @@ export const makeTestServer = (
 			Layer.provideMerge(Digest.layerWebCrypto),
 			Layer.provideMerge(SecureRandom.layerWebCrypto),
 			Layer.provideMerge(
-				ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_API_KEY: TEST_API_KEY })),
+				ConfigProvider.layer(
+					ConfigProvider.fromUnknown({
+						CHECKFU_API_KEY: TEST_API_KEY,
+						...(options?.typesafeKey === undefined
+							? {}
+							: { TYPESAFE_API_KEY: options.typesafeKey }),
+					}),
+				),
 			),
 			Layer.provideMerge(TestRuntimeContext),
 		)

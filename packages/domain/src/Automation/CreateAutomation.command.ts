@@ -10,9 +10,11 @@ import {
 	AutomationSessionInputsText,
 	PositiveInt,
 } from "./AutomationTypes.ts"
+import { AutomationGraphText } from "./Graph.ts"
+import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
+import { AutomationPollingText } from "./Polling.ts"
 
-export class AutomationCreated extends Domain.Event("automation.created", {
-	capacity_id: Schema.optionalKey(AutomationCapacityId),
+export const AutomationCreationFields = {
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
 	agent_id: ResourceId,
@@ -21,6 +23,14 @@ export class AutomationCreated extends Domain.Event("automation.created", {
 	text: MessageText,
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+	graph: Schema.optionalKey(AutomationGraphText),
+	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+	polling: Schema.optionalKey(AutomationPollingText),
+}
+
+export class AutomationCreated extends Domain.Event("automation.created", {
+	capacity_id: Schema.optionalKey(AutomationCapacityId),
+	...AutomationCreationFields,
 }) {}
 
 export class AutomationAlreadyExists extends Domain.Rejection(
@@ -32,14 +42,7 @@ export class AutomationAlreadyExists extends Domain.Rejection(
 export class CreateAutomation extends Domain.Command("CreateAutomation", {
 	input: {
 		automation_id: AutomationId,
-		name: AutomationName,
-		description: Schema.NullOr(AutomationDescription),
-		agent_id: ResourceId,
-		agent_version: PositiveInt,
-		environment_id: ResourceId,
-		text: MessageText,
-		schedule: Schema.NullOr(AutomationSchedule),
-		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+		...AutomationCreationFields,
 	},
 	events: [AutomationCreated],
 	rejects: [AutomationAlreadyExists],

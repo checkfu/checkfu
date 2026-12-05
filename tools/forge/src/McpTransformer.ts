@@ -261,10 +261,7 @@ const parameterObject = (parameters: ReadonlyArray<Parameter>) => ({
 	additionalProperties: false,
 })
 
-const readExposure = (
-	method: Method,
-	label: string,
-): { readonly name: string; readonly destructive: boolean | undefined } | undefined => {
+const readExposure = (method: Method, label: string) => {
 	const raw = method.extension(MCP_EXTENSION)
 	if (raw === false) {
 		return undefined
@@ -279,6 +276,7 @@ const readExposure = (
 	}
 	return {
 		name: raw["name"],
+		readOnly: raw["readOnly"] === true,
 		destructive: typeof raw["destructive"] === "boolean" ? raw["destructive"] : undefined,
 	}
 }
@@ -353,7 +351,8 @@ const projectOperation = (
 	}
 	const pathParameters = parameters.filter((parameter) => parameter.in === "path")
 	const queryParameters = parameters.filter((parameter) => parameter.in === "query")
-	const readOnly = httpMethod === "GET"
+	const isGet = httpMethod === "GET"
+	const readOnly = isGet || exposure.readOnly
 	const idempotencyHeader = parameters.find(idempotencyParameter)
 
 	const properties: Record<string, Json> = {}
@@ -389,7 +388,7 @@ const projectOperation = (
 	}
 	const requestBody = recordAt(rawOperation, "requestBody")
 	if (requestBody !== undefined) {
-		if (readOnly) {
+		if (isGet) {
 			throw new Error(`${label}: MCP tools cannot send a request body with GET.`)
 		}
 		const schema = recordAt(recordAt(recordAt(requestBody, "content"), JSON_MEDIA_TYPE), "schema")

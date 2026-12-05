@@ -1,0 +1,7 @@
+{
+	"before": "16a20de7d494675b3e222ce8913af7913dfc657798beba649f1e04bf1fd0a08e",
+	"after": "c6b9d6eb9ea5c6a00964eb0e53bdb63be1f11e37e54336e1dfc734dfd4057907",
+	"change": "Adds durable Workflow graphs and their run, signal, approval, replay, and feedback resources through HTTP and the generated clients. A version-guarded Agent or Environment archive identifies the blocking Automation even when the dependency appears only in a workflow node.",
+	"compatibility": "Existing single-Agent Automations keep their configuration and original Session outcomes. The existing archive conflict status, type, message, and optional blocking Automation identifier are preserved. Workflow run details use the existing run resources.",
+	"evidence": "The checked-in API suite exercises both version-guarded archive routes against dependencies named only in a workflow node and verifies the exact structured conflict before running that node. SDK and management MCP tests verify that the same identifier survives the public client boundary. Native Workerd and installed-client Workflow journeys cover execution, recovery, approval and replay."
+}

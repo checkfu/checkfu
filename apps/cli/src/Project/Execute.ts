@@ -60,8 +60,17 @@ const pendingCreate = Effect.fnUntraced(function* (
 	const agentPath = source.references.find(({ field }) => field === "agent")?.target
 	const environmentPath = source.references.find(({ field }) => field === "environment_id")?.target
 	const attachments: Record<string, string> = {}
+	const nodeAgents: Record<string, { readonly id: string; readonly version: number }> = {}
 	for (const ref of source.references) {
-		if (ref.field === "resources" || ref.field === "vault_ids") {
+		if (ref.field === "node_agent") {
+			const match = lookup(ref.target)
+			if (match?.version === undefined) {
+				return yield* usageError(
+					`An automation step has no applied Agent version for ${ref.target}.`,
+				)
+			}
+			nodeAgents[ref.target] = { id: match.id, version: match.version }
+		} else if (ref.field === "resources" || ref.field === "vault_ids") {
 			const match = lookup(ref.target)
 			if (match === undefined) {
 				return yield* usageError(`An automation attachment has no applied ID for ${ref.target}.`)
@@ -75,6 +84,7 @@ const pendingCreate = Effect.fnUntraced(function* (
 		hash,
 		dependencies: {
 			...(Object.keys(attachments).length > 0 ? { attachments } : {}),
+			...(Object.keys(nodeAgents).length > 0 ? { node_agents: nodeAgents } : {}),
 			agent: {
 				id: agent.id,
 				version: agent.version,
@@ -162,14 +172,15 @@ export const executePlan = (
 			pending,
 		} of plan.resources) {
 			const file = row.file
-			for (const reference of source.references) {
-				const dependency = applied.get(reference.target)
+			const targets = new Set(source.references.map(({ target }) => target))
+			for (const target of targets) {
+				const dependency = applied.get(target)
 				if (dependency === undefined) {
-					return yield* usageError(`${file}: no applied ID for ${reference.target}.`)
+					return yield* usageError(`${file}: no applied ID for ${target}.`)
 				}
-				if ((yield* verifyUnchanged(reference.target, dependency.resource)) === null) {
+				if ((yield* verifyUnchanged(target, dependency.resource)) === null) {
 					return yield* usageError(
-						`${reference.target}: the dependency was archived or deleted after planning. Run apply again.`,
+						`${target}: the dependency was archived or deleted after planning. Run apply again.`,
 					)
 				}
 			}

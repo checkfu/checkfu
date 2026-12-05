@@ -127,17 +127,19 @@ it.skipIf(!required && !chrome)(
 									})()`),
 												locator,
 											)
-										const preview = async (id: string, text: string) => {
-											await click(`${panel}[open] [aria-label="Preview report.txt"]`)
+										const preview = async (id: string, text: string, disclosure = panel) => {
+											await click(`${disclosure}[open] [aria-label="Preview report.txt"]`)
 											const contents = await until(
 												() =>
-													evaluate<string>(`document.querySelector('${panel} pre')?.textContent`),
+													evaluate<string>(
+														`document.querySelector('${disclosure} pre')?.textContent`,
+													),
 												"the saved report preview",
 											)
 											expect(contents).toBe(text)
 											expect(
 												await evaluate<string>(
-													`document.querySelector('${panel} a')?.getAttribute('href')`,
+													`document.querySelector('${disclosure} a')?.getAttribute('href')`,
 												),
 											).toBe("/sessions/new?file=" + id)
 										}
@@ -225,6 +227,64 @@ it.skipIf(!required && !chrome)(
 											expect(searchParams.get("order")).toBe("asc")
 											expect(searchParams.get("limit")).toBe("1")
 										}
+
+										const workflow = await owner.waitForPending(
+											await owner.automations.create(
+												{
+													name: "Compile a reading report",
+													agent: agent.id,
+													environment_id: environment.id,
+													initial_events: [
+														{
+															type: "user.message",
+															content: [{ type: "text", text: "Compile the reading report." }],
+														},
+													],
+													start: "draft",
+													nodes: {
+														draft: {
+															type: "agent",
+															then: { done: "finish", error: null, needs_action: null },
+														},
+														finish: { type: "end", result: "Report compiled" },
+													},
+												},
+												{ idempotencyKey: "compile-reading-report" },
+											),
+										)
+										finish = Promise.withResolvers<void>()
+										running = Promise.withResolvers<void>()
+										const receipt = await owner.automations.run(workflow.id)
+										assert.ok(receipt.session_id)
+										await running.promise
+										const stepSession = `${receipt.session_id}_draft`
+										const stepText = "Reading report from the workflow draft step."
+										const stepFile = await save(stepSession, stepText)
+										const completed = await until(async () => {
+											const run = await owner.automationRuns.retrieve(receipt.id)
+											return run.status === "succeeded" ? run : undefined
+										}, "the finished workflow")
+										expect(completed.session_id).toBeNull()
+										expect(completed.steps).toMatchObject([
+											{ node: "draft", session_id: stepSession },
+											{ node: "finish" },
+										])
+										await send("Page.navigate", {
+											url: `${origin}/automations/${workflow.id}/runs/${receipt.run}`,
+										})
+										const stepPanel = 'details[aria-label="Saved files from draft"]'
+										const stepOutputs = `/v1/sessions/${stepSession}/outputs`
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('${stepPanel}:not([open])') !== null`,
+												),
+											"the closed workflow step files",
+										)
+										expect(outputsRead.some(({ pathname }) => pathname === stepOutputs)).toBe(false)
+										await click(`${stepPanel} summary`)
+										await preview(stepFile.id, stepText, stepPanel)
+										expect(outputsRead.some(({ pathname }) => pathname === stepOutputs)).toBe(true)
 									}),
 								TEST_API_KEY,
 							)

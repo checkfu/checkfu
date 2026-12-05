@@ -1,6 +1,6 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
-import { checkfu } from "./api.ts"
+import { apiRequest, withSignal, checkfu } from "./api.ts"
 import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
@@ -53,10 +53,39 @@ const scheduleSeed = (
 	}
 }
 
+export const readStartingEvents = async (session_id: string, signal?: AbortSignal) => {
+	let page: string | undefined
+	const seen = new Set<string>()
+	for (;;) {
+		const result = await apiRequest("sessions.events.list", {
+			path: { session_id },
+			query: {
+				order: "asc",
+				limit: 1,
+				types: ["user.message"],
+				...(page === undefined ? {} : { page }),
+			},
+			...withSignal(signal),
+		})
+		const task = result.data.find((event) => event.type === "user.message")
+		if (task !== undefined) {
+			return [{ type: "user.message" as const, content: task.content }]
+		}
+		if (result.next_page === null) {
+			return []
+		}
+		if (seen.has(result.next_page)) {
+			throw new Error("Could not load the session's first message: the history cursor repeated.")
+		}
+		seen.add(result.next_page)
+		page = result.next_page
+	}
+}
+
 export const loadSessionSchedule = async (id: string, signal?: AbortSignal) => {
 	const [session, events] = await Promise.all([
 		checkfu.sessions.retrieve(id, signal),
-		checkfu.sessions.startingEvents(id, signal),
+		readStartingEvents(id, signal),
 	])
 	return scheduleSeed(session, events)
 }

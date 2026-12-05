@@ -1,0 +1,7 @@
+{
+	"before": "ee1dcec399583c2f9f6df247a28338351c2209569d31d3b644cb2885865b5ac5",
+	"after": "a7673a964de4d3416374e3e322e17c6efa0445fda194ab8db2f8a41e739753dc",
+	"change": "Expose workflow graphs, draft preview, typed inputs and triggers, run paths and results, approvals, signals, cancellation, delivery deletion, replay, and decision feedback through HTTP and the generated clients. Expose workflow Session lineage and the workflow completion webhook. YAML Apply can preview, save, and reapply the same graph.",
+	"compatibility": "Existing single-Agent Automations still run on demand or on their saved schedule. Their started receipt and optional original Session turn stay available. Workflow runs add statuses and optional step metadata. Replay starts a separate run. If delivery erasure changes the journal during replay submission, the stale submission returns 409. A subsequent request can replay any delivery still available. The existing resumeToolCalls SDK export remains additive.",
+	"evidence": "The registered UI and native Workerd suites on commit 88cfc3d verify pinned inputs, preview and saved runs, installed SDK, CLI, MCP and YAML, plus restart recovery. The API regression holds a replay between reading its delivery and submitting the real command, deletes the delivery, verifies no extra run is admitted, and checks that an earlier replay and an unrelated delivery retain their data."
+}
