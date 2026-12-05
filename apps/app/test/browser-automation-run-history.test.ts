@@ -303,6 +303,7 @@ it.skipIf(!required && !chrome)(
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(openedAt)
 						expect(await evaluate<string>("location.pathname")).toBe(path)
 						expect(runKeys).toEqual([expect.any(String), runKeys[0]])
+						await runTab.send("Page.bringToFront")
 						await runTab.evaluate(`[...document.querySelectorAll("main header a")]
 							.find(link => link.getAttribute("href") === ${JSON.stringify(runPath)} &&
 								link.textContent.trim() === ${JSON.stringify(`Run #${run.run}`)}).click()`)

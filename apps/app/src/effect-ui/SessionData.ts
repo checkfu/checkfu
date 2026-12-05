@@ -219,10 +219,12 @@ const hasUnconfirmedOutcome = async (
 	return false
 }
 
+const ToolOutcomeKey = { ...SessionKey, seq: Schema.Int, turn: Schema.Int }
+
 export class ReadRunToolOutcome extends Query.Service<ReadRunToolOutcome>()(
 	"dashboard/ReadRunToolOutcome",
 	{
-		args: { ...SessionKey, seq: Schema.Int, turn: Schema.Int },
+		args: ToolOutcomeKey,
 		success: Schema.Boolean,
 		error: CollectionError,
 		staleTime: 0,
@@ -234,6 +236,16 @@ export class ReadRunToolOutcome extends Query.Service<ReadRunToolOutcome>()(
 			catch: collectionError,
 		}),
 	)
+}
+
+export class ReloadRunToolOutcome extends Command.Service<ReloadRunToolOutcome>()(
+	"dashboard/ReloadRunToolOutcome",
+	{
+		args: ToolOutcomeKey,
+		invalidates: (args) => [ReadRunToolOutcome.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 export class ReadSessionEnvironmentName extends Query.Service<ReadSessionEnvironmentName>()(

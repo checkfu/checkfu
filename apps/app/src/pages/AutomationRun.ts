@@ -23,6 +23,7 @@ import { signInSearch } from "../return-to.ts"
 import {
 	ReadRunSessionStatus,
 	ReadRunToolOutcome,
+	ReloadRunToolOutcome,
 	RunSessionActivity,
 	runSessionActivityOf,
 	runSessionStopIssue,
@@ -63,6 +64,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshStatus: {},
+	RetryToolOutcome: {},
 	ToggleTask: { open: Schema.Boolean },
 	SessionUpdated: { update: SessionUpdate },
 })
@@ -79,6 +81,15 @@ const firstTurnNeedsUpdate = (run: Pick<AutomationRunRow, "status" | "first_turn
 	(run.first_turn === undefined ||
 		run.first_turn.status === "running" ||
 		run.first_turn.status === "requires_action")
+
+const toolOutcomeOf = (run: AutomationRunRow | undefined) => {
+	const firstTurn = run?.first_turn
+	return typeof run?.session_id === "string" &&
+		firstTurn !== undefined &&
+		firstTurn.status !== "running"
+		? { sessionId: run.session_id, seq: firstTurn.event_seq, turn: 1 }
+		: undefined
+}
 
 const followRunSession = (sessionId: string, after: number) =>
 	Stream.unwrap(
@@ -149,15 +160,7 @@ export const AutomationRun = Html.component({
 		},
 		toolOutcome: {
 			query: ReadRunToolOutcome,
-			args: ({ queries }) => {
-				const run = valueOf(queries.run)
-				const firstTurn = run?.first_turn
-				return typeof run?.session_id === "string" &&
-					firstTurn !== undefined &&
-					firstTurn.status !== "running"
-					? { sessionId: run.session_id, seq: firstTurn.event_seq, turn: 1 }
-					: undefined
-			},
+			args: ({ queries }) => toolOutcomeOf(valueOf(queries.run)),
 			dropPrevious: true,
 		},
 		agent: {
@@ -220,6 +223,12 @@ export const AutomationRun = Html.component({
 					}),
 				)
 			},
+			RetryToolOutcome: ($) => {
+				const outcome = toolOutcomeOf(valueOf($.queries.run))
+				return outcome === undefined || $.queries.toolOutcome.waiting
+					? $.model
+					: $.run(ReloadRunToolOutcome.make(outcome))
+			},
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => {
 				const args = target($.props)
@@ -238,6 +247,7 @@ export const AutomationRun = Html.component({
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
 			const problem = errorOf(h.queries.run)
+			const toolOutcomeError = errorOf(h.queries.toolOutcome)
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
@@ -334,8 +344,24 @@ export const AutomationRun = Html.component({
 								valueOf(h.queries.toolOutcome) === true
 									? Callout(h, "info", [
 											"A tool outcome is unconfirmed. Check the provider before rerunning.",
-										])
-									: null,
+										]).attr("role", "status")
+									: toolOutcomeError === undefined
+										? null
+										: Callout(h, "error", [
+												"Could not verify tool outcomes. Check the provider before rerunning. ",
+												toolOutcomeError.signedOut
+													? link(
+															hrefWith(
+																"/sign-in",
+																signInSearch(automationRunPath(id, run.run, filter, page)),
+															),
+															"Sign in to retry",
+														)
+													: Button(h, { size: "sm", variant: "outline" })
+															.disabled(h.queries.toolOutcome.waiting)
+															.on("click", Message.RetryToolOutcome())
+															.children("Retry tool check"),
+											]),
 								run.session_id !== null && run.first_turn?.status === "completed"
 									? AutomationRunReply(h, {
 											props: { sessionId: run.session_id, endSeq: run.first_turn.event_seq },
@@ -493,6 +519,7 @@ export const AutomationRun = Html.component({
 			ReloadRun.layer,
 			ReadRunSessionStatus.layer,
 			ReadRunToolOutcome.layer,
+			ReloadRunToolOutcome.layer,
 			RefreshStatus.layer,
 		]),
 	)

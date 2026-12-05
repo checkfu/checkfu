@@ -3501,7 +3501,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "See provider-state recovery guidance in a Run and its Session",
 		surfaces: ["ui"],
 		boundary:
-			"Native Chrome, Dashboard and Session Workers, a manual Automation and a controlled MCP issue store. The provider applies one write and returns a correlated internal RPC error. The public Session journal confirms the original turn's event sequence. The warning survives a successful follow-up and reopening the Run, and the Session transcript shows the same outcome.",
+			"Native Chrome, Dashboard and Session Workers, a manual Automation and a controlled MCP issue store. The provider applies one write and returns a correlated internal RPC error. A failed outcome read prompts a retry of the original turn's exact cursor without another provider write. The warning survives a successful follow-up and reopening the Run, and the Session transcript shows the same outcome.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `agent-mcp-tools-${surface}`,
