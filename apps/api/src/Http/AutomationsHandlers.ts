@@ -1625,7 +1625,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const create = Effect.fnUntraced(function* (
 			payload: CreateAutomationBody,
-			idempotencyKey: string,
+			idempotencyKey: string | undefined,
 		) {
 			const { agent_id, agent_version } = yield* agentOf(payload.agent)
 			const environment_id = yield* environmentOf(payload.environment_id)

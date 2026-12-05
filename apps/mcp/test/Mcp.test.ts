@@ -329,7 +329,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				automations_archiveAutomation: "writes, destructive, repeatable",
 				automations_calibration: "read-only, additive, repeatable",
 				automations_clearDecisionLabels: "writes, destructive, repeatable",
-				automations_createAutomation: "writes, additive, repeatable",
+				automations_createAutomation: "writes, additive, not repeatable",
 				automations_getAutomation: "read-only, additive, repeatable",
 				automations_getRun: "read-only, additive, repeatable",
 				automations_listAutomations: "read-only, additive, repeatable",
