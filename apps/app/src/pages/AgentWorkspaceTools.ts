@@ -30,6 +30,7 @@ const styles = stylex.create({
 	summary: { cursor: "pointer", paddingBlock: space.sm },
 	body: { display: "grid", gap: space.lg, paddingBlock: space.md },
 	group: { display: "grid", gap: space.sm, minWidth: 0 },
+	legend: { paddingBottom: space.xs },
 	fields: {
 		display: "grid",
 		gap: space.lg,
@@ -169,13 +170,11 @@ export const AgentWorkspaceTools = Html.component({
 					? [
 							h.p
 								.attrs(sx(ui.hint))
-								.children(
-									"Workspace tools are available and run automatically unless you change their policy.",
-								),
+								.children("Per-tool overrides take precedence over the default policy."),
 							h.fieldset
 								.attrs(sx(styles.group))
 								.children(
-									h.legend.attrs(sx(ui.label)).children("Default policy"),
+									h.legend.attrs(sx(ui.label, styles.legend)).children("Default policy"),
 									fields(null, toolset?.default_config ?? {}),
 								),
 							Field(h, { id: "workspace-tool-choice", label: "Tool override" }, (attrs) => [
@@ -203,7 +202,7 @@ export const AgentWorkspaceTools = Html.component({
 								: h.fieldset
 										.attrs(sx(styles.group))
 										.children(
-											h.legend.attrs(sx(ui.label)).children(labels[selected]),
+											h.legend.attrs(sx(ui.label, styles.legend)).children(labels[selected]),
 											fields(selected, overrides.find((item) => item.name === selected) ?? {}),
 										),
 						]

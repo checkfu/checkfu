@@ -895,7 +895,9 @@ export const AgentForm = Html.component({
 													id: "agent-replies-only",
 													label: "Replies only",
 													description:
-														"Restrict this version to replies. Tool settings stay saved.",
+														draft.builtins === undefined
+															? "Restrict this version to replies. Tool settings stay saved."
+															: "Restrict this version to replies. Reset workspace tool policies before saving.",
 												},
 												(attrs) => [
 													h.input
