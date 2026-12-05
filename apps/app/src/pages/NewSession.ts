@@ -909,10 +909,18 @@ const SessionForm = Html.component({
 			Saved: ($, { id }) =>
 				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
 			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
-			Authenticated: ($) =>
-				$.evolve({ signInRequired: false }).run(
+			Authenticated: ($) => {
+				const receipt = $.model.receipt
+				if (receipt?.signedOut === true) {
+					return $.evolve({
+						saving: true,
+						receipt: { ...receipt, signedOut: false },
+					}).run(CheckSession.make({ id: receipt.id }))
+				}
+				return $.evolve({ signInRequired: false }).run(
 					HtmlCommand.focus(StartTrigger, () => Component.noop),
-				),
+				)
+			},
 			MountsChanged: ($) =>
 				$.evolve({
 					saving: false,
@@ -957,15 +965,17 @@ const SessionForm = Html.component({
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h, model) => {
-			if (model.signInRequired) {
+			const receiptSignIn = model.receipt?.signedOut === true
+			if (model.signInRequired || receiptSignIn) {
 				return h.div.attrs(sx(styles.form)).children(
-					h.p
-						.attrs(sx(ui.body))
-						.children(
-							"Your draft is still here. After signing in, select Start session to continue.",
-						),
 					SignIn(h, {
-						props: { embedded: true },
+						props: {
+							embedded: true,
+							idPrefix: receiptSignIn ? "session-receipt-sign-in" : "sign-in",
+							description: receiptSignIn
+								? "Your Session was accepted. Sign in to open it."
+								: "Your draft is still here. After signing in, select Start session to continue.",
+						},
 						onEmit: { Authenticated: () => Message.Authenticated() },
 						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 					}),
@@ -1088,24 +1098,14 @@ const SessionForm = Html.component({
 								Button(h, { variant: "outline", size: "sm" })
 									.disabled(model.saving)
 									.on("click", Message.CheckReceipt())
-									.children(model.saving ? "Checking…" : "Check change"),
+									.children(model.saving ? "Checking…" : "Check session"),
 								routeLink(
 									h,
 									SessionLink(model.receipt.id),
 									Message.Navigate({ href: SessionLink(model.receipt.id) }),
 								)
 									.attrs(sx(ui.underlined))
-									.children("Open resource"),
-								model.receipt.signedOut
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												target: "_blank",
-												rel: "noopener noreferrer",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
+									.children("Open session"),
 							),
 						]),
 				revision === undefined
