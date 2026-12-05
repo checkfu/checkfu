@@ -119,6 +119,7 @@ const AutomationInputs = Component.lazy("AutomationInputs", () =>
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
 )
+const pathId = (run: number) => `automation-run-path-${run}`
 const RequestedAutomationRun = Component.lazy("RequestedAutomationRun", () =>
 	import("./AutomationRunFeedback.ts").then(({ RequestedAutomationRun }) => RequestedAutomationRun),
 )
@@ -193,7 +194,7 @@ const Message = UiSchema.TaggedEnum({
 	RunHistoryLayout: { narrow: Schema.Boolean },
 	PollRequestedRun: {},
 	MoreRuns: {},
-	OpenPath: { id: Schema.String },
+	TogglePath: { id: Schema.String, open: Schema.Boolean },
 	ToggleInputs: { open: Schema.Boolean },
 	EditTriggers: {},
 	EditWorkflow: {},
@@ -373,7 +374,7 @@ export const Automation = Html.component({
 		runRecovery: Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"])),
 		runReceipt: Schema.NullOr(RunReceipt),
 		runFollow: Schema.NullOr(RunFollow),
-		openedPaths: Schema.Array(Schema.String),
+		runPaths: Schema.Record(Schema.String, Schema.Boolean),
 		narrowHistory: Schema.Boolean,
 		inputsOpen: Schema.Boolean,
 		editTriggers: Schema.Boolean,
@@ -456,7 +457,7 @@ export const Automation = Html.component({
 			runRecovery: null,
 			runReceipt: null,
 			runFollow: null,
-			openedPaths: [],
+			runPaths: {},
 			narrowHistory: runHistoryViewport()?.matches === false,
 			inputsOpen: false,
 			editTriggers: false,
@@ -567,10 +568,10 @@ export const Automation = Html.component({
 			ToggleInputs: ($, { open }) => $.evolve({ inputsOpen: open }),
 			EditTriggers: ($) => $.evolve({ editTriggers: true }),
 			EditWorkflow: ($) => $.evolve({ editWorkflow: true }),
-			OpenPath: ($, { id }) =>
-				$.model.openedPaths.includes(id)
+			TogglePath: ($, { id, open }) =>
+				$.model.runPaths[id] === open
 					? $.model
-					: $.evolve({ openedPaths: [...$.model.openedPaths, id] }),
+					: $.evolve({ runPaths: { ...$.model.runPaths, [id]: open } }),
 			PollRequestedRun: ($) =>
 				$.model.runReceipt === null ||
 				$.model.edit !== null ||
@@ -935,19 +936,30 @@ export const Automation = Html.component({
 								),
 						)
 				}
-				const pathDetail = ({ id, steps }: RunRow) => {
+				const pathPanel = ({ id, run, steps }: RunRow) =>
+					steps === undefined || steps.length === 0
+						? null
+						: h.section.attrs({ id: pathId(run), "aria-label": `Path for run #${run}` }).children(
+								RunPath(h, {
+									props: { automation: automation.id, run: id, steps },
+									fallback: () => h.p.attr("role", "status").children("Loading run path…"),
+								}),
+							)
+				const pathDetail = (item: RunRow) => {
+					const { id, run, steps } = item
 					if (steps === undefined || steps.length === 0) {
 						return null
 					}
-					return h.details.children(
-						h.summary.on("click", Message.OpenPath({ id })).children("Show path"),
-						model.openedPaths.includes(id)
-							? RunPath(h, {
-									props: { automation: automation.id, run: id, steps },
-									fallback: () => h.p.attr("role", "status").children("Loading run path…"),
-								})
-							: null,
-					)
+					const open = model.runPaths[id]
+					return h.details
+						.attrs({ open: open === true ? "" : undefined })
+						.on("toggle", ({ open }) => Message.TogglePath({ id, open }))
+						.children(
+							h.summary
+								.attrs({ "aria-controls": open === undefined ? undefined : pathId(run) })
+								.children("Show path"),
+							model.narrowHistory && open !== undefined ? pathPanel(item) : null,
+						)
 				}
 				const runLink = (run: number, label: string) => {
 					const href = automationRunPath(automation.id, run, filter, pageForRun(run))
@@ -1037,6 +1049,11 @@ export const Automation = Html.component({
 								: DataTable(h, {
 										rows: runs.items,
 										rowKey: ({ run }) => String(run),
+										rowDetail: (item) => {
+											const open = model.runPaths[item.id]
+											const content = open === undefined ? null : pathPanel(item)
+											return content === null ? undefined : { content, hidden: !open }
+										},
 										empty,
 										columns: [
 											{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
