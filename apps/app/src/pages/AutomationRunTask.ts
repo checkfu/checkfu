@@ -8,6 +8,7 @@ import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 
 const styles = stylex.create({
 	text: {
@@ -79,9 +80,12 @@ export const AutomationRunTask = Html.component({
 			const problem = errorOf(h.queries.task)
 			if (problem !== undefined) {
 				return Callout(h, "error", [
-					problem.message,
+					problem.signedOut
+						? h.span.children("Sign in again to read the original task. ", SignInNewTab(h))
+						: problem.message,
 					" ",
 					Button(h, { size: "sm", variant: "outline" })
+						.disabled(h.queries.task.waiting)
 						.on("click", Message.Retry())
 						.children("Retry original task"),
 				])

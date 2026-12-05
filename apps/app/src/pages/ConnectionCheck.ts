@@ -10,6 +10,7 @@ import { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPr
 import { toolStyles as styles } from "../agent-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
+import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 
 const MESSAGES = {
 	invalid_server: "Enter a public HTTPS MCP server URL.",
@@ -191,12 +192,7 @@ export const ConnectionCheck = Html.component({
 	.pipe(Component.provide([CheckTools.layer, RefreshTools.layer]))
 
 function SignInToRetry(h: Html.H<typeof Message.Type>) {
-	return h.span.children(
-		"Sign in to Checkfu, then retry here. ",
-		ButtonLink(h, "/sign-in", { size: "sm", variant: "outline" })
-			.attrs({ target: "_blank", rel: "noopener" })
-			.children("Sign in (new tab)"),
-	)
+	return h.span.children("Sign in to Checkfu, then retry here. ", SignInNewTab(h))
 }
 
 function ListedTools(

@@ -18,6 +18,7 @@ import {
 	SessionKey,
 	SessionOutputsChanged,
 } from "../effect-ui/SessionData.ts"
+import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 import { previewKind } from "../file-preview-kind.ts"
 
 const styles = stylex.create({
@@ -415,7 +416,7 @@ export const SessionOutput = Html.component({
 					? null
 					: Callout(h, "error", [
 							problem.signedOut
-								? "Sign in again to see saved files."
+								? h.span.children("Sign in again to see saved files. ", SignInNewTab(h))
 								: "Could not load saved files.",
 						]),
 				!lagging
