@@ -19,7 +19,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"shows a newly saved file on its open Automation run and keeps same-named files on their own runs",
+	"keeps the file saved by an Automation run after other runs and later Session turns",
 	{ timeout: 85_000, tags: ["acceptance", "browser-automation-run-files"] },
 	async () => {
 		assert.ok(chrome)
@@ -82,30 +82,30 @@ it.skipIf(!required && !chrome)(
 							})
 							assert.ok(first.session_id)
 							const runPath = (run: number) => `/automations/${automation.id}/runs/${run}`
-							const save = async (session: string, text: string) => {
+							const save = async (session: string, text: string, turn = 1) => {
 								world.workspaceFiles(session).set("/mnt/session/outputs/report.txt", text)
 								finish.resolve()
 								const output = await until(async () => {
 									const latest = await owner.sessions.outputs.retrieve(session)
-									return latest.status === "saved" ? latest : undefined
+									return latest.status === "saved" && latest.turn === turn ? latest : undefined
 								}, "the independently recorded file")
 								const [file] = output.files
 								assert.ok(file)
 								expect(file.origin).toMatchObject({
 									type: "session",
 									session_id: session,
-									turn: 1,
+									turn,
 									path: "report.txt",
 								})
 								expect(new TextDecoder().decode(await owner.files.content(file.id))).toBe(text)
 								return file
 							}
-							const outputsRead: Array<string> = []
+							const outputsRead: Array<URL> = []
 							const browserFetch: typeof fetch = (input, init) => {
 								const request = new Request(input, init)
-								const { pathname } = new URL(request.url)
-								if (request.method === "GET" && pathname.endsWith("/outputs")) {
-									outputsRead.push(pathname)
+								const url = new URL(request.url)
+								if (request.method === "GET" && /\/outputs(?:\/history)?$/.test(url.pathname)) {
+									outputsRead.push(url)
 								}
 								return apiFetch(request)
 							}
@@ -115,7 +115,7 @@ it.skipIf(!required && !chrome)(
 									withChrome(chrome, async (browser) => {
 										const { evaluate, send } = browser
 										const firstPath = runPath(first.run)
-										const panel = 'details[aria-label="Saved session files"]'
+										const panel = 'details[aria-label="Saved run files"]'
 										const click = (locator: string) =>
 											until(
 												() =>
@@ -129,19 +129,24 @@ it.skipIf(!required && !chrome)(
 											)
 										const preview = async (id: string, text: string) => {
 											await click(`${panel}[open] [aria-label="Preview report.txt"]`)
-											await until(
+											const contents = await until(
 												() =>
-													evaluate<boolean>(
-														`document.querySelector('${panel} pre')?.textContent === ${JSON.stringify(text)}`,
-													),
-												text,
+													evaluate<string>(`document.querySelector('${panel} pre')?.textContent`),
+												"the saved report preview",
 											)
+											expect(contents).toBe(text)
 											expect(
 												await evaluate<string>(
 													`document.querySelector('${panel} a')?.getAttribute('href')`,
 												),
 											).toBe("/sessions/new?file=" + id)
 										}
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: true,
+										})
 										await send("Page.navigate", { url: origin + firstPath })
 										await enterDashboardKey(browser, TEST_API_KEY)
 										await click("button[type=submit]")
@@ -170,6 +175,29 @@ it.skipIf(!required && !chrome)(
 
 										finish = Promise.withResolvers<void>()
 										running = Promise.withResolvers<void>()
+										await owner.sessions.events.send(first.session_id, {
+											events: [
+												{
+													type: "user.message",
+													content: [{ type: "text", text: "Revise the reading report." }],
+												},
+											],
+										})
+										await running.promise
+										const revision = await save(
+											first.session_id,
+											"Separate report saved by the follow-up.",
+											2,
+										)
+										expect(revision.id).not.toBe(firstFile.id)
+										const captures = await owner.sessions.outputs.history(first.session_id)
+										expect(captures.data.map(({ turn, files }) => [turn, files[0]?.id])).toEqual([
+											[1, firstFile.id],
+											[2, revision.id],
+										])
+
+										finish = Promise.withResolvers<void>()
+										running = Promise.withResolvers<void>()
 										const second = await owner.automations.run(automation.id, {
 											idempotencyKey: "write-second-report",
 										})
@@ -187,8 +215,16 @@ it.skipIf(!required && !chrome)(
 										await click(`main a[href="${firstPath}"]`)
 										await click(`${panel}:not([open]) summary`)
 										await preview(firstFile.id, firstText)
-										expect(outputsRead).toContain(`/v1/sessions/${first.session_id}/outputs`)
-										expect(outputsRead).toContain(`/v1/sessions/${second.session_id}/outputs`)
+										expect(new Set(outputsRead.map(({ pathname }) => pathname))).toEqual(
+											new Set([
+												`/v1/sessions/${first.session_id}/outputs/history`,
+												`/v1/sessions/${second.session_id}/outputs/history`,
+											]),
+										)
+										for (const { searchParams } of outputsRead) {
+											expect(searchParams.get("order")).toBe("asc")
+											expect(searchParams.get("limit")).toBe("1")
+										}
 									}),
 								TEST_API_KEY,
 							)
