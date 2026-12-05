@@ -136,7 +136,11 @@ const CatalogRow = Schema.Struct({
 				tone: Schema.Literals(["default", "muted", "code"]),
 			}),
 			Schema.TaggedStruct("Badge", { value: Schema.String, tone: BadgeTone }),
-			Schema.TaggedStruct("Schedule", { expression: Schema.String, timezone: Schema.String }),
+			Schema.TaggedStruct("Schedule", {
+				expression: Schema.String,
+				timezone: Schema.String,
+				events: Schema.String,
+			}),
 			Schema.TaggedStruct("Empty", {}),
 		]),
 	),
@@ -179,7 +183,7 @@ const configuration = {
 		description:
 			"Workflows that run on a schedule, on demand, or when an incoming endpoint receives an event.",
 		create: "New automation",
-		headings: ["Trigger", "Status", "Next run", "Last run"],
+		headings: ["Schedule and events", "Status", "Next run", "Last run"],
 		empty: "No automations yet.",
 	},
 	artifacts: {
@@ -254,6 +258,7 @@ const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: str
 					: `${preset.label} at ${preset.time}`,
 				" ",
 				h.span.attrs(sx(ui.muted)).children(cell.timezone),
+				cell.events === "" ? null : h.span.attrs(sx(ui.muted)).children(" · ", cell.events),
 			)
 		}
 		case "Text": {

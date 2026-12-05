@@ -91,18 +91,27 @@ export const readCatalogPage = async (
 			return pageOf(response, (automation) => {
 				const schedule = automation.schedule
 				const next = automation.upcoming_runs_at[0]
+				const events = [
+					...((automation.triggers?.incoming.length ?? 0) > 0 ? ["Incoming endpoint"] : []),
+					...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
+					...(automation.polling ? ["Polling"] : []),
+				].join(" · ")
 				return {
 					id: automation.id,
 					name: automation.name,
 					cells: [
 						schedule === null
-							? text("On demand", "muted")
+							? text(events || "No schedule", "muted")
 							: schedule.type === "once"
-								? text(firingLabel(schedule.at, "UTC"), "muted")
+								? text(
+										[firingLabel(schedule.at, "UTC"), events].filter(Boolean).join(" · "),
+										"muted",
+									)
 								: {
 										_tag: "Schedule",
 										expression: schedule.expression,
 										timezone: schedule.timezone,
+										events,
 									},
 						{
 							_tag: "Badge",
