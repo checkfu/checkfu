@@ -71,5 +71,6 @@ export const motion = stylex.defineVars({
 export const screen = stylex.defineConsts({
 	compact: "@media (width < 40rem)",
 	sm: "@media (min-width: 40rem)",
+	beforeMd: "@media (width < 48rem)",
 	md: "@media (min-width: 48rem)",
 })

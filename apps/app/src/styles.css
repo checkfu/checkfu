@@ -6,6 +6,7 @@
 	}
 
 	html {
+		--dashboard-compact-header-height: 3.5rem;
 		color-scheme: light;
 		line-height: 1.5;
 		-webkit-text-size-adjust: 100%;
@@ -13,6 +14,12 @@
 
 	html.dark {
 		color-scheme: dark;
+	}
+
+	@media (width < 48rem) {
+		html:has(#dashboard-navigation) {
+			scroll-padding-block-start: var(--dashboard-compact-header-height);
+		}
 	}
 
 	body,
@@ -115,6 +122,21 @@
 
 	[hidden] {
 		display: none !important;
+	}
+}
+
+@media (width < 48rem) {
+	#dashboard-navigation {
+		position: absolute;
+		inset-block-start: 100%;
+		inset-inline: 0;
+		grid-auto-rows: max-content;
+		max-height: calc(100dvh - var(--dashboard-compact-header-height));
+		padding: 0.75rem;
+		background-color: inherit;
+		border-block-end-width: 1px;
+		border-block-end-style: solid;
+		border-block-end-color: inherit;
 	}
 }
 

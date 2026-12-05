@@ -207,11 +207,14 @@ it.skipIf(!required && !chrome)(
 									() =>
 										evaluate<boolean>(`(() => {
 									const mark = ${row}?.querySelector("mark")?.getBoundingClientRect()
-									const toolbar = document.querySelector(${JSON.stringify(selector)})?.parentElement?.getBoundingClientRect()
+									const input = document.querySelector(${JSON.stringify(selector)})
+									const toolbar = input?.parentElement?.getBoundingClientRect()
+									const field = input?.getBoundingClientRect()
+									const canSearch = field && document.elementFromPoint(field.left + 8, field.top + field.height / 2) === input
 									const composer = document.querySelector('textarea[aria-label="Message"]')?.closest("form")?.getBoundingClientRect()
-									return !!mark && !!toolbar && !!composer && mark.top >= Math.max(0, toolbar.bottom) && mark.bottom <= Math.min(innerHeight, composer.top)
+									return !!canSearch && !!mark && !!toolbar && !!composer && mark.top >= Math.max(0, toolbar.bottom) && mark.bottom <= Math.min(innerHeight, composer.top)
 								})()`),
-									"the match visible between the search toolbar and composer",
+									"the reachable search input and its visible match above the composer",
 								)
 							await send("Page.navigate", { url: origin + "/sessions/" + session.id })
 							await focus("input[name=key]")
