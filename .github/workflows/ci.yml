@@ -29,7 +29,7 @@ env:
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 # Pull requests run the fast gates: static, the package tests and the affected domain proofs. The
-# heavy suites (workerd, the journeys and their verification matrix, and the CLI platform matrix)
+# heavy suites (workerd, the journeys, and the CLI platform matrix)
 # run on pushes to main, where at most two runs exist at a time: with many agents pushing,
 # running them on every pull request push needed more runners than the plan has. A failure there is
 # fixed on main.
@@ -101,9 +101,9 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check includes package tests and journey evidence.
+  # The required check includes package tests and, on main, the journeys.
   test:
-    needs: [test-packages, verification]
+    needs: [test-packages, journeys]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -115,7 +115,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PACKAGES: ${{ needs.test-packages.result }}
-          JOURNEYS: ${{ needs.verification.result }}
+          JOURNEYS: ${{ needs.journeys.result }}
 
   # Long Z3 proofs get their own runners. The other domain files share one, in parallel.
   domain-proofs:
@@ -190,51 +190,51 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Keep time for dependency setup and evidence upload outside the Workerd limit.
+    # Keep time for dependency setup outside the Workerd limit.
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     strategy:
       fail-fast: false
       matrix:
         leg:
           - name: pi-session
-            evidence: project
+            group: project
             mode: --full
           - name: pi-session-machines
-            evidence: machines
+            group: machines
             mode: --full
           - name: harnesses
-            evidence: harnesses
+            group: harnesses
             mode: --full
             timeout: 42
             jobTimeout: 55
           - name: harness-automations
-            evidence: harness-automations
+            group: harness-automations
             mode: --full
             timeout: 24
             jobTimeout: 40
           - name: harness-connections
-            evidence: harness-connections
+            group: harness-connections
             mode: --full
           - name: provider-turns
-            evidence: provider-turns
+            group: provider-turns
             mode: --full
             timeout: 16
           - name: coding-sdk-mcp
-            evidence: coding-sdk-mcp
+            group: coding-sdk-mcp
             timeout: 16
           - name: coding-cli-yaml
-            evidence: coding-cli-yaml
+            group: coding-cli-yaml
           - name: sandboxes
-            evidence: ""
+            group: ""
             args: >-
               test/workerd/Sandboxes.workerd.ts
               test/workerd/PlatformSandboxes.workerd.ts
               test/workerd/SandboxMount.workerd.ts
           - name: api-fixtures
-            evidence: ""
+            group: ""
             args: test/workerd/ApiRoles.workerd.ts test/workerd/SessionAdmission.workerd.ts
           - name: rest
-            evidence: ""
+            group: ""
             args: >-
               --exclude test/workerd/PiSession.workerd.ts
               --exclude test/workerd/PiSessionMachines.workerd.ts
@@ -258,23 +258,16 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - if: matrix.leg.evidence == ''
+      - if: matrix.leg.group == ''
         run: bun run test:workerd ${{ matrix.leg.args }}
         timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
-      - if: matrix.leg.evidence != ''
-        run: bun run verify "${{ matrix.leg.evidence }}" ${{ matrix.leg.mode }}
+      - if: matrix.leg.group != ''
+        run: bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
         timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
-          CHECKFU_VERIFICATION_DIR: .checkfu/verification
           CHECKFU_LOG_DOCKER_READINESS: "1"
-      - if: ${{ always() && matrix.leg.evidence != '' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verification-${{ matrix.leg.evidence }}
-          path: .checkfu/verification/
-          include-hidden-files: true
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
@@ -291,13 +284,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           RESULT: ${{ needs.workerd-tests.result }}
 
-  # Fresh executions retain provenance; Turbo's log cache is not evidence for a new SHA.
-  acceptance-evidence:
+  journeys:
     name: journeys (${{ matrix.group }})
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Keep time for cold dependency setup and evidence upload outside the journey limit.
+    # Keep time for cold dependency setup outside the journey limit.
     timeout-minutes: ${{ matrix.group == 'browser' && 40 || 32 }}
     strategy:
       fail-fast: false
@@ -318,48 +310,6 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - run: bun run verify ${{ matrix.group }}
         timeout-minutes: ${{ matrix.group == 'browser' && 30 || 10 }}
-        env:
-          CHECKFU_VERIFICATION_DIR: .checkfu/verification
-      - if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verification-${{ matrix.group }}
-          path: .checkfu/verification/
-          include-hidden-files: true
-
-  verification:
-    needs: [acceptance-evidence, workerd-tests]
-    if: ${{ always() && github.event_name == 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: verification-*
-          path: .checkfu/results
-      - name: Derive the feature matrix from executed cases
-        shell: bash
-        run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|harness-automations|harness-connections|provider-turns|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
-          bun run verify report "${reports[@]}"
-        env:
-          CHECKFU_VERIFICATION_DIR: .checkfu/verification
-      - if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verification-matrix
-          path: .checkfu/verification/
-          include-hidden-files: true
-      - if: ${{ always() }}
-        name: Require the evidence producers to pass
-        run: test "$JOURNEYS_RESULT" = success && test "$WORKERD_RESULT" = success
-        env:
-          JOURNEYS_RESULT: ${{ needs.acceptance-evidence.result }}
-          WORKERD_RESULT: ${{ needs.workerd-tests.result }}
 
   # Exercise the CLI on each supported platform after a push to main.
   cli-platforms:

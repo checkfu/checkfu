@@ -19,7 +19,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 it(
 	"omits unused retiring classes on a fresh Worker",
-	{ timeout: 480_000, tags: ["acceptance", "workflow-worker-retiring-classes"] },
+	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		vi.stubEnv(retirement, "true")
 		const fresh = await start(signal)
@@ -42,7 +42,7 @@ it(
 
 it(
 	"keeps existing retiring objects across a same-stage Worker restart",
-	{ timeout: 540_000, tags: ["acceptance", "workflow-worker-retiring-storage"] },
+	{ timeout: 540_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		vi.stubEnv(retirement, "false")
 		let seeded = await start(signal)

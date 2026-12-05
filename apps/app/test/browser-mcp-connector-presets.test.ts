@@ -28,7 +28,7 @@ it("covers every advertised MCP connector authorization mode", () => {
 
 it.skipIf(!required && !chrome).for(presets)(
 	"sets up $id with $auth in the catalog and reads through the selected account",
-	{ tags: ["acceptance", "browser-mcp-connector-presets"], timeout: 180_000 },
+	{ tags: ["acceptance"], timeout: 180_000 },
 	async ({ id, auth }, { signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the catalog preset journey")
 		const { name, mcp } = connectors[id]
@@ -38,7 +38,6 @@ it.skipIf(!required && !chrome).for(presets)(
 		const tool = `read_${id}_${auth}`
 		const resourceId = "sample"
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs, preset: id, auth })
 		await withOAuthBrowser(
 			async (fixture) => {
 				const model = await startFakeOpenAIResponsesServer(({ toolOutputs }) =>
@@ -187,7 +186,6 @@ it.skipIf(!required && !chrome).for(presets)(
 								}),
 							])
 							expect(fixture.provider.counts().exchanges).toBe(auth === "oauth" ? 1 : 0)
-							Object.assign(task.meta, { providerCalls: fixture.mcp.calls.length, agentVersion: 1 })
 						},
 						{ arguments: fixture.browserArguments },
 					)

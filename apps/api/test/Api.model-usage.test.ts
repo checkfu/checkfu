@@ -21,7 +21,7 @@ import {
 
 it(
 	"reads recorded receipts through HTTP and SDK without repricing history or hiding unknown requests",
-	{ tags: ["acceptance", "recorded-model-usage"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		const entered = Promise.withResolvers<void>()
 		const resume = Promise.withResolvers<void>()

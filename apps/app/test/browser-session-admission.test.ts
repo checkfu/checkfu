@@ -17,12 +17,7 @@ it.skipIf(!required && !chrome)(
 	"keeps a Session draft while choosing or creating workspace resources and validates pinned Skills",
 	{
 		timeout: 75_000,
-		tags: [
-			"acceptance",
-			"browser-session-admission",
-			"browser-environment-handoff",
-			"browser-session-inline-setup",
-		],
+		tags: ["acceptance"],
 	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")

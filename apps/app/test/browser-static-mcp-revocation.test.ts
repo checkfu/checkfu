@@ -182,11 +182,10 @@ const createSession = (
 
 it.skipIf(!required && !chrome)(
 	"archives a vault in Chrome and refuses the next tool call in the same Session",
-	{ timeout: 240_000, tags: ["acceptance", "static-mcp-revocation-ui"] },
+	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser credential journey")
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		await withNativeDashboard(chrome, signal, logs, async (stack, page, archiveStatus) => {
 			await withStaticMcpConnection(stack, async (connection, api, verify) => {
 				const session = await createSession(api, stack.environmentId, connection)
@@ -213,11 +212,10 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"discovers and calls an external MCP tool without exposing its credential in Chrome",
-	{ timeout: 240_000, tags: ["acceptance", "agent-mcp-tools-ui"] },
+	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser MCP journey")
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		await withNativeDashboard(chrome, signal, logs, async (stack, page) => {
 			await mcpToolDiscoveryJourney(stack, ({ api, agent, credential }) =>
 				Promise.resolve({
@@ -236,11 +234,10 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"uses only the MCP tools selected in the Agent editor",
-	{ timeout: 240_000, tags: ["acceptance", "agent-mcp-tool-selection-ui"] },
+	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the browser tool selection journey")
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		await withNativeDashboard(chrome, signal, logs, (stack, page) =>
 			withStaticMcpServer(stack, async ({ agent, api, credential, token, upstream }) => {
 				const model = stack.fakeOpenAI
@@ -329,12 +326,11 @@ it.skipIf(!required && !chrome)(
 	"shows an unconfirmed tool write in the Automation run and Session transcript",
 	{
 		timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 240_000,
-		tags: ["acceptance", "unconfirmed-mcp-outcomes-ui"],
+		tags: ["acceptance"],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser tool outcome journey")
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const token = "fixture-delivery-account"
 		const issue = "Check the delivery address"
 		const issues: Array<string> = []

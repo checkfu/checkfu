@@ -21,7 +21,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"authors an Automation, answers its DeepSeek Session, and reads the report in Chrome",
-	{ tags: ["acceptance", "harness-automation-handoff-ui"], timeout: 420_000 },
+	{ tags: ["acceptance"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>> | undefined

@@ -12,7 +12,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"corrects repository setup and preserves the intended branch, commit, and access",
-	{ timeout: 75_000, tags: ["acceptance", "browser-repository-setup"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

@@ -18,7 +18,7 @@ const rules = [
 
 it(
 	"proves private OAuth lifecycle fences against stale exchanges and refreshes",
-	{ tags: ["acceptance", "oauth-lifecycle-proof"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async () =>
 		Effect.runPromise(
 			Effect.gen(function* () {

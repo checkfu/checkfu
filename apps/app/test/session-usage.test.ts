@@ -88,7 +88,7 @@ const mountUsage = async () => {
 
 it(
 	"shows unavailable cost for a session with no recording and loads history only when opened",
-	{ tags: ["acceptance", "model-usage-empty-display"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		const requests = stubApi(() => ({ body: empty }))
 		const page = await mountUsage()
@@ -111,7 +111,7 @@ it(
 
 it(
 	"keeps pending and unpriced requests visible beside a known subtotal, paginates, and preserves the subtotal on refresh failure",
-	{ tags: ["acceptance", "model-usage-display"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		let failing = false
 		const requests = stubApi(({ path }) => {
@@ -202,7 +202,7 @@ it(
 
 it(
 	"distinguishes a reported zero price from an unknown price",
-	{ tags: ["acceptance", "model-usage-zero-display"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		stubApi(() => ({
 			body: {

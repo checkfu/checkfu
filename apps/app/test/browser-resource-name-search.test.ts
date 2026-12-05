@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"finds named resources outside the current page and keeps archive and search navigation consistent",
-	{ timeout: 90_000, tags: ["acceptance", "browser-resource-name-search"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

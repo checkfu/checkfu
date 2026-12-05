@@ -76,14 +76,7 @@ describe("Files Z3 formal verification", () => {
 				])
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
-				Object.assign(task.meta, {
-					standings: Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing])),
-					replay: {
-						compared: report.explored.agreement.compared,
-						disagreements: report.explored.disagreements,
-					},
-				})
 			}).pipe(Effect.provide(NodeServices.layer)),
-		{ timeout: 120_000, tags: ["acceptance", "file-domain-proof"] },
+		{ timeout: 120_000, tags: ["acceptance"] },
 	)
 })

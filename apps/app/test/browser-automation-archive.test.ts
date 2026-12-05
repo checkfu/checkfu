@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"confirms the reviewed Automation revision and keeps the exact Run after archival",
-	{ timeout: 60_000, tags: ["acceptance", "browser-automation-archive"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

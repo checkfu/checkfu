@@ -16,7 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"selects a routed DeepSeek model in Chrome, recalls the first task and reads both requests",
-	{ timeout: 300_000, tags: ["acceptance", "browser-routed-model"] },
+	{ timeout: 300_000, tags: ["acceptance"] },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the routed model journey")
 		const providerModel = "deepseek/deepseek-v4.1-flash"
@@ -54,7 +54,6 @@ it.skipIf(!required && !chrome)(
 					harness: true,
 				},
 			})
-			Object.assign(task.meta, { workerLogs: logs })
 			const baseUrl = worker.baseUrl
 			const { createResource, waitForSession } = piSessionHelpers({
 				baseUrl: () => baseUrl,
@@ -73,7 +72,6 @@ it.skipIf(!required && !chrome)(
 					forward,
 					(origin) =>
 						withChrome(chrome, async (browser, browserVersion) => {
-							Object.assign(task.meta, { browserVersion })
 							const { evaluate, send } = browser
 							const click = (label: string, selector = "button") =>
 								until(

@@ -35,7 +35,7 @@ it.skipIf(!required && !chrome)(
 	"applies downloaded Agent and Automation projects to their original saved resources with the installed CLI",
 	{
 		timeout: 180_000,
-		tags: ["acceptance", "browser-automation-export", "browser-agent-export-cli"],
+		tags: ["acceptance"],
 	},
 	async ({ signal, task }) => {
 		assert.ok(chrome)
@@ -46,10 +46,6 @@ it.skipIf(!required && !chrome)(
 			cleanup.unshift(fixture.close)
 			const installed = await installCodingClients()
 			cleanup.unshift(installed.close)
-			Object.assign(task.meta, {
-				packages: installed.evidence,
-				candidateIntegrity: installed.candidateIntegrity,
-			})
 			const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
 			cleanup.unshift(() => owner.close())
 			const agent = await owner.agents.retrieve(fixture.agentId)

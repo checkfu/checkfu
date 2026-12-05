@@ -365,7 +365,7 @@ it("reports a malformed capture response without interrupting the session view",
 
 it(
 	"previews HTML as literal text and removes it when closed",
-	{ tags: ["acceptance", "output-preview-ui"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		const source = "<script>window.unexpected = true</script>\n<h1>Output</h1>"
 		const html = {
@@ -397,7 +397,7 @@ it(
 
 it(
 	"opens output history on demand and follows its cursor to the original file",
-	{ tags: ["acceptance", "output-history-ui"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		const prior = {
 			...file,

@@ -517,7 +517,7 @@ describe("vault pages", () => {
 
 	it(
 		"keeps a reserved credential in the vault when starting another OAuth connection",
-		{ tags: ["acceptance", "oauth-reservation-visibility"] },
+		{ tags: ["acceptance"] },
 		async () => {
 			const notesServer = "https://tools.workspace.test/notes"
 			const reportsServer = "https://tools.workspace.test/reports"

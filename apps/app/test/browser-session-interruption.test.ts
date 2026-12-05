@@ -15,7 +15,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"clears an interrupted live reply and sends a new message from the same session in Chrome",
-	{ tags: ["acceptance", "session-interruption-ui"], timeout: 240_000 },
+	{ tags: ["acceptance"], timeout: 240_000 },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the interruption journey")
 		const { worker, fakeOpenAI, fakeGitHub, agentId, environmentId } = await startPiSessionStack({
@@ -36,7 +36,6 @@ it.skipIf(!required && !chrome)(
 				},
 				(origin) =>
 					withChrome(chrome, async (browser, version) => {
-						Object.assign(task.meta, { browserVersion: version })
 						const { evaluate, send } = browser
 						const button = (label: string) =>
 							`[...document.querySelectorAll("button")].find(button => button.textContent.trim() === ${JSON.stringify(label)})`

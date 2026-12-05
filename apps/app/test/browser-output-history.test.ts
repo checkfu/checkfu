@@ -25,7 +25,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"pages through saved captures in Chrome, reuses the original, and refreshes after deletion",
-	{ timeout: 75_000, tags: ["acceptance", "browser-output-history"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const world = makePiDurableTestLayer(async (model) =>

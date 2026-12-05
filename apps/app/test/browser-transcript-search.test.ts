@@ -14,13 +14,7 @@ it.skipIf(!required && !chrome)(
 	"finds saved messages and inspects the recorded work for each turn as earlier history loads",
 	{
 		timeout: 75_000,
-		tags: [
-			"acceptance",
-			"browser-transcript-search",
-			"browser-transcript-timing",
-			"browser-turn-inspection",
-			"browser-transcript-latest",
-		],
+		tags: ["acceptance"],
 	},
 	async () => {
 		assert.ok(chrome)

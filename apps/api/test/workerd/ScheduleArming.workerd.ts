@@ -35,7 +35,7 @@ const expectOneFiring = async (baseUrl: string, signal: AbortSignal) => {
 
 it(
 	"rolls back a failed scheduled callback and leaves its name available after restart",
-	{ timeout: 480_000, tags: ["acceptance", "automation-schedule-failed-arming"] },
+	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		let worker = await start(signal)
 		try {
@@ -58,7 +58,7 @@ it(
 
 it(
 	"preserves the earlier alarm across a failed replacement and Worker restart",
-	{ timeout: 480_000, tags: ["acceptance", "automation-schedule-failed-replacement"] },
+	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		let worker = await start(signal)
 		try {

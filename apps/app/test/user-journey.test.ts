@@ -1839,7 +1839,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 			{ intent: "uses a new key for changed input", edit: true },
 		])(
 			"$intent after signing in again",
-			{ timeout: 30_000, tags: ["acceptance", `ui-${create.kind}-create-reauth`] },
+			{ timeout: 30_000, tags: ["acceptance"] },
 			async ({ edit }) => {
 				await Effect.runPromise(
 					Effect.gen(function* () {
@@ -1855,7 +1855,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	})
 	it(
 		"schedules a session's first task with its admitted versions, paths and exact credential choices",
-		{ timeout: 30_000, tags: ["acceptance", "ui-schedule-session"] },
+		{ timeout: 30_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -1868,7 +1868,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"copies deployment-specific runnable examples for the selected environment and agent version without creating a session",
-		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
+		{ timeout: 20_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -1881,7 +1881,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"keeps the first Environment setup on the Agent through a failed create and delayed receipt",
-		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
+		{ timeout: 20_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -1894,7 +1894,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"keeps an Environment archived before the refreshed inventory out of Agent examples",
-		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
+		{ timeout: 20_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -1907,7 +1907,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"creates automation context, retries a lost opening reply, and preserves pinned inputs through concurrent edits",
-		{ timeout: 30_000, tags: ["acceptance", "ui-automation-context"] },
+		{ timeout: 30_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -1920,7 +1920,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"creates missing setup inline and recovers a committed task start without sending it twice",
-		{ timeout: 25_000, tags: ["acceptance", "ui-task-start"] },
+		{ timeout: 25_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -2121,7 +2121,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 
 	it(
 		"rejects an invalid skill without partial admission and preserves the form to create a corrected session",
-		{ timeout: 20_000, tags: ["acceptance", "ui-session-admission"] },
+		{ timeout: 20_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -2134,7 +2134,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"authors YAML in the UI and explicitly rebases a stale edit without losing tools or historical versions",
-		{ timeout: 45_000, tags: ["acceptance", "ui-agent-conflict"] },
+		{ timeout: 45_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -2147,7 +2147,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"creates a memory, preserves a conflicting draft, and saves only after loading the newer version",
-		{ timeout: 20_000, tags: ["acceptance", "ui-memory-conflict"] },
+		{ timeout: 20_000, tags: ["acceptance"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {

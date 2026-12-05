@@ -13,7 +13,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"distinguishes reported Session tokens from provider receipts for a custom harness in Chrome",
-	{ tags: ["acceptance", "browser-custom-harness-usage"], timeout: 420_000 },
+	{ tags: ["acceptance"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const task = "Check the reading list."
@@ -177,7 +177,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"selects a managed custom harness model and sees its receipt in Chrome",
-	{ tags: ["acceptance", "browser-custom-managed-model"], timeout: 420_000 },
+	{ tags: ["acceptance"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const model = "checkfu/anthropic/claude-sonnet-5-5"

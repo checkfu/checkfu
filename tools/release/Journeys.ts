@@ -1,0 +1,100 @@
+export const journeyTags = [
+	{ name: "acceptance" },
+	{ name: "coding-sdk-mcp" },
+	{ name: "coding-cli-yaml" },
+]
+
+export const clientGroup = (surface: string) =>
+	surface === "cli" || surface === "yaml" ? "coding-cli-yaml" : "coding-sdk-mcp"
+
+const workerd = (tag: string, files: ReadonlyArray<string>) => ({
+	cwd: "apps/api",
+	script: "test:workerd",
+	tag,
+	files: files.map((file) => `test/workerd/${file}.workerd.ts`),
+})
+
+const codingFiles = ["CodingClients", "ToolPauseClients", "ToolResultClients"]
+
+export const groups = {
+	clients: { cwd: "tools/release", script: "test", tag: "acceptance", files: ["Package.test.ts"] },
+	ui: {
+		cwd: "apps/app",
+		script: "test",
+		tag: "acceptance",
+		files: [
+			"oauth",
+			"vaults",
+			"mcp-connection",
+			"user-journey",
+			"session-usage",
+			"session-diagnostics",
+			"session-files",
+		].map((name) => `test/${name}.test.ts`),
+	},
+	browser: { cwd: "apps/app", script: "test", tag: "acceptance", files: ["test/browser-"] },
+	mcp: {
+		cwd: "apps/mcp",
+		script: "test",
+		tag: "acceptance",
+		files: ["test/Mcp.interoperability.test.ts"],
+	},
+	api: {
+		cwd: "apps/api",
+		script: "test",
+		tag: "acceptance",
+		files: [
+			"Api.webhooks",
+			"OAuthGrantStore",
+			"OAuthCustody.qualification",
+			"OAuthCredentials",
+			"OAuthAuthorization",
+			"OAuthAuthorizations",
+			"OAuthOwner",
+			"PiModelUsage",
+			"Api.model-usage",
+			"Api.sessions",
+			"ProviderCredentials",
+			"Api.automations",
+			"Api.mounted-admission",
+			"Api.outputs",
+		].map((name) => `test/${name}.test.ts`),
+	},
+	project: workerd("acceptance", [
+		"InboundIntegrations",
+		"OAuthCustody",
+		"ApiRoles",
+		"MemoryStat",
+		"PiSession",
+	]),
+	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
+	harnesses: workerd("acceptance", ["Harnesses"]),
+	"harness-automations": workerd("acceptance", [
+		"HarnessAutomations",
+		"ScheduleArming",
+		"WorkerRetirement",
+	]),
+	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
+	"provider-turns": workerd("acceptance", [
+		"ProviderCredentials",
+		"TurnExecutor",
+		"SessionAdmission",
+	]),
+	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
+	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
+	domain: {
+		cwd: "packages/domain",
+		script: "test",
+		tag: "acceptance",
+		files: [
+			"OAuthGrant.verify",
+			"ModelUsage.verify",
+			"Files.verify",
+			"MountedSession.verify",
+			"MountedSession",
+		].map((name) => `test/${name}.test.ts`),
+	},
+} as const
+
+export type Group = keyof typeof groups
+export const groupNames = Object.keys(groups).filter((name): name is Group => name in groups)

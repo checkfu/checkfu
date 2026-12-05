@@ -1,9 +1,9 @@
 import { defineConfig } from "vitest/config"
-import { verificationTags } from "../../tools/release/Verification.ts"
+import { journeyTags } from "../../tools/release/Journeys.ts"
 
 export default defineConfig({
 	test: {
-		tags: verificationTags,
+		tags: journeyTags,
 		isolate: false,
 	},
 })

@@ -21,7 +21,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"recovers an Automation run's original task, reply and file through sign-in",
-	{ timeout: 85_000, tags: ["acceptance", "browser-automation-run-files"] },
+	{ timeout: 85_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		let finish = Promise.withResolvers<void>()

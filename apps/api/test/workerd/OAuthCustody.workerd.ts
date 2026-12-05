@@ -3,10 +3,9 @@ import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
 	"keeps ambiguous refresh intents and erasure authoritative in native custody storage",
-	{ tags: ["acceptance", "oauth-native-recovery"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async ({ task, signal }) => {
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const unavailable = "http://127.0.0.1:1"
 		const start = (stage?: string) =>
 			startAlchemyDev(unavailable, unavailable, stage, {

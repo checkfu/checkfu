@@ -18,7 +18,7 @@ const model = "browser-project-model"
 
 it.skipIf(!required && !chrome)(
 	"starts from the saved Agent and distinguishes code examples from the downloadable project",
-	{ timeout: 60_000, tags: ["acceptance", "browser-agent-project"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const downloads = await mkdtemp(join(tmpdir(), "agent-project-"))

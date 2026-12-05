@@ -7,13 +7,10 @@ import {
 	SettleModelUsageDecision,
 } from "../src/Usage/RecordModelUsage.decision.ts"
 
-for (const [decision, id] of [
-	[BeginModelUsageDecision, "model-usage-admission-proof"],
-	[SettleModelUsageDecision, "model-usage-settlement-proof"],
-] as const) {
+for (const decision of [BeginModelUsageDecision, SettleModelUsageDecision]) {
 	it(
 		`proves ${decision.decisionName} against its production source`,
-		{ timeout: 120_000, tags: ["acceptance", id] },
+		{ timeout: 120_000, tags: ["acceptance"] },
 		async () => {
 			const report = await Effect.runPromise(
 				Prove.decisionReport(decision, {

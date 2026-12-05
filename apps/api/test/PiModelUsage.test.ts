@@ -24,9 +24,8 @@ const modelOf = (): Model<Api> => {
 
 it.for(["none", "admission", "settlement"] as const)(
 	"accounts for provider HTTP retries with %s failure",
-	{ tags: ["acceptance", "model-usage-provider-retries"] },
+	{ tags: ["acceptance"] },
 	async (failure, { task }) => {
-		Object.assign(task.meta, { contractClause: failure })
 		const models = createProviderModels(config)
 		const model = modelOf()
 		const starts: Array<BeginUsageInput> = []
@@ -122,7 +121,7 @@ it.for(["none", "admission", "settlement"] as const)(
 
 it.each(["interrupted", "replaced"] as const)(
 	"does not send provider HTTP when the originating turn was %s during admission",
-	{ tags: ["acceptance", "model-usage-provider-cancellation"] },
+	{ tags: ["acceptance"] },
 	async (change) => {
 		const models = createProviderModels(config)
 		const model = modelOf()

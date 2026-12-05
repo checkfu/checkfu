@@ -63,7 +63,7 @@ const fixtureSigningSecret = (source: string) =>
 
 it(
 	"fires each added native webhook once with its own imported secret",
-	{ timeout: 480_000, tags: ["acceptance", "inbound-native-webhook-sources"] },
+	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const provider = await startFakeOpenAIResponsesServer((request) => ({
 			kind: "reply",
@@ -269,12 +269,7 @@ it(
 it(
 	"runs configured automations from signed webhooks and rotates credentials through installed clients",
 	{
-		tags: [
-			"acceptance",
-			"inbound-integrations",
-			"inbound-endpoint-list-mcp",
-			"connected-channel-reply",
-		],
+		tags: ["acceptance"],
 		timeout: 360_000,
 	},
 	async ({ signal, task }) => {
@@ -798,7 +793,6 @@ it(
 			expect((await notionPost(notionEvent)).status).toBe(404)
 
 			installed = await installCodingClients()
-			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const consumers = await installed.connect(baseUrl, agent.id, env.id, signal)
 			for (const surface of ["cli", "sdk"] as const) {
 				const organizationId = crypto.randomUUID()

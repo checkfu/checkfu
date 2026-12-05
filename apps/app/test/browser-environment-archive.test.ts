@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"keeps an Environment edit through sign-in, reviews the latest revision, and reads an accepted save once",
-	{ timeout: 90_000, tags: ["acceptance", "browser-environment-edit-signin"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -240,7 +240,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"starts an Automation with the reviewed Environment and keeps a draft when the linked Environment is archived",
-	{ timeout: 90_000, tags: ["acceptance", "browser-environment-automation-handoff"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -393,7 +393,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"opens the Automation blocking an Environment or Agent archive and resolves the Environment dependency",
-	{ timeout: 60_000, tags: ["acceptance", "browser-environment-archive"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

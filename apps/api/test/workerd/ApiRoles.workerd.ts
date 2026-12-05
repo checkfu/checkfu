@@ -55,11 +55,10 @@ it(
 	"enforces roles across the production API Worker RPC methods",
 	{
 		timeout: 480_000,
-		tags: ["acceptance", "private-rpc-roles"],
+		tags: ["acceptance"],
 	},
 	async ({ task, signal }) => {
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const unusedProvider = "http://127.0.0.1:1"
 		const worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
 			signal,

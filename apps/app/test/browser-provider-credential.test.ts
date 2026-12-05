@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"adds a provider key during the first Session and protects its use and revocation",
-	{ tags: ["acceptance", "browser-provider-credential-custody"], timeout: 420_000 },
+	{ tags: ["acceptance"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the provider credential browser journey")
 		const key = "browser-fixture-credential"

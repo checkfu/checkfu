@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs"
+import { lstatSync, realpathSync, statSync } from "node:fs"
 import { open, unlink } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
@@ -72,18 +72,6 @@ export const validateOutputDirectory = (
 	return directory
 }
 
-const absolutePath = (path: string): string =>
-	isAbsolute(path) ? path : process.cwd() + sep + path
-
-const outputPath = (path: string): string => {
-	const file = basename(path)
-	if (file === "." || file === ".." || path.endsWith(sep) || (sep === "\\" && path.endsWith("/"))) {
-		throw evidencePathError(path)
-	}
-	const absolute = absolutePath(path)
-	return join(realDirectory(dirname(absolute)), file)
-}
-
 const fileStat = (path: string) => statSync(path, { throwIfNoEntry: false, bigint: true })
 const sameFile = (left: ReturnType<typeof fileStat>, right: ReturnType<typeof fileStat>): boolean =>
 	left !== undefined && right !== undefined && left.dev === right.dev && left.ino === right.ino
@@ -114,92 +102,4 @@ export const reserveOutput = async (path: string, occupied: (cause: unknown) => 
 		await handle.close()
 		throw error
 	}
-}
-
-const alternateCase = (name: string) =>
-	name.replace(/[a-z]/iu, (letter) =>
-		letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase(),
-	)
-
-const caseInsensitiveAt = (path: string): boolean => {
-	let device: bigint | undefined
-	for (let directory = dirname(path); ; directory = dirname(directory)) {
-		const entry = fileStat(directory)
-		if (entry?.isDirectory() === true) {
-			if (device !== undefined && entry.dev !== device) {
-				// A parent on another filesystem cannot establish distinct names on this one.
-				return true
-			}
-			device = entry.dev
-			const probe = readdirSync(directory).find((name) => name !== alternateCase(name))
-			if (probe !== undefined) {
-				return sameFile(
-					lstatSync(join(directory, probe), { bigint: true, throwIfNoEntry: false }),
-					lstatSync(join(directory, alternateCase(probe)), { bigint: true, throwIfNoEntry: false }),
-				)
-			}
-		}
-		if (directory === dirname(directory)) {
-			return true
-		}
-	}
-}
-
-const within = (directory: string, path: string): boolean => {
-	const inside = relative(directory, path)
-	return !isAbsolute(inside) && inside !== ".." && !inside.startsWith(".." + sep)
-}
-
-const escape = (value: string) => value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
-
-const caselessWithin = (directory: string, path: string): boolean => {
-	const normalized = directory.normalize("NFC")
-	const prefix = normalized.endsWith(sep) ? normalized : normalized + sep
-	const exact = escape(normalized)
-	const ancestor = escape(prefix)
-	return new RegExp(`^(?:${exact}$|${ancestor})`, "iu").test(path.normalize("NFC"))
-}
-
-const contains = (left: string, right: string): boolean =>
-	within(left, right) || (caselessWithin(left, right) && caseInsensitiveAt(right))
-
-const pathsOverlap = (left: string, right: string): boolean =>
-	contains(left, right) || contains(right, left) || sameFile(fileStat(left), fileStat(right))
-
-export const prepareEvidenceDirectory = (
-	repoRoot: string,
-	path: string,
-	outputNames: ReadonlyArray<string>,
-	summaryPath?: string,
-	inputs: ReadonlyArray<string> = [],
-) => {
-	const root = realpathSync(repoRoot)
-	const directory = realDirectory(absolutePath(path))
-	const outputs = outputNames.map((name) => join(directory, name))
-	const githubSummary = summaryPath === undefined ? undefined : outputPath(summaryPath)
-	if (githubSummary !== undefined) {
-		if (contains(githubSummary, directory)) {
-			throw new Error(
-				`Verification summary ${githubSummary} overlaps output directory ${directory}. Select distinct output paths.`,
-			)
-		}
-		outputs.push(githubSummary)
-	}
-	const sources = inputs.map((input) => ({ input, path: realpathSync.native(input) }))
-	for (const [index, output] of outputs.entries()) {
-		const source = sources.find(({ path }) => pathsOverlap(path, output))
-		if (source !== undefined) {
-			throw new Error(
-				`Verification input ${source.input} overlaps output ${output}. Select a different output directory or summary path.`,
-			)
-		}
-		const previous = outputs.slice(0, index).find((path) => pathsOverlap(path, output))
-		if (previous !== undefined) {
-			throw new Error(
-				`Verification output ${output} overlaps output ${previous}. Select distinct output paths.`,
-			)
-		}
-		validateOutput(root, output)
-	}
-	return { directory, githubSummary }
 }

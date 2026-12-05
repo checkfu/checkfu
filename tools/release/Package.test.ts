@@ -179,13 +179,11 @@ afterAll(async () => {
 	}
 }, 60_000)
 
-beforeEach(({ task }) => {
-	Object.assign(task.meta, { candidateIntegrity: recordIntegrity })
-})
+beforeEach(({ task }) => {})
 
 it(
 	"selects a qualified release by default and uses main only for an explicit edge deploy",
-	{ timeout: 20_000, tags: ["acceptance", "deployment-source"] },
+	{ timeout: 20_000, tags: ["acceptance"] },
 	async () => {
 		const config = join(scratch, "deploy-source")
 		const tag = "v1.2.3"
@@ -330,7 +328,7 @@ it.skipIf(
 		(process.arch !== "arm64" && process.arch !== "x64"),
 )(
 	"checks the current managed deployment protocol before preparing the runtime",
-	{ timeout: 30_000, tags: ["acceptance", "managed-launcher-protocol"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		const { commit } = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ commit: Schema.String })),
@@ -533,7 +531,7 @@ try {
 
 it(
 	"installs independently of the checkout and exposes working JavaScript and TypeScript entry points",
-	{ timeout: 45_000, tags: ["acceptance", "installed-entrypoints"] },
+	{ timeout: 45_000, tags: ["acceptance"] },
 	async () => {
 		expect(await readFile(cli, "utf8")).not.toContain(BUILD_CREDENTIAL_SENTINEL)
 		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
@@ -687,7 +685,7 @@ assert.deepEqual(decodeFrame(reply), reply)`,
 
 it(
 	"refuses candidates whose bytes, names, or versions disagree with the record",
-	{ timeout: 30_000, tags: ["acceptance", "package-integrity"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		const { commit, source } = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ commit: Schema.String, source: Schema.String })),
@@ -829,7 +827,7 @@ const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
 for (const surface of ["cli", "yaml"] as const) {
 	it(
 		`switches a saved Session and reads its unchanged context through installed ${surface}`,
-		{ timeout: 45_000, tags: ["acceptance", `session-runtime-selection-${surface}`] },
+		{ timeout: 45_000, tags: ["acceptance"] },
 		() =>
 			withRuntimeSelectionApi(async (url) => {
 				const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
@@ -886,7 +884,7 @@ for (const surface of ["cli", "yaml"] as const) {
 
 it(
 	"switches a saved Session through the installed SDK without replacing its context",
-	{ timeout: 35_000, tags: ["acceptance", "session-runtime-selection-sdk"] },
+	{ timeout: 35_000, tags: ["acceptance"] },
 	() =>
 		withRuntimeSelectionApi(async (url) => {
 			const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
@@ -998,7 +996,7 @@ const recoverCreate = (attempts: number, exercise: (url: string) => Promise<stri
 
 it(
 	"recovers a lost committed Agent create over HTTP and refuses a changed payload",
-	{ timeout: 25_000, tags: ["acceptance", "agent-create-recovery-api"] },
+	{ timeout: 25_000, tags: ["acceptance"] },
 	() =>
 		recoverCreate(3, async (url) => {
 			const post = (body: typeof recoveredAgent) =>
@@ -1036,7 +1034,7 @@ const runRecoveryCli = (url: string, cwd: string, ...args: Array<string>) => {
 
 it(
 	"recovers an Agent create from a fresh installed CLI process using the original key",
-	{ timeout: 45_000, tags: ["acceptance", "agent-create-recovery-cli"] },
+	{ timeout: 45_000, tags: ["acceptance"] },
 	() =>
 		recoverCreate(3, async (url) => {
 			const create = (name: string) =>
@@ -1062,7 +1060,7 @@ it(
 
 it(
 	"uses the installed SDK's automatic retry to recover the committed Agent",
-	{ timeout: 25_000, tags: ["acceptance", "agent-create-recovery-sdk"] },
+	{ timeout: 25_000, tags: ["acceptance"] },
 	() =>
 		recoverCreate(3, async (url) => {
 			const { stdout } = await execute(
@@ -1103,7 +1101,7 @@ it(
 
 it(
 	"refuses to replace an uncertain YAML Agent create and recovers it from the project lock",
-	{ timeout: 45_000, tags: ["acceptance", "agent-create-recovery-yaml"] },
+	{ timeout: 45_000, tags: ["acceptance"] },
 	() =>
 		recoverCreate(2, async (url) => {
 			const project = join(scratch, "recover-yaml-project")
@@ -1187,7 +1185,7 @@ it.skipIf(process.platform === "win32")(
 
 it(
 	"cancels private artifact and file downloads at the caller limit through both installed SDK clients",
-	{ timeout: 30_000, tags: ["acceptance", "installed-download-caps"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		const fixture = join(consumer, "BoundedDownloads.mjs")
 		await copyFile(
@@ -1200,7 +1198,7 @@ it(
 
 it(
 	"preserves ranges and conditional responses through both installed SDK clients",
-	{ timeout: 30_000, tags: ["acceptance", "installed-file-downloads"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		const fixture = join(consumer, "FileDownloads.mjs")
 		await copyFile(fileURLToPath(new URL("fixtures/FileDownloads.mjs", import.meta.url)), fixture)
@@ -1247,11 +1245,8 @@ const runIntegrationExamples = async (
 
 it(
 	"runs the generated dashboard examples with installed SDK, CLI, and curl and preserves the task and agent pin",
-	{ timeout: 60_000, tags: ["acceptance", "runnable-integration-examples"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async ({ task }) => {
-		Object.assign(task.meta, {
-			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
-		})
 		await withTestApi(async (url) => {
 			const observer = new Checkfu({
 				baseUrl: url,
@@ -1328,15 +1323,12 @@ it(
 
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
-	{ timeout: 180_000, tags: ["acceptance", "installed-journeys", "webhook-destination-clients"] },
+	{ timeout: 180_000, tags: ["acceptance"] },
 	async ({ task }) => {
 		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
 		expect(guide).toContain(
 			'checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --at-version 2',
 		)
-		Object.assign(task.meta, {
-			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
-		})
 		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
 		let trackDashboard = false
 		let directStreamsOpened = 0

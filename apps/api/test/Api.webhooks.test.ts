@@ -47,7 +47,7 @@ interface WebhookDeliveryJson {
 }
 
 describe("Webhooks HTTP API", () => {
-	const redirectRecovery = { tags: ["acceptance", "webhook-destination-api"] }
+	const redirectRecovery = { tags: ["acceptance"] }
 	it("checks the webhook lifecycle and redirect recovery", redirectRecovery, async () => {
 		let nextStatus = 200
 		const harness = makePiDurableTestLayer(

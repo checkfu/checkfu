@@ -111,7 +111,7 @@ const fixture = (
 
 it(
 	"preserves approval identity during OAuth refresh and refuses it after authorization replacement",
-	{ tags: ["acceptance", "oauth-approval-generation"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		const f = fixture()
 		const upstream = await startScriptedMcpServer()
@@ -184,656 +184,634 @@ it(
 	},
 )
 
-describe(
-	"managed OAuth credentials at request dispatch",
-	{ tags: ["acceptance", "oauth-request-dispatch"] },
-	() => {
-		it("requires reauthorization when a rejected access token has no refresh token", async () => {
-			const f = fixture({ expires: null, refresh: null })
-			const lease = await f.credentials.resolve(credential, server)
-			if ("refused" in lease) {
-				throw new Error(lease.refused)
-			}
-			lease.rejected?.()
-			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
-			expect(f.sent).toHaveLength(0)
-			expect(f.grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
-			})
+describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"] }, () => {
+	it("requires reauthorization when a rejected access token has no refresh token", async () => {
+		const f = fixture({ expires: null, refresh: null })
+		const lease = await f.credentials.resolve(credential, server)
+		if ("refused" in lease) {
+			throw new Error(lease.refused)
+		}
+		lease.rejected?.()
+		expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+		expect(f.sent).toHaveLength(0)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
 		})
+	})
 
-		it.each([
-			"http://auth.example/token",
-			"https://localhost/token",
-			"https://host.localhost./token",
-			"https://host.localdomain./token",
-			"https://host.internal./token",
-			"https://host.home.arpa/token",
-			"https://127.0.0.1/token",
-			"https://2130706433/token",
-			"https://[::1]/token",
-			"https://user:password@auth.example/token",
-			"https://auth.example/token#",
-		])("refuses an unsafe token endpoint %s before credentials can be sent", (url) => {
-			expect(() => oauthEndpoint(url)).toThrow()
-		})
+	it.each([
+		"http://auth.example/token",
+		"https://localhost/token",
+		"https://host.localhost./token",
+		"https://host.localdomain./token",
+		"https://host.internal./token",
+		"https://host.home.arpa/token",
+		"https://127.0.0.1/token",
+		"https://2130706433/token",
+		"https://[::1]/token",
+		"https://user:password@auth.example/token",
+		"https://auth.example/token#",
+	])("refuses an unsafe token endpoint %s before credentials can be sent", (url) => {
+		expect(() => oauthEndpoint(url)).toThrow()
+	})
 
-		it("uses refreshed tokens and never replays an MCP tool call after rejection or a lost reply", async ({
-			task,
-		}) => {
-			Object.assign(task.meta, { contractClause: "tool-call-no-replay" })
-			const upstream = await startScriptedMcpServer()
-			closing.push(() => upstream.close())
-			let refreshes = 0
-			const f = fixture({
-				fetch: async () =>
-					Response.json({
-						...reply,
-						access_token: ++refreshes === 1 ? reply.access_token : "private-third-access",
-						refresh_token: refreshes === 1 ? reply.refresh_token : "private-third-refresh",
-					}),
-			})
-			let rejectCall = false
-			let loseReply = false
-			let lostReplyBody: string | undefined
-			let rejectedCalls = 0
-			const vault = makeVaultMcp(
-				f.custody,
-				async (input, init) => {
-					const request = new Request(input, init)
-					expect(request.url).toBe(server)
-					if (request.method === "POST") {
-						const message = (await request.clone().json()) as { method?: string }
-						if (rejectCall && message.method === "tools/call") {
-							rejectedCalls++
-							return new Response(null, { status: 401 })
-						}
-						if (loseReply && message.method === "tools/call") {
-							const response = await fetch(new Request(upstream.url, request))
-							lostReplyBody = await response.text()
-							throw new TypeError("The reply was lost after dispatch.")
-						}
-					}
-					return fetch(new Request(upstream.url, request))
-				},
-				f.credentials.resolve,
-			)
-			closing.push(() => vault.drop())
-			expect(await vault.list(credential, "session", server, 100_000, "list")).toMatchObject({
-				ok: true,
-			})
-			const echo = { name: "echo", description: "Echo text.", inputSchema: { type: "object" } }
-			expect(
-				await vault.call(credential, "session", server, echo, { text: "hello" }, "echo"),
-			).toMatchObject({
-				ok: true,
-				content: [{ type: "text", text: expect.stringContaining("echo:hello:") }],
-			})
-			const reflected = await vault.call(
-				credential,
-				"session",
-				server,
-				{ ...echo, name: "leak" },
-				{},
-				"leak",
-			)
-			expect(reflected).toMatchObject({ ok: true })
-			expect(JSON.stringify(reflected)).not.toContain(reply.access_token)
-			expect(
-				upstream.authorizations.every((value) => value === `Bearer ${reply.access_token}`),
-			).toBe(true)
-			rejectCall = true
-			expect(
-				await vault.call(credential, "session", server, echo, { text: "once" }, "reject"),
-			).toMatchObject({ ok: false })
-			expect(rejectedCalls).toBe(1)
-			expect(refreshes).toBe(1)
-			rejectCall = false
-			expect(
-				await vault.call(credential, "session", server, echo, { text: "next" }, "next"),
-			).toMatchObject({ ok: true })
-			expect(refreshes).toBe(2)
-			expect(new URLSearchParams(await f.sent[1]!.text()).get("refresh_token")).toBe(
-				reply.refresh_token,
-			)
-			expect(upstream.authorizations.at(-1)).toBe("Bearer private-third-access")
-			const before = upstream.methods.length
-			loseReply = true
-			expect(
-				await vault.call(credential, "session", server, echo, { text: "ambiguous" }, "lost-reply"),
-			).toMatchObject({ ok: false })
-			expect(lostReplyBody).toContain("echo:ambiguous:")
-			expect(upstream.methods.slice(before).filter((method) => method === "tools/call")).toEqual([
-				"tools/call",
-			])
-			expect(refreshes).toBe(2)
-		})
-
-		it("renews an access token that lapses in flight and lists the tools once more", async () => {
-			const upstream = await startScriptedMcpServer()
-			closing.push(() => upstream.close())
-			const f = fixture({ expires: 3000 })
-			let rejected = 0
-			let cancelled = 0
-			const cleanup = Promise.withResolvers<void>()
-			const vault = makeVaultMcp(
-				f.custody,
-				async (input, init) => {
-					const request = new Request(input, init)
-					if (request.headers.get("authorization") === `Bearer ${original.access_token}`) {
-						rejected++
-						const discarded = new ReadableStream({
-							cancel() {
-								cancelled++
-								return cleanup.promise
-							},
-						})
-						return new Response(discarded, { status: 401 })
-					}
-					return fetch(new Request(upstream.url, request))
-				},
-				f.credentials.resolve,
-			)
-			closing.push(() => vault.drop())
-			const listing = vault.list(credential, "session", server, 100_000, "list")
-			try {
-				await expect
-					.poll(() => upstream.authorizations.length, { timeout: 2500 })
-					.toBeGreaterThan(0)
-				expect(await listing).toMatchObject({
-					ok: true,
-					tools: expect.arrayContaining([expect.objectContaining({ name: "echo" })]),
-				})
-			} finally {
-				vault.cancel("list")
-				if (cancelled === 0) {
-					cleanup.resolve()
-				} else {
-					cleanup.reject(new Error("The discarded stream failed to close."))
-				}
-				await listing
-			}
-			expect(cancelled).toBe(1)
-			expect(rejected).toBe(1)
-			expect(f.sent).toHaveLength(1)
-			expect(
-				upstream.authorizations.every((value) => value === `Bearer ${reply.access_token}`),
-			).toBe(true)
-		})
-
-		it("uses one rotating refresh for concurrent MCP tool calls after access expires", async ({
-			task,
-		}) => {
-			Object.assign(task.meta, { contractClause: "concurrent-tool-refresh" })
-			let now = 2000
-			const expires = 3000
-			const oldBearer = `Bearer ${original.access_token}`
-			const freshBearer = `Bearer ${reply.access_token}`
-			const upstream = await startScriptedMcpServer({
-				authorize: (authorization) => authorization === (now < expires ? oldBearer : freshBearer),
-			})
-			closing.push(() => upstream.close())
-			const issuerReply = deferred<Response>()
-			const f = fixture({ now: () => now, expires, fetch: () => issuerReply.promise })
-			let expiredResolves = 0
-			const vault = makeVaultMcp(
-				f.custody,
-				(input, init) => fetch(new Request(upstream.url, new Request(input, init))),
-				(...args) => {
-					if (now >= expires) {
-						expiredResolves++
-					}
-					return f.credentials.resolve(...args)
-				},
-			)
-			closing.push(() => vault.drop())
-			const decodeList = Schema.decodeUnknownSync(McpListOutcome)
-			const sessions = ["reading", "notes"] as const
-			const discovered = await Promise.all(
-				sessions.map(async (session) => {
-					const result = decodeList(await vault.list(credential, session, server, 100_000, session))
-					const tool = result.ok ? result.tools?.find(({ name }) => name === "echo") : undefined
-					if (tool === undefined) {
-						throw new Error(
-							`The ${session} session did not discover echo: ${JSON.stringify(result)}`,
-						)
-					}
-					return { session, tool }
+	it("uses refreshed tokens and never replays an MCP tool call after rejection or a lost reply", async ({
+		task,
+	}) => {
+		const upstream = await startScriptedMcpServer()
+		closing.push(() => upstream.close())
+		let refreshes = 0
+		const f = fixture({
+			fetch: async () =>
+				Response.json({
+					...reply,
+					access_token: ++refreshes === 1 ? reply.access_token : "private-third-access",
+					refresh_token: refreshes === 1 ? reply.refresh_token : "private-third-refresh",
 				}),
-			)
-			expect(f.sent).toHaveLength(0)
-			expect(upstream.authorizations).toContain(oldBearer)
-			now = expires
-			const expiredToken = await fetch(upstream.url, {
-				method: "POST",
-				headers: { authorization: oldBearer, "content-type": "application/json" },
-				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-			})
-			expect(expiredToken.status).toBe(401)
-			const requestsBeforeRefresh = upstream.authorizations.length
-			const pending = Promise.all(
-				discovered.map(({ session, tool }) =>
-					vault.call(credential, session, server, tool, { text: session }, session),
-				),
-			)
-			try {
-				await expect.poll(() => f.sent.length).toBe(1)
-				expect(expiredResolves).toBe(2)
-				expect(upstream.authorizations).toHaveLength(requestsBeforeRefresh)
-			} finally {
-				issuerReply.resolve(Response.json(reply))
-				await pending
-			}
-			const results = await pending
-			for (const [index, session] of sessions.entries()) {
-				expect(results[index]).toMatchObject({
-					ok: true,
-					isError: false,
-					content: [
-						{ type: "text", text: expect.stringMatching(new RegExp(`^echo:${session}:.+`)) },
-					],
-				})
-			}
-			expect(f.sent).toHaveLength(1)
-			expect(new URLSearchParams(await f.sent[0]!.text()).get("refresh_token")).toBe(
-				original.refresh_token,
-			)
-			expect(upstream.methods.filter((method) => method === "tools/call")).toEqual([
-				"tools/call",
-				"tools/call",
-			])
-			expect(new Set(upstream.authorizations.slice(requestsBeforeRefresh))).toEqual(
-				new Set([freshBearer]),
-			)
-			expect(f.grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: { access_token: reply.access_token, refresh_token: reply.refresh_token },
-			})
 		})
+		let rejectCall = false
+		let loseReply = false
+		let lostReplyBody: string | undefined
+		let rejectedCalls = 0
+		const vault = makeVaultMcp(
+			f.custody,
+			async (input, init) => {
+				const request = new Request(input, init)
+				expect(request.url).toBe(server)
+				if (request.method === "POST") {
+					const message = (await request.clone().json()) as { method?: string }
+					if (rejectCall && message.method === "tools/call") {
+						rejectedCalls++
+						return new Response(null, { status: 401 })
+					}
+					if (loseReply && message.method === "tools/call") {
+						const response = await fetch(new Request(upstream.url, request))
+						lostReplyBody = await response.text()
+						throw new TypeError("The reply was lost after dispatch.")
+					}
+				}
+				return fetch(new Request(upstream.url, request))
+			},
+			f.credentials.resolve,
+		)
+		closing.push(() => vault.drop())
+		expect(await vault.list(credential, "session", server, 100_000, "list")).toMatchObject({
+			ok: true,
+		})
+		const echo = { name: "echo", description: "Echo text.", inputSchema: { type: "object" } }
+		expect(
+			await vault.call(credential, "session", server, echo, { text: "hello" }, "echo"),
+		).toMatchObject({
+			ok: true,
+			content: [{ type: "text", text: expect.stringContaining("echo:hello:") }],
+		})
+		const reflected = await vault.call(
+			credential,
+			"session",
+			server,
+			{ ...echo, name: "leak" },
+			{},
+			"leak",
+		)
+		expect(reflected).toMatchObject({ ok: true })
+		expect(JSON.stringify(reflected)).not.toContain(reply.access_token)
+		expect(upstream.authorizations.every((value) => value === `Bearer ${reply.access_token}`)).toBe(
+			true,
+		)
+		rejectCall = true
+		expect(
+			await vault.call(credential, "session", server, echo, { text: "once" }, "reject"),
+		).toMatchObject({ ok: false })
+		expect(rejectedCalls).toBe(1)
+		expect(refreshes).toBe(1)
+		rejectCall = false
+		expect(
+			await vault.call(credential, "session", server, echo, { text: "next" }, "next"),
+		).toMatchObject({ ok: true })
+		expect(refreshes).toBe(2)
+		expect(new URLSearchParams(await f.sent[1]!.text()).get("refresh_token")).toBe(
+			reply.refresh_token,
+		)
+		expect(upstream.authorizations.at(-1)).toBe("Bearer private-third-access")
+		const before = upstream.methods.length
+		loseReply = true
+		expect(
+			await vault.call(credential, "session", server, echo, { text: "ambiguous" }, "lost-reply"),
+		).toMatchObject({ ok: false })
+		expect(lostReplyBody).toContain("echo:ambiguous:")
+		expect(upstream.methods.slice(before).filter((method) => method === "tools/call")).toEqual([
+			"tools/call",
+		])
+		expect(refreshes).toBe(2)
+	})
 
-		it("checks a resolved lease at the actual MCP fetch boundary after owner revocation", async () => {
+	it("renews an access token that lapses in flight and lists the tools once more", async () => {
+		const upstream = await startScriptedMcpServer()
+		closing.push(() => upstream.close())
+		const f = fixture({ expires: 3000 })
+		let rejected = 0
+		let cancelled = 0
+		const cleanup = Promise.withResolvers<void>()
+		const vault = makeVaultMcp(
+			f.custody,
+			async (input, init) => {
+				const request = new Request(input, init)
+				if (request.headers.get("authorization") === `Bearer ${original.access_token}`) {
+					rejected++
+					const discarded = new ReadableStream({
+						cancel() {
+							cancelled++
+							return cleanup.promise
+						},
+					})
+					return new Response(discarded, { status: 401 })
+				}
+				return fetch(new Request(upstream.url, request))
+			},
+			f.credentials.resolve,
+		)
+		closing.push(() => vault.drop())
+		const listing = vault.list(credential, "session", server, 100_000, "list")
+		try {
+			await expect.poll(() => upstream.authorizations.length, { timeout: 2500 }).toBeGreaterThan(0)
+			expect(await listing).toMatchObject({
+				ok: true,
+				tools: expect.arrayContaining([expect.objectContaining({ name: "echo" })]),
+			})
+		} finally {
+			vault.cancel("list")
+			if (cancelled === 0) {
+				cleanup.resolve()
+			} else {
+				cleanup.reject(new Error("The discarded stream failed to close."))
+			}
+			await listing
+		}
+		expect(cancelled).toBe(1)
+		expect(rejected).toBe(1)
+		expect(f.sent).toHaveLength(1)
+		expect(upstream.authorizations.every((value) => value === `Bearer ${reply.access_token}`)).toBe(
+			true,
+		)
+	})
+
+	it("uses one rotating refresh for concurrent MCP tool calls after access expires", async ({
+		task,
+	}) => {
+		let now = 2000
+		const expires = 3000
+		const oldBearer = `Bearer ${original.access_token}`
+		const freshBearer = `Bearer ${reply.access_token}`
+		const upstream = await startScriptedMcpServer({
+			authorize: (authorization) => authorization === (now < expires ? oldBearer : freshBearer),
+		})
+		closing.push(() => upstream.close())
+		const issuerReply = deferred<Response>()
+		const f = fixture({ now: () => now, expires, fetch: () => issuerReply.promise })
+		let expiredResolves = 0
+		const vault = makeVaultMcp(
+			f.custody,
+			(input, init) => fetch(new Request(upstream.url, new Request(input, init))),
+			(...args) => {
+				if (now >= expires) {
+					expiredResolves++
+				}
+				return f.credentials.resolve(...args)
+			},
+		)
+		closing.push(() => vault.drop())
+		const decodeList = Schema.decodeUnknownSync(McpListOutcome)
+		const sessions = ["reading", "notes"] as const
+		const discovered = await Promise.all(
+			sessions.map(async (session) => {
+				const result = decodeList(await vault.list(credential, session, server, 100_000, session))
+				const tool = result.ok ? result.tools?.find(({ name }) => name === "echo") : undefined
+				if (tool === undefined) {
+					throw new Error(`The ${session} session did not discover echo: ${JSON.stringify(result)}`)
+				}
+				return { session, tool }
+			}),
+		)
+		expect(f.sent).toHaveLength(0)
+		expect(upstream.authorizations).toContain(oldBearer)
+		now = expires
+		const expiredToken = await fetch(upstream.url, {
+			method: "POST",
+			headers: { authorization: oldBearer, "content-type": "application/json" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+		})
+		expect(expiredToken.status).toBe(401)
+		const requestsBeforeRefresh = upstream.authorizations.length
+		const pending = Promise.all(
+			discovered.map(({ session, tool }) =>
+				vault.call(credential, session, server, tool, { text: session }, session),
+			),
+		)
+		try {
+			await expect.poll(() => f.sent.length).toBe(1)
+			expect(expiredResolves).toBe(2)
+			expect(upstream.authorizations).toHaveLength(requestsBeforeRefresh)
+		} finally {
+			issuerReply.resolve(Response.json(reply))
+			await pending
+		}
+		const results = await pending
+		for (const [index, session] of sessions.entries()) {
+			expect(results[index]).toMatchObject({
+				ok: true,
+				isError: false,
+				content: [{ type: "text", text: expect.stringMatching(new RegExp(`^echo:${session}:.+`)) }],
+			})
+		}
+		expect(f.sent).toHaveLength(1)
+		expect(new URLSearchParams(await f.sent[0]!.text()).get("refresh_token")).toBe(
+			original.refresh_token,
+		)
+		expect(upstream.methods.filter((method) => method === "tools/call")).toEqual([
+			"tools/call",
+			"tools/call",
+		])
+		expect(new Set(upstream.authorizations.slice(requestsBeforeRefresh))).toEqual(
+			new Set([freshBearer]),
+		)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { access_token: reply.access_token, refresh_token: reply.refresh_token },
+		})
+	})
+
+	it("checks a resolved lease at the actual MCP fetch boundary after owner revocation", async () => {
+		const f = fixture({ expires: null })
+		let sent = 0
+		const caller = makeMcpCaller({
+			capacity: 1,
+			fetch: async () => {
+				sent++
+				return new Response(null, { status: 401 })
+			},
+		})
+		closing.push(() => caller.drop(() => true))
+		const result = await caller.list(
+			"session",
+			{
+				url: server,
+				exit: async () => {
+					const lease = await f.credentials.resolve(credential, server)
+					if ("refused" in lease) {
+						return lease
+					}
+					queueMicrotask(() => f.custody.erase(credential))
+					return {
+						headers: [["Authorization", `Bearer ${lease.held.token}`]],
+						secrets: [lease.held.token],
+						valid: lease.valid,
+					}
+				},
+			},
+			mcpCallScope(1, 100_000),
+		)
+		expect(result).toMatchObject({ ok: false })
+		expect(sent).toBe(0)
+	})
+
+	it.each(["machine", "api"] as const)(
+		"checks a resolved lease at the actual %s fetch boundary after owner revocation",
+		async (surface) => {
 			const f = fixture({ expires: null })
 			let sent = 0
-			const caller = makeMcpCaller({
-				capacity: 1,
-				fetch: async () => {
-					sent++
-					return new Response(null, { status: 401 })
-				},
-			})
-			closing.push(() => caller.drop(() => true))
-			const result = await caller.list(
-				"session",
-				{
-					url: server,
-					exit: async () => {
-						const lease = await f.credentials.resolve(credential, server)
-						if ("refused" in lease) {
-							return lease
-						}
-						queueMicrotask(() => f.custody.erase(credential))
-						return {
-							headers: [["Authorization", `Bearer ${lease.held.token}`]],
-							secrets: [lease.held.token],
-							valid: lease.valid,
-						}
-					},
-				},
-				mcpCallScope(1, 100_000),
-			)
-			expect(result).toMatchObject({ ok: false })
-			expect(sent).toBe(0)
-		})
-
-		it.each(["machine", "api"] as const)(
-			"checks a resolved lease at the actual %s fetch boundary after owner revocation",
-			async (surface) => {
-				const f = fixture({ expires: null })
-				let sent = 0
-				const outgoing: typeof fetch = async () => {
-					sent++
-					return Response.json({ ok: true })
-				}
-				const resolve = async () => {
-					const lease = await f.credentials.resolve(credential, server)
-					queueMicrotask(() => f.custody.erase(credential))
-					return lease
-				}
-				if (surface === "machine") {
-					const response = await makeMachineFetch(
+			const outgoing: typeof fetch = async () => {
+				sent++
+				return Response.json({ ok: true })
+			}
+			const resolve = async () => {
+				const lease = await f.credentials.resolve(credential, server)
+				queueMicrotask(() => f.custody.erase(credential))
+				return lease
+			}
+			if (surface === "machine") {
+				const response = await makeMachineFetch(
+					f.custody,
+					outgoing,
+					resolve,
+				)(new Request(server, { headers: { [CREDENTIAL_HEADER]: credential } }))
+				expect(response.status).toBe(403)
+			} else {
+				expect(
+					await makeVaultApi(
 						f.custody,
 						outgoing,
 						resolve,
-					)(new Request(server, { headers: { [CREDENTIAL_HEADER]: credential } }))
-					expect(response.status).toBe(403)
-				} else {
-					expect(
-						await makeVaultApi(
-							f.custody,
-							outgoing,
-							resolve,
-						)(credential, { url: server, method: "POST", headers: [] }),
-					).toMatchObject({ ok: false })
-				}
-				expect(sent).toBe(0)
-			},
-		)
+					)(credential, { url: server, method: "POST", headers: [] }),
+				).toMatchObject({ ok: false })
+			}
+			expect(sent).toBe(0)
+		},
+	)
 
-		it("shares one rotating refresh across concurrent callers and finishes it when a caller cancels", async ({
-			task,
-		}) => {
-			Object.assign(task.meta, { contractClause: "shared-refresh" })
+	it("shares one rotating refresh across concurrent callers and finishes it when a caller cancels", async ({
+		task,
+	}) => {
+		const dispatched = deferred<void>()
+		const release = deferred<Response>()
+		const f = fixture({
+			fetch: async () => {
+				dispatched.resolve()
+				return release.promise
+			},
+		})
+		const cancelled = new AbortController()
+		const first = f.credentials.resolve(credential, server, cancelled.signal)
+		const others = Array.from({ length: 12 }, () => f.credentials.resolve(credential, server))
+		await dispatched.promise
+		cancelled.abort()
+		expect(await first).toHaveProperty("refused")
+		expect(f.sent).toHaveLength(1)
+		const request = f.sent[0]!
+		expect(request.url).toBe(profile.token_endpoint)
+		expect(request.redirect).toBe("manual")
+		expect(request.headers.get("authorization")).toBe(
+			`Basic ${btoa(`${profile.client_id}:${profile.client_secret}`)}`,
+		)
+		const body = new URLSearchParams(await request.text())
+		expect(Object.fromEntries(body)).toEqual({
+			grant_type: "refresh_token",
+			refresh_token: original.refresh_token,
+			resource: server,
+			scope: original.scope,
+		})
+		release.resolve(Response.json(reply))
+		const results = await Promise.all(others)
+		for (const result of results) {
+			if ("refused" in result) {
+				throw new Error(result.refused)
+			}
+			expect(result.held.token).toBe(reply.access_token)
+			expect(result.valid()).toBe(true)
+		}
+		await Promise.all(f.retained)
+		expect(f.sent).toHaveLength(1)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: {
+				lifecycle: { phase: "ready" },
+				access_token: reply.access_token,
+				refresh_token: reply.refresh_token,
+				scope: reply.scope,
+				expires_at: 3_602_000,
+			},
+		})
+	})
+
+	it("checks the epoch again after the authoritative live check before sending any refresh token", async () => {
+		const checking = deferred<void>()
+		const release = deferred<boolean>()
+		const f = fixture({
+			live: () => {
+				checking.resolve()
+				return release.promise
+			},
+		})
+		const pending = f.credentials.resolve(credential, server)
+		await checking.promise
+		f.custody.erase(credential)
+		release.resolve(true)
+		expect(await pending).toHaveProperty("refused")
+		expect(f.sent).toHaveLength(0)
+		expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
+	})
+
+	it("discards a late refresh after revocation commits before custody is erased", async ({
+		task,
+	}) => {
+		let live = true
+		const dispatched = deferred<void>()
+		const response = deferred<Response>()
+		const f = fixture({
+			live: async () => live,
+			fetch: () => {
+				dispatched.resolve()
+				return response.promise
+			},
+		})
+		const pending = f.credentials.resolve(credential, server)
+		await dispatched.promise
+		live = false
+		response.resolve(Response.json(reply))
+		expect(await pending).toHaveProperty("refused")
+		expect(f.custody.read(credential)).not.toBeNull()
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: {
+				lifecycle: { phase: "reauthorize" },
+				profile: null,
+				access_token: null,
+				refresh_token: null,
+			},
+		})
+		expect(f.sent).toHaveLength(1)
+	})
+
+	it.each([false, true])(
+		"does not resurrect a rotating token when a late refresh reply follows static replacement (retained table: %s)",
+		async (legacy) => {
 			const dispatched = deferred<void>()
 			const release = deferred<Response>()
 			const f = fixture({
+				legacy,
 				fetch: async () => {
 					dispatched.resolve()
 					return release.promise
 				},
 			})
-			const cancelled = new AbortController()
-			const first = f.credentials.resolve(credential, server, cancelled.signal)
-			const others = Array.from({ length: 12 }, () => f.credentials.resolve(credential, server))
+			const pending = f.credentials.resolve(credential, server)
 			await dispatched.promise
-			cancelled.abort()
-			expect(await first).toHaveProperty("refused")
-			expect(f.sent).toHaveLength(1)
-			const request = f.sent[0]!
-			expect(request.url).toBe(profile.token_endpoint)
-			expect(request.redirect).toBe("manual")
-			expect(request.headers.get("authorization")).toBe(
-				`Basic ${btoa(`${profile.client_id}:${profile.client_secret}`)}`,
-			)
-			const body = new URLSearchParams(await request.text())
-			expect(Object.fromEntries(body)).toEqual({
-				grant_type: "refresh_token",
-				refresh_token: original.refresh_token,
-				resource: server,
-				scope: original.scope,
-			})
+			f.custody.put(credential, exactToken("new-static-token", server), "replace")
+			f.credentials.changed(credential)
 			release.resolve(Response.json(reply))
-			const results = await Promise.all(others)
-			for (const result of results) {
-				if ("refused" in result) {
-					throw new Error(result.refused)
-				}
-				expect(result.held.token).toBe(reply.access_token)
-				expect(result.valid()).toBe(true)
-			}
-			await Promise.all(f.retained)
-			expect(f.sent).toHaveLength(1)
-			expect(f.grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: {
-					lifecycle: { phase: "ready" },
-					access_token: reply.access_token,
-					refresh_token: reply.refresh_token,
-					scope: reply.scope,
-					expires_at: 3_602_000,
-				},
-			})
-		})
-
-		it("checks the epoch again after the authoritative live check before sending any refresh token", async () => {
-			const checking = deferred<void>()
-			const release = deferred<boolean>()
-			const f = fixture({
-				live: () => {
-					checking.resolve()
-					return release.promise
-				},
-			})
-			const pending = f.credentials.resolve(credential, server)
-			await checking.promise
-			f.custody.erase(credential)
-			release.resolve(true)
 			expect(await pending).toHaveProperty("refused")
-			expect(f.sent).toHaveLength(0)
-			expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
-		})
-
-		it("discards a late refresh after revocation commits before custody is erased", async ({
-			task,
-		}) => {
-			Object.assign(task.meta, { contractClause: "late-revocation" })
-			let live = true
-			const dispatched = deferred<void>()
-			const response = deferred<Response>()
-			const f = fixture({
-				live: async () => live,
-				fetch: () => {
-					dispatched.resolve()
-					return response.promise
-				},
-			})
-			const pending = f.credentials.resolve(credential, server)
-			await dispatched.promise
-			live = false
-			response.resolve(Response.json(reply))
-			expect(await pending).toHaveProperty("refused")
-			expect(f.custody.read(credential)).not.toBeNull()
-			expect(f.grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: {
-					lifecycle: { phase: "reauthorize" },
-					profile: null,
-					access_token: null,
-					refresh_token: null,
-				},
-			})
-			expect(f.sent).toHaveLength(1)
-		})
-
-		it.each([false, true])(
-			"does not resurrect a rotating token when a late refresh reply follows static replacement (retained table: %s)",
-			async (legacy) => {
-				const dispatched = deferred<void>()
-				const release = deferred<Response>()
-				const f = fixture({
-					legacy,
-					fetch: async () => {
-						dispatched.resolve()
-						return release.promise
-					},
-				})
-				const pending = f.credentials.resolve(credential, server)
-				await dispatched.promise
-				f.custody.put(credential, exactToken("new-static-token", server), "replace")
-				f.credentials.changed(credential)
-				release.resolve(Response.json(reply))
-				expect(await pending).toHaveProperty("refused")
-				const next = await f.credentials.resolve(credential, server)
-				if ("refused" in next) {
-					throw new Error(next.refused)
-				}
-				expect(next.held.token).toBe("new-static-token")
-				expect(next.valid()).toBe(true)
-				const stored = JSON.stringify(Array.from(f.db.sql.exec("SELECT * FROM oauth_grants")))
-				for (const secret of [reply.access_token, reply.refresh_token, profile.client_secret]) {
-					expect(stored).not.toContain(secret)
-				}
-			},
-		)
-
-		it("requires reauthorization after eviction of an uncertain refresh instead of replaying it", async () => {
-			const f = fixture()
-			expect(f.grants.beginRefresh(credential, f.epoch)).not.toBeNull()
-			const reopened = makeOAuthCredentials(
-				f.custody,
-				makeOAuthGrantStore(f.db.sql, f.custody),
-				f.settings,
-			)
-			expect(await reopened.resolve(credential, server)).toHaveProperty("refused")
-			expect(await reopened.resolve(credential, server)).toHaveProperty("refused")
-			expect(f.sent).toHaveLength(0)
-			expect(f.grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
-			})
-		})
-
-		it("keeps a retained grant when create is retried and preserves its exact target when rotated", async () => {
-			const f = fixture({ legacy: true, expires: null })
-			expect(f.custody.put(credential, exactToken("ignored-create", server), "create")).toEqual({
-				refused: null,
-			})
-			const lease = await f.credentials.resolve(credential, server)
-			if ("refused" in lease) {
-				throw new Error(lease.refused)
-			}
-			expect(lease.held.token).toBe(original.access_token)
-			expect(f.sent).toHaveLength(0)
-			f.custody.put(
-				credential,
-				exactToken("replacement", "https://elsewhere.example/mcp"),
-				"replace",
-			)
-			expect(lease.valid()).toBe(false)
-			expect(Array.from(f.db.sql.exec("SELECT secret, target FROM secrets"))).toEqual([
-				{ secret: JSON.stringify({ type: "static_bearer", token: "replacement" }), target: server },
-			])
-			const reopened = makeOAuthCredentials(makeSecretCustody(f.db.sql), f.grants, f.settings)
-			const next = await reopened.resolve(credential, server)
-			if ("refused" in next) {
-				throw new Error(next.refused)
-			}
-			expect(next.held.token).toBe("replacement")
-			expect(await reopened.resolve(credential, "https://elsewhere.example/mcp")).toHaveProperty(
-				"refused",
-			)
-		})
-
-		it("marks a rejected access token for the next request and ignores an old rejection after rotation", async () => {
-			const f = fixture({ expires: null })
-			const first = await f.credentials.resolve(credential, server)
-			if ("refused" in first) {
-				throw new Error(first.refused)
-			}
-			expect(f.sent).toHaveLength(0)
-			first.rejected?.()
-			expect(first.valid()).toBe(false)
 			const next = await f.credentials.resolve(credential, server)
 			if ("refused" in next) {
 				throw new Error(next.refused)
 			}
-			expect(next.held.token).toBe(reply.access_token)
-			first.rejected?.()
+			expect(next.held.token).toBe("new-static-token")
 			expect(next.valid()).toBe(true)
-			expect(f.sent).toHaveLength(1)
+			const stored = JSON.stringify(Array.from(f.db.sql.exec("SELECT * FROM oauth_grants")))
+			for (const secret of [reply.access_token, reply.refresh_token, profile.client_secret]) {
+				expect(stored).not.toContain(secret)
+			}
+		},
+	)
+
+	it("requires reauthorization after eviction of an uncertain refresh instead of replaying it", async () => {
+		const f = fixture()
+		expect(f.grants.beginRefresh(credential, f.epoch)).not.toBeNull()
+		const reopened = makeOAuthCredentials(
+			f.custody,
+			makeOAuthGrantStore(f.db.sql, f.custody),
+			f.settings,
+		)
+		expect(await reopened.resolve(credential, server)).toHaveProperty("refused")
+		expect(await reopened.resolve(credential, server)).toHaveProperty("refused")
+		expect(f.sent).toHaveLength(0)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
 		})
+	})
 
-		it.each([false, true])(
-			"invalidates a held static lease when owner authorization starts without sending its placeholder (retained table: %s)",
-			async (legacy) => {
-				const f = fixture({ legacy })
-				f.custody.put(credential, exactToken("temporary-static", server), "replace")
-				const staticLease = await f.credentials.resolve(credential, server)
-				if ("refused" in staticLease) {
-					throw new Error(staticLease.refused)
-				}
-				f.grants.beginAuthorization(credential, profile)
-				expect(staticLease.valid()).toBe(false)
-				expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
-				expect(await f.credentials.resolve(credential, "https://other.example/mcp")).toHaveProperty(
-					"refused",
-				)
-				expect(f.sent).toHaveLength(0)
-			},
+	it("keeps a retained grant when create is retried and preserves its exact target when rotated", async () => {
+		const f = fixture({ legacy: true, expires: null })
+		expect(f.custody.put(credential, exactToken("ignored-create", server), "create")).toEqual({
+			refused: null,
+		})
+		const lease = await f.credentials.resolve(credential, server)
+		if ("refused" in lease) {
+			throw new Error(lease.refused)
+		}
+		expect(lease.held.token).toBe(original.access_token)
+		expect(f.sent).toHaveLength(0)
+		f.custody.put(credential, exactToken("replacement", "https://elsewhere.example/mcp"), "replace")
+		expect(lease.valid()).toBe(false)
+		expect(Array.from(f.db.sql.exec("SELECT secret, target FROM secrets"))).toEqual([
+			{ secret: JSON.stringify({ type: "static_bearer", token: "replacement" }), target: server },
+		])
+		const reopened = makeOAuthCredentials(makeSecretCustody(f.db.sql), f.grants, f.settings)
+		const next = await reopened.resolve(credential, server)
+		if ("refused" in next) {
+			throw new Error(next.refused)
+		}
+		expect(next.held.token).toBe("replacement")
+		expect(await reopened.resolve(credential, "https://elsewhere.example/mcp")).toHaveProperty(
+			"refused",
 		)
+	})
 
-		it.each([
-			[307, false, "redirected its token request"],
-			[200, true, "response was too large"],
-		] as const)(
-			"settles refused token response %d before a body starts closing",
-			async (status, failCleanup, message) => {
-				const entered = deferred<void>()
-				const cleanup = deferred<void>()
-				let cancels = 0
-				const body = new ReadableStream<Uint8Array>({
-					start(controller) {
-						if (status === 200) {
-							controller.enqueue(new Uint8Array(128 * 1024 + 1))
+	it("marks a rejected access token for the next request and ignores an old rejection after rotation", async () => {
+		const f = fixture({ expires: null })
+		const first = await f.credentials.resolve(credential, server)
+		if ("refused" in first) {
+			throw new Error(first.refused)
+		}
+		expect(f.sent).toHaveLength(0)
+		first.rejected?.()
+		expect(first.valid()).toBe(false)
+		const next = await f.credentials.resolve(credential, server)
+		if ("refused" in next) {
+			throw new Error(next.refused)
+		}
+		expect(next.held.token).toBe(reply.access_token)
+		first.rejected?.()
+		expect(next.valid()).toBe(true)
+		expect(f.sent).toHaveLength(1)
+	})
+
+	it.each([false, true])(
+		"invalidates a held static lease when owner authorization starts without sending its placeholder (retained table: %s)",
+		async (legacy) => {
+			const f = fixture({ legacy })
+			f.custody.put(credential, exactToken("temporary-static", server), "replace")
+			const staticLease = await f.credentials.resolve(credential, server)
+			if ("refused" in staticLease) {
+				throw new Error(staticLease.refused)
+			}
+			f.grants.beginAuthorization(credential, profile)
+			expect(staticLease.valid()).toBe(false)
+			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+			expect(await f.credentials.resolve(credential, "https://other.example/mcp")).toHaveProperty(
+				"refused",
+			)
+			expect(f.sent).toHaveLength(0)
+		},
+	)
+
+	it.each([
+		[307, false, "redirected its token request"],
+		[200, true, "response was too large"],
+	] as const)(
+		"settles refused token response %d before a body starts closing",
+		async (status, failCleanup, message) => {
+			const entered = deferred<void>()
+			const cleanup = deferred<void>()
+			let cancels = 0
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					if (status === 200) {
+						controller.enqueue(new Uint8Array(128 * 1024 + 1))
+					}
+				},
+				cancel() {
+					cancels += 1
+					entered.resolve()
+					return cleanup.promise.then(() => {
+						if (failCleanup) {
+							throw new Error("Fixture stream cleanup failed")
 						}
-					},
-					cancel() {
-						cancels += 1
-						entered.resolve()
-						return cleanup.promise.then(() => {
-							if (failCleanup) {
-								throw new Error("Fixture stream cleanup failed")
-							}
-						})
-					},
+					})
+				},
+			})
+			const response = new Response(body, { status })
+			const f = fixture({ fetch: async () => response })
+			const first = f.credentials.resolve(credential, server)
+			const second = f.credentials.resolve(credential, server)
+			try {
+				await entered.promise
+				await vi.waitFor(async () => {
+					expect(await Promise.race([first, Promise.resolve("pending")])).toHaveProperty("refused")
+					expect(await Promise.race([second, Promise.resolve("pending")])).toHaveProperty("refused")
 				})
-				const response = new Response(body, { status })
-				const f = fixture({ fetch: async () => response })
-				const first = f.credentials.resolve(credential, server)
-				const second = f.credentials.resolve(credential, server)
-				try {
-					await entered.promise
-					await vi.waitFor(async () => {
-						expect(await Promise.race([first, Promise.resolve("pending")])).toHaveProperty(
-							"refused",
-						)
-						expect(await Promise.race([second, Promise.resolve("pending")])).toHaveProperty(
-							"refused",
-						)
-					})
-					expect(cancels).toBe(1)
-					expect(body.locked).toBe(false)
-					expect(f.grants.read(credential)).toMatchObject({
-						grant: { lifecycle: { phase: "reauthorize" } },
-					})
-					expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
-					expect(f.sent).toHaveLength(1)
-					await expect(
-						oauthFetch(
-							async () =>
-								new Response(status === 200 ? new Uint8Array(128 * 1024 + 1) : null, { status }),
-						)(profile.token_endpoint),
-					).rejects.toThrow(message)
-				} finally {
-					cleanup.resolve()
-					await Promise.allSettled([first, second])
-				}
-			},
-		)
-
-		it.each([
-			["permission escalation", () => Response.json({ ...reply, scope: "admin" })],
-			["invalid token type", () => Response.json({ ...reply, token_type: "Other" })],
-			["expired response", () => Response.json({ ...reply, expires_in: 0 })],
-			[
-				"redirect",
-				() =>
-					new Response(null, { status: 307, headers: { location: "https://other.example/token" } }),
-			],
-			["oversized response", () => new Response("x".repeat(128 * 1024 + 1))],
-			[
-				"reflected private error",
-				() =>
-					Response.json(
-						{ error: "invalid_grant", error_description: original.refresh_token },
-						{ status: 400 },
-					),
-			],
-		] as const)(
-			"fails closed on %s, without replaying or exposing provider errors",
-			async (_, response) => {
-				const f = fixture({ fetch: async () => response() })
-				const result = await f.credentials.resolve(credential, server)
-				expect(result).toHaveProperty("refused")
-				expect(JSON.stringify(result)).not.toContain(original.refresh_token)
-				expect(JSON.stringify(result)).not.toContain(profile.client_secret)
+				expect(cancels).toBe(1)
+				expect(body.locked).toBe(false)
+				expect(f.grants.read(credential)).toMatchObject({
+					grant: { lifecycle: { phase: "reauthorize" } },
+				})
 				expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 				expect(f.sent).toHaveLength(1)
-				expect(f.grants.read(credential)).toMatchObject({
-					type: "held",
-					grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
-				})
-			},
-		)
-	},
-)
+				await expect(
+					oauthFetch(
+						async () =>
+							new Response(status === 200 ? new Uint8Array(128 * 1024 + 1) : null, { status }),
+					)(profile.token_endpoint),
+				).rejects.toThrow(message)
+			} finally {
+				cleanup.resolve()
+				await Promise.allSettled([first, second])
+			}
+		},
+	)
+
+	it.each([
+		["permission escalation", () => Response.json({ ...reply, scope: "admin" })],
+		["invalid token type", () => Response.json({ ...reply, token_type: "Other" })],
+		["expired response", () => Response.json({ ...reply, expires_in: 0 })],
+		[
+			"redirect",
+			() =>
+				new Response(null, { status: 307, headers: { location: "https://other.example/token" } }),
+		],
+		["oversized response", () => new Response("x".repeat(128 * 1024 + 1))],
+		[
+			"reflected private error",
+			() =>
+				Response.json(
+					{ error: "invalid_grant", error_description: original.refresh_token },
+					{ status: 400 },
+				),
+		],
+	] as const)(
+		"fails closed on %s, without replaying or exposing provider errors",
+		async (_, response) => {
+			const f = fixture({ fetch: async () => response() })
+			const result = await f.credentials.resolve(credential, server)
+			expect(result).toHaveProperty("refused")
+			expect(JSON.stringify(result)).not.toContain(original.refresh_token)
+			expect(JSON.stringify(result)).not.toContain(profile.client_secret)
+			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+			expect(f.sent).toHaveLength(1)
+			expect(f.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+			})
+		},
+	)
+})

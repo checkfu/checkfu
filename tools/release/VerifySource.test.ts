@@ -11,8 +11,6 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { matrix } from "./Verification.ts"
-import type { Evidence } from "./Verification.ts"
 import { verifySource } from "./VerifySource.ts"
 
 const withGit = (run: (root: string, git: (...args: Array<string>) => string) => void) => {
@@ -37,54 +35,16 @@ const withGit = (run: (root: string, git: (...args: Array<string>) => string) =>
 }
 
 it.skipIf(process.platform === "win32")(
-	"distinguishes effective executable mode and stale local evidence",
+	"distinguishes effective executable mode",
 	() =>
 		withGit((root, git) => {
 			git("config", "core.fileMode", "true")
 			const script = join(root, "run.sh")
 			const before = verifySource(root)
-			const evidence: Evidence = {
-				group: "mcp",
-				source: before,
-				finishedSource: before,
-				startedAt: "2026-11-28T00:00:00Z",
-				finishedAt: "2026-11-28T00:00:01Z",
-				node: "v24",
-				platform: "macos/arm64",
-				command: ["bun", "run", "--cwd", join(root, "apps/mcp"), "test"],
-				exitCode: 0,
-				runner: {
-					success: true,
-					testResults: [
-						{
-							name: join(root, "apps/mcp/test/Mcp.interoperability.test.ts"),
-							assertionResults: [
-								{
-									title: "Retry",
-									fullName: "Retry",
-									status: "passed",
-									tags: ["acceptance", "mcp-uncertain-create"],
-									failureMessages: [],
-									meta: {},
-								},
-							],
-						},
-					],
-				},
-			}
-			const status = (current: typeof before, run = evidence) => {
-				const report = matrix(current, [run])
-				expect(report.releaseQualified).toBe(false)
-				expect(report.blockers.some(({ id }) => id === "dirty-source")).toBe(true)
-				return report.cases.find(({ id }) => id === "mcp-uncertain-create")?.status
-			}
-			expect(status(before)).toBe("passed")
 			chmodSync(script, 0o654)
 			const after = verifySource(root)
 			expect({ ...after, fingerprint: before.fingerprint }).toEqual(before)
 			expect(after.fingerprint).not.toBe(before.fingerprint)
-			expect(status(after)).toBe("unverified")
-			expect(status(before, { ...evidence, finishedSource: after })).toBe("unverified")
 			chmodSync(script, 0o700)
 			utimesSync(script, 10, 20)
 			expect(verifySource(root)).toEqual(before)

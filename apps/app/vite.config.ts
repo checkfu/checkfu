@@ -1,4 +1,4 @@
-import { verificationTags } from "../../tools/release/Verification.ts"
+import { journeyTags } from "../../tools/release/Journeys.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import stylex from "@stylexjs/unplugin"
 import type { Plugin } from "vite"
@@ -32,7 +32,7 @@ const browserRuntime = (id: string) => {
 }
 
 export default defineConfig({
-	test: { tags: verificationTags, globalSetup: ["test/helpers/MachineImages.ts"] },
+	test: { tags: journeyTags, globalSetup: ["test/helpers/MachineImages.ts"] },
 	environments: {
 		client: {
 			build: {

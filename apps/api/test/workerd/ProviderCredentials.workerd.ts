@@ -197,7 +197,7 @@ const configuredGatewayPrompt = (harness: AgentHarness) =>
 it(
 	"uses each agent's chosen key and refuses a revoked key before another request",
 	{
-		tags: ["acceptance", "provider-credential-custody"],
+		tags: ["acceptance"],
 		timeout: 300_000,
 	},
 	async ({ signal }) => {
@@ -536,15 +536,11 @@ describe("Agent model credentials through public clients", () => {
 		{ harness: "grok-build", model: openRouterModel, endpoint: openRouterChatEndpoint },
 	] as const)(
 		"reports one rejected provider credential without retrying the $harness request",
-		{ timeout: 150_000, tags: ["acceptance", "native-provider-credential-rejection"] },
+		{ timeout: 150_000, tags: ["acceptance"] },
 		async ({ harness, model, endpoint }, { task, signal, onTestFinished }) => {
 			if (!worker || !environmentId || !custody || !installed) {
 				throw new Error("The native provider credential fixture did not start.")
 			}
-			Object.assign(task.meta, {
-				contractClause: harness,
-				candidateIntegrity: installed.candidateIntegrity,
-			})
 			const baseUrl = worker.baseUrl
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
@@ -634,12 +630,11 @@ describe("Agent model credentials through public clients", () => {
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
 			`creates, pauses spending, and clears the limit through ${surface} without starting a turn`,
-			{ timeout: 90_000, tags: ["acceptance", `session-spend-limit-${surface}`] },
+			{ timeout: 90_000, tags: ["acceptance"] },
 			async ({ task, signal }) => {
 				if (!installed || !provider || !worker || !environmentId) {
 					throw new Error("The model spend limit fixture did not start.")
 				}
-				Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 				const baseUrl = worker.baseUrl
 				const api = piSessionHelpers({
 					baseUrl: () => baseUrl,
@@ -701,9 +696,8 @@ describe("Agent model credentials through public clients", () => {
 
 	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...credentialHarnesses[harness] })))(
 		"enforces a saved model spend limit against real upstream dispatch for $harness",
-		{ timeout: 180_000, tags: ["acceptance", "harness-session-spend-limit"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async ({ harness, model, provider: providerId, endpoint }, { task, onTestFinished }) => {
-			Object.assign(task.meta, { contractClause: harness })
 			if (!worker || !custody || !provider || !messages || !environmentId) {
 				throw new Error("The model spend limit fixture did not start.")
 			}
@@ -931,9 +925,8 @@ describe("Agent model credentials through public clients", () => {
 
 	it(
 		"stops after a settled unpriced request until the caller clears the limit and sends a new message",
-		{ timeout: 180_000, tags: ["acceptance", "session-spend-limit-unpriced"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async ({ task, onTestFinished }) => {
-			Object.assign(task.meta, { contractClause: "settled-unpriced-recovery" })
 			if (!worker || !provider || !messages || !custody || !environmentId) {
 				throw new Error("The model spend limit fixture did not start.")
 			}
@@ -1091,9 +1084,8 @@ describe("Agent model credentials through public clients", () => {
 
 	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...configuredGatewayHarnesses[harness] })))(
 		"uses deployment-configured model gateways over the provider protocol for $harness",
-		{ timeout: 150_000, tags: ["acceptance", "harness-configured-gateway-protocols"] },
+		{ timeout: 150_000, tags: ["acceptance"] },
 		async ({ harness, model, path }, { task, expect }) => {
-			Object.assign(task.meta, { contractClause: harness })
 			if (!worker || !environmentId || !provider || !messages) {
 				throw new Error("The configured gateway fixture did not start.")
 			}
@@ -1147,7 +1139,6 @@ describe("Agent model credentials through public clients", () => {
 					},
 				])
 			}
-			const receiptReadStarted = performance.now()
 			await expect
 				.poll(() => api.apiJson(`/v1/sessions/${session.id}/usage/requests`), {
 					timeout: 30_000,
@@ -1171,9 +1162,6 @@ describe("Agent model credentials through public clients", () => {
 						next_page: null,
 					},
 				})
-			Object.assign(task.meta, {
-				gatewayReceiptReadMs: Math.round(performance.now() - receiptReadStarted),
-			})
 		},
 	)
 
@@ -1197,9 +1185,8 @@ describe("Agent model credentials through public clients", () => {
 		},
 	] as const)(
 		"sends a saved OpenRouter credential over the native provider protocol for $harness",
-		{ timeout: 150_000, tags: ["acceptance", "harness-openrouter-protocols"] },
+		{ timeout: 150_000, tags: ["acceptance"] },
 		async ({ harness, model, endpoint }, { task, onTestFinished }) => {
-			Object.assign(task.meta, { contractClause: harness })
 			if (worker === undefined || custody === undefined || environmentId === undefined) {
 				throw new Error("The OpenRouter compatibility fixture did not start.")
 			}
@@ -1244,7 +1231,6 @@ describe("Agent model credentials through public clients", () => {
 					prompt: body.includes(prompt),
 				})),
 			).toEqual([{ url: endpoint, verified: true, prompt: true }])
-			const receiptReadStarted = performance.now()
 			await expect
 				.poll(() => api.apiJson(`/v1/sessions/${session.id}/usage/requests`), {
 					timeout: 30_000,
@@ -1257,9 +1243,6 @@ describe("Agent model credentials through public clients", () => {
 						next_page: null,
 					},
 				})
-			Object.assign(task.meta, {
-				gatewayReceiptReadMs: Math.round(performance.now() - receiptReadStarted),
-			})
 		},
 	)
 
@@ -1280,9 +1263,8 @@ describe("Agent model credentials through public clients", () => {
 		},
 	])(
 		"uses a saved model credential and refuses its revoked key using $clause",
-		{ timeout: 150_000, tags: ["acceptance", "harness-model-credential-custody"] },
+		{ timeout: 150_000, tags: ["acceptance"] },
 		async ({ harness, clause, configuration }, { task, signal }) => {
-			Object.assign(task.meta, { contractClause: clause })
 			if (!worker || !environmentId || !custody || !provider || !messages || !custom) {
 				throw new Error("The harness model credential fixture did not start")
 			}
@@ -1429,12 +1411,11 @@ describe("Agent model credentials through public clients", () => {
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
 			`uses the credential selected by ${surface} and refuses a further turn after revocation`,
-			{ timeout: 90_000, tags: ["acceptance", `provider-model-binding-${surface}`] },
+			{ timeout: 90_000, tags: ["acceptance"] },
 			async ({ task, signal }) => {
 				if (!installed || !provider || !worker || !environmentId) {
 					throw new Error("The native provider credential fixture did not start")
 				}
-				Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 				const baseUrl = worker.baseUrl
 				const api = piSessionHelpers({
 					baseUrl: () => baseUrl,

@@ -115,7 +115,7 @@ it.live(
 				}
 			})
 		}).pipe(Effect.scoped),
-	{ timeout: 30_000, tags: ["acceptance", "mcp-artifact-file-download-handoff"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 )
 
 it.live(
@@ -161,7 +161,7 @@ it.live(
 				}
 			})
 		}).pipe(Effect.scoped),
-	{ timeout: 30_000, tags: ["acceptance", "session-runtime-selection-mcp"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 )
 
 it.live(
@@ -212,7 +212,7 @@ it.live(
 				}
 			})
 		}).pipe(Effect.scoped),
-	{ timeout: 30_000, tags: ["acceptance", "webhook-destination-mcp"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 )
 
 it.live(
@@ -267,7 +267,7 @@ it.live(
 				}
 			})
 		}).pipe(Effect.scoped),
-	{ tags: ["acceptance", "model-usage-mcp"] },
+	{ tags: ["acceptance"] },
 )
 
 const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
@@ -485,7 +485,7 @@ describe("independent MCP SDK interoperability", () => {
 					}
 				})
 			}).pipe(Effect.scoped),
-		{ tags: ["acceptance", "deployment-mcp-run"] },
+		{ tags: ["acceptance"] },
 	)
 
 	it.live(
@@ -495,7 +495,7 @@ describe("independent MCP SDK interoperability", () => {
 				const server = yield* makeTestServer
 				yield* Effect.promise(() => exerciseRetry(server.fetchWeb))
 			}).pipe(Effect.scoped),
-		{ tags: ["acceptance", "mcp-uncertain-create"] },
+		{ tags: ["acceptance"] },
 	)
 	it.live(
 		"recovers the committed Agent when the MCP bridge loses the API reply",
@@ -562,6 +562,6 @@ describe("independent MCP SDK interoperability", () => {
 					}
 				})
 			}).pipe(Effect.scoped),
-		{ tags: ["acceptance", "mcp-agent-create-api-reply"] },
+		{ tags: ["acceptance"] },
 	)
 })

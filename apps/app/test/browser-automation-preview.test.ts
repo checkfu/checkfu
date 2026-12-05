@@ -13,7 +13,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"checks the only Environment before creating an Automation and retries without losing the draft",
-	{ timeout: 45_000, tags: ["acceptance", "browser-automation-default-environment"] },
+	{ timeout: 45_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -136,7 +136,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"defaults to on demand, previews an explicit schedule, and follows an on-demand run",
-	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
 		const now = Date.parse("2027-03-12T12:00:00Z")
@@ -728,7 +728,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"creates and selects the first workspace resources without leaving the Automation draft",
-	{ timeout: 75_000, tags: ["acceptance", "browser-automation-inline-workspace"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

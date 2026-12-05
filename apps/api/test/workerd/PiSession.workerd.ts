@@ -2,7 +2,7 @@ import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	describeEager,
 	describeMeasured,
@@ -95,26 +95,11 @@ describe("PiSession real Durable Object under workerd", () => {
 		await fakeGitHub?.close()
 	}, 30_000)
 
-	afterEach(({ task }) => {
-		if (task.tags?.includes("acceptance")) {
-			Object.assign(task.meta, {
-				workerLogs: workerLogs.join("").slice(-30_000),
-				modelRequests: fakeOpenAI.requests.length,
-			})
-		}
-	})
-
 	it(
 		"takes a YAML project through installed npm clients and MCP without losing history or competing edits",
 		{
 			timeout: 120_000,
-			tags: [
-				"acceptance",
-				"authored-project-cli",
-				"authored-project-mcp",
-				"output-history-clients",
-				"model-usage-clients",
-			],
+			tags: ["acceptance"],
 		},
 		async ({ task }) => {
 			const deadline = Date.now() + 15_000
@@ -143,12 +128,11 @@ describe("PiSession real Durable Object under workerd", () => {
 					: { kind: "reply", text: "The report is ready." },
 			)
 			try {
-				const candidateIntegrity = await authoredProjectJourney({
+				await authoredProjectJourney({
 					baseUrl,
 					mcpUrl: `${mcpUrl}/mcp`,
 					apiKey: TEST_API_KEY,
 				})
-				Object.assign(task.meta, { candidateIntegrity })
 			} finally {
 				fakeOpenAI.setHandler((req) => ({
 					kind: "reply",
@@ -244,7 +228,7 @@ describe("PiSession real Durable Object under workerd", () => {
 
 	it(
 		"records each provider request across a paused tool loop with its original pricing",
-		{ timeout: 60_000, tags: ["acceptance", "model-request-accounting"] },
+		{ timeout: 60_000, tags: ["acceptance"] },
 		async () => {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Source reviewer",
@@ -1080,7 +1064,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		"keeps every Worker's start-up and size well inside Cloudflare's limits",
 		{
 			timeout: 60_000,
-			tags: ["acceptance", "worker-bundle-boundary"],
+			tags: ["acceptance"],
 		},
 		async () => {
 			// Alchemy names the directory after the Worker ID and the entry after its source file.
@@ -1117,7 +1101,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it(
 		"binds provider keys only to the harness Worker and the API key only to the API Worker",
 		{
-			tags: ["acceptance", "worker-credential-bindings"],
+			tags: ["acceptance"],
 		},
 		() => {
 			const api = boundNames(stage, "ApiWorker")
@@ -1334,7 +1318,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		"runs a pinned replies-only Pi Agent without model tools or workspace writes",
 		{
 			timeout: 720_000,
-			tags: ["acceptance", "pi-replies-only-restart"],
+			tags: ["acceptance"],
 		},
 		async () => {
 			const config = { name: "Replies only", model: "gpt-4o-mini", tools: [] }

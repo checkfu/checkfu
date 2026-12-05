@@ -46,12 +46,7 @@ it.skipIf(!required && !chrome)(
 	"keeps Memory drafts through sign-in and requires a deliberate overwrite of newer content",
 	{
 		timeout: 100_000,
-		tags: [
-			"acceptance",
-			"browser-memory-create",
-			"browser-memory-conflict",
-			"browser-memory-folders",
-		],
+		tags: ["acceptance"],
 	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
@@ -487,7 +482,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"uses the exact Memory store read-only in a Session and its Automation, and refuses an archived store",
-	{ timeout: 100_000, tags: ["acceptance", "browser-memory-session-handoff"] },
+	{ timeout: 100_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const world = makePiDurableTestLayer(async (model, context) =>
@@ -698,7 +693,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"starts an Automation from a Memory store and keeps a draft after a concurrent archive",
-	{ timeout: 100_000, tags: ["acceptance", "browser-memory-automation-handoff"] },
+	{ timeout: 100_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const world = makePiDurableTestLayer(async (model, context) =>

@@ -76,9 +76,8 @@ afterAll(async () => {
 
 it.for(AGENT_HARNESSES)(
 	"completes the same Automation handoff using %s",
-	{ tags: ["acceptance", "harness-automation-handoff"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const mcp = await startHandoffMcpServer()
 		try {
 			const api = helpers()
@@ -92,9 +91,8 @@ it.for(AGENT_HARNESSES)(
 
 it.for(AGENT_HARNESSES)(
 	"starts the same Automation by real cron and signed webhook using %s",
-	{ concurrent: true, tags: ["acceptance", "harness-automation-triggers"], timeout: 300_000 },
+	{ concurrent: true, tags: ["acceptance"], timeout: 300_000 },
 	async (harness, context) => {
-		Object.assign(context.task.meta, { contractClause: harness })
 		await verifyAutomationTriggers(
 			helpers(),
 			worker.baseUrl,
@@ -107,7 +105,7 @@ it.for(AGENT_HARNESSES)(
 
 it(
 	"retains the file that Pi wrote before a paused Automation's Worker crashed",
-	{ tags: ["acceptance", "harness-paused-workspace"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const mcp = await startHandoffMcpServer()
 		try {
@@ -150,9 +148,8 @@ it(
 
 it.for(repositoryPushCases)(
 	"pushes exact GitHub bytes with the mounted credential and refuses a read-only push using $harness",
-	{ tags: ["acceptance", "harness-github-branch"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ harness, prompt, branch, file, text }, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { createResource, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Publish a repository branch",

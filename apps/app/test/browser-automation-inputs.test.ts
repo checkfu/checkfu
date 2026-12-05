@@ -13,7 +13,7 @@ const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Strin
 
 it.skipIf(!required && !chrome)(
 	"opens the exact named Automation resources and surfaces a store that became unavailable",
-	{ timeout: 85_000, tags: ["acceptance", "browser-automation-input-names"] },
+	{ timeout: 85_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

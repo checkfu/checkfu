@@ -256,7 +256,7 @@ describe("A session's outputs", () => {
 
 	it(
 		"keeps the file of a path that did not change, saves changed content as a new file, and drops a removed path",
-		{ tags: ["acceptance", "output-history-api"] },
+		{ tags: ["acceptance"] },
 		() =>
 			withSessions(
 				(

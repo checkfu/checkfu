@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"confirms archiving a waiting Session and reopens the saved transcript from history",
-	{ tags: ["acceptance", "browser-session-archive"], timeout: 240_000 },
+	{ tags: ["acceptance"], timeout: 240_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)

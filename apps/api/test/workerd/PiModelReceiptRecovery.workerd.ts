@@ -5,7 +5,7 @@ import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 it(
 	"settles the original Pi provider request and records the retry during turn recovery",
-	{ tags: ["acceptance", "pi-receipt-recovery"], timeout: 240_000 },
+	{ tags: ["acceptance"], timeout: 240_000 },
 	async ({ signal }) => {
 		const stack = await startPiSessionStack({ signal })
 		const { fakeOpenAI, fakeGitHub, agentId, environmentId } = stack

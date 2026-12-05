@@ -8,7 +8,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"keeps a Vault credential retryable, clears its secret on acceptance, and follows erasure receipts in Chrome",
-	{ timeout: 75_000, tags: ["acceptance", "browser-vault-detail"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Vault detail journey.")
 		const apiKey = "ck_vault_browser_fixture"
