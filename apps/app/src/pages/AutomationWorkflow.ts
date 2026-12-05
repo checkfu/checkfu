@@ -36,6 +36,7 @@ import {
 	automationWorkflowMap,
 	mapTargets,
 	forwardDestinations,
+	revealWorkflowCard,
 	waitExitLabel,
 } from "./AutomationWorkflowMap.ts"
 import {
@@ -109,6 +110,7 @@ const styles = stylex.create({
 	insertFields: {
 		display: "grid",
 		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+		alignItems: "start",
 		gap: space.sm,
 	},
 
@@ -1361,7 +1363,10 @@ const AutomationWorkflow = Html.component({
 							stepInsertPosition: null,
 							preview: null,
 							toolCheck: null,
-						}).run(HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop))
+						}).run(
+							revealWorkflowCard(step.selected),
+							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
+						)
 			},
 			Replace: ($, { id, node, focus }) => {
 				if ($.model.busy) {
