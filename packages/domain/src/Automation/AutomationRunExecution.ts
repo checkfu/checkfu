@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { messageContent } from "../Session/SendUserMessage.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
@@ -126,22 +127,24 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			evaluated ?? (yield* evaluateAutomationRun({ source, state, event }, judgment.ask))
 		// Each step is already in AutomationRunProgress. The terminal event has a smaller size budget.
 		const steps = encodeRunSteps(outcome.steps) ?? "[]"
-		const receipt = yield* automations.send(
-			new RouteAutomationRun({
-				automation_id: source.id,
-				run: event.run,
-				trigger: event.trigger,
-				scheduled_at: event.scheduled_at,
-				revision: state.revision,
-				agent_id: state.agent_id,
-				agent_version: state.agent_version,
-				steps,
-				...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
-				...(event.parent === undefined ? {} : { parent: event.parent }),
-				verdict: verdictOf(outcome),
-			}),
-			{ commandId: `route:${event.session_id}` },
-		)
+		const receipt = yield* automations
+			.send(
+				new RouteAutomationRun({
+					automation_id: source.id,
+					run: event.run,
+					trigger: event.trigger,
+					scheduled_at: event.scheduled_at,
+					revision: state.revision,
+					agent_id: state.agent_id,
+					agent_version: state.agent_version,
+					steps,
+					...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
+					...(event.parent === undefined ? {} : { parent: event.parent }),
+					verdict: verdictOf(outcome),
+				}),
+				{ commandId: `route:${event.session_id}` },
+			)
+			.pipe(Effect.catchTag("CommandIdReused", Effect.die))
 		const claimed = receipt.events.find((item) => item._tag === "automation.run_routed")
 		return claimed?._tag === "automation.run_routed"
 			? { toAgent: true as const, steps: claimed.steps, path: outcome.steps }
@@ -196,6 +199,9 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 							environment_id: BoundedEnvironmentId.make(environment_id),
 							title: state.name,
 							content: messageContent(prompt.text),
+							resources: [],
+							vault_ids: [],
+							metadata: EMPTY_RESOURCE_METADATA,
 							...incoming,
 						}),
 						{ commandId: session_id },

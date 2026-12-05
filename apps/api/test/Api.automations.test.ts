@@ -450,10 +450,8 @@ it(
 					expect(
 						(yield* call<RunBody>(apiFetch, "POST", replayPath, undefined, runOnce)).body,
 					).toEqual(replay.body)
-					const repeated = yield* call<RunBody>(
-						apiFetch,
-						"GET",
-						`/v1/automation_runs/${replay.body.id}`,
+					const repeated = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${replay.body.id}`),
 					)
 					expect(repeated.body).toMatchObject({
 						status: "started",
@@ -1752,6 +1750,14 @@ it(
 					}).pipe(Effect.orDie)
 					expect(captured._tag).toBe("Stored")
 					yield* platform.control.drain
+					const views = yield* AutomationView
+					yield* views
+						.waitFor(
+							Automation.ref(AutomationId.make(receiver.body.id)),
+							{ runs: { gte: 1 } },
+							{ timeout: "10 seconds" },
+						)
+						.pipe(Effect.orDie)
 					const observed = yield* readSettledRun(
 						call<RunBody>(apiFetch, "GET", `${receiverPath}/runs/1`),
 					)
@@ -1769,7 +1775,6 @@ it(
 						origin: null,
 					}).pipe(Effect.orDie)
 					expect(uploaded._tag).toBe("Stored")
-					const views = yield* AutomationView
 					yield* Effect.forEach([producer.body.id, receiver.body.id], (id) =>
 						views.waitFor(
 							Automation.ref(AutomationId.make(id)),

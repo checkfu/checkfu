@@ -275,6 +275,16 @@ const summarizeFiring = (event: AutomationFired, created_at: DateTime.Utc): RunF
 	...incomingOf(event),
 })
 
+const queuedRun = (id: AutomationId, fired: AutomationFired) => ({
+	type: "automation_run" as const,
+	id: automationRunId(id, fired.run),
+	automation_id: id,
+	run: fired.run,
+	status: "queued" as const,
+	trigger: { type: "manual" as const },
+	session_id: fired.session_id,
+})
+
 const runLineage = (
 	id: AutomationId,
 	replayedRun: number | undefined,
@@ -1932,15 +1942,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			) {
 				return yield* reusedKey
 			}
-			return {
-				type: "automation_run" as const,
-				id: automationRunId(id, queued.run),
-				automation_id: id,
-				run: queued.run,
-				status: "queued" as const,
-				trigger: { type: "manual" as const },
-				session_id: queued.session_id,
-			}
+			return queuedRun(id, queued)
 		})
 
 		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
@@ -1968,6 +1970,40 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				new RunAutomation({ automation_id: id, delivery: { source: "manual", body } }),
 				commandId,
 			)
+		})
+
+		const readQueuedRerun = Effect.fnUntraced(function* (
+			id: AutomationId,
+			original: number,
+			commandId: string,
+		) {
+			const ref = Automation.ref(id)
+			const { runs } = yield* committed(id)
+			yield* automationViews
+				.waitFor(ref, { runs: { gte: runs } }, { timeout: yield* AutomationReadWaitTimeout })
+				.pipe(
+					Effect.catchTag("WaitTimeout", () =>
+						reject(503, "The rerun receipt is still being recorded."),
+					),
+				)
+			const readPage = (after: number | null) =>
+				automationViews.list(ref, {
+					where: { _tag: "automation.fired", replay: { from: original }, run: { lte: runs } },
+					order: "desc",
+					take: 32,
+					...(after === null ? {} : { after }),
+				})
+			let after: number | null = null
+			do {
+				const page: Effect.Success<ReturnType<typeof readPage>> = yield* readPage(after)
+				for (const { envelope, event } of page.entries) {
+					if (envelope.commandId === commandId && event._tag === "automation.fired") {
+						return queuedRun(id, event)
+					}
+				}
+				after = page.cursor
+			} while (after !== null)
+			return yield* reusedKey
 		})
 
 		const rerun = Effect.fnUntraced(function* (
@@ -2006,6 +2042,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					...(fired.incoming_event === undefined ? {} : { incoming_event: fired.incoming_event }),
 				}),
 				commandId,
+			).pipe(
+				// The same HTTP request can derive a different command after a Workflow edit.
+				Effect.catchTag("CommandIdReused", ({ commandId }) =>
+					readQueuedRerun(id, fired.run, commandId),
+				),
 			)
 		})
 

@@ -1150,7 +1150,7 @@ describe("Sessions", () => {
 	})
 
 	it.effect(
-		"records the first fingerprint claimed under a command id, replays it for every later claim, and claims on an ended session",
+		"records the first fingerprint claimed under a command id, replays the same claim, and claims on an ended session",
 		() => {
 			const missing = Session.ref("sess_missing")
 			const session = Session.ref("sess_claims")
@@ -1163,8 +1163,6 @@ describe("Sessions", () => {
 				Story.when(claim("fp_alpha"), { commandId: "batch:key-1" }),
 				Story.then(session, new IdempotencyKeyClaimed({ fingerprint: "fp_alpha" })),
 				Story.state(session, { _tag: "Idle", turn: 0 }),
-				Story.when(claim("fp_beta"), { commandId: "batch:key-1" }),
-				Story.then(session),
 				Story.when(claim("fp_alpha"), { commandId: "batch:key-1" }),
 				Story.then(session),
 				Story.when(claim("fp_beta"), { commandId: "batch:key-2" }),
