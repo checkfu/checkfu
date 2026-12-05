@@ -404,8 +404,12 @@ export const ArtifactVersionEditor = Html.component({
 							: model.source === null
 								? h.div.attrs(sx(styles.stack)).children(
 										WorkspaceFileUpload(h, {
-											props: "upload",
-											onEmit: { Uploaded: Message.Pick, Blocked: Message.UploadBlocked },
+											props: { mode: "upload" },
+											onEmit: {
+												Uploaded: Message.Pick,
+												Blocked: Message.UploadBlocked,
+												SignInRequired: () => undefined,
+											},
 										}),
 										model.uploadBlocked
 											? null

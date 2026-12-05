@@ -9,6 +9,8 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { SavedFilesChanged } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { AttachmentRecovery } from "./AttachmentSignIn.ts"
 
 const SignIn = Component.lazy("FileUploadSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -64,6 +66,12 @@ const styles = stylex.create({
 	},
 })
 const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String })
+const UploadProps = Schema.Struct({
+	mode: Schema.Literals(["attachment", "upload", "library"]),
+	attachmentRecovery: Schema.optionalKey(AttachmentRecovery),
+})
+const recoveryFor = (props: typeof UploadProps.Type, attempt: typeof Attempt.Type | null) =>
+	props.attachmentRecovery?.key === attempt?.key ? props.attachmentRecovery?.phase : undefined
 const UploadError = Schema.Struct({ message: Schema.String, signedOut: Schema.Boolean })
 const FileRef = Schema.instanceOf(File)
 const idle = {
@@ -80,6 +88,7 @@ const Message = UiSchema.TaggedEnum({
 	Dragging: { over: Schema.Boolean },
 	MultipleDropped: {},
 	Retry: {},
+	RequestSignIn: {},
 	Authenticated: {},
 	Cancel: {},
 	Uploaded: { key: Schema.String, id: Schema.String },
@@ -88,6 +97,7 @@ const Message = UiSchema.TaggedEnum({
 const UploadEvents = UiSchema.TaggedEnum({
 	Uploaded: { id: Schema.String },
 	Blocked: { blocked: Schema.Boolean },
+	SignInRequired: { key: Schema.String },
 })
 
 class RefreshSavedFiles extends Command.Service<RefreshSavedFiles>()(
@@ -136,7 +146,7 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 
 export const WorkspaceFileUpload = Html.component({
 	name: "WorkspaceFileUpload",
-	props: Schema.Literals(["attachment", "upload", "library"]),
+	props: UploadProps,
 	model: Schema.Struct({
 		attempt: Schema.NullOr(Attempt),
 		pending: Schema.Boolean,
@@ -185,11 +195,15 @@ export const WorkspaceFileUpload = Html.component({
 			Retry: ($) =>
 				$.model.pending ||
 				$.model.attempt === null ||
-				($.props !== "attachment" && $.model.error?.signedOut === true)
+				($.model.error?.signedOut === true && recoveryFor($.props, $.model.attempt) !== "ready")
 					? $.model
 					: $.evolve({ pending: true, error: null, multipleDropped: false }).run(
 							Upload.make({ attempt: $.model.attempt }),
 						),
+			RequestSignIn: ($) =>
+				$.model.attempt === null
+					? $.model
+					: $.emit(UploadEvents.SignInRequired({ key: $.model.attempt.key })),
 			Authenticated: ($) =>
 				$.model.error?.signedOut === true
 					? $.evolve({ error: null }).run(
@@ -203,11 +217,19 @@ export const WorkspaceFileUpload = Html.component({
 					.emit(UploadEvents.Blocked({ blocked: false })),
 			Uploaded: ($, { key, id }) =>
 				$.model.attempt?.key !== key ? $.model : $.evolve(idle).emit(UploadEvents.Uploaded({ id })),
-			Failed: ($, { key, error }) =>
-				$.model.attempt?.key === key ? $.evolve({ pending: false, error }) : $.model,
+			Failed: ($, { key, error }) => {
+				if ($.model.attempt?.key !== key) {
+					return $.model
+				}
+				const failed = $.evolve({ pending: false, error })
+				return $.props.mode === "attachment" && error.signedOut
+					? failed.emit(UploadEvents.SignInRequired({ key }))
+					: failed
+			},
 		},
 		view: (h, { attempt, pending, error, dragging, multipleDropped }) => {
-			if (h.props !== "attachment" && error?.signedOut === true) {
+			const attachment = h.props.mode === "attachment"
+			if (!attachment && error?.signedOut === true) {
 				return h.div.attrs(sx(styles.stack)).children(
 					SignIn(h, {
 						props: {
@@ -225,7 +247,10 @@ export const WorkspaceFileUpload = Html.component({
 					),
 				)
 			}
-			const action = h.props === "attachment" ? "attachment" : "upload"
+			const action = attachment ? "attachment" : "upload"
+			const phase = recoveryFor(h.props, attempt)
+			const newlySignedIn = error?.signedOut === true && phase === "ready"
+			const requiresSignIn = error?.signedOut === true && !newlySignedIn
 			return h.div
 				.attrs(
 					sx(
@@ -275,39 +300,30 @@ export const WorkspaceFileUpload = Html.component({
 						),
 					attempt === null
 						? null
-						: h.div
-								.attrs(sx(styles.row))
-								.children(
-									pending
-										? null
+						: h.div.attrs(sx(styles.row)).children(
+								pending || (requiresSignIn && phase === "sign-in")
+									? null
+									: requiresSignIn
+										? Button(h, { size: "sm" })
+												.key("sign-in")
+												.onMount(FocusOnMount({ enabled: phase === "dismissed" }))
+												.on("click", Message.RequestSignIn())
+												.children("Sign in to retry attachment")
 										: Button(h, { size: "sm" })
+												.key("retry")
 												.ref(RetryUpload)
+												.onMount(FocusOnMount({ enabled: newlySignedIn }))
 												.on("click", Message.Retry())
 												.children(`Retry ${action}`),
-									Button(h, { size: "sm", variant: "ghost" })
-										.on("click", Message.Cancel())
-										.children(`Cancel ${action}`),
-								),
-					error === null
-						? null
-						: Callout(
-								h,
-								"error",
-								error.signedOut
-									? [
-											"The file is ready to retry. ",
-											h.a
-												.attrs({
-													href: "/sign-in",
-													target: "_blank",
-													rel: "noopener noreferrer",
-													...sx(ui.underlined),
-												})
-												.children("Sign in (new tab)"),
-											", then return here and select Retry.",
-										]
-									: [error.message],
+								Button(h, { size: "sm", variant: "ghost" })
+									.on("click", Message.Cancel())
+									.children(`Cancel ${action}`),
 							),
+					error === null || newlySignedIn
+						? null
+						: Callout(h, "error", [
+								error.signedOut ? "Your file is still selected." : error.message,
+							]),
 				)
 		},
 	})

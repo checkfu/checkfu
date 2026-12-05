@@ -252,8 +252,12 @@ export const NewArtifact = Html.component({
 					header,
 					h.div.attrs(sx(styles.form)).children(
 						WorkspaceFileUpload(h, {
-							props: "upload",
-							onEmit: { Uploaded: Message.Pick, Blocked: Message.UploadBlocked },
+							props: { mode: "upload" },
+							onEmit: {
+								Uploaded: Message.Pick,
+								Blocked: Message.UploadBlocked,
+								SignInRequired: () => undefined,
+							},
 						}),
 						model.uploadBlocked
 							? null

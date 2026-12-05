@@ -7,6 +7,7 @@ import { Agent } from "../effect-ui/AgentReads.ts"
 import { CustomTools } from "../effect-ui/AutomationData.ts"
 import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import { MountStatus, Workspace, WorkspaceItem } from "../effect-ui/WorkspaceData.ts"
+import { AttachmentRecovery } from "./AttachmentSignIn.ts"
 import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
 import { WorkspaceFileUpload, WorkspaceSavedFiles } from "./WorkspaceFiles.ts"
 import { WorkspaceResources } from "./WorkspaceResources.ts"
@@ -27,6 +28,7 @@ export const AutomationContextEditor = Html.component({
 		checkingCredentials: Schema.Boolean,
 		customTools: CustomTools,
 		choosingFile: Schema.Boolean,
+		attachmentRecovery: AttachmentRecovery,
 		vaultOptions: Schema.Struct({ ...VaultOptions.fields, items: Schema.Array(WorkspaceItem) }),
 	}),
 	model: Schema.Null,
@@ -48,6 +50,7 @@ export const AutomationContextEditor = Html.component({
 			checkingCredentials,
 			customTools,
 			choosingFile,
+			attachmentRecovery,
 			vaultOptions,
 		} = h.props
 		return h.div.attrs(sx(styles.contents)).children(
@@ -60,10 +63,11 @@ export const AutomationContextEditor = Html.component({
 				openMemory: Message.Navigate({ href: "/memory-stores/new" }),
 			}),
 			WorkspaceFileUpload(h, {
-				props: "attachment",
+				props: { mode: "attachment", attachmentRecovery },
 				onEmit: {
 					Uploaded: ({ id }) => Message.FileSelected({ id }),
 					Blocked: ({ blocked }) => Message.UploadBlocked({ blocked }),
+					SignInRequired: Message.AttachmentSignInRequired,
 				},
 			}),
 			Button(h, { size: "sm", variant: "outline" })

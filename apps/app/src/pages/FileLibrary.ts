@@ -577,8 +577,12 @@ export const FileLibrary = Html.component({
 				PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." }),
 				h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
 					WorkspaceFileUpload(h, {
-						props: "library",
-						onEmit: { Uploaded: Message.Uploaded, Blocked: Message.UploadBlocked },
+						props: { mode: "library" },
+						onEmit: {
+							Uploaded: Message.Uploaded,
+							Blocked: Message.UploadBlocked,
+							SignInRequired: () => undefined,
+						},
 					}),
 				),
 				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(
