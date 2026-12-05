@@ -20,6 +20,7 @@ import {
 	sendHeaders,
 	sentSecrets,
 } from "@checkfu/sdk/CredentialTarget"
+import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { scrubValue } from "./Scrub.ts"
 import type { HeldSecret, PutMode, PutOutcome, SecretCustody } from "./SecretCustody.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
@@ -32,7 +33,9 @@ export const VAULT_MCP_IDLE_MS = 15 * 60 * 1000
 const MAX_EARLY_CANCELS = 256
 
 export const makeVaultMcp = (
-	custody: Pick<SecretCustody, "read" | "ended">,
+	custody: Pick<SecretCustody, "read" | "ended"> & {
+		readonly locked?: (credentialId: string) => boolean
+	},
 	fetchFn?: typeof fetch,
 	resolve?: CredentialResolver,
 ) => {
@@ -79,7 +82,11 @@ export const makeVaultMcp = (
 			const held = lease?.held ?? custody.read(credentialId)
 			if (held === null) {
 				return {
-					refused: custody.ended(credentialId) ? MCP_CREDENTIAL_ENDED : MCP_CREDENTIAL_EMPTY,
+					refused: custody.ended(credentialId)
+						? MCP_CREDENTIAL_ENDED
+						: custody.locked?.(credentialId) === true
+							? CREDENTIAL_LOCKED_MESSAGE
+							: MCP_CREDENTIAL_EMPTY,
 				}
 			}
 			const binding = credentialBinding(held.auth)

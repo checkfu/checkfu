@@ -36,7 +36,9 @@ const redactAnswer = (
 }
 
 export const makeVaultApi = (
-	custody: Pick<SecretCustody, "read" | "ended">,
+	custody: Pick<SecretCustody, "read" | "ended"> & {
+		readonly locked?: (credentialId: string) => boolean
+	},
 	fetchFn: typeof fetch = fetch,
 	resolve?: CredentialResolver,
 ) => {

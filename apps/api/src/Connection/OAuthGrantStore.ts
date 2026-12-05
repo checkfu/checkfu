@@ -12,6 +12,16 @@ import {
 import { BEARER_SEND, credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import {
+	CREDENTIAL_LOCKED_MESSAGE,
+	defaultCustodyEncryption,
+	rewrapCustodyValue,
+} from "./CustodyCipher.ts"
+import type {
+	CustodyEncryption,
+	CustodyRewrapDirection,
+	CustodyRewrapResult,
+} from "./CustodyCipher.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
 
 const PrivateText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536))
@@ -51,7 +61,11 @@ export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
 const GrantJson = Schema.fromJsonString(StoredOAuthGrant)
 export const OAUTH_GRANTS_TABLE =
 	"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)"
-const decode = Schema.decodeUnknownOption(Schema.Struct({ grant: GrantJson }))
+const decodeRawRow = Schema.decodeUnknownOption(Schema.Struct({ grant: Schema.String }))
+const decodeRawIdRow = Schema.decodeUnknownOption(
+	Schema.Struct({ credential_id: Schema.String, grant: Schema.String }),
+)
+const decodeGrant = Schema.decodeUnknownOption(GrantJson)
 const encode = Schema.encodeOption(GrantJson)
 const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
 	version: 1,
@@ -66,6 +80,7 @@ const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
 type ReadGrant =
 	| { readonly type: "missing" }
 	| { readonly type: "invalid" }
+	| { readonly type: "locked" }
 	| { readonly type: "held"; readonly grant: StoredOAuthGrant }
 
 const permitsAuthorization = ({ phase }: OAuthLifecycle) =>
@@ -78,19 +93,32 @@ export const grantAuthorization = (read: ReadGrant | { readonly type: "unavailab
 
 export const makeOAuthGrantStore = (
 	sql: CustodySql,
-	secrets: Pick<SecretCustody, "read" | "ended">,
+	secrets: Pick<SecretCustody, "read" | "ended"> & {
+		readonly locked?: (credentialId: string) => boolean
+	},
+	encryption: CustodyEncryption = defaultCustodyEncryption,
 ) => {
 	sql.exec(OAUTH_GRANTS_TABLE)
+	const { cipher, scope } = encryption
+	const aad = (credentialId: string) => `oauth_grant:${scope}:${credentialId}`
 	const read = (credentialId: string): ReadGrant => {
 		for (const row of sql.exec(
 			"SELECT grant FROM oauth_grants WHERE credential_id = ?",
 			credentialId,
 		)) {
-			const decoded = decode(row)
+			const raw = decodeRawRow(row)
+			if (Option.isNone(raw)) {
+				return { type: "invalid" }
+			}
+			const opened = cipher.open(raw.value.grant, aad(credentialId))
+			if (!opened.ok) {
+				return { type: "locked" }
+			}
+			const decoded = decodeGrant(opened.value)
 			if (Option.isNone(decoded)) {
 				return { type: "invalid" }
 			}
-			const grant = decoded.value.grant
+			const grant = decoded.value
 			if (
 				(grant.lifecycle.phase === "ready" || grant.lifecycle.phase === "refreshing") &&
 				(grant.profile === null || grant.access_token === null)
@@ -109,7 +137,7 @@ export const makeOAuthGrantStore = (
 		sql.exec(
 			"INSERT INTO oauth_grants (credential_id, grant) VALUES (?, ?) ON CONFLICT (credential_id) DO UPDATE SET grant = excluded.grant",
 			credentialId,
-			encoded.value,
+			cipher.seal(encoded.value, aad(credentialId)),
 		)
 	}
 	const active = (credentialId: string) =>
@@ -155,14 +183,20 @@ export const makeOAuthGrantStore = (
 
 	return {
 		read: (credentialId: string) =>
-			active(credentialId) ? read(credentialId) : { type: "unavailable" as const },
+			secrets.ended(credentialId)
+				? ({ type: "unavailable" } as const)
+				: secrets.locked?.(credentialId) === true
+					? ({ type: "locked" } as const)
+					: active(credentialId)
+						? read(credentialId)
+						: ({ type: "unavailable" } as const),
 		authorization: (credentialId: string): string | null =>
 			sql.transaction(() => {
 				if (!active(credentialId)) {
 					return null
 				}
 				const current = read(credentialId)
-				if (current.type === "invalid") {
+				if (current.type === "invalid" || current.type === "locked") {
 					return null
 				}
 				const grant = current.type === "missing" ? cleared(initialOAuthGrant) : current.grant
@@ -189,6 +223,7 @@ export const makeOAuthGrantStore = (
 					secrets.ended(credentialId) ||
 					held === null ||
 					current.type === "invalid" ||
+					current.type === "locked" ||
 					hooks?.admitted?.() === false
 				) {
 					return null
@@ -272,6 +307,9 @@ export const makeOAuthGrantStore = (
 		// These hooks participate in the secret writer's existing SQL transaction.
 		replaced: (credentialId: string): void => {
 			const current = read(credentialId)
+			if (current.type === "locked") {
+				throw new Error(CREDENTIAL_LOCKED_MESSAGE)
+			}
 			const lifecycle =
 				current.type === "invalid"
 					? { phase: "erased" as const, epoch: Number.MAX_SAFE_INTEGER }
@@ -286,7 +324,7 @@ export const makeOAuthGrantStore = (
 				write(
 					credentialId,
 					cleared(
-						current.type === "invalid"
+						current.type === "invalid" || current.type === "locked"
 							? { phase: "erased", epoch: Number.MAX_SAFE_INTEGER }
 							: oauthGrantErased(current.grant.lifecycle),
 					),
@@ -296,5 +334,36 @@ export const makeOAuthGrantStore = (
 		sealed: (): void => {
 			sql.exec("DELETE FROM oauth_grants")
 		},
+		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
+			sql.transaction(() => {
+				let updated = 0
+				let skipped = 0
+				let lockedCount = 0
+				for (const row of sql.exec("SELECT credential_id, grant FROM oauth_grants")) {
+					const parsed = Option.getOrNull(decodeRawIdRow(row))
+					if (parsed === null) {
+						continue
+					}
+					const next = rewrapCustodyValue(
+						cipher,
+						parsed.grant,
+						aad(parsed.credential_id),
+						direction,
+					)
+					if (next.status === "updated") {
+						sql.exec(
+							"UPDATE oauth_grants SET grant = ? WHERE credential_id = ?",
+							next.value,
+							parsed.credential_id,
+						)
+						updated += 1
+					} else if (next.status === "locked") {
+						lockedCount += 1
+					} else {
+						skipped += 1
+					}
+				}
+				return { updated, skipped, locked: lockedCount }
+			}),
 	}
 }

@@ -117,6 +117,10 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
+			rewrapVaultSecrets: (vaultId, direction) =>
+				Effect.orDie(connection(vaultId).rewrapSecrets(direction)),
+			rewrapWorkspaceTokens: (sessionId, direction) =>
+				Effect.orDie(workspace(sessionId).rewrapRepositoryTokens(direction)),
 		})
 	})
 

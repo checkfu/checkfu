@@ -13,6 +13,7 @@ import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
+import type { CustodyEncryption } from "./CustodyCipher.ts"
 
 export const makeOAuthOwner = (
 	sql: CustodySql,
@@ -26,6 +27,7 @@ export const makeOAuthOwner = (
 		readonly reserve: (write: () => boolean) => Promise<boolean>
 		readonly changed: (credential: string) => void
 		readonly retain: (promise: Promise<void>) => void
+		readonly encryption?: CustodyEncryption
 	},
 ) => {
 	const flights = new Map<
@@ -65,6 +67,8 @@ export const makeOAuthOwner = (
 					binding.send.name.toLowerCase() !== BEARER_SEND.name.toLowerCase() ||
 					binding.send.value.toLowerCase() !== BEARER_SEND.value.toLowerCase() ||
 					custody.ended(request.credential) ||
+					custody.locked(request.credential) ||
+					grants.read(request.credential).type === "locked" ||
 					(await options.access(request.credential)) === "ended"
 				) {
 					return refused("unavailable")
@@ -88,7 +92,7 @@ export const makeOAuthOwner = (
 					// All writers here share this outer transaction. A failed reservation
 					// must not leave an ordinary credential containing a pending marker.
 					const transaction: CustodySql = { exec: sql.exec, transaction: (run) => run() }
-					const secrets = makeSecretCustody(transaction)
+					const secrets = makeSecretCustody(transaction, undefined, options.encryption)
 					const marker = secrets.put(
 						request.credential,
 						{ auth: request.auth, token: crypto.randomUUID() },
@@ -99,8 +103,9 @@ export const makeOAuthOwner = (
 					}
 					const transactions = makeOAuthAuthorizations(
 						transaction,
-						makeOAuthGrantStore(transaction, secrets),
+						makeOAuthGrantStore(transaction, secrets, options.encryption),
 						options.now,
+						options.encryption,
 					)
 					const admitted = transactions.begin(request.attempt, request.credential, prepared, {
 						nonce: request.nonce,

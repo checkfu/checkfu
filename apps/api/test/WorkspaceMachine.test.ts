@@ -7,7 +7,7 @@ import type { Archive, SavedDisk } from "../src/Workspace/SavedDisk.ts"
 import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 import { makeWorkspaceMachine } from "../src/Workspace/WorkspaceMachine.ts"
-import type { StoredFiles } from "../src/Workspace/WorkspaceMachine.ts"
+import type { StoredFiles, WorkspaceMachineEvent } from "../src/Workspace/WorkspaceMachine.ts"
 import type { WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
 import type { RepositoryMount } from "../src/Workspace/WorkspaceShapes.ts"
 
@@ -1090,5 +1090,117 @@ describe("workspace machine", () => {
 			isError: true,
 		})
 		expect(state.commands.length).toBe(before)
+	})
+
+	it("emits structured lifecycle events for start, save, restore, save failure, and replacement", async () => {
+		let now = 1000
+		const events: Array<WorkspaceMachineEvent> = []
+		const { machine, kill, saved } = makeMachine(undefined, {
+			now: () => now,
+			onEvent: (event) => {
+				events.push(event)
+			},
+		})
+
+		await machine.command(["echo", "init"], { cwd: "/workspace", seconds: 5 }, undefined)
+		expect(events.map((e) => e.event)).toEqual(["workspace.machine.started"])
+		expect(events[0]?.fields).toMatchObject({ session_id: "sess_1", incarnation: "1" })
+		expect(typeof events[0]?.fields.bytes).toBe("number")
+
+		now = 2000
+		await machine.checkpoint()
+		expect(events.at(-1)?.event).toBe("workspace.save.succeeded")
+		expect(events.at(-1)?.fields).toMatchObject({
+			session_id: "sess_1",
+			mode: "checkpoint",
+		})
+
+		now = 3000
+		await machine.sleep()
+		expect(events.at(-1)?.event).toBe("workspace.save.succeeded")
+		expect(events.at(-1)?.fields).toMatchObject({ mode: "sleep" })
+
+		now = 4000
+		await machine.command(["echo", "wake"], { cwd: "/workspace", seconds: 5 }, undefined)
+		expect(events.at(-1)?.event).toBe("workspace.machine.restored")
+		expect(events.at(-1)?.fields).toMatchObject({
+			session_id: "sess_1",
+			incarnation: "2",
+			previous_incarnation: null,
+		})
+
+		now = 5000
+		saved.fail = true
+		await expect(machine.checkpoint()).rejects.toThrow("no room to save")
+		expect(events.at(-1)).toMatchObject({
+			level: "warning",
+			event: "workspace.save.failed",
+			fields: {
+				session_id: "sess_1",
+				mode: "checkpoint",
+				attempt: 1,
+				cause: "no room to save",
+			},
+		})
+
+		now = 9500
+		kill()
+		await expect(
+			machine.command(["echo", "after-loss"], { cwd: "/workspace", seconds: 5 }, undefined),
+		).rejects.toThrow("replaced after its last save failed")
+		const replaced = events.find((e) => e.event === "workspace.machine.replaced")
+		expect(replaced).toMatchObject({
+			level: "warning",
+			event: "workspace.machine.replaced",
+			fields: {
+				session_id: "sess_1",
+				previous_incarnation: "2",
+				incarnation: "3",
+				ms_since_last_save: 6500,
+				previous_save_failed: true,
+				failed_save_count: 1,
+			},
+		})
+	})
+
+	it("warns the model once after a failed save and clears the warning after a successful save", async () => {
+		const textOf = (result: WorkspaceToolResult): string =>
+			result.content[0]?.type === "text" ? result.content[0].text : ""
+		const { machine, saved, state } = makeMachine()
+		state.answer = () => Promise.resolve({ exitCode: 0, stdout: "ok\n", stderr: "3 0" })
+
+		await machine.command(["echo", "start"], { cwd: "/workspace", seconds: 5 }, undefined)
+
+		saved.fail = true
+		await expect(machine.sleep()).rejects.toThrow("no room to save")
+
+		// Next bash command includes the failed-save warning once.
+		const first = await machine.command(
+			["echo", "one"],
+			{ cwd: "/workspace", seconds: 5 },
+			undefined,
+		)
+		expect(first.isError).toBe(false)
+		expect(textOf(first)).toContain("last automatic save of this workspace failed")
+		expect(textOf(first)).toContain("ok")
+
+		// Subsequent command does not repeat the same warning.
+		const second = await machine.command(
+			["echo", "two"],
+			{ cwd: "/workspace", seconds: 5 },
+			undefined,
+		)
+		expect(textOf(second)).toBe("ok")
+
+		// Another failed save arms the warning again, and a successful checkpoint clears it before the next command.
+		await expect(machine.checkpoint()).rejects.toThrow("no room to save")
+		saved.fail = false
+		await machine.checkpoint()
+		const afterRecovery = await machine.command(
+			["echo", "three"],
+			{ cwd: "/workspace", seconds: 5 },
+			undefined,
+		)
+		expect(textOf(afterRecovery)).toBe("ok")
 	})
 })

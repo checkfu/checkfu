@@ -14,6 +14,16 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import {
+	CREDENTIAL_LOCKED_MESSAGE,
+	defaultCustodyEncryption,
+	rewrapCustodyValue,
+} from "./CustodyCipher.ts"
+import type {
+	CustodyEncryption,
+	CustodyRewrapDirection,
+	CustodyRewrapResult,
+} from "./CustodyCipher.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 
@@ -44,6 +54,9 @@ const decodeMetadata = Schema.decodeUnknownOption(ProviderCredential)
 const decodeSecret = Schema.decodeUnknownOption(
 	Schema.Struct({ provider: ProviderCredential.fields.provider, secret: Schema.String }),
 )
+const decodeSecretIdRow = Schema.decodeUnknownOption(
+	Schema.Struct({ id: Schema.String, secret: Schema.String }),
+)
 
 const metadataColumns = "id, 'provider_credential' AS type, provider, display_name, created_at"
 
@@ -64,9 +77,12 @@ export const makeProviderCredentials = (
 	sql: CustodySql,
 	network: typeof fetch,
 	now: () => number,
+	encryption: CustodyEncryption = defaultCustodyEncryption,
 ) => {
 	sql.exec(PROVIDER_CREDENTIALS_TABLE)
 	sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
+	const { cipher, scope } = encryption
+	const aad = (id: string) => `provider_credential:${scope}:${id}`
 
 	const first = (query: string, id: ProviderCredentialId) => Array.from(sql.exec(query, id))[0]
 
@@ -104,7 +120,7 @@ export const makeProviderCredentials = (
 					provider,
 					displayName,
 					new Date(now()).toISOString(),
-					Redacted.value(secret),
+					cipher.seal(Redacted.value(secret), aad(id)),
 				)
 				return Option.getOrNull(decodeMetadata(Array.from(rows)[0]))
 			}),
@@ -112,6 +128,34 @@ export const makeProviderCredentials = (
 			// Keep the id so a saved agent version can never acquire a different key at this id.
 			sql.exec("UPDATE provider_credentials SET secret = NULL, display_name = '' WHERE id = ?", id)
 		},
+		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
+			sql.transaction(() => {
+				let updated = 0
+				let skipped = 0
+				let lockedCount = 0
+				for (const row of sql.exec(
+					"SELECT id, secret FROM provider_credentials WHERE secret IS NOT NULL",
+				)) {
+					const parsed = Option.getOrNull(decodeSecretIdRow(row))
+					if (parsed === null) {
+						continue
+					}
+					const next = rewrapCustodyValue(cipher, parsed.secret, aad(parsed.id), direction)
+					if (next.status === "updated") {
+						sql.exec(
+							"UPDATE provider_credentials SET secret = ? WHERE id = ?",
+							next.value,
+							parsed.id,
+						)
+						updated += 1
+					} else if (next.status === "locked") {
+						lockedCount += 1
+					} else {
+						skipped += 1
+					}
+				}
+				return { updated, skipped, locked: lockedCount }
+			}),
 		dispatch: async (
 			id: ProviderCredentialId,
 			provider: ProviderCredentialProvider,
@@ -126,8 +170,12 @@ export const makeProviderCredentials = (
 			if (row === null || row.provider !== provider || request.signal.aborted) {
 				return new Response("The agent's provider credential is unavailable.", { status: 403 })
 			}
+			const opened = cipher.open(row.secret, aad(id))
+			if (!opened.ok) {
+				return new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 })
+			}
 			const held: HeldSecret = {
-				token: row.secret,
+				token: opened.value,
 				auth: {
 					type: "static_secret",
 					scope: { match: "exact", targets: [request.url] },

@@ -166,6 +166,7 @@ function entry<M>(
 	match: TranscriptMatch | undefined,
 	focusTool: string | undefined,
 	reviewRepositories: M | undefined,
+	timedOutTurns: ReadonlySet<number>,
 ): View.Content<M> | null {
 	switch (event.type) {
 		case "system.message":
@@ -215,7 +216,9 @@ function entry<M>(
 			const elapsed = timing.turns.get(event.turn)
 			const failed = reason === "retries_exhausted"
 			const summary = failed
-				? `Turn ${event.turn} failed after retries`
+				? timedOutTurns.has(event.turn)
+					? `Turn ${event.turn} timed out`
+					: `Turn ${event.turn} failed after retries`
 				: `Turn ${event.turn} ended`
 			const description =
 				reason === "budget_reached"
@@ -336,8 +339,18 @@ export function SessionTranscript<M>(
 			? undefined
 			: events.findLast(({ type }) => type === "user.message" || type === "session.error")
 	const lastIdleByTurn = new Map<number, number>()
+	const timedOutTurns = new Set<number>()
+	let currentTurn: number | undefined
 	for (const event of events) {
-		if (event.type === "session.status_idle") {
+		if (event.type === "session.status_running") {
+			currentTurn = event.turn
+		} else if (
+			event.type === "session.error" &&
+			event.error.type === "model_request_timeout" &&
+			currentTurn !== undefined
+		) {
+			timedOutTurns.add(currentTurn)
+		} else if (event.type === "session.status_idle") {
 			lastIdleByTurn.set(event.turn, event.seq)
 		}
 	}
@@ -355,6 +368,7 @@ export function SessionTranscript<M>(
 				event.error.type === "repository_unavailable"
 				? inspection?.reviewRepositories
 				: undefined,
+			timedOutTurns,
 		)
 		const files =
 			savedFiles !== null && event === filesEvent

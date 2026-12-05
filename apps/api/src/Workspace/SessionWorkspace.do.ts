@@ -12,6 +12,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import { Connection } from "../Connection/Connection.do.ts"
+import { CustodyCipher, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
+import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
 import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
@@ -92,7 +94,10 @@ const MACHINE_CREDENTIALS = "machine-credentials"
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
-const tokenKey = (resourceId: string) => `token:${resourceId}`
+const TOKEN_PREFIX = "token:"
+const tokenKey = (resourceId: string) => `${TOKEN_PREFIX}${resourceId}`
+const repoTokenAad = (sessionId: string, resourceId: string) =>
+	`repo_token:${sessionId}:${resourceId}`
 const REPOSITORIES = "repositories"
 
 const notAllowed = (host: string) =>
@@ -184,6 +189,9 @@ export interface SessionWorkspaceShape {
 		token: string,
 		replace: boolean,
 	) => Effect.Effect<void>
+	readonly rewrapRepositoryTokens: (
+		direction: CustodyRewrapDirection,
+	) => Effect.Effect<CustodyRewrapResult>
 	readonly discard: (sessionId: string) => Effect.Effect<void>
 }
 
@@ -201,10 +209,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			baseUrl: githubBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
 			connections: Connection,
+			cipher: CustodyCipher,
 			where: Effect.orDie(placement),
 			services: Effect.context<never>(),
 		}),
-		({ state, sandboxes, idleAfter, baseUrl, api, connections, where, services }) =>
+		({ state, sandboxes, idleAfter, baseUrl, api, connections, cipher, where, services }) =>
 			Effect.gen(function* () {
 				const { storage } = state.raw
 				const tokens = yield* repositoryTokenGate(
@@ -381,6 +390,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 					setup: () => environmentConfig()?.setup ?? null,
 					environment: () => machineEnvironment(machineCredentials()),
+					onEvent: ({ level, event, fields }) => {
+						fork(
+							(level === "warning" ? Effect.logWarning(event) : Effect.logInfo(event)).pipe(
+								Effect.annotateLogs(fields),
+							),
+						)
+					},
 				})
 				const mounted = (): ReadonlyArray<RepositoryMount> =>
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
@@ -410,7 +426,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						},
 						fetch: withRepositoryCredentials({
 							repositories: mounted,
-							token: (resourceId) => storage.kv.get<string>(tokenKey(resourceId)),
+							token: (resourceId) => {
+								const stored = storage.kv.get<string>(tokenKey(resourceId))
+								if (stored === undefined) {
+									return undefined
+								}
+								const opened = cipher.open(stored, repoTokenAad(sessionId, resourceId))
+								return opened.ok ? opened.value : { locked: true }
+							},
 							baseUrl,
 							fetch: (request) => fetch(request),
 						}),
@@ -799,10 +822,47 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.gen(function* () {
 							const stored = storage.kv.get<string>(tokenKey(resourceId)) !== undefined
 							if (storage.kv.get(DISCARDED) !== true && (replace || !stored)) {
-								storage.kv.put(tokenKey(resourceId), token)
+								storage.kv.put(
+									tokenKey(resourceId),
+									cipher.seal(token, repoTokenAad(sessionId, resourceId)),
+								)
 								yield* tokens.stored(resourceId)
 							}
 						}),
+					rewrapRepositoryTokens: (
+						direction: CustodyRewrapDirection,
+					): Effect.Effect<CustodyRewrapResult> =>
+						Effect.sync(() =>
+							storage.transactionSync(() => {
+								if (storage.kv.get(DISCARDED) === true) {
+									return { updated: 0, skipped: 0, locked: 0 }
+								}
+								let updated = 0
+								let skipped = 0
+								let lockedCount = 0
+								for (const [key, value] of storage.kv.list<unknown>({ prefix: TOKEN_PREFIX })) {
+									if (typeof value !== "string") {
+										continue
+									}
+									const resourceId = key.slice(TOKEN_PREFIX.length)
+									const next = rewrapCustodyValue(
+										cipher,
+										value,
+										repoTokenAad(sessionId, resourceId),
+										direction,
+									)
+									if (next.status === "updated") {
+										storage.kv.put(key, next.value)
+										updated += 1
+									} else if (next.status === "locked") {
+										lockedCount += 1
+									} else {
+										skipped += 1
+									}
+								}
+								return { updated, skipped, locked: lockedCount }
+							}),
+						),
 					discard: (discarded: string) =>
 						Effect.gen(function* () {
 							if (discarded !== sessionId) {

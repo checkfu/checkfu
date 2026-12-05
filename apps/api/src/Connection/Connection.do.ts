@@ -24,6 +24,8 @@ import { makeOAuthCredentials } from "./OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
 import { makeOAuthOwner } from "./OAuthOwner.ts"
 import type { OAuthConnectionStart } from "./OAuthCalls.ts"
+import { CustodyCipher, sumRewrapResults } from "./CustodyCipher.ts"
+import type { CustodyRewrapDirection, CustodyRewrapResult } from "./CustodyCipher.ts"
 
 const isProviderCredentialId = Schema.is(ProviderCredentialId)
 const isProviderCredentialProvider = Schema.is(ProviderCredentialProvider)
@@ -34,17 +36,38 @@ export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/C
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
 
+export const runAttemptExpiryAlarm = (
+	attempts: Pick<ReturnType<typeof makeOAuthAuthorizations>, "expire" | "nextExpiry">,
+	alarms: {
+		readonly getAlarm: () => Promise<number | null>
+		readonly setAlarm: (scheduledTime: number | Date) => Promise<void>
+	},
+): Effect.Effect<void> =>
+	Effect.promise(async () => {
+		attempts.expire()
+		const due = attempts.nextExpiry()
+		if (due === null) {
+			return
+		}
+		const alarm = await alarms.getAlarm()
+		if (alarm === null || alarm > due) {
+			await alarms.setAlarm(due)
+		}
+	})
+
 const connectionInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
 	const ownerApi = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const run = Effect.runPromiseWith(yield* Effect.context<never>())
 	const network = yield* ConnectionNetwork
-	return { state, ownerApi, run, network }
+	const cipher = yield* CustodyCipher
+	return { state, ownerApi, run, network, cipher }
 })
 
 const makeConnection = connectionInit.pipe(
-	Effect.map(({ state, ownerApi, run, network }) => {
+	Effect.map(({ state, ownerApi, run, network, cipher }) => {
 		const { storage } = state.raw
+		const encryption = () => ({ cipher, scope: state.raw.id.name ?? state.raw.id.toString() })
 		const sql = {
 			exec: (query: string, ...bindings: ReadonlyArray<string | number | null>) =>
 				storage.sql.exec(query, ...bindings),
@@ -53,28 +76,37 @@ const makeConnection = connectionInit.pipe(
 		let made: ReturnType<typeof makeSecretCustody> | undefined
 		let grantsMade: ReturnType<typeof makeOAuthGrantStore> | undefined
 		const grants = (): ReturnType<typeof makeOAuthGrantStore> =>
-			(grantsMade ??= makeOAuthGrantStore(sql, {
-				read: (credentialId) => custody().read(credentialId),
-				ended: (credentialId) => custody().ended(credentialId),
-			}))
+			(grantsMade ??= makeOAuthGrantStore(
+				sql,
+				{
+					read: (credentialId) => custody().read(credentialId),
+					ended: (credentialId) => custody().ended(credentialId),
+					locked: (credentialId) => custody().locked(credentialId),
+				},
+				encryption(),
+			))
 		const custody = (): ReturnType<typeof makeSecretCustody> =>
-			(made ??= makeSecretCustody(sql, {
-				replaced: (credentialId) => {
-					grants().replaced(credentialId)
-					attempts().erased(credentialId)
+			(made ??= makeSecretCustody(
+				sql,
+				{
+					replaced: (credentialId) => {
+						grants().replaced(credentialId)
+						attempts().erased(credentialId)
+					},
+					erased: (credentialId) => {
+						grants().erased(credentialId)
+						attempts().erased(credentialId)
+					},
+					sealed: () => {
+						grants().sealed()
+						attempts().sealed()
+					},
 				},
-				erased: (credentialId) => {
-					grants().erased(credentialId)
-					attempts().erased(credentialId)
-				},
-				sealed: () => {
-					grants().sealed()
-					attempts().sealed()
-				},
-			}))
+				encryption(),
+			))
 		let attemptsMade: ReturnType<typeof makeOAuthAuthorizations> | undefined
 		const attempts = (): ReturnType<typeof makeOAuthAuthorizations> =>
-			(attemptsMade ??= makeOAuthAuthorizations(sql, grants(), Date.now))
+			(attemptsMade ??= makeOAuthAuthorizations(sql, grants(), Date.now, encryption()))
 		const credentialAccess = async (credentialId: string): Promise<CredentialAccess> => {
 			const vaultId = state.raw.id.name
 			return vaultId === undefined ? "ended" : run(ownerApi.credentialAccess(vaultId, credentialId))
@@ -117,6 +149,7 @@ const makeConnection = connectionInit.pipe(
 					}),
 				changed,
 				retain: (promise) => state.raw.waitUntil(promise),
+				encryption: encryption(),
 			}))
 		let mcpMade: ReturnType<typeof makeVaultMcp> | undefined
 		const mcp = () => (mcpMade ??= makeVaultMcp(custody(), network, credentials().resolve))
@@ -132,8 +165,10 @@ const makeConnection = connectionInit.pipe(
 			if (state.raw.id.name !== PROVIDER_CREDENTIAL_REGISTRY) {
 				throw new Error("Provider credentials require their own connection object.")
 			}
-			return (providerStore ??= makeProviderCredentials(sql, network, Date.now))
+			return (providerStore ??= makeProviderCredentials(sql, network, Date.now, encryption()))
 		}
+		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+			runAttemptExpiryAlarm(attempts(), storage)
 		return Effect.succeed({
 			listProviderCredentials: () => Effect.sync(() => providers().list()),
 			getProviderCredential: (id: ProviderCredentialId) => Effect.sync(() => providers().get(id)),
@@ -167,10 +202,20 @@ const makeConnection = connectionInit.pipe(
 					attempts().expire()
 					return credentials().status(credentialId)
 				}),
-			alarm: Effect.promise(async () => {
-				attempts().expire()
-				await scheduleExpiry()
-			}),
+			alarm,
+			rewrapSecrets: (direction: CustodyRewrapDirection): Effect.Effect<CustodyRewrapResult> =>
+				Effect.sync(() => {
+					if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
+						return providers().rewrap(direction)
+					}
+					return sql.transaction(() =>
+						sumRewrapResults([
+							custody().rewrap(direction),
+							grants().rewrap(direction),
+							attempts().rewrap(direction),
+						]),
+					)
+				}),
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
 				if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
