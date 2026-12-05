@@ -85,6 +85,7 @@ it.skipIf(!required && !chrome)(
 						}> = []
 						let lost = false
 						let resumeRequests = 0
+						let webhookReads = 0
 						const destinationUpdates: Array<unknown> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -152,6 +153,13 @@ it.skipIf(!required && !chrome)(
 								return response
 							}
 							const response = await fetchApi(request)
+							if (
+								request.method === "GET" &&
+								/^\/v1\/webhooks\/[^/]+$/u.test(pathname) &&
+								response.ok
+							) {
+								webhookReads++
+							}
 							if (
 								request.method === "POST" &&
 								/^\/v1\/webhooks\/[^/]+\/resume$/u.test(pathname) &&
@@ -619,7 +627,35 @@ it.skipIf(!required && !chrome)(
 											),
 										).toBe(true)
 									}
-									await openLink(path)
+									// Start the browser near the actual expiry, while the real server clock and
+									// the stored signing secret remain in the grace period.
+									await send("Page.addScriptToEvaluateOnNewDocument", {
+										source: `(() => {
+											const now = Date.now.bind(Date);
+											const offset = ${Date.parse(rotated.previous_secret_expires_at)} - now() - 5000;
+											Date.now = () => now() + offset;
+										})();`,
+									})
+									const priorDocument = await evaluate<number>("performance.timeOrigin")
+									await send("Page.navigate", { url: origin + path })
+									await until(async () => {
+										const current = await evaluate<number>("performance.timeOrigin")
+										return current !== priorDocument && current
+									}, "the document opened before grace expires")
+									await see("The previous secret works until")
+									const graceDocument = await evaluate<number>("performance.timeOrigin")
+									const beforeExpiry = webhookReads
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('${signingSection} button')].some(button =>
+											button.textContent.trim() === "Rotate signing secret" && !button.disabled)`),
+										"rotation to become available when the grace period ends",
+										14_000,
+									)
+									expect(await evaluate<number>("performance.timeOrigin")).toBe(graceDocument)
+									expect(webhookReads).toBe(beforeExpiry + 1)
+									expect(rotations.length).toBe(3)
+									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
 									await click("button", "Pause deliveries")
 									await see("Status Paused")
 									expect((await owner.webhooks.retrieve(endpoint.id)).status).toBe("paused")
