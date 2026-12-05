@@ -103,6 +103,7 @@ export const DashboardRoute = Route.union({
 	NewArtifact: Route.make("/artifacts/new", {
 		search: { file: optionalTextKey },
 	}),
+	NewSkill: Route.make("/artifacts/new-skill"),
 	ArtifactDetail: Route.make("/artifacts/:id", {
 		params: { id: Schema.String },
 		search: ArtifactDetailSearch.fields,

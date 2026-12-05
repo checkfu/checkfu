@@ -27,6 +27,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["AgentDetail", "src/pages/Agent.ts"],
 	["ArtifactDetail", "src/pages/Artifact.ts"],
 	["NewArtifact", "src/pages/NewArtifact.ts"],
+	["NewSkill", "src/pages/NewSkill.ts"],
 	["Files", "src/pages/FileLibrary.ts"],
 	["Integrations", "src/pages/Integrations.ts"],
 	["Webhooks", "src/pages/Webhooks.ts"],
