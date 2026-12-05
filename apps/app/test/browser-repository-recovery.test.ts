@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import type { JsonSession } from "@checkfu/sdk/client"
-import { expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
@@ -15,25 +15,22 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome)(
-	"repairs a private repository from its failed turn in Chrome and runs the unchanged draft",
-	{ timeout: 600_000, tags: ["acceptance"] },
-	async ({ signal, task }) => {
-		assert.ok(chrome, "Set CHROME_PATH to run the repository recovery journey.")
-		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
-		const initial = "Read the repository title."
-		const draft = "Please read the title from the mounted README."
-		const invalidToken = "ghp_expired_repo_fixture"
-		const repositoryUrl = "https://github.com/acme/api"
-		const mountedReadme = "/workspace/review/README.md"
-		const readme = "# Acme API"
-		const expectedReply = "The repository title is Acme API."
+const readme = "# Acme API"
+const mountedReadme = "/workspace/review/README.md"
+const expectedReply = "The repository title is Acme API."
+
+interface RepositoryFixture {
+	readonly fakeGitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>
+	readonly provider: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
+	readonly running: Awaited<ReturnType<typeof startAlchemyDev>>
+}
+describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
+	let fixture: RepositoryFixture
+	beforeAll(async () => {
 		const fakeGitHub = await startFakeGitHubServer([
 			{ name: "acme/api", files: { "README.md": readme + "\n" }, token: TEST_GITHUB_TOKEN },
 		])
 		let fakeOpenAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>> | undefined
-		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			const provider = await startFakeOpenAIResponsesServer(({ toolOutputs }) =>
 				toolOutputs.length === 0
@@ -43,8 +40,6 @@ it.skipIf(!required && !chrome)(
 			fakeOpenAI = provider
 			const running = await startAlchemyDev(provider.baseUrl, fakeGitHub.baseUrl, undefined, {
 				oauthProviderUrl: provider.baseUrl,
-				signal,
-				logs,
 				fixture: {
 					config: "apps/api/test/workerd/InboundFixture.stack.ts",
 					stack: "InboundFixture",
@@ -52,7 +47,28 @@ it.skipIf(!required && !chrome)(
 					harness: true,
 				},
 			})
-			worker = running
+			fixture = { fakeGitHub, provider, running }
+			return async () => {
+				await Promise.all([running.stop(), provider.close(), fakeGitHub.close()])
+			}
+		} catch (error) {
+			await Promise.allSettled([fakeOpenAI?.close(), fakeGitHub.close()])
+			throw error
+		}
+	}, 480_000)
+
+	it(
+		"repairs a private repository from its failed turn in Chrome and runs the unchanged draft",
+		{ timeout: 240_000, tags: ["acceptance"] },
+		async ({ signal, task }) => {
+			assert.ok(chrome, "Set CHROME_PATH to run the repository recovery journey.")
+			const { fakeGitHub, provider, running } = fixture
+			Object.assign(task.meta, { workerLogs: running.logs })
+			const initial = "Read the repository title."
+			const draft = "Please read the title from the mounted README."
+			const invalidToken = "ghp_expired_repo_fixture"
+			const repositoryUrl = "https://github.com/acme/api"
+
 			const api = piSessionHelpers({
 				baseUrl: () => running.baseUrl,
 				agentId: () => "",
@@ -260,8 +276,6 @@ it.skipIf(!required && !chrome)(
 			expect(provider.requests).toHaveLength(2)
 			expect(provider.requests.at(-1)?.toolOutputs).toEqual([expect.stringContaining(readme)])
 			expect(JSON.stringify(provider.requests)).not.toContain(TEST_GITHUB_TOKEN)
-		} finally {
-			await Promise.all([worker?.stop(), fakeOpenAI?.close(), fakeGitHub.close()])
-		}
-	},
-)
+		},
+	)
+})
