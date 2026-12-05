@@ -59,8 +59,8 @@ for (const { path, label, target } of downloads) {
 			const download = () =>
 				facade === "promise"
 					? target === "artifact"
-						? client.artifacts.versions.content(artifactId, version, { file }, options)
-						: client.files.content(fileId, options)
+						? client.artifacts.versions.bytes(artifactId, version, { file }, options)
+						: client.files.bytes(fileId, options)
 					: Effect.runPromise(
 							Effect.flatMap(CheckfuClient, (sdk) =>
 								target === "artifact"

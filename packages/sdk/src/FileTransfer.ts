@@ -4,14 +4,19 @@
 import * as Effect from "effect/Effect"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
 import { CheckfuApi } from "./Api.ts"
-import { checkFileContentRange, collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
+import {
+	checkFileContentRange,
+	collectBinaryContent,
+	downloadByteLimit,
+	unreadWebResponse,
+} from "./BinaryContent.ts"
 import type { DownloadLimits } from "./BinaryContent.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
 import { CheckfuConfigError } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { MAX_FILE_BYTES } from "./Limits.ts"
 import { EffectFilesResource, FilesResource } from "./generated/Resources.ts"
-import { executeUnaryPromise } from "./PromiseRuntime.ts"
+import { executeResponsePromise, executeUnaryPromise } from "./PromiseRuntime.ts"
 import type { APIPromise, PromiseRequestOptions, PromiseSdkRuntime } from "./PromiseRuntime.ts"
 import {
 	decodeEndpointParams,
@@ -25,6 +30,7 @@ import {
 import type {
 	AnyRequestOptions,
 	EffectSdkRuntime,
+	EndpointDecodedParams,
 	EndpointQuery,
 	EndpointSuccess,
 	PathParam,
@@ -87,6 +93,46 @@ const snapshotUploadBytes = (body: FileBytes) =>
 				? cause
 				: new CheckfuConfigError({ message: "Could not read the file upload body.", cause }),
 	})
+
+const requestFileContent = (
+	rt: EffectSdkRuntime,
+	params: EndpointDecodedParams<"files", "content">,
+) =>
+	Effect.gen(function* () {
+		const response = yield* rt.raw.files.content({ params, responseMode: "response-only" })
+		if (response.status === 304) {
+			return response
+		}
+		if (response.status === 200 || response.status === 206) {
+			yield* checkFileContentRange(response)
+			return response
+		}
+		yield* decodeFileContentResponse(response)
+		return yield* new CheckfuConfigError({ message: "Unexpected file download response." })
+	})
+
+const openFileContent = (
+	rt: EffectSdkRuntime,
+	fileId: PathParam<"files", "content", "file_id">,
+	options: RequestOptions<never> | undefined,
+): Effect.Effect<WithResponse<Response>, CheckfuSdkError> => {
+	const requestOptions = snapshotRequestOptions(options)
+	return Effect.gen(function* () {
+		yield* forbidIdempotencyKey("files.content", requestOptions)
+		const params = yield* decodeEndpointParams("files", "content", { file_id: fileId })
+		return yield* executeWithRetries(
+			rt,
+			"checkfu.files.content",
+			"idempotent",
+			requestOptions,
+			() =>
+				Effect.gen(function* () {
+					const response = yield* requestFileContent(rt, params)
+					return [yield* unreadWebResponse(response), response] as const
+				}),
+		)
+	})
+}
 
 /** Effect client file transfer methods. */
 export class EffectFiles extends EffectFilesResource {
@@ -165,22 +211,12 @@ export class EffectFiles extends EffectFilesResource {
 					requestOptions,
 					() =>
 						Effect.gen(function* () {
-							const response = yield* rt.raw.files.content({
-								params,
-								responseMode: "response-only",
-							})
+							const response = yield* requestFileContent(rt, params)
 							if (response.status === 304) {
 								return [new Uint8Array(0), response] as const
 							}
-							if (response.status === 200 || response.status === 206) {
-								yield* checkFileContentRange(response)
-								const bytes = yield* collectBinaryContent(response, maxBytes, "File content")
-								return [bytes, response] as const
-							}
-							yield* decodeFileContentResponse(response)
-							return yield* new CheckfuConfigError({
-								message: "Unexpected file download response.",
-							})
+							const bytes = yield* collectBinaryContent(response, maxBytes, "File content")
+							return [bytes, response] as const
 						}),
 				)
 			}),
@@ -211,8 +247,21 @@ export class Files extends FilesResource {
 		)
 	}
 
-	/** Download a file's bytes. */
+	/** Download a file as a streamable `Response`. An unchanged response has status 304 and no body. */
 	content(
+		fileId: PathParam<"files", "content", "file_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<Response> {
+		return executeResponsePromise(this.#rt, options, (effectRuntime, effectOpts) =>
+			openFileContent(effectRuntime, fileId, effectOpts),
+		)
+	}
+
+	/** Download a file as a streamable `Response`. */
+	readonly download = this.content.bind(this)
+
+	/** Download a file's bytes into memory, at most `maxBytes`. */
+	bytes(
 		fileId: PathParam<"files", "content", "file_id">,
 		options?: PromiseRequestOptions<never> & DownloadLimits,
 	): APIPromise<Uint8Array> {
@@ -225,7 +274,4 @@ export class Files extends FilesResource {
 			}),
 		)
 	}
-
-	/** Download a file's bytes. */
-	readonly download = this.content.bind(this)
 }

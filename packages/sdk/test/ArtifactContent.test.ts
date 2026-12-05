@@ -23,7 +23,7 @@ it.each([
 		const client = new Checkfu({ ...config, fetch, maxRetries: 0 })
 		try {
 			await expect(
-				client.artifacts.versions.content(artifact, version, { file }).asResponse(),
+				client.artifacts.versions.bytes(artifact, version, { file }).asResponse(),
 			).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				transient,
@@ -58,7 +58,7 @@ describe("version-pinned artifact bytes", () => {
 		}
 		const client = new Checkfu({ ...config, fetch })
 		try {
-			const call = client.artifacts.versions.content(
+			const call = client.artifacts.versions.bytes(
 				artifact,
 				version,
 				{ file },
@@ -106,7 +106,7 @@ describe("version-pinned artifact bytes", () => {
 			},
 		})
 		try {
-			const content = client.artifacts.versions.content.bind(client.artifacts.versions)
+			const content = client.artifacts.versions.bytes.bind(client.artifacts.versions)
 			await expect(content(artifact, 0, { file })).rejects.toMatchObject({ status: 400 })
 			await expect(content(artifact, version, { file: "../secrets" })).rejects.toMatchObject({
 				status: 400,
@@ -143,7 +143,7 @@ describe("version-pinned artifact bytes", () => {
 		})
 		const client = new Checkfu({ ...config, fetch: async () => new Response(stream) })
 		try {
-			const call = client.artifacts.versions.content(
+			const call = client.artifacts.versions.bytes(
 				artifact,
 				version,
 				{ file },
@@ -170,7 +170,7 @@ describe("version-pinned artifact bytes", () => {
 		const client = new Checkfu({ ...config, fetch: async () => new Response(stream) })
 		try {
 			await expect(
-				client.artifacts.versions.content(
+				client.artifacts.versions.bytes(
 					artifact,
 					version,
 					{ file },
@@ -208,7 +208,7 @@ describe("version-pinned artifact bytes", () => {
 		})
 		try {
 			await expect(
-				client.artifacts.versions.content(artifact, version, { file }, { maxBytes }),
+				client.artifacts.versions.bytes(artifact, version, { file }, { maxBytes }),
 			).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				retryable: false,
@@ -220,4 +220,43 @@ describe("version-pinned artifact bytes", () => {
 			await client.close()
 		}
 	})
+})
+
+it("streams Artifact file content from the Promise client", async () => {
+	const gate = Promise.withResolvers<void>()
+	let pulls = 0
+	const client = new Checkfu({
+		...config,
+		fetch: async () =>
+			new Response(
+				new ReadableStream<Uint8Array>(
+					{
+						async pull(controller) {
+							pulls += 1
+							if (pulls === 1) {
+								controller.enqueue(bytes.subarray(0, 2))
+								return
+							}
+							await gate.promise
+							controller.enqueue(bytes.subarray(2))
+							controller.close()
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+				{ headers: { "content-type": "application/x-report" } },
+			),
+	})
+	try {
+		const response = await client.artifacts.versions.content(artifact, version, { file })
+		expect(response.headers.get("content-type")).toBe("application/x-report")
+		const reader = response.body!.getReader()
+		expect(await reader.read()).toEqual({ done: false, value: bytes.subarray(0, 2) })
+		gate.resolve()
+		expect(await reader.read()).toEqual({ done: false, value: bytes.subarray(2) })
+		expect((await reader.read()).done).toBe(true)
+	} finally {
+		gate.resolve()
+		await client.close()
+	}
 })

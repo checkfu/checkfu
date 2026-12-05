@@ -71,9 +71,10 @@ try {
 			if (status !== 304) {
 				assert.equal(promised.response.headers.get("content-type"), upload.content_type)
 			}
-			assert.deepEqual(promised.data, data)
+			assert.equal(promised.data, promised.response)
 			assert.equal(promised.response.body === null, status === 304)
 			assert.deepEqual(new Uint8Array(await promised.response.arrayBuffer()), data)
+			assert.deepEqual(await client.files.bytes(file.id, { headers }), data)
 
 			const evaluated = await effect((sdk) =>
 				sdk.files[method](file.id, { headers, withResponse: true }),

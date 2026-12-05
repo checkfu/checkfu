@@ -33,7 +33,7 @@ it.each([
 		const client = new Checkfu({ ...common, fetch, maxRetries: 0 })
 		const error = { _tag: "APIConnectionError", transient: true }
 		try {
-			const request = client.files.content(id)
+			const request = client.files.bytes(id)
 			await expect(request).rejects.toMatchObject(error)
 			await expect(request.withResponse()).rejects.toMatchObject(error)
 		} finally {
@@ -98,7 +98,7 @@ it.each([
 			maxRetries: 2,
 		})
 		try {
-			const content = client.files.content(id, { headers })
+			const content = client.files.bytes(id, { headers })
 			await expect(content).rejects.toMatchObject(mismatch)
 			await expect(content.withResponse()).rejects.toMatchObject(mismatch)
 		} finally {
@@ -127,7 +127,7 @@ it("retries a short file without exposing bytes from the unsuccessful response",
 		},
 	})
 	try {
-		const result = await client.files.content(id).withResponse()
+		const result = await client.files.bytes(id).withResponse()
 		expect(result.data).toEqual(recovered)
 		expect(result.requestId).toBe("req_2")
 		expect(new Uint8Array(await result.response.arrayBuffer())).toEqual(recovered)
@@ -187,7 +187,7 @@ it.each([
 			},
 		})
 		try {
-			await expect(client.files.content(id, { maxBytes })).rejects.toMatchObject({
+			await expect(client.files.bytes(id, { maxBytes })).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				transient: false,
 			})
@@ -288,7 +288,7 @@ describe("conditional file downloads", () => {
 			const client = new Checkfu({ ...common, fetch })
 			try {
 				const { data, response, requestId } = await client.files
-					.download(id, { headers })
+					.bytes(id, { headers })
 					.withResponse()
 				expect([
 					response.status,
@@ -339,7 +339,7 @@ describe("conditional file downloads", () => {
 		const client = new Checkfu({ ...common, fetch })
 		try {
 			await expect(
-				client.files.content(id, { headers: { range: "bytes=9-20" } }),
+				client.files.bytes(id, { headers: { range: "bytes=9-20" } }),
 			).rejects.toMatchObject({ _tag: tag, status })
 			expect(calls).toBe(1)
 		} finally {
@@ -386,7 +386,7 @@ describe("conditional file downloads", () => {
 			},
 		})
 		try {
-			await expect(client.files.content(id).asResponse()).rejects.toMatchObject({
+			await expect(client.files.bytes(id).asResponse()).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				retryable: false,
 				message: `File content exceeds ${MAX_FILE_BYTES} bytes.`,
@@ -430,7 +430,7 @@ describe("conditional file downloads", () => {
 		})
 		try {
 			const received = client.files
-				.content(id, { headers: { range: "bytes=1-2" }, signal: caller.signal })
+				.bytes(id, { headers: { range: "bytes=1-2" }, signal: caller.signal })
 				.catch((error: unknown) => error)
 			await reading.promise
 			caller.abort()
@@ -456,8 +456,8 @@ describe("conditional file downloads", () => {
 				{ idempotencyKey: "key" },
 				{ headers: { "IdEmPoTeNcY-KeY": "key" } },
 			]) {
-				const unchecked = options as Parameters<typeof client.files.content>[1]
-				await expect(client.files.content(id, unchecked)).rejects.toMatchObject({
+				const unchecked = options as Parameters<typeof client.files.bytes>[1]
+				await expect(client.files.bytes(id, unchecked)).rejects.toMatchObject({
 					_tag: "CheckfuConfigError",
 				})
 				await expect(
@@ -470,5 +470,109 @@ describe("conditional file downloads", () => {
 			await client.close()
 		}
 		expect(calls).toBe(0)
+	})
+})
+
+describe("streamed file downloads", () => {
+	const gatedBody = () => {
+		const gate = Promise.withResolvers<void>()
+		let pulls = 0
+		let cancelled = 0
+		const body = new ReadableStream<Uint8Array>(
+			{
+				async pull(controller) {
+					pulls += 1
+					if (pulls === 1) {
+						controller.enqueue(Uint8Array.of(1, 2))
+						return
+					}
+					await gate.promise
+					controller.enqueue(Uint8Array.of(3))
+					controller.close()
+				},
+				cancel() {
+					cancelled += 1
+				},
+			},
+			{ highWaterMark: 0 },
+		)
+		return {
+			body,
+			release: () => gate.resolve(),
+			cancelled: () => cancelled,
+		}
+	}
+
+	it("returns the response before the body has been read", async () => {
+		const source = gatedBody()
+		const client = new Checkfu({
+			...common,
+			fetch: async () =>
+				new Response(source.body, {
+					headers: { "content-type": "application/octet-stream", "request-id": "req_stream" },
+				}),
+		})
+		try {
+			const call = client.files.content(id)
+			const response = await call
+			expect(response.status).toBe(200)
+			expect(response.headers.get("content-type")).toBe("application/octet-stream")
+			expect((await call.withResponse()).requestId).toBe("req_stream")
+			expect(await call.asResponse()).toBe(response)
+			const reader = response.body!.getReader()
+			expect(await reader.read()).toEqual({ done: false, value: Uint8Array.of(1, 2) })
+			source.release()
+			expect(await reader.read()).toEqual({ done: false, value: Uint8Array.of(3) })
+			expect((await reader.read()).done).toBe(true)
+		} finally {
+			source.release()
+			await client.close()
+		}
+	})
+
+	it("cancels the body when the caller aborts after the response arrives", async () => {
+		const source = gatedBody()
+		const caller = new AbortController()
+		const client = new Checkfu({
+			...common,
+			fetch: async () => new Response(source.body),
+		})
+		try {
+			const response = await client.files.download(id, { signal: caller.signal })
+			const reader = response.body!.getReader()
+			expect(await reader.read()).toEqual({ done: false, value: Uint8Array.of(1, 2) })
+			const pending = reader.read()
+			caller.abort()
+			await expect(pending).rejects.toBeDefined()
+			expect(source.cancelled()).toBe(1)
+		} finally {
+			source.release()
+			await client.close()
+		}
+	})
+
+	it("returns an unchanged response without a body and rejects error statuses", async () => {
+		let status = 304
+		const client = new Checkfu({
+			...common,
+			fetch: async () =>
+				status === 304
+					? new Response(null, { status })
+					: Response.json(
+							{ type: "error", error: { type: "not_found", message: "Missing." } },
+							{ status },
+						),
+		})
+		try {
+			const unchanged = await client.files.content(id, { headers: { "if-none-match": etag } })
+			expect([unchanged.status, unchanged.body]).toEqual([304, null])
+			status = 404
+			await expect(client.files.content(id)).rejects.toMatchObject({
+				_tag: "NotFoundError",
+				status: 404,
+			})
+		} finally {
+			await client.close()
+		}
 	})
 })

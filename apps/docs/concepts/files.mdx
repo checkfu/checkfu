@@ -63,7 +63,10 @@ The HTTP example saves the completed download after curl succeeds. A failed tran
 
 ```ts
 import Checkfu from "@checkfu/sdk"
-import { readFile, writeFile } from "node:fs/promises"
+import { createWriteStream } from "node:fs"
+import { readFile } from "node:fs/promises"
+import { Readable } from "node:stream"
+import { pipeline } from "node:stream/promises"
 
 const client = new Checkfu()
 try {
@@ -72,13 +75,17 @@ try {
 		content_type: "application/pdf",
 		body: await readFile("report.pdf"),
 	})
-	await writeFile("downloaded-report.pdf", await client.files.download(file.id), { flag: "wx" })
+	const response = await client.files.download(file.id)
+	await pipeline(
+		Readable.fromWeb(response.body!),
+		createWriteStream("downloaded-report.pdf", { flags: "wx" }),
+	)
 } finally {
 	await client.close()
 }
 ```
 
-The download endpoint sends an ETag based on the content digest. A matching `If-None-Match` returns HTTP 304 with an empty body. Use `Range` for partial downloads and `If-Range` to receive the full file when the validator is stale. The SDK returns the bytes and can expose the HTTP status and headers.
+The download endpoint sends an ETag based on the content digest. A matching `If-None-Match` returns HTTP 304 with an empty body. Use `Range` for partial downloads and `If-Range` to receive the full file when the validator is stale. The SDK returns the HTTP `Response` without reading its body, so the file streams. `client.files.bytes(id)` returns the whole file as a `Uint8Array` instead.
 
 The signed-in dashboard downloads saved Files from the Files panel of the session that captured them.
 

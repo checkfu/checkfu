@@ -151,7 +151,7 @@ it.skipIf(!required && !chrome)(
 									"the Delete trigger regains focus while the selected File stays open",
 								)
 								expect(writes).toEqual([])
-								expect(await owner.files.content(selected.id)).toEqual(
+								expect(await owner.files.bytes(selected.id)).toEqual(
 									new TextEncoder().encode(original),
 								)
 								await click("Delete")
@@ -195,8 +195,8 @@ it.skipIf(!required && !chrome)(
 							}),
 						)
 						await expect(owner.files.retrieve(selected.id)).rejects.toMatchObject({ status: 404 })
-						await expect(owner.files.content(selected.id)).rejects.toMatchObject({ status: 404 })
-						expect(await owner.files.content(sibling.id)).toEqual(new TextEncoder().encode(newer))
+						await expect(owner.files.bytes(selected.id)).rejects.toMatchObject({ status: 404 })
+						expect(await owner.files.bytes(sibling.id)).toEqual(new TextEncoder().encode(newer))
 						expect(
 							(await owner.artifacts.versions.file(copy.id, 1, { file: filename })).content,
 						).toBe(original)
@@ -504,13 +504,13 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.sessions.retrieve(again.id)).resources).toEqual([
 									expect.objectContaining({ type: "file", file_id: target.id }),
 								])
-								expect(Buffer.from(await owner.files.content(target.id))).toEqual(bytes)
+								expect(Buffer.from(await owner.files.bytes(target.id))).toEqual(bytes)
 								expect((await owner.files.list()).data).toHaveLength(26)
 
 								const decoyBytes = Buffer.from("newer copy with different contents\n")
 								const decoy = await upload("Café %_!.csv", decoyBytes)
 								expect(decoy.id).not.toBe(target.id)
-								expect(Buffer.from(await owner.files.content(decoy.id))).toEqual(decoyBytes)
+								expect(Buffer.from(await owner.files.bytes(decoy.id))).toEqual(decoyBytes)
 								const [mounted] = (await owner.sessions.retrieve(again.id)).resources
 								assert.ok(mounted?.type === "file")
 								const resourcePanel = `Array.from(document.querySelectorAll('[aria-label="Session activity and settings"] summary'))
@@ -850,7 +850,7 @@ it.skipIf(!required && !chrome)(
 										expect((await owner.files.list({ filename })).data.map(({ id }) => id)).toEqual(
 											[saved.id],
 										)
-										expect(Buffer.from(await owner.files.content(saved.id))).toEqual(bytes)
+										expect(Buffer.from(await owner.files.bytes(saved.id))).toEqual(bytes)
 										expect(
 											(await owner.files.list({ filename: "additional-notes.txt" })).data,
 										).toEqual([])
@@ -1162,7 +1162,7 @@ it.skipIf(!required && !chrome)(
 										const file = files.find((value) => value.id === resource.file_id)
 										assert.ok(file)
 										expect(file.filename).toBe(input.name)
-										expect(Buffer.from(await owner.files.content(file.id))).toEqual(input.bytes)
+										expect(Buffer.from(await owner.files.bytes(file.id))).toEqual(input.bytes)
 									}
 									await send("Page.navigate", { url: origin + "/sessions/new" })
 									await contains("New session")

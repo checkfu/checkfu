@@ -180,10 +180,8 @@ it.skipIf(!required && !chrome)(
 												document.querySelector('[aria-label="File details"] h2')?.textContent.trim() === ${JSON.stringify(filename)}`),
 										"the uploaded File selected in the details panel",
 									)
-									expect(Buffer.from(await owner.files.content(attached.id)).toString()).toBe(
-										source,
-									)
-									expect(Buffer.from(await owner.files.content(alternateId)).toString()).toBe(
+									expect(Buffer.from(await owner.files.bytes(attached.id)).toString()).toBe(source)
+									expect(Buffer.from(await owner.files.bytes(alternateId)).toString()).toBe(
 										alternate,
 									)
 									await until(
