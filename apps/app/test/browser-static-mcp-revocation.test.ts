@@ -132,6 +132,7 @@ const withNativeDashboard = async (
 		page: ReturnType<typeof dashboardSession>,
 		archiveStatus: () => number | undefined,
 	) => Promise<void>,
+	responseFor?: (request: Request, url: URL) => Response | undefined,
 ) => {
 	const stack = await startPiSessionStack({ signal, logs })
 	try {
@@ -139,6 +140,10 @@ const withNativeDashboard = async (
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const url = new URL(request.url)
+			const override = responseFor?.(request, url)
+			if (override !== undefined) {
+				return override
+			}
 			const response = await fetch(
 				new Request(stack.worker.baseUrl + url.pathname + url.search, request),
 			)
@@ -337,6 +342,27 @@ it.skipIf(!required && !chrome)(
 		const releaseFollowUp = Promise.withResolvers<string>()
 		const followUp = "Read the delivery notes without making changes."
 		const followUpReply = "The delivery notes are available."
+		let outcomeSession: string | undefined
+		const outcomeChecks: Array<string | null> = []
+		const outcomeRead = (request: Request, url: URL) => {
+			if (
+				outcomeSession === undefined ||
+				url.pathname !== `/v1/sessions/${outcomeSession}/events` ||
+				request.method !== "GET" ||
+				!url.searchParams.getAll("types").includes("agent.mcp_tool_result")
+			) {
+				return undefined
+			}
+			outcomeChecks.push(url.searchParams.get("page"))
+			return outcomeChecks.length === 1
+				? Response.json(
+						{
+							error: { type: "upstream_error", message: "The event journal read was interrupted." },
+						},
+						{ status: 503 },
+					)
+				: undefined
+		}
 		const upstream = await startFakeMcpServer([token], {
 			modern: true,
 			createIssue: async (title) => {
@@ -347,7 +373,7 @@ it.skipIf(!required && !chrome)(
 			failToolReply: { name: "create_issue", kind: "internal" },
 		})
 		try {
-			await withNativeDashboard(chrome, signal, logs, async (stack, page) => {
+			const runJourney = async (stack: Stack, page: ReturnType<typeof dashboardSession>) => {
 				stack.fakeOpenAI.setHandler(({ toolOutputs, lastUserText }) => {
 					if (lastUserText === followUp) {
 						return { kind: "hold", release: releaseFollowUp.promise }
@@ -415,6 +441,7 @@ it.skipIf(!required && !chrome)(
 					45_000,
 					signal,
 				)
+				outcomeSession = run.session_id
 				await page.open(`/automations/${automation.id}/runs/1`)
 				await page.shows('[aria-label="Session status"]', "Running")
 				releaseReply.resolve()
@@ -447,7 +474,6 @@ it.skipIf(!required && !chrome)(
 					},
 				])
 
-				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
 				await page.shows('[aria-label="Automation result"]', "Completed")
 				const firstCompletion = events.find(
 					(event) =>
@@ -460,6 +486,13 @@ it.skipIf(!required && !chrome)(
 					readonly first_turn?: { readonly status: string; readonly event_seq: number }
 				}>(runPath, (row) => row.first_turn?.status === "completed", 20_000, signal)
 				expect(firstTask).toMatchObject({ status: "completed", event_seq: firstCompletion.seq })
+				const terminalCursor = String(firstCompletion.seq)
+				await page.shows('[aria-label="Run details"]', "Could not verify tool outcomes.")
+				expect(outcomeChecks).toEqual([terminalCursor])
+				await page.click("Retry tool check")
+				await page.shows('[aria-label="Run details"]', "A tool outcome is unconfirmed.")
+				expect(outcomeChecks).toEqual([terminalCursor, terminalCursor])
+				expect(issues).toEqual([issue])
 				const [reply] = await Promise.all([
 					api.replyAfterTurn(run.session_id, followUp, 2),
 					page.shows('[aria-label="Session status"]', "Running").finally(() => {
@@ -471,15 +504,16 @@ it.skipIf(!required && !chrome)(
 				expect((await api.apiJson(runPath)).body).toMatchObject({ first_turn: firstTask })
 				expect(issues).toEqual([issue])
 				await page.shows('[aria-label="Automation result"]', "Completed")
-				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
+				await page.shows('[aria-label="Run details"]', "A tool outcome is unconfirmed.")
 				await page.open(`/automations/${automation.id}/runs/1`)
-				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
+				await page.shows('[aria-label="Run details"]', "A tool outcome is unconfirmed.")
 				await page.click("Open session", "main a")
 				const transcript = '[aria-label="Session transcript"]'
 				await page.shows(`${transcript} summary`, "Outcome unconfirmed")
 				await page.openToolResult("create_issue")
 				await page.shows(`${transcript} details[open] pre`, "Check the provider before retrying.")
-			})
+			}
+			await withNativeDashboard(chrome, signal, logs, runJourney, outcomeRead)
 		} finally {
 			releaseReply.resolve()
 			releaseFollowUp.resolve(followUpReply)
