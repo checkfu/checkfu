@@ -595,12 +595,24 @@ it.skipIf(!required && !chrome)(
 								"opening the decision run path",
 							)
 							await see("Label decision at gate")
-							const runTableSize = await evaluate<{ viewport: number; content: number }>(`(() => {
-								const viewport = document.querySelector('[aria-label="Runs"] table')?.parentElement
-								return { viewport: viewport?.clientWidth ?? 0, content: viewport?.scrollWidth ?? 0 }
-							})()`)
-							expect(runTableSize.viewport).toBeGreaterThan(0)
-							expect(runTableSize.content).toBeLessThanOrEqual(runTableSize.viewport)
+							for (const width of [1280, 1440, 1536]) {
+								await send("Emulation.setDeviceMetricsOverride", {
+									width,
+									height: 900,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await until(() => evaluate<boolean>(`innerWidth === ${width}`), `viewport ${width}`)
+								const runTableSize = await evaluate<{ viewport: number; content: number }>(`(() => {
+									const viewport = document.querySelector('[aria-label="Runs"] table')?.parentElement
+									return { viewport: viewport?.clientWidth ?? 0, content: viewport?.scrollWidth ?? 0 }
+								})()`)
+								expect(runTableSize.viewport).toBeGreaterThan(0)
+								expect(runTableSize.content, `run history at ${width}px`).toBeLessThanOrEqual(
+									runTableSize.viewport,
+								)
+							}
+							await send("Emulation.clearDeviceMetricsOverride")
 							await click("Show map")
 							const exits = await until(
 								() =>
