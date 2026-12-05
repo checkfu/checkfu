@@ -11,6 +11,7 @@ const NO_WORKSPACES: SessionWorkspacesService = {
 		Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
+	checkpointWorkspace: () => Effect.void,
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
 	readOutputs: () => Effect.succeed([]),
 	discardWorkspace: () => Effect.void,

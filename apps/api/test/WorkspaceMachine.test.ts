@@ -833,6 +833,24 @@ describe("workspace machine", () => {
 		expect([...state.disk!.staged.keys()]).toEqual([])
 	})
 
+	it("checkpoints an active workspace without restarting the machine", async () => {
+		const { machine, state, content, savedContent, kill, again } = makeMachine()
+		await machine.checkpoint()
+		expect(state.opened).toEqual([])
+		await content(machine)
+		const active = state.disk!
+		active.content = "ready for approval"
+		await machine.checkpoint()
+		expect(savedContent()).toBe("ready for approval")
+		expect(state.disk).toBe(active)
+		expect(state.removed).toBe(0)
+		active.content = "after the checkpoint"
+		kill()
+		const restarted = again()
+		await expect(content(restarted)).rejects.toThrow("restored from the last save")
+		expect(await content(restarted)).toBe("ready for approval")
+	})
+
 	it("knows a machine still running after its object was evicted, whatever a command removed in it", async () => {
 		const { machine, state, content, again } = makeMachine()
 		await content(machine)
@@ -852,7 +870,7 @@ describe("workspace machine", () => {
 		state.disk!.content = "not saved"
 		kill()
 		await expect(content(machine)).rejects.toThrow(
-			"workspace and outputs were restored from the last sleep",
+			"workspace and outputs were restored from the last save",
 		)
 		expect(await content(machine)).toBe("saved")
 		expect(state.opened.length).toBe(3)
@@ -875,7 +893,7 @@ describe("workspace machine", () => {
 		await expect(read()).rejects.toThrow("The machine is not running.")
 		expect(await read()).toBe("saved")
 		await expect(content(machine)).rejects.toThrow(
-			"workspace and outputs were restored from the last sleep",
+			"workspace and outputs were restored from the last save",
 		)
 		expect(await content(machine)).toBe("saved")
 	})
@@ -927,7 +945,7 @@ describe("workspace machine", () => {
 		await machine.sleep()
 		expect([savedContent(), state.disk]).toEqual(["saved", undefined])
 		await expect(content(machine)).rejects.toThrow(
-			"workspace and outputs were restored from the last sleep",
+			"workspace and outputs were restored from the last save",
 		)
 		expect(await content(machine)).toBe("saved")
 	})
@@ -951,7 +969,7 @@ describe("workspace machine", () => {
 		expect(state.opened).toHaveLength(3)
 		state.failUnpack = false
 		await expect(content(machine)).rejects.toThrow(
-			"workspace and outputs were restored from the last sleep",
+			"workspace and outputs were restored from the last save",
 		)
 		expect(await content(machine)).toBe("saved work")
 		expect(state.opened).toHaveLength(4)

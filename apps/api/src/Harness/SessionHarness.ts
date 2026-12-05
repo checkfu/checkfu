@@ -461,6 +461,10 @@ export const SessionHarnessLive = boundedHarness(
 					}
 					return yield* settled({ ...args, route }, next, again)
 				}
+				// The public pause is the point at which the caller can leave and later resume.
+				yield* withRetry(workspaces.checkpointWorkspace(args.session_id, { turn: args.turn })).pipe(
+					Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
+				)
 				const pause = outcome.calls.map((call) => call.tool_use_id).join(",")
 				const model_usage = yield* withRetry(
 					executor.pauseUsage(args.conversation, args.operationId, pause, route, args.segment),

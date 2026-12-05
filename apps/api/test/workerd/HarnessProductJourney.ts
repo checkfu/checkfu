@@ -18,6 +18,7 @@ export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
+export const pausedWorkspacePrompt = "Save the report before asking for the application receipt."
 export const productJourneyInstructions = "Use the Handoff Agent instructions marked HANDOFF-82."
 export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
 export const automationWebhookPrompt = "Verify the Automation's notes from the scheduled run."
@@ -164,7 +165,7 @@ const webhookSteps = [
 	triggerWrite("webhook", automationWebhookNote),
 	triggerEcho(automationWebhookEcho),
 ]
-const handoffSteps: ReadonlyArray<Step> = [
+const handoffSetup: ReadonlyArray<Step> = [
 	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
 	read("/mnt/skills/handoff/SKILL.md", skillText),
 	readUploadedFile,
@@ -237,12 +238,15 @@ const handoffSteps: ReadonlyArray<Step> = [
 		expected: "mcp__orders__lookup",
 	},
 	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
-	{ name: "handoff_receipt", input: {}, expected: customText },
-	{
-		name: "write",
-		input: { path: `/mnt/session/outputs/${artifactPath}`, content: artifactText },
-		expected: artifactPath,
-	},
+]
+const handoffReceipt: Step = { name: "handoff_receipt", input: {}, expected: customText }
+const handoffOutput = `/mnt/session/outputs/${artifactPath}`
+const writeHandoffOutput: Step = {
+	name: "write",
+	input: { path: handoffOutput, content: artifactText },
+	expected: artifactPath,
+}
+const publishHandoff: ReadonlyArray<Step> = [
 	{
 		name: "save_artifact",
 		input: { name: artifactName, directory: "/mnt/session/outputs" },
@@ -255,7 +259,24 @@ const handoffSteps: ReadonlyArray<Step> = [
 	},
 ]
 
-const handoff = { steps: handoffSteps, reply: automationTriggerReply }
+const handoff = {
+	steps: [...handoffSetup, handoffReceipt, writeHandoffOutput, ...publishHandoff],
+	reply: automationTriggerReply,
+}
+const checkpointHandoff = {
+	steps: [
+		...handoffSetup,
+		writeHandoffOutput,
+		handoffReceipt,
+		{
+			...read(handoffOutput, "The session's machine was replaced."),
+			isError: true,
+		},
+		read(handoffOutput, artifactText.trimEnd()),
+		...publishHandoff,
+	] satisfies ReadonlyArray<Step>,
+	reply: automationTriggerReply,
+}
 const savedReportPath = `/mnt/artifacts/handoff-report/${artifactPath}`
 const readSavedReport = read(savedReportPath, artifactText.trimEnd())
 const artifactReuseSteps: ReadonlyArray<Step> = [
@@ -273,6 +294,7 @@ const productJourneys = new Map<
 	{ readonly steps: ReadonlyArray<Step>; readonly reply: string }
 >([
 	[productJourneyPrompt, handoff],
+	[pausedWorkspacePrompt, checkpointHandoff],
 	[artifactReusePrompt, { steps: artifactReuseSteps, reply: artifactReuseReply }],
 	[automationTriggerPrompt, { steps: scheduleSteps, reply: automationTriggerReply }],
 	[automationWebhookPrompt, { steps: webhookSteps, reply: automationTriggerReply }],
@@ -391,6 +413,10 @@ export const runProductJourney = async (
 	engine: { readonly harness: AgentHarness; readonly model: string },
 	mcp: FakeMcpServer,
 	bind?: (agent: string, environment: string) => Promise<AutomationHandoffActions>,
+	recovery?: {
+		readonly prompt: string
+		readonly beforeAnswer: (session: string) => Promise<void>
+	},
 ) => {
 	const {
 		createResource,
@@ -491,7 +517,10 @@ export const runProductJourney = async (
 			custom_tools: "wait",
 			schedule: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
 			initial_events: [
-				{ type: "user.message", content: [{ type: "text", text: productJourneyPrompt }] },
+				{
+					type: "user.message",
+					content: [{ type: "text", text: recovery?.prompt ?? productJourneyPrompt }],
+				},
 			],
 			resources: [
 				{
@@ -537,7 +566,11 @@ export const runProductJourney = async (
 	})
 	const stopped = async () => {
 		const events = await listAllEvents(session)
-		const stop = events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type
+		const terminal = events.findLast(
+			({ type }) => type === "session.status_idle" || type === "session.status_terminated",
+		)
+		const stop =
+			terminal?.type === "session.status_terminated" ? "terminated" : terminal?.stop_reason?.type
 		return { stop, events }
 	}
 	await expect
@@ -552,6 +585,7 @@ export const runProductJourney = async (
 	if (pending?.tool_use_id === undefined) {
 		throw new Error("Expected the handoff to wait for an application receipt.")
 	}
+	await recovery?.beforeAnswer(session)
 	await actions.answer(session, {
 		events: [
 			{
@@ -579,7 +613,7 @@ export const runProductJourney = async (
 		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
 	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
-	expect(answer).toMatch(/^Saved "Handoff report" as artifact /u)
+	expect(answer, JSON.stringify(events.slice(-12))).toMatch(/^Saved "Handoff report" as artifact /u)
 	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
 	if (artifact === undefined) {
 		throw new Error(`The handoff reply did not identify its saved Artifact. ${answer}`)

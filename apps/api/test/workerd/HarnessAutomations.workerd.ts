@@ -4,6 +4,7 @@ import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import {
+	pausedWorkspacePrompt,
 	privateHandoffRepo,
 	productJourneyRepo,
 	productJourneyRepoText,
@@ -32,6 +33,16 @@ const helpers = () =>
 		environmentId: () => "",
 	})
 
+const startRuntime = (stage?: string) => {
+	const { openAI, provider, custom } = providers
+	return startAlchemyDev(openAI.baseUrl, github.baseUrl, stage, {
+		anthropicBaseUrl: provider.baseUrl,
+		deepSeekBaseUrl: provider.baseUrl,
+		openRouterBaseUrl: provider.baseUrl,
+		customHarness: custom.registration,
+	})
+}
+
 beforeAll(async () => {
 	providers = await startProductProviders()
 	github = await startFakeGitHubServer([
@@ -42,13 +53,7 @@ beforeAll(async () => {
 			token: TEST_GITHUB_TOKEN,
 		},
 	])
-	const { openAI, provider, custom } = providers
-	worker = await startAlchemyDev(openAI.baseUrl, github.baseUrl, undefined, {
-		anthropicBaseUrl: provider.baseUrl,
-		deepSeekBaseUrl: provider.baseUrl,
-		openRouterBaseUrl: provider.baseUrl,
-		customHarness: custom.registration,
-	})
+	worker = await startRuntime()
 	startedStages.add(worker.stage)
 }, 480_000)
 
@@ -97,6 +102,48 @@ it.for(AGENT_HARNESSES)(
 			providers.custom.calls,
 			context,
 		)
+	},
+)
+
+it(
+	"retains the file that Pi wrote before a paused Automation's Worker crashed",
+	{ tags: ["acceptance", "harness-paused-workspace"], timeout: 480_000 },
+	async () => {
+		const mcp = await startHandoffMcpServer()
+		try {
+			const api = helpers()
+			const report = await runProductJourney(
+				api,
+				{ harness: "pi", model: productModels.pi },
+				mcp,
+				undefined,
+				{
+					prompt: pausedWorkspacePrompt,
+					beforeAnswer: async (session) => {
+						const prior = await api.listAllEvents(session)
+						expect(
+							prior.some(
+								(event) =>
+									event.type === "agent.tool_result" &&
+									event.is_error === false &&
+									event.content.some(
+										(part) =>
+											part.type === "text" && part.text.includes("/mnt/session/outputs/report.txt"),
+									),
+							),
+						).toBe(true)
+						const stage = worker.stage
+						await worker.crash()
+						worker = await startRuntime(stage)
+						expect(worker.stage).toBe(stage)
+						expect(await api.listAllEvents(session)).toEqual(prior)
+					},
+				},
+			)
+			await verifySavedArtifactReuse(api, report)
+		} finally {
+			await mcp.close()
+		}
 	},
 )
 

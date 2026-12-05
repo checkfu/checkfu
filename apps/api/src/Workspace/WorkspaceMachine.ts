@@ -141,10 +141,10 @@ shift 2
 for directory; do
  [ -e "$directory" ] || [ -L "$directory" ] || mkdir -p -- "$directory" || exit 1
 done`
-const SAVE = `marked() { for env in /proc/[0-9]*/environ; do pid=\${env#/proc/}; tr '\\0' '\\n' <"$env" 2>/dev/null | grep -qx ${COMMAND_MARK} && echo "\${pid%/environ}"; done; }
+const STOP_COMMANDS = `marked() { for env in /proc/[0-9]*/environ; do pid=\${env#/proc/}; tr '\\0' '\\n' <"$env" 2>/dev/null | grep -qx ${COMMAND_MARK} && echo "\${pid%/environ}"; done; }
 for signal in STOP STOP KILL; do for pid in $(marked); do kill -"$signal" "$pid" 2>/dev/null; done; done
-sleep 0.2
-directory=$1; staging=$2; bytes=$3
+sleep 0.2`
+const SAVE = `directory=$1; staging=$2; bytes=$3
 mkdir -p -- "$directory" "$staging" || exit 1
 paths=("\${directory#/}"); shift 3
 for extra; do
@@ -205,12 +205,18 @@ export async function* archiveOf(
 	sandbox: Sandbox,
 	directory: string,
 	extraDirectories: ReadonlyArray<string> = [],
+	mode: "sleep" | "checkpoint" = "sleep",
 ): AsyncGenerator<Uint8Array> {
 	const staging = `/tmp/checkfu-save-${crypto.randomUUID()}`
+	const script =
+		mode === "sleep"
+			? `${STOP_COMMANDS}
+${SAVE}`
+			: SAVE
 	try {
 		const saved = await run(
 			sandbox.exec(
-				["bash", "-c", SAVE, "bash", directory, staging, String(PART_BYTES), ...extraDirectories],
+				["bash", "-c", script, "bash", directory, staging, String(PART_BYTES), ...extraDirectories],
 				{
 					timeout: ARCHIVE_MS,
 				},
@@ -238,7 +244,7 @@ interface StoredSetup {
 }
 const decodeMachine = Schema.decodeUnknownSync(MachineLifecycle)
 const REPLACEMENT_NOTICE =
-	"The session's machine was replaced. The workspace and outputs were restored from the last sleep, or from before the first command. Later changes, running processes and other files are gone. Check the files before continuing."
+	"The session's machine was replaced. The workspace and outputs were restored from the last save, or from before the first command. Later changes, running processes and other files are gone. Check the files before continuing."
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const KILLED_EXIT_CODE = 137
@@ -344,6 +350,18 @@ export const makeWorkspaceMachine = (options: {
 		}
 	}
 
+	const saveWorkspace = async (mode: "sleep" | "checkpoint"): Promise<void> => {
+		attached = undefined
+		await Promise.allSettled(calls)
+		const { sandbox, fresh } = await settle()
+		if (!fresh) {
+			await options.disk.replace({
+				chunks: archiveOf(sandbox, options.directory, extraDirectories, mode),
+				compressed: true,
+			})
+		}
+	}
+
 	const rest = async (): Promise<void> => {
 		const now = record()
 		if (now.phase === "starting") {
@@ -353,15 +371,7 @@ export const makeWorkspaceMachine = (options: {
 		if (now.incarnation === "") {
 			return
 		}
-		attached = undefined
-		await Promise.allSettled(calls)
-		const { sandbox, fresh } = await settle()
-		if (!fresh) {
-			await options.disk.replace({
-				chunks: archiveOf(sandbox, options.directory, extraDirectories),
-				compressed: true,
-			})
-		}
+		await saveWorkspace("sleep")
 		await run(options.sandboxes.remove(options.key))
 		write(machineSlept(record()))
 	}
@@ -543,6 +553,12 @@ export const makeWorkspaceMachine = (options: {
 				isError: exitCode !== 0 || interrupted(),
 			}
 		},
+		checkpoint: (): Promise<void> =>
+			inTurn(async () => {
+				if (record().phase === "awake") {
+					await saveWorkspace("checkpoint")
+				}
+			}),
 		sleep: (): Promise<boolean> =>
 			inTurn(async () => {
 				const awake = record().incarnation !== ""

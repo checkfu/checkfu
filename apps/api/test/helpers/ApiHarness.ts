@@ -851,6 +851,7 @@ export const makePiDurableTestLayer = (
 				Effect.sync(() => {
 					workspaceCalls.push(`interrupt ${sessionId} ${token.turn}`)
 				}),
+			checkpointWorkspace: () => Effect.void,
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				Effect.suspend(() => {
 					tokenDeliveries.push(token)

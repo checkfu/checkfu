@@ -2222,6 +2222,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, real Workers and containers, provider context checks, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, captured files, and Artifact Data. A second Session reads the saved Artifact's original version after publication of a newer one and cannot modify it.",
 	},
 	{
+		id: "harness-paused-workspace",
+		feature: "harness-automation-handoff",
+		group: "harness-automations",
+		file: suite.harnessAutomations,
+		promise:
+			"Resume a paused Automation after a Worker crash and keep the file it wrote before the pause",
+		surfaces: ["api"],
+		boundary:
+			"Pi and a real Workerd container. Crash at the public pause, reopen the same stage, verify the retained tool request, then read and publish the exact file bytes after resuming.",
+	},
+	{
 		id: "harness-openapi-approval",
 		group: "harness-connections",
 		file: suite.harnessOpenApi,
