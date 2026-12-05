@@ -21,7 +21,12 @@ import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatal
 import { conversationName } from "@checkfu/harnesses/session-protocol"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
-import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
+import type {
+	AgentHarness,
+	SessionAgentOverrides,
+	SessionEventType,
+	TextBlock,
+} from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
@@ -78,6 +83,10 @@ import {
 	sessionTurnKey,
 } from "@checkfu/domain/Session/SessionTurnCompletion.view"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import {
+	decodeSessionOverrides,
+	encodeSessionOverrides,
+} from "@checkfu/domain/Session/SessionRuntime"
 import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -378,17 +387,22 @@ const pinnedAgent = ({
 	tools,
 })
 
+const sessionOverridesOf = (overrides: SessionAgentOverrides | undefined) =>
+	overrides === undefined ? {} : { overrides }
+
 const serializeSession = (
 	{
 		agent_id: _agentId,
 		agent_version: _agentVersion,
 		preview: _preview,
 		metadata,
+		overrides,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
 ) => ({
 	...snapshot,
+	...sessionOverridesOf(decodeSessionOverrides(overrides)),
 	...resourceMetadataFields(metadata),
 	agent: pinnedAgent(agent),
 	resources: serializeResources(snapshot.resources, snapshot.created_at),
@@ -714,6 +728,48 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return yield* waitForPinnedAgentVersion(agentId, version, timeout)
 			})
 
+		const checkRuntime = (harness: AgentHarness, modelId: string, agent: AgentVersionSnapshot) =>
+			Effect.gen(function* () {
+				if (harness === "custom" && !hasCustomHarness) {
+					return yield* reject(400, "The custom harness is not configured for this deployment.")
+				}
+				const resolved = resolveHarnessModel(
+					harness,
+					modelId,
+					resolveCatalogModel(modelId, customProviders),
+					customProviders,
+				)
+				if (
+					modelId.length > MAX_MODEL_ID_LENGTH ||
+					resolved === null ||
+					!supportsHarnessModel(harness, resolved, customProviders)
+				) {
+					return yield* reject(400, `Harness "${harness}" does not support model "${modelId}".`)
+				}
+				const conflict = managedModelToolConflict(harness, modelId, agent.tools)
+				if (conflict !== null) {
+					return yield* reject(400, conflict)
+				}
+				const credentialId = agent.model.provider_credential_id
+				if (credentialId !== "") {
+					const registry = yield* ProviderCredentialRegistry
+					const credential =
+						registry === null
+							? null
+							: yield* registry.getProviderCredential(ProviderCredentialId.make(credentialId))
+					if (
+						credential === null ||
+						credential.provider !==
+							harnessModelProvider(harness, resolved.provider, resolved.modelId, customProviders)
+					) {
+						return yield* reject(
+							400,
+							"Choose a model that uses the Agent's active provider credential.",
+						)
+					}
+				}
+			})
+
 		const retrieve = (id: SessionId, resolve: typeof resolvePinnedAgent = resolvePinnedAgent) =>
 			Effect.gen(function* () {
 				const snapshot = yield* existing(id)
@@ -776,6 +832,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						EnvironmentNotFound: () => reject(404, `Environment ${environmentId} not found.`),
 					}
 					const agentVersion = typeof agent === "string" ? null : (agent.version ?? null)
+					const askedOverrides = typeof agent === "string" ? undefined : agent.overrides
+					const overrideModel =
+						askedOverrides?.model === undefined
+							? undefined
+							: normalizeAgentModel(askedOverrides.model)
+					const overrides =
+						askedOverrides === undefined
+							? undefined
+							: encodeSessionOverrides({
+									...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
+									...(askedOverrides.effort === undefined ? {} : { effort: askedOverrides.effort }),
+									...(askedOverrides.system === undefined ? {} : { system: askedOverrides.system }),
+								})
 					const title = payload.title ?? null
 					const messages = yield* Effect.forEach(
 						payload.initial_events ?? [],
@@ -816,6 +885,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							agent_version: agentVersion,
 							environment_id: environmentId,
 							title,
+							...(overrides === undefined ? {} : { overrides }),
 							...sessionModelSpendLimitOf(payload),
 							initial_events: messages,
 							vault_ids: payload.vault_ids,
@@ -852,6 +922,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								Effect.catchTags(missing),
 							)
 					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
+					const givenVersion = given.agent_version
+					if (!replay && overrideModel !== undefined && givenVersion !== null) {
+						const pinned = yield* resolvePinnedAgent(agentId, givenVersion)
+						if (!isAgentHarness(pinned.harness)) {
+							return yield* reject(400, `Agent ${agentId} has no available harness.`)
+						}
+						yield* checkRuntime(pinned.harness, overrideModel.id, pinned)
+					}
 					const resources = replay
 						? []
 						: yield* decodeResources(
@@ -907,30 +985,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...missing,
 					}
 					// The host looks up the original command receipt before deciding against the current state.
-					const send = mounting.some((resource) => resource.type !== "github_repository")
-						? admitMounted.send(
-								new AdmitMountedSession({
-									...admission,
-									initial:
-										initialPlan !== undefined
-											? { type: "queue", plan: initialPlan }
-											: initialMessage === undefined
-												? { type: "idle" }
-												: { type: "start", content: initialMessage },
-								}),
-								sendOptions,
-							)
-						: initialPlan !== undefined
-							? admitWithMessages.send(
-									new AdmitSessionWithMessages({ ...admission, initial_messages: initialPlan }),
+					const send =
+						overrides !== undefined ||
+						mounting.some((resource) => resource.type !== "github_repository")
+							? admitMounted.send(
+									new AdmitMountedSession({
+										...admission,
+										...(overrides === undefined ? {} : { overrides }),
+										initial:
+											initialPlan !== undefined
+												? { type: "queue", plan: initialPlan }
+												: initialMessage === undefined
+													? { type: "idle" }
+													: { type: "start", content: initialMessage },
+									}),
 									sendOptions,
 								)
-							: initialMessage === undefined
-								? admitSession.send(new AdmitSession(admission), sendOptions)
-								: startSession.send(
-										new OpenAutomationSession({ ...admission, content: initialMessage }),
+							: initialPlan !== undefined
+								? admitWithMessages.send(
+										new AdmitSessionWithMessages({ ...admission, initial_messages: initialPlan }),
 										sendOptions,
 									)
+								: initialMessage === undefined
+									? admitSession.send(new AdmitSession(admission), sendOptions)
+									: startSession.send(
+											new OpenAutomationSession({ ...admission, content: initialMessage }),
+											sendOptions,
+										)
 					const receipt = yield* Unify.unify(send).pipe(
 						Effect.catchTags(refused),
 						Effect.catchDefect((cause) => (replay ? unverified : Effect.die(cause))),
@@ -1171,47 +1252,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const model = normalizeAgentModel(payload.model)
 					const { harness } = payload
-					if (harness === "custom" && !hasCustomHarness) {
-						return yield* reject(400, "The custom harness is not configured for this deployment.")
-					}
-					const resolved = resolveHarnessModel(
-						harness,
-						model.id,
-						resolveCatalogModel(model.id, customProviders),
-						customProviders,
-					)
-					if (
-						model.id.length > MAX_MODEL_ID_LENGTH ||
-						resolved === null ||
-						!supportsHarnessModel(harness, resolved, customProviders)
-					) {
-						return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
-					}
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
-					const conflict = managedModelToolConflict(harness, model.id, agent.tools)
-					if (conflict !== null) {
-						return yield* reject(400, conflict)
-					}
-					const credentialId = agent.model.provider_credential_id
-					if (credentialId !== "") {
-						const registry = yield* ProviderCredentialRegistry
-						const credential =
-							registry === null
-								? null
-								: yield* registry.getProviderCredential(ProviderCredentialId.make(credentialId))
-						if (
-							credential === null ||
-							credential.provider !==
-								harnessModelProvider(harness, resolved.provider, resolved.modelId, customProviders)
-						) {
-							return yield* reject(
-								400,
-								"Choose a model that uses the Agent's active provider credential.",
-							)
-						}
-					}
+					yield* checkRuntime(harness, model.id, agent)
 					const receipt = yield* sessions.send(
 						new SelectSessionRuntime({
 							session_id: sessionId,

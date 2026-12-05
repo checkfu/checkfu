@@ -30,6 +30,7 @@ import { Session } from "./Session.aggregate.ts"
 import { modelEventId } from "./Session.id.ts"
 import type { SessionId } from "./Session.id.ts"
 import { addModelUsage } from "./SessionTypes.ts"
+import { SessionOverridesText } from "./SessionRuntime.ts"
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 
@@ -43,6 +44,7 @@ type SessionPreviewState = typeof SessionPreviewState.Type
 
 export const SessionViewSnapshot = Schema.Struct({
 	...SessionSnapshot.fields,
+	overrides: Schema.optionalKey(SessionOverridesText),
 	metadata: StoredResourceMetadata,
 	preview: SessionPreviewState,
 })
@@ -76,7 +78,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 16,
+	version: 17,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -125,6 +127,7 @@ export class SessionView extends Domain.View("SessionView", {
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
 						...(e.automation_run === undefined ? {} : { automation_run: e.automation_run }),
+						...(e.overrides === undefined ? {} : { overrides: e.overrides }),
 						title: e.title,
 						...sessionModelSpendLimitOf(e),
 						resources: withAgentSkillMounts(ctx.key.id, e.resources, e.agent_skills),

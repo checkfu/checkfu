@@ -11,6 +11,7 @@ import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
+import { SessionOverridesText } from "./SessionRuntime.ts"
 import { sessionModelSpendLimitFields } from "./SetSessionModelSpendLimit.command.ts"
 import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionTypes.ts"
 
@@ -41,6 +42,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	resources: SessionResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	agent_skills: Schema.optionalKey(StoredAgentSkillsText),
 	initial_messages: Schema.optionalKey(InitialMessages),
+	overrides: Schema.optionalKey(SessionOverridesText),
 	vault_ids: SessionVaultIds.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed([])),
 		Schema.withConstructorDefault(Effect.succeed([])),
@@ -48,6 +50,9 @@ export class SessionCreated extends Domain.Event("session.created", {
 	metadata: StoredResourceMetadata,
 	...sessionModelSpendLimitFields,
 }) {}
+
+export const sessionOverridesOf = (cmd: { readonly overrides?: string }) =>
+	cmd.overrides === undefined ? {} : { overrides: cmd.overrides }
 
 export class SessionAlreadyExists extends Domain.Rejection(
 	"SessionAlreadyExists",

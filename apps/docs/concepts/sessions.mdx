@@ -36,6 +36,23 @@ checkfu sessions connect "$SESSION_ID"
 
 Passing an Agent ID pins its latest version at creation time. Later edits to the Agent don't change the Session.
 
+## Override the Agent for one Session
+
+To try another model, reasoning effort or system prompt without making a new Agent version, pass `overrides` in the `agent` object. The model runs on the Agent version's harness and must use the Agent's provider credential when it has one; an unsupported model returns 400. `system: null` runs without a system prompt. Tools and MCP servers always come from the Agent version.
+
+```ts
+const trial = await client.sessions.create({
+	agent: {
+		type: "agent",
+		id: process.env.AGENT_ID!,
+		overrides: { model: "claude-sonnet-5-5", effort: "low", system: "Answer in one sentence." },
+	},
+	environment_id: process.env.ENVIRONMENT_ID!,
+})
+```
+
+The Session returns them in `overrides`, and `agent` still shows the pinned Agent version as saved. A harness and model chosen later with [select-runtime](#change-harness-or-model) take the place of the overridden model; the effort and system prompt overrides stay.
+
 ## Title and metadata
 
 Tag a Session with `metadata`, up to 16 string key-value pairs, to link it to your own user or ticket. The Session also returns the `vault_ids` it was created with. Change the title or metadata at any time before the Session is archived, even during a turn. A metadata update is a patch: a `null` value removes a key, and `metadata: null` clears them all.

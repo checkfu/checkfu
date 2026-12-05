@@ -40,6 +40,7 @@ import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggre
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { decodeSessionOverrides } from "@checkfu/domain/Session/SessionRuntime"
 import { AgentEffort, MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
 import {
 	artifactsOf,
@@ -558,7 +559,28 @@ export const SessionHarnessLive = boundedHarness(
 					const { version, harness } = pinned.success
 					const repliesOnly = version.replies_only === true
 					const lookupTimeout = yield* AgentVersionLookupTimeout
-					const modelId = args.runtime?.model.id ?? version.model.id
+					const sessionView = !sessionWasAdmitted(yield* sessions.get(args.session_id))
+						? null
+						: yield* sessionViews
+								.waitFor(
+									Session.ref(args.session_id),
+									{ id: args.session_id },
+									{ timeout: lookupTimeout },
+								)
+								.pipe(
+									Effect.orElseSucceed(() => null),
+									Effect.filterOrFail(
+										(view) => view !== null,
+										(): TurnFailed => ({
+											_tag: "TurnFailed",
+											error_type: "session_not_ready",
+											message: `Session ${args.session_id} is not ready yet.`,
+											terminal: false,
+										}),
+									),
+								)
+					const overrides = decodeSessionOverrides(sessionView?.overrides)
+					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
 					const resolved = resolveHarnessModel(
 						harness,
 						modelId,
@@ -666,30 +688,10 @@ export const SessionHarnessLive = boundedHarness(
 						? []
 						: [...version.mcp_servers, ...openApiServers(version.tools)]
 					const mcp =
-						toolServers.length === 0 || !sessionWasAdmitted(yield* sessions.get(args.session_id))
+						toolServers.length === 0 || sessionView === null
 							? undefined
 							: {
-									servers: bindMcpServers(
-										toolServers,
-										(yield* sessionViews
-											.waitFor(
-												Session.ref(args.session_id),
-												{ id: args.session_id },
-												{ timeout: lookupTimeout },
-											)
-											.pipe(
-												Effect.orElseSucceed(() => null),
-												Effect.filterOrFail(
-													(view) => view !== null,
-													(): TurnFailed => ({
-														_tag: "TurnFailed",
-														error_type: "session_not_ready",
-														message: `Session ${args.session_id} is not ready yet.`,
-														terminal: false,
-													}),
-												),
-											)).mcp_server_credentials,
-									),
+									servers: bindMcpServers(toolServers, sessionView.mcp_server_credentials),
 									networking:
 										(prepared.environment_config === undefined
 											? environmentConfig
@@ -708,8 +710,12 @@ export const SessionHarnessLive = boundedHarness(
 						provider: resolved.provider,
 						modelId: resolved.modelId,
 						...(modelCredentialId === undefined ? {} : { modelCredentialId }),
-						...(isAgentEffort(version.model.effort) ? { effort: version.model.effort } : {}),
-						system: version.system,
+						...(overrides?.effort !== undefined
+							? { effort: overrides.effort }
+							: isAgentEffort(version.model.effort)
+								? { effort: version.model.effort }
+								: {}),
+						system: overrides?.system === undefined ? version.system : overrides.system,
 						systemContext,
 						...(args.unattended === undefined ? {} : { unattended: args.unattended }),
 						text: userText,
