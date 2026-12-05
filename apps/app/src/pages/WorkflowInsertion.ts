@@ -6,6 +6,7 @@ import { decisionExitLabel } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
 import {
 	approvalPaths,
+	childPaths,
 	httpPaths,
 	toolPaths,
 	scriptPaths,
@@ -28,6 +29,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"http",
 	"mcp",
 	"openapi",
+	"run",
 	"agent",
 	"end",
 ])
@@ -45,6 +47,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	http: "HTTP request",
 	mcp: "MCP tool",
 	openapi: "OpenAPI operation",
+	run: "Run automation",
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -133,6 +136,9 @@ function exitLabel(node: Node, exit: string) {
 	if (node.type === "tool") {
 		return toolPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
+	if (node.type === "run") {
+		return childPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
 	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
 		return waitExitLabel(node, exit)
 	}
@@ -179,6 +185,7 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 							(node.type === "agent" ||
 								node.type === "code" ||
 								node.type === "http" ||
+								node.type === "run" ||
 								node.type === "tool") &&
 							name === "error" &&
 							target === null
@@ -301,7 +308,7 @@ export function replaceWorkflowExit(node: Node, exit: string, target: Automation
 function stepForRoute(
 	kind: WorkflowStepKind,
 	placement: Placement,
-	tool?: Extract<Node, { type: "tool" }>,
+	configured?: Extract<Node, { type: "tool" | "run" }>,
 ): Node | undefined {
 	const { target } = placement
 	switch (kind) {
@@ -334,9 +341,13 @@ function stepForRoute(
 			return { type: kind, method: "GET", url: "", then: { out: target, error: null } }
 		case "mcp":
 		case "openapi":
-			return tool?.target.type !== kind
+			return configured?.type !== "tool" || configured.target.type !== kind
 				? undefined
-				: { ...tool, then: { out: target, error: null } }
+				: { ...configured, then: { out: target, error: null } }
+		case "run":
+			return configured?.type !== "run"
+				? undefined
+				: { ...configured, then: { out: target, error: null } }
 		case "agent":
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":
@@ -351,9 +362,9 @@ export function insertStep(
 	selected: string,
 	kind: WorkflowStepKind,
 	placement: Placement,
-	tool?: Extract<Node, { type: "tool" }>,
+	configured?: Extract<Node, { type: "tool" | "run" }>,
 ) {
-	const node = stepForRoute(kind, placement, tool)
+	const node = stepForRoute(kind, placement, configured)
 	if (node === undefined) {
 		return undefined
 	}

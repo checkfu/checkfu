@@ -36,6 +36,11 @@ export const toolPaths = [
 	["refused", "When the guard refuses", "End workflow"],
 ] as const
 
+export const childPaths = [
+	["out", "On completion", "End workflow"],
+	["error", "On child run error", "Fail run"],
+] as const
+
 type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
 
 export const waitExitLabel = (node: WaitNode, exit: "out" | "timed_out") =>
@@ -488,6 +493,27 @@ function selectedStep<M>(
 						? []
 						: Description(h, label, [target === null ? endLabel : destination(target)])
 				}),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "run") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Automation", [
+					h.a
+						.attrs({
+							href: `/automations/${encodeURIComponent(node.automation_id)}`,
+							...sx(ui.link),
+						})
+						.children("Open child Automation"),
+				]),
+				...childPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
 			]),
 			details,
 		)

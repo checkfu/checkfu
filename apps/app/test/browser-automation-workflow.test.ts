@@ -329,8 +329,8 @@ it.skipIf(!required && !chrome)(
 							await click("Cancel")
 							await click("Discard changes")
 							await click("Edit workflow")
-							const addStepBeforeAgent = async (kind: "if" | "yes_no") => {
-								await until(
+							const openInsertion = () =>
+								until(
 									() =>
 										evaluate<boolean>(`(() => {
 										const control = document.querySelector("#workflow-add-step")
@@ -340,6 +340,8 @@ it.skipIf(!required && !chrome)(
 									})()`),
 									"opening the step insertion form",
 								)
+							const addStepBeforeAgent = async (kind: "if" | "yes_no") => {
+								await openInsertion()
 								await chooseField("workflow-step-kind", kind)
 								await chooseField("workflow-step-position", "agent")
 								await click("Insert step")
@@ -1137,13 +1139,8 @@ it.skipIf(!required && !chrome)(
 											content: [{ type: "text", text: "Delegate the review." }],
 										},
 									],
-									start: "child",
+									start: "done",
 									nodes: {
-										child: {
-											type: "run",
-											automation_id: AutomationId.make(review.id),
-											then: { out: "done", error: "done" },
-										},
 										done: { type: "end" },
 									},
 								},
@@ -1152,6 +1149,38 @@ it.skipIf(!required && !chrome)(
 							await send("Page.navigate", {
 								url: new URL(`/automations/${parent.id}`, origin).href,
 							})
+							await click("Edit workflow")
+							await openInsertion()
+							await chooseField("workflow-step-kind", "run")
+							await chooseField("workflow-step-position", "entry")
+							await chooseField("workflow-run-add-automation", review.id)
+							await fill("workflow-run-add-input", '{"subject":"Delegated review"}')
+							await click("Insert step")
+							await click("Test workflow")
+							await see("Would run another Automation")
+							expect(
+								(
+									await client.automationRuns.list({
+										automation_id: AutomationId.make(review.id),
+										status: "waiting",
+									})
+								).data,
+							).toEqual([])
+							await click("Save workflow")
+							await expect
+								.poll(() => client.automations.retrieve(parent.id))
+								.toMatchObject({
+									revision: parent.revision + 1,
+									start: "run_1",
+									nodes: {
+										run_1: {
+											type: "run",
+											automation_id: review.id,
+											input: { subject: "Delegated review" },
+											then: { out: "done", error: null },
+										},
+									},
+								})
 							await click("Run now")
 							const approvals = {
 								automation_id: AutomationId.make(review.id),
@@ -1161,6 +1190,11 @@ it.skipIf(!required && !chrome)(
 								async () => (await client.automationRuns.list(approvals)).data.length === 1,
 								"the delegated approval",
 							)
+							const pending = (await client.automationRuns.list(approvals)).data[0]
+							assert.ok(pending)
+							expect((await client.automationRuns.delivery(pending.id)).body).toEqual({
+								subject: "Delegated review",
+							})
 							await click("Cancel run")
 							await see("Cancelled")
 							const cancelledParents = () =>
