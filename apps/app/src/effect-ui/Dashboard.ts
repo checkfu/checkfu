@@ -482,7 +482,11 @@ export const Dashboard = Html.component({
 							fallback,
 						})
 					case "Files":
-						return FileLibrary(h, { props: route.search, fallback })
+						return FileLibrary(h, {
+							props: route.search,
+							onEmit: { ChangedUpload: ChangedOperation },
+							fallback,
+						})
 					case "NewArtifact":
 						return NewArtifact(h, { key: route.search.file ?? "", props: route.search, fallback })
 					case "ArtifactDetail":

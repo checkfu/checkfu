@@ -637,6 +637,7 @@ it.skipIf(!required && !chrome)(
 							const uploads: Array<{ key: string | null; status: number }> = []
 							const firstReply = Promise.withResolvers<void>()
 							let refusedListRead = false
+							let recoveredListRead = false
 							const loseFirstReply: typeof fetch = async (input, init) => {
 								const request = new Request(input, init)
 								const response = await apiFetch(request)
@@ -645,6 +646,7 @@ it.skipIf(!required && !chrome)(
 								}
 								if (request.method !== "POST") {
 									refusedListRead ||= response.status === 401
+									recoveredListRead ||= refusedListRead && response.ok
 									return response
 								}
 								uploads.push({
@@ -771,32 +773,70 @@ it.skipIf(!required && !chrome)(
 											evaluate<number>('fetch("/auth/session").then(response => response.status)')
 										expect(await authStatus()).toBe(401)
 										await click("Retry upload")
-										const signInPath = await until(
+										await until(
 											() =>
-												evaluate<
-													string | undefined
-												>(`[...document.querySelectorAll('[aria-label="Upload file"] a[target="_blank"]')]
-												.find(link => link.textContent === "Sign in (new tab)" && link.relList.contains("noopener"))
-												?.getAttribute("href")`),
-											"the upload's sign-in action without leaving the original tab",
+												evaluate<boolean>(
+													`!!document.querySelector('#file-upload-sign-in-key, [aria-label="Upload file"] a[href="/sign-in"]')`,
+												),
+											"the upload recovery prompt after the refused retry",
 										)
-										expect(signInPath).toBe("/sign-in")
+										expect(
+											await evaluate<boolean>(
+												'!!document.getElementById("file-upload-sign-in-key")',
+											),
+										).toBe(true)
+										await until(
+											() =>
+												evaluate<boolean>(
+													'document.activeElement?.id === "file-upload-sign-in-key"',
+												),
+											"keyboard focus on the upload sign-in field",
+										)
 										expect(uploads[1]).toEqual({ key: uploads[0]?.key, status: 401 })
 										await until(async () => refusedListRead, "the signed-out file list read")
-										expect(
-											await evaluate<boolean>(`[...document.querySelectorAll('main a[href^="/sign-in"]')]
-												.some(link => link.target !== "_blank")`),
-										).toBe(false)
-										const signIn = await browser.openTab(origin + signInPath)
-										await enterDashboardKey(signIn, TEST_API_KEY)
-										await signIn.evaluate<void>(
-											`document.querySelector('button[type="submit"]').click()`,
+										await evaluate<void>(`(() => {
+											for (const value of ["hidden", "visible"]) {
+												Object.defineProperty(document, "visibilityState", { configurable: true, value })
+												document.dispatchEvent(new Event("visibilitychange"))
+											}
+											Reflect.deleteProperty(document, "visibilityState")
+										})()`)
+										const signIn = async (key: string) => {
+											expect(await evaluate<string>("document.activeElement?.id")).toBe(
+												"file-upload-sign-in-key",
+											)
+											await evaluate<void>(`document.activeElement.select()`)
+											await send("Input.insertText", { text: key })
+											await click("Sign in")
+										}
+										await signIn("fixture-rejected-key")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.activeElement?.id === "file-upload-sign-in-key" &&
+													document.querySelector('[aria-label="Upload file"]').innerText.includes("That key was not accepted.")`,
+												),
+											"focus on the key field after a refused sign-in",
 										)
-										await until(async () => (await authStatus()) === 204, "renewed upload access")
-										await send("Page.bringToFront")
+										expect(uploads).toHaveLength(2)
+										await signIn(TEST_API_KEY)
+										await until(() => recoveredListRead, "the authenticated File list read")
+										await until(
+											() =>
+												evaluate<boolean>(`document.activeElement?.textContent === "Retry upload"`),
+											"keyboard focus back on the upload retry",
+										)
+										expect((await uploadState()).status).toBe(filename)
+										expect(await evaluate<string>("location.pathname")).toBe("/files")
 										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
 										expect(uploads).toHaveLength(2)
-										await click("Retry upload")
+										const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+										await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+										await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+										await until(
+											() => uploads[2],
+											"the explicit upload replay after keyboard activation",
+										)
 										await until(
 											() =>
 												evaluate<boolean>(`new URLSearchParams(location.search).get("file") ===
