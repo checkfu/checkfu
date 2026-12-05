@@ -9,6 +9,8 @@ import {
 	DEFAULT_AUTOMATION_GRAPH,
 	isDecisionCredentialProvider,
 	MAX_AUTOMATION_NODES,
+	MAX_AUTOMATION_TEMPLATE_LENGTH,
+	MAX_AUTOMATION_WAIT_SECONDS,
 } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -42,6 +44,7 @@ const styles = stylex.create({
 		borderInlineStartColor: color.border,
 		paddingInlineStart: space.lg,
 	},
+	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
 	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 })
@@ -53,6 +56,7 @@ const Sample = Schema.Struct({
 })
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
+const ApprovalTimeoutInput = Html.ref("AutomationWorkflow.approvalTimeout", "input")
 const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
 const AutomationNode = Schema.toEncoded(AutomationNodeCodec)
 const Outcome = Schema.Struct({
@@ -85,6 +89,8 @@ const Message = UiSchema.TaggedEnum({
 	Prompt: { text: Schema.String },
 	Add: { kind: Schema.Literals(["if", "decide"]) },
 	Replace: { id: Schema.String, node: AutomationNode },
+	ApprovalTimeout: { id: Schema.String, value: Schema.String },
+	FocusApprovalTimeout: { id: Schema.String },
 	Remove: { id: Schema.String },
 	Reference: { reference: Schema.String },
 	Submit: { action: Action },
@@ -106,6 +112,24 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type
 type Graph = typeof AutomationGraph.Type
 type Node = typeof AutomationNode.Type
+type ApprovalNode = Extract<Node, { type: "approve" }>
+
+const approvalPaths = [
+	["approved", "When approved"],
+	["declined", "When declined"],
+	["timed_out", "When time runs out"],
+] as const
+
+const approvalTimeout = (raw: string) => {
+	const value = raw.trim()
+	if (value === "") {
+		return null
+	}
+	const seconds = Number(value)
+	return /^[0-9]+$/u.test(value) && seconds > 0 && seconds <= MAX_AUTOMATION_WAIT_SECONDS
+		? seconds
+		: undefined
+}
 
 class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkflow", {
 	args: {
@@ -514,6 +538,66 @@ function comparisonFields(
 	]
 }
 
+function approvalFields(
+	h: Html.H<Message>,
+	id: string,
+	node: ApprovalNode,
+	targets: ReadonlyArray<string>,
+	invalidTimeout: string | undefined,
+	busy: boolean,
+) {
+	const update = (node: ApprovalNode) => Message.Replace({ id, node })
+	const timeoutError =
+		invalidTimeout === undefined
+			? undefined
+			: `Enter a whole number between 1 and ${MAX_AUTOMATION_WAIT_SECONDS.toLocaleString()} seconds.`
+	return [
+		Field(h, { id: `workflow-${id}-message`, label: "Approval message" }, (attrs) => [
+			Textarea(h)
+				.attrs({ ...attrs, rows: "3", maxlength: String(MAX_AUTOMATION_TEMPLATE_LENGTH) })
+				.value(node.message)
+				.disabled(busy)
+				.on("input", ({ value }) => update({ ...node, message: value })),
+		]),
+		Field(
+			h,
+			{
+				id: `workflow-${id}-timeout`,
+				label: "Timeout (seconds)",
+				description: "Defaults to 24 hours. The run can expire sooner.",
+				...(timeoutError === undefined ? {} : { error: timeoutError }),
+			},
+			(attrs) => [
+				Input(h, { invalid: timeoutError !== undefined })
+					.ref(ApprovalTimeoutInput.at(id))
+					.attrs({ ...attrs, inputmode: "numeric" })
+					.value(invalidTimeout ?? (node.timeout === undefined ? "" : String(node.timeout)))
+					.disabled(busy)
+					.on("input", ({ value }) => Message.ApprovalTimeout({ id, value })),
+			],
+		),
+		h.div.attrs({ role: "group", "aria-label": "Approval outcomes", ...sx(styles.row) }).children(
+			approvalPaths.map(([exit, label]) =>
+				Field(h, { id: `workflow-${id}-${exit}`, label, style: styles.path }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(node.then[exit] ?? "")
+						.disabled(busy)
+						.on("change", ({ value }) =>
+							value === "" || targets.includes(value)
+								? update({ ...node, then: { ...node.then, [exit]: value === "" ? null : value } })
+								: undefined,
+						)
+						.children(
+							h.option.attr("value", "").children("End workflow"),
+							targets.map((target) => h.option.key(target).attr("value", target).children(target)),
+						),
+				]),
+			),
+		),
+	]
+}
+
 function stepFields(
 	h: Html.H<Message>,
 	id: string,
@@ -691,6 +775,7 @@ const AutomationWorkflow = Html.component({
 		map: Schema.Boolean,
 		selected: Schema.String,
 		graph: AutomationGraph,
+		invalidApprovalTimeouts: Schema.Record(Schema.String, Schema.String),
 		prompt: Schema.String,
 		source: Schema.NullOr(Schema.String),
 		baseSource: Schema.NullOr(Schema.String),
@@ -724,6 +809,7 @@ const AutomationWorkflow = Html.component({
 			map: props.map,
 			selected: props.selected,
 			graph: props.graph,
+			invalidApprovalTimeouts: {},
 			prompt: props.prompt,
 			source: null,
 			baseSource: null,
@@ -746,6 +832,7 @@ const AutomationWorkflow = Html.component({
 				const recipe = workflowRecipes[id]
 				return $.evolve({
 					graph: recipe.graph,
+					invalidApprovalTimeouts: {},
 					selected: recipe.graph.start,
 					prompt: recipe.prompt ?? $.model.prompt,
 					sample: JSON.stringify(recipe.sample, null, 2),
@@ -753,11 +840,22 @@ const AutomationWorkflow = Html.component({
 					preview: null,
 					toolCheck: null,
 					error: null,
-				})
+				}).run(HtmlCommand.focus(StepHeading.at(recipe.graph.start), () => Component.noop))
 			},
 			Close: ($) => {
-				const { graph, baseGraph, source, baseSource, prompt, basePrompt } = $.model
-				return source !== baseSource || prompt !== basePrompt || canonicalJson(graph) !== baseGraph
+				const {
+					graph,
+					baseGraph,
+					source,
+					baseSource,
+					prompt,
+					basePrompt,
+					invalidApprovalTimeouts,
+				} = $.model
+				return source !== baseSource ||
+					prompt !== basePrompt ||
+					canonicalJson(graph) !== baseGraph ||
+					Object.keys(invalidApprovalTimeouts).length > 0
 					? $.evolve({ confirmDiscard: true })
 					: $.emit(Events.Closed())
 			},
@@ -784,6 +882,33 @@ const AutomationWorkflow = Html.component({
 							preview: null,
 							toolCheck: null,
 						}),
+			FocusApprovalTimeout: ($, { id }) =>
+				$.evolve({ selected: id }).run(
+					HtmlCommand.focus(ApprovalTimeoutInput.at(id), () => Component.noop),
+				),
+			ApprovalTimeout: ($, { id, value }) => {
+				const node = $.model.graph.nodes[id]
+				if ($.model.busy || node?.type !== "approve") {
+					return $.model
+				}
+				const seconds = approvalTimeout(value)
+				if (seconds === undefined) {
+					return $.evolve({
+						invalidApprovalTimeouts: { ...$.model.invalidApprovalTimeouts, [id]: value },
+						preview: null,
+						toolCheck: null,
+					})
+				}
+				const { [id]: _draft, ...invalidApprovalTimeouts } = $.model.invalidApprovalTimeouts
+				const { timeout: _previous, ...approval } = node
+				const next = seconds === null ? approval : { ...approval, timeout: seconds }
+				return $.evolve({
+					invalidApprovalTimeouts,
+					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: next } },
+					preview: null,
+					toolCheck: null,
+				})
+			},
 			Remove: ($, { id }) => {
 				const step = $.model.busy ? undefined : removeStep($.model.graph, id)
 				return step === undefined
@@ -804,7 +929,11 @@ const AutomationWorkflow = Html.component({
 					preview: null,
 				}),
 			Submit: ($, { action }) => {
-				if ($.model.busy || (action === "save" && $.model.saveRecovery === "scope-changed")) {
+				if (
+					$.model.busy ||
+					Object.keys($.model.invalidApprovalTimeouts).length > 0 ||
+					(action === "save" && $.model.saveRecovery === "scope-changed")
+				) {
 					return $.model
 				}
 				try {
@@ -840,6 +969,7 @@ const AutomationWorkflow = Html.component({
 				$.evolve({
 					busy: false,
 					graph,
+					invalidApprovalTimeouts: {},
 					source: null,
 					baseSource: null,
 					preview: null,
@@ -864,6 +994,8 @@ const AutomationWorkflow = Html.component({
 			const showMap = order === null || (model.map && !defaultGraph)
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
+			const invalidApproval = Object.keys(model.invalidApprovalTimeouts)[0]
+			const submitDisabled = model.busy || invalidApproval !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
@@ -884,6 +1016,35 @@ const AutomationWorkflow = Html.component({
 						? null
 						: button("Remove", Message.Remove({ id })).attr("aria-label", `Remove ${id}`),
 				)
+			const mapFields = (id: string, node: Node) => {
+				if (node.type === "approve") {
+					return approvalFields(
+						h,
+						id,
+						node,
+						Object.keys(graph.nodes).filter((target) => target !== id),
+						model.invalidApprovalTimeouts[id],
+						model.busy,
+					)
+				}
+				if (node.type === "end") {
+					return Field(h, { id: `workflow-${id}-result`, label: "Run result" }, (attrs) => [
+						Textarea(h)
+							.attrs({ ...attrs, rows: "3", maxlength: String(MAX_AUTOMATION_TEMPLATE_LENGTH) })
+							.value(node.result ?? "")
+							.disabled(model.busy)
+							.on("input", ({ value }) =>
+								Message.Replace({
+									id,
+									node: value === "" ? { type: "end" } : { type: "end", result: value },
+								}),
+							),
+					])
+				}
+				return order !== null
+					? stepFields(h, id, node, credentials, fields, model.busy)
+					: h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2))
+			}
 			const text = (
 				id: string,
 				label: string,
@@ -921,6 +1082,15 @@ const AutomationWorkflow = Html.component({
 							])
 						: null,
 					model.error === null ? null : Callout(h, "error", [model.error]),
+					invalidApproval === undefined || invalidApproval === selected
+						? null
+						: Callout(h, "error", [
+								"Fix the approval timeout before saving or testing. ",
+								button(
+									`Open ${invalidApproval}`,
+									Message.FocusApprovalTimeout({ id: invalidApproval }),
+								),
+							]),
 					model.saveReview === null
 						? null
 						: Callout(h, "info", [
@@ -983,11 +1153,7 @@ const AutomationWorkflow = Html.component({
 												.attrs({ "aria-label": "Selected workflow node", ...sx(styles.node) })
 												.children(
 													stepHeader(selected, selectedNode),
-													order !== null
-														? stepFields(h, selected, selectedNode, credentials, fields, model.busy)
-														: h.pre
-																.attrs(sx(styles.detail))
-																.children(JSON.stringify(selectedNode, null, 2)),
+													mapFields(selected, selectedNode),
 												),
 								]
 							: h.ol.attrs(sx(styles.stack)).children(
@@ -1023,7 +1189,11 @@ const AutomationWorkflow = Html.component({
 											),
 										]),
 								model.source === null
-									? button("Edit workflow YAML", Message.Submit({ action: "showYaml" }))
+									? button(
+											"Edit workflow YAML",
+											Message.Submit({ action: "showYaml" }),
+											submitDisabled,
+										)
 									: null,
 							),
 						text(
@@ -1075,12 +1245,14 @@ const AutomationWorkflow = Html.component({
 							true,
 						),
 						h.div.attrs(sx(styles.row)).children(
-							button("Test workflow", Message.Submit({ action: "test" })),
+							button("Test workflow", Message.Submit({ action: "test" }), submitDisabled),
 							model.source !== null || hasMcp
-								? button("Check MCP tools", Message.Submit({ action: "testTools" }))
+								? button("Check MCP tools", Message.Submit({ action: "testTools" }), submitDisabled)
 								: null,
 							Button(h, { size: "sm" })
-								.disabled(model.busy || h.props.archived || model.saveRecovery === "scope-changed")
+								.disabled(
+									submitDisabled || h.props.archived || model.saveRecovery === "scope-changed",
+								)
 								.on("click", Message.Submit({ action: "save" }))
 								.children(
 									model.saveRecovery === "signed-out"

@@ -9,7 +9,7 @@ interface WorkflowRecipe {
 	readonly prompt?: string
 }
 
-export const workflowRecipeIds = ["screen", "draft", "notify"] as const
+export const workflowRecipeIds = ["screen", "draft", "approval", "notify"] as const
 
 export const workflowRecipes: Readonly<Record<(typeof workflowRecipeIds)[number], WorkflowRecipe>> =
 	{
@@ -67,6 +67,23 @@ export const workflowRecipes: Readonly<Record<(typeof workflowRecipeIds)[number]
 					},
 					complete: { type: "end", result: "{{nodes.draft.output.text}}" },
 					review: { type: "end", result: "Review the draft session before sending it." },
+				},
+			},
+		},
+		approval: {
+			title: "Require approval before running",
+			description: "Start the agent after approval. End the workflow if declined or timed out.",
+			sample: { subject: "Catalog update" },
+			graph: {
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Approve starting the agent.",
+						then: { approved: "agent", declined: "done", timed_out: "done" },
+					},
+					agent: { type: "agent" },
+					done: { type: "end", result: "The agent did not run." },
 				},
 			},
 		},
