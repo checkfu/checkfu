@@ -5,12 +5,12 @@ import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
-import { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
+import { SDK_FETCH_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
 import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
-type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
+type Binding = (typeof SDK_FETCH_BINDINGS)[number]
 type BindingOf<Op extends OperationId> = Extract<Binding, { readonly operationId: Op }>
 
 export type OperationId = Binding["operationId"] & keyof CheckfuOperations
@@ -164,7 +164,7 @@ const listOr = (value: unknown): ReadonlyArray<unknown> | undefined =>
 	Array.isArray(value) ? value : undefined
 
 const bindings: ReadonlyMap<string, Binding> = new Map(
-	SDK_OPERATION_BINDINGS.map((binding) => [binding.operationId, binding]),
+	SDK_FETCH_BINDINGS.map((binding) => [binding.operationId, binding]),
 )
 
 const bindingOf = (operationId: string): Binding => {
