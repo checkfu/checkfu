@@ -88,17 +88,23 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	end: "End",
 }
 
+export function workflowNamedExits(node: typeof AutomationNode.Encoded) {
+	if (node.type === "end") {
+		return []
+	}
+	return node.type === "if"
+		? [
+				...node.cases.map(({ then }, index) => [`case_${index + 1}`, then] as const),
+				["else", node.else] as const,
+			]
+		: Object.entries(node.then ?? {})
+}
+
 export const mapTargets = (node: typeof AutomationNode.Encoded) => {
 	if ((node.type !== "if" && node.type !== "decide") || node.repeat === undefined) {
 		return { targets: [...new Set(workflowTargets(node).filter((target) => target !== null))] }
 	}
-	const branches =
-		node.type === "if"
-			? [
-					...node.cases.map(({ then }, index) => [`case_${index + 1}`, then] as const),
-					["else", node.else] as const,
-				]
-			: Object.entries(node.then)
+	const branches = workflowNamedExits(node)
 	const repeat = branches.find(([name]) => name === node.repeat?.exit)?.[1]
 	const forward = [
 		...branches.filter(([name]) => name !== node.repeat?.exit).map(([, target]) => target),
