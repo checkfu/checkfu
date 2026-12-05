@@ -30,7 +30,7 @@ import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { simpleChain, successor } from "../workflow-overview.ts"
-import { automationWorkflowMap, mapTargets } from "./AutomationWorkflowMap.ts"
+import { approvalPaths, automationWorkflowMap, mapTargets } from "./AutomationWorkflowMap.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 
@@ -144,12 +144,6 @@ const conditionId = (id: string, branch: number) => `${id}-branch-${branch + 1}`
 const comparisonId = (id: string, branch: number, comparison: number) =>
 	`${conditionId(id, branch)}-comparison-${comparison + 1}`
 const branchExit = (branch: number) => `case_${branch + 1}`
-
-const approvalPaths = [
-	["approved", "When approved"],
-	["declined", "When declined"],
-	["timed_out", "When time runs out"],
-] as const
 
 const approvalTimeout = (raw: string) => {
 	const value = raw.trim()
