@@ -28,6 +28,7 @@ import {
 	runSessionStopIssue,
 	SessionKey,
 } from "../effect-ui/SessionData.ts"
+import { capturesOutputs } from "../session-capture.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
@@ -441,7 +442,10 @@ export const AutomationRun = Html.component({
 									? null
 									: AutomationRunFiles(h, {
 											key: run.session_id,
-											props: { sessionId: run.session_id, turn: activity?.captureTurn ?? 0 },
+											props: {
+												sessionId: run.session_id,
+												expectCapture: capturesOutputs(run.first_turn?.stop_reason),
+											},
 											fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
 										}),
 								...Array.from(stepSessions, ([sessionId, step]) =>

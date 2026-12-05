@@ -1,11 +1,20 @@
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Component, UiSchema } from "@effect/ui"
+import { Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { apiRequest } from "../api.ts"
+import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ReadOutputs, ReadRunSessionStatus, SessionKey } from "../effect-ui/SessionData.ts"
+import {
+	LatestOutputs,
+	ReadOutputs,
+	ReadRunSessionStatus,
+	SessionKey,
+	SessionOutputsChanged,
+} from "../effect-ui/SessionData.ts"
+import type { JsonSessionOutputs } from "../session-details-api.ts"
 
 const SessionOutput = Component.lazy("SessionOutput", () =>
 	import("./SessionOutput.ts").then((module) => module.SessionOutput),
@@ -17,26 +26,68 @@ const styles = stylex.create({
 })
 const Message = UiSchema.TaggedEnum({ Toggle: { open: Schema.Boolean } })
 
+class ReadRunOutputs extends Query.Service<ReadRunOutputs>()("dashboard/ReadRunOutputs", {
+	args: SessionKey,
+	success: LatestOutputs,
+	error: CollectionError,
+	staleTime: 0,
+	tags: [SessionOutputsChanged],
+}) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.tryPromise({
+			try: async (signal): Promise<JsonSessionOutputs> => {
+				const {
+					data: [capture],
+				} = await apiRequest("sessions.outputs.history", {
+					path: { session_id: sessionId },
+					query: { order: "asc", limit: 1 },
+					signal,
+				})
+				return capture?.turn === 1
+					? { ...capture, type: "session_outputs" }
+					: {
+							type: "session_outputs",
+							session_id: sessionId,
+							turn: 0,
+							status: "none",
+							reason: null,
+							files: [],
+							skipped: [],
+							recorded_at: null,
+						}
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
 export const AutomationRunFiles = Html.component({
 	name: "AutomationRunFiles",
 	props: Schema.Struct({
 		...SessionKey,
-		turn: Schema.optionalKey(Schema.Int),
+		expectCapture: Schema.optionalKey(Schema.Boolean),
 		step: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Boolean,
 	message: Message,
 	restore: false,
 	queries: {
-		output: {
+		runOutput: {
+			query: ReadRunOutputs,
+			args: ({ model, props: { sessionId, step } }) =>
+				model && step === undefined ? { sessionId } : undefined,
+			dropPrevious: true,
+		},
+		stepOutput: {
 			query: ReadOutputs,
-			args: ({ model, props: { sessionId } }) => (model ? { sessionId } : undefined),
+			args: ({ model, props: { sessionId, step } }) =>
+				model && step !== undefined ? { sessionId } : undefined,
 			dropPrevious: true,
 		},
 		activity: {
 			query: ReadRunSessionStatus,
-			args: ({ model, props: { sessionId, turn } }) =>
-				model && turn === undefined ? { sessionId } : undefined,
+			args: ({ model, props: { sessionId, step } }) =>
+				model && step !== undefined ? { sessionId } : undefined,
 			dropPrevious: true,
 		},
 	},
@@ -45,11 +96,13 @@ export const AutomationRunFiles = Html.component({
 		init: () => false,
 		update: { Toggle: (_, { open }) => open },
 		view: (h, open) => {
-			const { sessionId, step, turn } = h.props
+			const { sessionId, step, expectCapture } = h.props
+			const isStep = step !== undefined
+			const output = isStep ? h.queries.stepOutput : h.queries.runOutput
 			const title = step === undefined ? "Saved files" : `Saved files from ${step}`
 			return h.details
 				.attrs({
-					"aria-label": step === undefined ? "Saved session files" : title,
+					"aria-label": step === undefined ? "Saved run files" : title,
 					open: open ? "" : undefined,
 					...sx(styles.files),
 				})
@@ -62,12 +115,17 @@ export const AutomationRunFiles = Html.component({
 								SessionOutput(h, {
 									props: {
 										sessionId,
-										turn: turn ?? valueOf(h.queries.activity)?.captureTurn ?? 0,
+										turn: isStep
+											? (valueOf(h.queries.activity)?.captureTurn ?? 0)
+											: expectCapture
+												? 1
+												: 0,
 										recovery: 0,
-										output: valueOf(h.queries.output),
-										problem: errorOf(h.queries.output),
-										waiting: h.queries.output.waiting,
+										output: valueOf(output),
+										problem: errorOf(output),
+										waiting: output.waiting,
 										heading: null,
+										showHistory: isStep,
 									},
 									fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
 								}),
@@ -75,4 +133,4 @@ export const AutomationRunFiles = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ReadOutputs.layer, ReadRunSessionStatus.layer]))
+	.pipe(Component.provide([ReadRunOutputs.layer, ReadOutputs.layer, ReadRunSessionStatus.layer]))

@@ -1116,9 +1116,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Inspect the exact saved files on the Automation run that created them",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome opens the first active run and sees its file arrive without a reload. An independent SDK checks each capture's session, turn, and bytes. Two directly linked Sessions and a workflow step save the same filename with different content. The run detail shows each exact preview and reuse link. Closed file panels make no output reads.",
+			"At phone width, Chrome sees a file arrive without a reload. A follow-up turn, a second run, and a workflow step save the same filename with different bytes. Each Run shows the correct preview and reuse link, independently checked against SDK capture turns, file IDs, and bytes. Closed file panels make no output reads.",
 		notApplicable:
-			"This is the dashboard view of the Session files produced by a run or workflow step",
+			"This is the dashboard view of the files saved by an Automation task or workflow step",
 	},
 	{
 		id: "browser-automation-archive",
