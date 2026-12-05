@@ -1596,10 +1596,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserTranscript,
 		promise:
-			"Find saved user and assistant messages, keep the selected message when older history loads, and navigate to the older match",
+			"Find saved messages, retain the selection as earlier history loads, and copy the selected reply",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, real dashboard authentication, session event cursor pagination and independent API reads of persisted messages",
+			"Chrome through dashboard authentication and event cursor pagination. Independent API reads verify that copying either highlighted reply preserves its exact stored text and line breaks.",
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
@@ -2293,7 +2293,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow a live Automation result and keep its original outcome when the linked Session continues",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome rereads the same Run after a temporary error without starting another run, follows a tool pause, and recovers from a stale Run response. It reads the original task only when requested and keeps that task and reply after the Automation changes and later Session turns run. Independent events confirm the original start and completion boundaries. A second run keeps its exact failure after its follow-up succeeds.",
+			"Chrome rereads the same Run after a temporary error, follows a tool pause, and recovers from a stale Run response. It opens the original task only on request and copies the original reply after the Automation changes and after later Session turns fail and succeed. Independent events confirm the original start and completion boundaries. A second run retains its exact failed turn after its follow-up succeeds.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
@@ -2491,7 +2491,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["session-interruption"].promise,
 		surfaces: [surface],
 		boundary:
-			"Production Workerd Session and held provider stream; independent provider cancellation and HTTP history reads. Chrome also observes the preview disappear and reloads the saved follow-up.",
+			"Production Workerd Session and held provider stream; independent provider cancellation and HTTP history reads. Chrome checks that the unfinished preview has no copy action, watches it disappear and reloads the saved follow-up.",
 	})),
 	{
 		id: "opencode-session",

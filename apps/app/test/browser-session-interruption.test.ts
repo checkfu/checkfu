@@ -91,6 +91,15 @@ it.skipIf(!required && !chrome)(
 							},
 							observePreview: async () => {
 								await shows(interruptedPreview)
+								assert.equal(
+									await evaluate<boolean>(`(() => {
+										const preview = [...document.querySelectorAll('[aria-label="Session transcript"] > li')]
+											.find(row => row.textContent.includes(${JSON.stringify(interruptedPreview)}))
+										return !!preview && !preview.querySelector('button[aria-label^="Copy"]')
+									})()`),
+									true,
+									"An unfinished preview has no copy action",
+								)
 							},
 							observeCleared: async () => {
 								await until(

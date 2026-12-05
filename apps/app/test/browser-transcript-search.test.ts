@@ -72,6 +72,10 @@ it.skipIf(!required && !chrome)(
 						],
 					})
 					const { data } = await owner.sessions.events.list(session.id, { limit: 100 })
+					const savedReplies = data
+						.filter((event) => event.type === "agent.message")
+						.map((event) => event.content.map(({ text }) => text).join(""))
+					expect(savedReplies).toEqual([`Echo: ${older}`, `Echo: ${newer}`])
 					const turnDuration = (turn: number) => {
 						const start = data.find((e) => e.type === "session.status_running" && e.turn === turn)
 						const stop = data.find((e) => e.type === "session.status_idle" && e.turn === turn)
@@ -121,7 +125,7 @@ it.skipIf(!required && !chrome)(
 						withChrome(chrome, async ({ send, evaluate }) => {
 							await send("Page.addScriptToEvaluateOnNewDocument", {
 								source: `Object.defineProperty(navigator, 'clipboard', { value: {
-									writeText(text) { window.copiedModelEvents = text; return Promise.resolve() }
+									writeText(text) { window.clipboardText = text; return Promise.resolve() }
 								} });`,
 							})
 							await send("Emulation.setDeviceMetricsOverride", {
@@ -154,6 +158,27 @@ it.skipIf(!required && !chrome)(
 								})`),
 									label,
 								)
+							const copySelectedReply = async () => {
+								await evaluate("delete window.clipboardText")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const button = ${row}?.querySelector('button[aria-label="Copy reply"]')
+										if (!button?.getClientRects().length) return false
+											button.click()
+											return true
+									})()`),
+									"Copy reply in the selected transcript row",
+								)
+								return until(
+									() =>
+										evaluate<
+											string | undefined
+										>(`(${row}?.querySelector('button[aria-label="Copied"]')
+										&& window.clipboardText) || undefined`),
+									"the selected saved reply copied with feedback",
+								)
+							}
 							const openSearch = async () => {
 								await click("Find in transcript")
 								await until(
@@ -233,6 +258,7 @@ it.skipIf(!required && !chrome)(
 							await click("Next match")
 							await selected("2 of 2 matching messages", `Echo: ${newer}`, "Agent")
 							await visible()
+							expect(await copySelectedReply()).toBe(savedReplies[1])
 							expect(olderCursors).toEqual([])
 							await click("Load earlier messages")
 							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
@@ -315,6 +341,7 @@ it.skipIf(!required && !chrome)(
 							await visible()
 							await click("Next match")
 							await selected("2 of 2 matching messages", `Echo: ${older}`, "Agent")
+							expect(await copySelectedReply()).toBe(savedReplies[0])
 							expect(olderCursors).toHaveLength(2)
 							const readActivity = async (turn: number) => {
 								const region = `[aria-label="Turn ${turn} activity"]`
@@ -337,12 +364,12 @@ it.skipIf(!required && !chrome)(
 								)
 							}
 							const copyActivity = async () => {
-								await evaluate("delete window.copiedModelEvents")
+								await evaluate("delete window.clipboardText")
 								await click("Copy events for model request 1")
 								return until(
 									() =>
 										evaluate(
-											`window.copiedModelEvents === undefined ? null : JSON.parse(window.copiedModelEvents)`,
+											`window.clipboardText === undefined ? null : JSON.parse(window.clipboardText)`,
 										),
 									"the selected request's events on the clipboard",
 								)
