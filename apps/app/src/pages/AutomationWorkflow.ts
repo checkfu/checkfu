@@ -79,6 +79,11 @@ const styles = stylex.create({
 	branchSelect: { width: "100%", maxWidth: "24rem" },
 	insertSummary: { cursor: "pointer" },
 	insertPanel: { display: "grid", gap: space.sm, marginBlockStart: space.sm, maxWidth: "56rem" },
+	insertFields: {
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+		gap: space.sm,
+	},
 
 	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
@@ -1456,7 +1461,7 @@ const AutomationWorkflow = Html.component({
 						? h.details.attrs({ id: "workflow-add-decision", ...sx(ui.body) }).children(
 								h.summary.attrs(sx(ui.label, styles.insertSummary)).children("Add decision"),
 								h.div.attrs(sx(styles.insertPanel)).children(
-									h.div.attrs(sx(styles.row)).children(
+									h.div.attrs(sx(styles.insertFields)).children(
 										Field(
 											h,
 											{

@@ -128,6 +128,14 @@ it.skipIf(!required && !chrome)(
 								])
 								await choose("workflow-decision-kind", "choose")
 								await choose("workflow-decision-position", "route:route:case_1")
+								expect(
+									await evaluate<boolean>(`(() => {
+										const kind = document.querySelector("#workflow-decision-kind").getBoundingClientRect()
+										const position = document.querySelector("#workflow-decision-position").getBoundingClientRect()
+										return kind.bottom < position.top && position.width >= 300 && position.right <= innerWidth
+									})()`),
+									"the two decision selectors have room for their labels on a phone",
+								).toBe(true)
 								await click("Insert decision")
 								await selected("decide_1")
 								await fill("#workflow-decide_1-ask", "Which path fits the request?")
