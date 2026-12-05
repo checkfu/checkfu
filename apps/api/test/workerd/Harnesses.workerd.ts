@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { conversationName } from "@checkfu/harnesses/session-protocol"
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
@@ -2193,6 +2194,24 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(sequence.length + 1)
+		const generations = [
+			{ name: session.id, runtimeClass: "DurableHarnessSession" as const },
+			...sequence.map((harness, index) => ({
+				name: conversationName(session.id, index + 1),
+				runtimeClass:
+					harness === "pi" ? ("PiSession" as const) : ("DurableHarnessSession" as const),
+			})),
+		]
+		for (const { runtimeClass, name } of generations) {
+			expect(runtimeHasStorage(runtimeClass, name), name).toBe(true)
+		}
+		const deleted = await apiJson(`/v1/sessions/${session.id}`, { method: "DELETE" })
+		expect(deleted).toEqual({ status: 200, body: { id: session.id, type: "session_deleted" } })
+		for (const { runtimeClass, name } of generations) {
+			expect(runtimeHasStorage(runtimeClass, name), name).toBe(false)
+		}
+		expect((await apiJson(path)).status).toBe(404)
+
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
 	},
 )
