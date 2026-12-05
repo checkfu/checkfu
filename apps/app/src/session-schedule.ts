@@ -5,10 +5,14 @@ import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 import { sessionResourceInput } from "./session-resources.ts"
-import { sessionTitle } from "./session-title.ts"
+import { sessionModelId, sessionTitle } from "./session-summary.ts"
 
 type StartingEvents = CreateAutomationBody["initial_events"]
-type ScheduleRuntime = { readonly harness: string; readonly model: string }
+type ScheduleRuntime = {
+	readonly harness: string
+	readonly model: string
+	readonly customizedAgent?: boolean
+}
 
 export interface SessionScheduleSeed {
 	readonly sessionId: string
@@ -31,7 +35,12 @@ const scheduleSeed = (
 		sessionId: session.id,
 		title,
 		startingEvents,
-		runtime: { harness: runtime.harness, model: runtime.model.id },
+		runtime: {
+			harness: runtime.harness,
+			model: sessionModelId(session),
+			customizedAgent:
+				session.overrides?.effort !== undefined || session.overrides?.system !== undefined,
+		},
 		hasRepositories: resources.some((resource) => resource.type === "github_repository"),
 		draft: {
 			...draft,

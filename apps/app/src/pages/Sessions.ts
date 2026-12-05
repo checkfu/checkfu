@@ -27,7 +27,7 @@ import { sessionListSearch } from "../page-search.ts"
 import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
 import { agentSessionsPath, sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
-import { sessionTitle } from "../session-title.ts"
+import { sessionTitle } from "../session-summary.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },

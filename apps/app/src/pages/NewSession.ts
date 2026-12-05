@@ -41,7 +41,14 @@ import {
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { NewSessionSearch } from "../effect-ui/routes.ts"
-import { signInSearch } from "../return-to.ts"
+import {
+	emptySessionOverrides,
+	SessionOverrideChange,
+	SessionOverrideDraft,
+	SessionOverrideInput,
+	sessionOverrideError,
+	sessionOverrideInput,
+} from "../session-agent-settings.ts"
 import { parseModelSpendLimit, usd } from "../session-usage-format.ts"
 import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
 import { WorkspaceResources } from "./WorkspaceResources.ts"
@@ -71,8 +78,15 @@ const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
+const loadWorkspaceSetup = () => import("./SessionWorkspaceSetup.ts")
 const SessionSetupHeading = Component.lazy("SessionSetupHeading", () =>
-	import("./SessionSetupHeading.ts").then(({ SessionSetupHeading }) => SessionSetupHeading),
+	loadWorkspaceSetup().then(({ SessionSetupHeading }) => SessionSetupHeading),
+)
+const SessionWorkspaceNotice = Component.lazy("SessionWorkspaceNotice", () =>
+	loadWorkspaceSetup().then(({ SessionWorkspaceNotice }) => SessionWorkspaceNotice),
+)
+const SessionSetupLinkError = Component.lazy("SessionSetupLinkError", () =>
+	loadWorkspaceSetup().then(({ SessionSetupLinkError }) => SessionSetupLinkError),
 )
 const SessionOptions = Component.lazy("SessionOptions", () =>
 	import("./SessionOptions.ts").then(({ SessionOptions }) => SessionOptions),
@@ -108,6 +122,7 @@ const ReusedWorkspace = Schema.Struct({
 	repositoryAccess: Schema.Boolean,
 	credentialReview: Schema.Boolean,
 	switchedRuntime: Schema.Boolean,
+	customizedAgent: Schema.Boolean,
 })
 
 class ReadSessionWorkspace extends Query.Service<ReadSessionWorkspace>()(
@@ -180,6 +195,7 @@ const SessionRequest = Schema.Struct({
 		type: Schema.Literal("agent"),
 		id: Schema.String,
 		version: Schema.Finite,
+		overrides: Schema.optionalKey(SessionOverrideInput),
 	}),
 	environment_id: Schema.String,
 	title: Schema.NullOr(Schema.String),
@@ -234,6 +250,7 @@ const Model = Schema.Struct({
 	title: Schema.String,
 	spendLimit: Schema.String,
 	optionsOpen: Schema.Boolean,
+	overrides: SessionOverrideDraft,
 	workspace: Workspace,
 	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
 	choosingFile: Schema.Boolean,
@@ -275,6 +292,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedTitle: { value: Schema.String },
 	ChangedSpendLimit: { value: Schema.String },
 	ToggledOptions: { open: Schema.Boolean },
+	ChangedOverride: SessionOverrideChange,
 	ReplaceWorkspace: { workspace: Workspace },
 	AddedResource: { kind: AddKind },
 	ChangedResource: { row: ResourceRow },
@@ -504,6 +522,8 @@ const sessionState = (
 				: { type: "user.message", content: [{ type: "text", text: task }] }
 	const title = model.title.trim() || null
 	const spendLimit = parseModelSpendLimit(model.spendLimit)
+	const overrides = sessionOverrideInput(model.overrides)
+	const overrideError = sessionOverrideError(model.overrides)
 	const intent = JSON.stringify({
 		agentId,
 		revision: revisionOf(model, props),
@@ -511,6 +531,7 @@ const sessionState = (
 		firstMessage,
 		title,
 		spendLimit,
+		overrides,
 		mounts: resources.map(resourceIdentity),
 		vaultIds: workspace.vaultIds,
 		explicit: workspace.explicit,
@@ -545,7 +566,8 @@ const sessionState = (
 		agent !== undefined &&
 		!noAgent &&
 		(!checking || (model.createdAgent?.agent !== undefined && model.createdAgent.id === agentId)) &&
-		(workspace.vaultIds.length === 0 || agentVersion === agent.version) &&
+		((workspace.vaultIds.length === 0 && overrides === undefined) ||
+			agentVersion === agent.version) &&
 		environment !== undefined &&
 		mounts.valid &&
 		!credentialProblem.failed &&
@@ -561,7 +583,12 @@ const sessionState = (
 		!ready || agent === undefined || agentVersion === null
 			? undefined
 			: {
-					agent: { type: "agent", id: agent.id, version: agentVersion },
+					agent: {
+						type: "agent",
+						id: agent.id,
+						version: agentVersion,
+						...(overrides === undefined ? {} : { overrides }),
+					},
 					environment_id: environmentId,
 					title,
 					...(spendLimit === undefined || spendLimit === null
@@ -596,6 +623,8 @@ const sessionState = (
 		intent,
 		taskError,
 		titleError,
+		overrideError,
+		customized: overrides !== undefined,
 		spendLimit,
 		credentialProblem,
 		unboundServers,
@@ -604,6 +633,7 @@ const sessionState = (
 			model.sourceMessageStatus !== "loading" &&
 			taskError === undefined &&
 			titleError === undefined &&
+			overrideError === null &&
 			spendLimit !== undefined &&
 			(retry !== null || request !== undefined),
 	}
@@ -706,6 +736,7 @@ const SessionForm = Html.component({
 			title: "",
 			spendLimit: props.reused?.spendLimit ?? "",
 			optionsOpen: false,
+			overrides: emptySessionOverrides,
 			workspace: props.reused?.workspace ?? {
 				...initialWorkspace(
 					props.artifact,
@@ -767,6 +798,8 @@ const SessionForm = Html.component({
 							agent: id,
 							selectedRevision:
 								id === agentIdOf($.model, $.props) ? $.model.selectedRevision : null,
+							overrides:
+								id === agentIdOf($.model, $.props) ? $.model.overrides : emptySessionOverrides,
 							workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
 						})
 					: $.evolve({ environment: id }),
@@ -787,6 +820,7 @@ const SessionForm = Html.component({
 				}
 				return $.evolve({
 					selectedRevision: version === props.pin.version ? null : version,
+					overrides: emptySessionOverrides,
 					workspace: { ...emptyWorkspace, resources: model.workspace.resources },
 				})
 			},
@@ -816,6 +850,7 @@ const SessionForm = Html.component({
 								createdAgentGone: false,
 								agent: choice.id,
 								selectedRevision: null,
+								overrides: emptySessionOverrides,
 								workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
 								inlineSetup,
 							})
@@ -864,6 +899,8 @@ const SessionForm = Html.component({
 			ChangedTitle: ($, { value }) => $.evolve({ title: value }),
 			ChangedSpendLimit: ($, { value }) => $.evolve({ spendLimit: value }),
 			ToggledOptions: ($, { open }) => $.evolve({ optionsOpen: open }),
+			ChangedOverride: ($, { changes }) =>
+				$.evolve({ overrides: { ...$.model.overrides, ...changes } }),
 			ReplaceWorkspace: ($, { workspace }) => $.evolve({ workspace }),
 			AddedResource: ($, { kind }) =>
 				$.evolve({
@@ -1136,10 +1173,13 @@ const SessionForm = Html.component({
 						: null
 			const optionsSummary =
 				info.titleError ??
+				info.overrideError ??
 				(info.spendLimit === undefined
 					? "Enter a valid spend limit"
 					: info.spendLimit === null
-						? null
+						? info.customized
+							? "Custom Agent settings"
+							: null
 						: `Limit ${usd(info.spendLimit)}`)
 			const choice = (
 				kind: Kind,
@@ -1251,7 +1291,6 @@ const SessionForm = Html.component({
 							.attrs({
 								...attrs,
 								rows: "4",
-								placeholder: "Describe what you want the agent to do",
 							})
 							.disabled(blocked)
 							.value(model.task)
@@ -1281,7 +1320,7 @@ const SessionForm = Html.component({
 						h.summary
 							.attrs(sx(styles.options))
 							.children(
-								"Title and spend limit",
+								"Session options",
 								model.optionsOpen || optionsSummary === null
 									? null
 									: h.span.attrs(sx(ui.hint)).children(" · ", optionsSummary),
@@ -1295,10 +1334,14 @@ const SessionForm = Html.component({
 										spendLimit: model.spendLimit,
 										spendLimitInvalid: info.spendLimit === undefined,
 										disabled: blocked,
+										agent: current === undefined || ownerGone || checkingAgent ? null : current,
+										overrides: model.overrides,
+										overrideError: info.overrideError,
 									},
 									onEmit: {
 										ChangedTitle: Message.ChangedTitle,
 										ChangedSpendLimit: Message.ChangedSpendLimit,
+										ChangedOverride: Message.ChangedOverride,
 									},
 									fallback: (result) =>
 										h.p
@@ -1510,12 +1553,6 @@ export const NewSession = Html.component({
 			const source = h.props.from_session
 			const sourceError = errorOf(h.queries.source)
 			const reused = sourceError === undefined ? valueOf(h.queries.source) : undefined
-			const recovery =
-				sourceError?.signedOut === true
-					? { href: hrefWith("/sign-in", signInSearch(sessionHref(h.props))), label: "Sign in" }
-					: sourceError?.unavailable === true
-						? { href: "/sessions/new", label: "Open a blank draft" }
-						: undefined
 			const search: Search =
 				reused === undefined
 					? h.props
@@ -1531,14 +1568,14 @@ export const NewSession = Html.component({
 			const pin = parsePin(agent, agent_version)
 			const artifactPin = parsePin(artifact, artifact_version)
 			const testAccounts = parseSessionTestAccounts(mcp_accounts)
-			const recoverSetup = (message: string, label: string, retained: Search) => {
-				const href = sessionHref(retained)
-				return Callout(h, "error", [
-					message,
-					" ",
-					routeLink(h, href, PageMessage.Open({ href })).attrs(sx(ui.underlined)).children(label),
-				])
-			}
+			const recoverSetup = (
+				issue: "agent" | "accounts" | "account-pin" | "artifact",
+				retained: Search,
+			) =>
+				SessionSetupLinkError(h, {
+					props: { issue, href: sessionHref(retained) },
+					onEmit: { Open: PageMessage.Open },
+				})
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const list = (
@@ -1558,66 +1595,29 @@ export const NewSession = Html.component({
 					title: "New session",
 					breadcrumb: [routeLink(h, "/sessions", PageMessage.Sessions()).children("Sessions")],
 				}),
-				reused === undefined
-					? null
-					: Callout(h, "info", [
-							h.p.children(
-								"Workspace from ",
-								routeLink(
-									h,
-									SessionLink(reused.sessionId),
-									PageMessage.Open({ href: SessionLink(reused.sessionId) }),
-								)
-									.attrs(sx(ui.underlined))
-									.children(reused.title),
-								". Add a task for the new session.",
-							),
-							reused.repositoryAccess
-								? h.p.children("Enter a fresh token for each private repository.")
-								: null,
-							reused.credentialReview
-								? h.p.children("Review connections and choose Vaults for machine access.")
-								: null,
-							reused.switchedRuntime
-								? h.p.children(
-										"This draft uses the saved Agent runtime. The source session switched runtimes.",
-									)
-								: null,
-						]),
+				source
+					? SessionWorkspaceNotice(h, {
+							props: {
+								source,
+								workspace: reused ?? null,
+								draftHref: sessionHref(h.props),
+								error: sourceError ?? null,
+							},
+							onEmit: { Open: PageMessage.Open, RetrySource: PageMessage.RetrySource },
+							fallback: () => h.p.attr("role", "status").children("Loading the source workspace…"),
+						})
+					: null,
 				source && reused === undefined
-					? sourceError === undefined
-						? h.p.attr("role", "status").children("Loading the source workspace…")
-						: Callout(h, "error", [
-								sourceError.message,
-								" ",
-								recovery !== undefined
-									? routeLink(h, recovery.href, PageMessage.Open({ href: recovery.href }))
-											.attrs(sx(ui.underlined))
-											.children(recovery.label)
-									: Button(h, { variant: "outline", size: "sm" })
-											.on("click", PageMessage.RetrySource({ id: source }))
-											.children("Retry"),
-							])
+					? null
 					: pin === false
-						? recoverSetup(
-								"This link does not specify a valid Agent version.",
-								"Open session setup",
-								withoutAgent,
-							)
+						? recoverSetup("agent", withoutAgent)
 						: testAccounts === null || (testAccounts.length > 0 && pin === null)
 							? recoverSetup(
-									testAccounts === null
-										? "This link contains invalid test accounts."
-										: "Linked test accounts require a saved Agent version.",
-									"Continue without linked accounts",
+									testAccounts === null ? "accounts" : "account-pin",
 									withoutTestAccounts,
 								)
 							: artifactPin === false
-								? recoverSetup(
-										"Choose an Artifact and a positive version number.",
-										"Open session setup",
-										setup,
-									)
+								? recoverSetup("artifact", setup)
 								: SessionForm(h, {
 										key: [
 											pin?.id,

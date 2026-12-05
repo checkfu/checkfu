@@ -9,7 +9,7 @@ const Runtime = { harness: Schema.String, model: Schema.String }
 export const AutomationRuntimeNotice = Html.component({
 	name: "AutomationRuntimeNotice",
 	props: Schema.Struct({
-		source: Schema.Struct(Runtime),
+		source: Schema.Struct({ ...Runtime, customizedAgent: Schema.optionalKey(Schema.Boolean) }),
 		scheduled: Schema.Struct({ ...Runtime, version: Schema.Finite }),
 	}),
 	model: Schema.Null,
@@ -23,7 +23,12 @@ export const AutomationRuntimeNotice = Html.component({
 		return h.p
 			.attrs(sx(ui.hint))
 			.children(
-				`The source session uses ${harnessLabel(source.harness)} with ${source.model}. Scheduled runs use agent v${scheduled.version} with ${harnessLabel(scheduled.harness)} and ${scheduled.model}.`,
+				source.harness === scheduled.harness && source.model === scheduled.model
+					? null
+					: `The source session uses ${harnessLabel(source.harness)} with ${source.model}. Scheduled runs use agent v${scheduled.version} with ${harnessLabel(scheduled.harness)} and ${scheduled.model}.`,
+				source.customizedAgent === true
+					? " Scheduled runs use the Agent’s saved instructions and reasoning effort."
+					: null,
 			)
 	},
 })
