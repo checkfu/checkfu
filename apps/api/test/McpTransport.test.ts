@@ -8,33 +8,31 @@ import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
-import {
-	MAX_TOOL_LIST_BYTES,
-	mcpExtension,
-	mcpRegistry,
-} from "@checkfu/harnesses/internal/Pi/PiMcp"
+import { mcpExtension, mcpRegistry } from "@checkfu/harnesses/internal/Pi/PiMcp"
 import { MODEL_TEXT_LIMITS } from "@checkfu/harnesses/internal/Pi/PiToolText"
 import { connectMcp, describeMcpFailure } from "@checkfu/harnesses/internal/Pi/PiMcpClient"
 import {
 	makeSessionMcp,
 	vaultsOver,
 	MAX_MCP_RESPONSE_BYTES,
+	MAX_TOOL_LIST_BYTES,
 	MCP_CREDENTIAL_EMPTY,
 	MCP_CREDENTIAL_ENDED,
+	McpCallOutcome,
 	McpListOutcome,
 	mcpCallScope,
 } from "@checkfu/harnesses/mcp"
 import type { SessionVaults, McpToolDescriptor } from "@checkfu/harnesses/mcp"
-import type { SessionMcp } from "@checkfu/harnesses/internal/Pi/PiMcpSession"
 import {
 	MCP_UNCONFIRMED_KEY,
 	McpCall,
-	McpCallOutcome,
 	NO_CREDENTIAL,
 } from "@checkfu/harnesses/internal/Pi/PiMcpTypes"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
+
+type SessionMcp = ReturnType<typeof makeSessionMcp>
 
 const allowMcp = (mcp_server_name: string) =>
 	({

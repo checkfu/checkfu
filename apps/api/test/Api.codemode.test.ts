@@ -7,11 +7,8 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import {
-	loadToolSurface,
-	scriptOutputEnv,
-	withScriptBounds,
-} from "@checkfu/harnesses/internal/Pi/Codemode"
+import { loadToolSurface, scriptOutputEnv } from "@checkfu/harnesses/internal/Pi/Codemode"
+import { withScriptBounds } from "@checkfu/harnesses/pi"
 import { SCRIPT_LIMITS } from "@checkfu/harnesses/internal/Workspace/CodeModeLimits"
 import type {
 	ScriptDeadline,

@@ -15,8 +15,12 @@ import {
 	previewOpenApiToolset,
 } from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
-import { requestOf, publicDocumentHost, customToolFaults } from "@checkfu/harnesses/openapi"
-import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
+import {
+	buildRequest,
+	customToolFaults,
+	publicDocumentHost,
+	requestOf,
+} from "@checkfu/harnesses/openapi"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 
 const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({

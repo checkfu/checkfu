@@ -7,12 +7,8 @@ import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
-import {
-	ApiAnswer,
-	MAX_API_RESPONSE_BYTES,
-	outcomeOf,
-} from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
-import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
+import { ApiAnswer, buildRequest } from "@checkfu/harnesses/openapi"
+import { MAX_API_RESPONSE_BYTES, outcomeOf } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
