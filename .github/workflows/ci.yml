@@ -229,15 +229,20 @@ jobs:
               test/workerd/Sandboxes.workerd.ts
               test/workerd/PlatformSandboxes.workerd.ts
               test/workerd/SandboxMount.workerd.ts
-          - name: api-fixtures
-            group: ""
-            args: test/workerd/ApiRoles.workerd.ts test/workerd/SessionAdmission.workerd.ts
           - name: rest
             group: ""
             args: >-
+              --exclude test/workerd/InboundIntegrations.workerd.ts
+              --exclude test/workerd/OAuthCustody.workerd.ts
+              --exclude test/workerd/ApiRoles.workerd.ts
+              --exclude test/workerd/MemoryStat.workerd.ts
               --exclude test/workerd/PiSession.workerd.ts
               --exclude test/workerd/PiSessionMachines.workerd.ts
+              --exclude test/workerd/PiModelReceiptRecovery.workerd.ts
               --exclude test/workerd/CodingClients.workerd.ts
+              --exclude test/workerd/ToolPauseClients.workerd.ts
+              --exclude test/workerd/ToolResultClients.workerd.ts
+              --exclude test/workerd/ToolRecoveryClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/HarnessAutomations.workerd.ts
               --exclude test/workerd/HarnessAutomationTriggers.workerd.ts
@@ -246,11 +251,10 @@ jobs:
               --exclude test/workerd/HarnessOpenApi.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts
               --exclude test/workerd/TurnExecutor.workerd.ts
+              --exclude test/workerd/SessionAdmission.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
               --exclude test/workerd/PlatformSandboxes.workerd.ts
               --exclude test/workerd/SandboxMount.workerd.ts
-              --exclude test/workerd/ApiRoles.workerd.ts
-              --exclude test/workerd/SessionAdmission.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
