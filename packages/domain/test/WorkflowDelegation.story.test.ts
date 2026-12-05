@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
-import { pendingRunNumbers } from "../src/Automation/AutomationRunLedger.ts"
+import { RecordAutomationRunStartedDecision } from "../src/Automation/AutomationRunReport.decisions.ts"
 import {
 	OpenAutomationRunExecution,
 	RequestAutomationRunCancellation,
@@ -22,7 +22,7 @@ import {
 
 class WorkflowChildAdmission extends Domain.Model("WorkflowChildAdmission", {
 	aggregates: [Automation, AutomationRunControl],
-	decisions: [StartWorkflowChildDecision],
+	decisions: [StartWorkflowChildDecision, RecordAutomationRunStartedDecision],
 }) {}
 
 it.effect(
@@ -145,9 +145,10 @@ it.effect(
 			})
 			expect((yield* children.send(admission, { commandId: "at-capacity" })).events).toEqual([])
 			expect((yield* controls.get(atCapacity)).delegation).toBeUndefined()
-			yield* automations.send(
+			yield* (yield* RecordAutomationRunStartedDecision).send(
 				new RecordAutomationRunStarted({
 					automation_id: child,
+					run_id: automationRunId(child, limit),
 					run: limit,
 					trigger: "manual",
 					scheduled_at: null,
@@ -161,9 +162,9 @@ it.effect(
 				{ _tag: "automation.fired", run: limit + 1 },
 				{ _tag: "automation_run.delegation_started" },
 			])
-			const pending = [...pendingRunNumbers(yield* automations.get(child), undefined, "asc")]
-			expect(pending).toHaveLength(limit)
-			expect(pending.at(-1)).toBe(limit + 1)
+			const after = yield* automations.get(child)
+			expect(after.runs - after.reported).toBe(limit)
+			expect(after.runs).toBe(limit + 1)
 		}).pipe(
 			Effect.scoped,
 			Effect.provide(WorkflowChildAdmission.layer(Layer.empty).pipe(Layer.provide(platform.layer))),

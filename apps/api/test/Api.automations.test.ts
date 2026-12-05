@@ -35,7 +35,8 @@ import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapaci
 import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { pendingRun } from "@checkfu/domain/Automation/AutomationRunLedger"
+import { RouteAutomationRunDecision } from "@checkfu/domain/Automation/AutomationRunReport.decisions"
+import { AutomationRunReportSettled } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
 import {
 	AutomationId,
@@ -1396,10 +1397,11 @@ it(
 					`/v1/automations/${child.body.id}/run`,
 				)
 				expect(sibling.status).toBe(201)
-				const automations = yield* Automation
-				const reported = yield* automations.send(
+				const routing = yield* RouteAutomationRunDecision
+				const reported = yield* routing.send(
 					new RouteAutomationRun({
 						automation_id: AutomationId.make(child.body.id),
+						run_id: automationRunId(AutomationId.make(child.body.id), sibling.body.run),
 						run: sibling.body.run,
 						trigger: "manual",
 						scheduled_at: null,
@@ -1413,6 +1415,7 @@ it(
 				)
 				expect(reported.events).toMatchObject([
 					{ _tag: "automation.run_completed", run: sibling.body.run },
+					{ _tag: "automation_run.report_settled" },
 				])
 				yield* platform.control.drain
 				const awaitingChild = yield* call<RunBody>(
@@ -4762,7 +4765,6 @@ it("bounds active history reads across an inherited run backlog", { timeout: 60_
 					firingReads,
 				}
 			})
-			expect((yield* automations.get(id)).pending_runs).toBeUndefined()
 			const first = yield* list("status=queued&order=asc")
 			expect(first).toMatchObject({ runs: [1], next: "1" })
 			expect(first.reads).toBeLessThanOrEqual(50)
@@ -4784,7 +4786,17 @@ it("bounds active history reads across an inherited run backlog", { timeout: 60_
 					{ commandId: "report-run-out-of-order", expectedVersion: backlog + 1 },
 				)
 				.pipe(Effect.orDie)
-			expect(pendingRun(yield* automations.get(id), 2)).toBe(false)
+			yield* controls
+				.import(
+					AutomationRunControl.ref(automationRunId(id, 2)),
+					[new AutomationRunReportSettled({})],
+					{
+						commandId: "settle-run-out-of-order",
+						expectedVersion: 0,
+					},
+				)
+				.pipe(Effect.orDie)
+			expect((yield* controls.get(automationRunId(id, 2))).report).toBe("settled")
 			expect(yield* list(`status=queued&order=asc&page=${first.next}`)).toMatchObject({
 				runs: [3],
 				next: "3",
@@ -4798,7 +4810,7 @@ it("bounds active history reads across an inherited run backlog", { timeout: 60_
 				next: "203",
 			})
 			const sparse = yield* list("status=waiting&order=asc")
-			expect(sparse).toMatchObject({ runs: [], next: "201", firingReads: 0 })
+			expect(sparse).toMatchObject({ runs: [], next: "200", firingReads: 0 })
 			expect(sparse.reads).toBeLessThanOrEqual(200)
 
 			const requested: Array<string | null> = []
@@ -4848,24 +4860,20 @@ it("keeps a closed workflow visible while its result is being recorded", () => {
 			model: (model) =>
 				Effect.map(platform.model(model), (host) => ({
 					...host,
-					aggregate: (aggregate, kit) =>
-						Effect.map(host.aggregate(aggregate, kit), (store) =>
-							kit.name !== "Automation"
-								? store
-								: {
-										...store,
-										send: (id, command, meta) => {
-											const send = store.send(id, command, meta)
-											return Predicate.hasProperty(command, "_tag") &&
-												command._tag === "RouteAutomationRun"
-												? Deferred.succeed(recording, undefined).pipe(
-														Effect.andThen(Deferred.await(release)),
-														Effect.andThen(send),
-													)
-												: send
-										},
-									},
-						),
+					decision: (decision, kit) =>
+						Effect.map(host.decision!(decision, kit), (store) => ({
+							...store,
+							send: (command, meta) => {
+								const send = store.send(command, meta)
+								return Predicate.hasProperty(command, "_tag") &&
+									command._tag === "RouteAutomationRun"
+									? Deferred.succeed(recording, undefined).pipe(
+											Effect.andThen(Deferred.await(release)),
+											Effect.andThen(send),
+										)
+									: send
+							},
+						})),
 				})),
 		})),
 	).pipe(Layer.provideMerge(runtime.layer))
@@ -5371,32 +5379,26 @@ it.each([
 				model: (model) =>
 					Effect.map(platform.model(model), (host) => ({
 						...host,
-						aggregate: (aggregate, kit) =>
-							Effect.map(host.aggregate(aggregate, kit), (store) =>
-								kit.name !== "Automation"
-									? store
-									: {
-											...store,
-											send: (id, command, meta) =>
-												Effect.suspend(() => {
-													if (
-														stopFirstReport &&
-														Predicate.hasProperty(command, "_tag") &&
-														command._tag === "RecordAutomationRunStarted"
-													) {
-														stopFirstReport = false
-														return Deferred.succeed(interrupted, undefined).pipe(
-															Effect.andThen(
-																Effect.die(
-																	new Error("Stopped after committing the automation session"),
-																),
-															),
-														)
-													}
-													return store.send(id, command, meta)
-												}),
-										},
-							),
+						decision: (decision, kit) =>
+							Effect.map(host.decision!(decision, kit), (store) => ({
+								...store,
+								send: (command, meta) =>
+									Effect.suspend(() => {
+										if (
+											stopFirstReport &&
+											Predicate.hasProperty(command, "_tag") &&
+											command._tag === "RecordAutomationRunStarted"
+										) {
+											stopFirstReport = false
+											return Deferred.succeed(interrupted, undefined).pipe(
+												Effect.andThen(
+													Effect.die(new Error("Stopped after committing the automation session")),
+												),
+											)
+										}
+										return store.send(command, meta)
+									}),
+							})),
 						policy: (policy, kit) =>
 							Effect.map(host.policy(policy, kit), (store) => {
 								if (

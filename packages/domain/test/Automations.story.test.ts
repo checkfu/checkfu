@@ -9,6 +9,9 @@ import {
 	AutomationArchived,
 } from "../src/Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { automationRunId } from "../src/Automation/Automation.id.ts"
+import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunReportSettled } from "../src/Automation/AutomationRunLifecycle.command.ts"
 import { AutomationArchivedError } from "../src/Automation/AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "../src/Automation/AutomationNotFound.rejection.ts"
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
@@ -55,6 +58,8 @@ const at = (iso: string) => DateTime.makeUnsafe(iso)
 const ms = (iso: string) => DateTime.toEpochMillis(at(iso))
 
 const automation = Automation.ref("auto_001")
+const runControl = (run: number) => AutomationRunControl.ref(automationRunId(automation.id, run))
+const settled = (run: number) => Story.then(runControl(run), new AutomationRunReportSettled({}))
 
 const dailyAtNine = {
 	type: "cron" as const,
@@ -455,6 +460,7 @@ describe("Automations", () => {
 	it.effect("records each run once, in order, with its session or its error", () => {
 		const first = {
 			automation_id: automation.id,
+			run_id: automationRunId(automation.id, 1),
 			run: 1,
 			trigger: "schedule" as const,
 			scheduled_at: ms("2026-01-01T09:00:00.000Z"),
@@ -463,6 +469,7 @@ describe("Automations", () => {
 		}
 		const second = {
 			automation_id: automation.id,
+			run_id: automationRunId(automation.id, 2),
 			run: 2,
 			trigger: "schedule" as const,
 			scheduled_at: ms("2026-01-02T09:00:00.000Z"),
@@ -493,6 +500,7 @@ describe("Automations", () => {
 			Story.then(automation),
 			Story.when(new RecordAutomationRunStarted(first)),
 			Story.then(automation, started),
+			settled(1),
 			Story.when(new RecordAutomationRunStarted(first)),
 			Story.then(automation),
 			Story.clock(at("2026-01-02T09:00:00.000Z")),
@@ -507,6 +515,7 @@ describe("Automations", () => {
 				}),
 			),
 			Story.then(automation, failed),
+			settled(2),
 			Story.view(AutomationRunView, automation, { recorded: 2 }),
 			Story.emitted(AutomationRunView, automation, [started, failed]),
 			Story.view(AutomationView, automation, { status: "active" }),
@@ -519,6 +528,7 @@ describe("Automations", () => {
 			const failure = (revision: number) =>
 				new RecordAutomationRunFailed({
 					automation_id: automation.id,
+					run_id: automationRunId(automation.id, 1),
 					run: 1,
 					trigger: "manual",
 					scheduled_at: null,
@@ -556,6 +566,7 @@ describe("Automations", () => {
 						error: { type: "agent_unavailable", message: "The agent is archived." },
 					}),
 				),
+				settled(1),
 				Story.state(automation, { status: "active", revision: 2 }),
 			)
 		},
@@ -570,6 +581,7 @@ describe("Automations", () => {
 			Story.when(
 				new RecordAutomationRunFailed({
 					automation_id: automation.id,
+					run_id: automationRunId(automation.id, 1),
 					run: 1,
 					trigger: "manual",
 					scheduled_at: null,
@@ -593,6 +605,7 @@ describe("Automations", () => {
 				}),
 				new AutomationPaused({ reason: "agent_unavailable" }),
 			),
+			settled(1),
 			Story.view(AutomationView, automation, {
 				status: "paused",
 				pause_reason: "agent_unavailable",

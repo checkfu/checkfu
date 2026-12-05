@@ -3,7 +3,6 @@ import {
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
-import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
 import {
@@ -333,9 +332,15 @@ const STANDING = {
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
-	"Automation.RoutedNeverExceedsRuns": "proved",
-	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
-	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
+	"RouteAutomationRun.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
+	"RouteAutomationRun.ARoutedRunIsSettledOrClaimed": "proved",
+	"RouteAutomationRun.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
+	"RecordAutomationRunStarted.OnlyAPendingRunStarts": "proved",
+	"RecordAutomationRunStarted.AStartedRunIsSettled": "proved",
+	"RecordAutomationRunFailed.OnlyAPendingRunFails": "proved",
+	"RecordAutomationRunFailed.AFailedRunIsSettled": "proved",
+	"RecordAutomationRunFailed.AFailedRunPausesOnlyAnActiveAutomation": "proved",
+	"RecordAutomationRunFailed.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.CreatedAutomationNeverReturnsToUninitialized": "proved",
 	"Automation.ArchivedAutomationStaysArchived": "proved",
@@ -350,8 +355,6 @@ const STANDING = {
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
 	"Automation.FiredCarriesTheNewRun": "proved",
 	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
-	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
-	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
 	"AutomationRunControl.ResolutionNamesAnOpenedWait": "proved",
@@ -359,6 +362,7 @@ const STANDING = {
 	"AutomationRunControl.AcceptedCancellationClosesAsCancelled": "proved",
 	"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": "proved",
 	"AutomationRunControl.AnOpenWaitCannotBeReplaced": "proved",
+	"AutomationRunControl.ASettledReportStaysSettled": "proved",
 	"AutomationRunControl.AClosedRunRemainsClosed": "proved",
 	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
@@ -738,7 +742,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 
 				allow: ALLOW_EXPLORATION,
 				opaque: [
-					removeRunFromPendingEntries,
 					sessionIdOfNextRun,
 					isUsableAutomationSchedule,
 					isUsableGraphText,

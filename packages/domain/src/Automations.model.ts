@@ -7,11 +7,22 @@ import {
 	EnsureAutomationAlarmLive,
 } from "./Automation/ArmAutomation.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
+import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import {
+	RecordAutomationRunFailedDecision,
+	RecordAutomationRunStartedDecision,
+	RouteAutomationRunDecision,
+} from "./Automation/AutomationRunReport.decisions.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 
 export class Automations extends Domain.Model("Automations", {
-	aggregates: [Automation],
+	aggregates: [Automation, AutomationRunControl],
+	decisions: [
+		RouteAutomationRunDecision,
+		RecordAutomationRunStartedDecision,
+		RecordAutomationRunFailedDecision,
+	],
 	views: [AutomationView, AutomationRunView],
 	policies: [ArmAutomation, EnsureAutomationAlarm],
 	invariants: {

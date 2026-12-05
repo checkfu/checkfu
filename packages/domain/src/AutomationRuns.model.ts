@@ -16,6 +16,12 @@ import {
 	FreeAutomationSlotLive,
 } from "./Automation/FreeAutomationSlot.policy.ts"
 import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSession.decision.ts"
+import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import {
+	RecordAutomationRunFailedDecision,
+	RecordAutomationRunStartedDecision,
+	RouteAutomationRunDecision,
+} from "./Automation/AutomationRunReport.decisions.ts"
 import { AutomationRunSetup } from "./AutomationRuns/AutomationRunSetup.aggregate.ts"
 import {
 	PrepareAutomationRunFixture,
@@ -30,8 +36,23 @@ import { Environment } from "./Environment/Environment.aggregate.ts"
 import { Session } from "./Session/Session.aggregate.ts"
 
 export class AutomationRuns extends Domain.Model("AutomationRuns", {
-	aggregates: [AutomationRunSetup, Agent, Environment, Session, Automation, AutomationCapacity],
-	decisions: [CreateAgentDecision, AdmitAutomationDecision, OpenAutomationSessionDecision],
+	aggregates: [
+		AutomationRunSetup,
+		Agent,
+		Environment,
+		Session,
+		Automation,
+		AutomationCapacity,
+		AutomationRunControl,
+	],
+	decisions: [
+		CreateAgentDecision,
+		AdmitAutomationDecision,
+		OpenAutomationSessionDecision,
+		RouteAutomationRunDecision,
+		RecordAutomationRunStartedDecision,
+		RecordAutomationRunFailedDecision,
+	],
 	views: [AutomationView, AutomationRunView],
 	policies: [
 		PrepareAutomationRunFixture,

@@ -9,6 +9,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
+import { RouteAutomationRunDecision } from "../src/Automation/AutomationRunReport.decisions.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
 import {
 	AutomationRunExecutionOpened,
@@ -40,6 +41,7 @@ class RunLifecycleView extends Domain.View("BackfillRunLifecycle", {
 
 class BackfillAutomations extends Domain.Model("BackfillAutomations", {
 	aggregates: [Automation, AutomationRunControl],
+	decisions: [RouteAutomationRunDecision],
 	views: [AutomationRunView, RunLifecycleView],
 }) {}
 
@@ -51,6 +53,7 @@ it("rebuilds run history and merges sources without losing events after a clock 
 	const history = await Effect.runPromise(
 		Effect.gen(function* () {
 			const automation = yield* Automation
+			const routing = yield* RouteAutomationRunDecision
 			const control = yield* AutomationRunControl
 			const runs = yield* AutomationRunView
 			const lifecycle = yield* RunLifecycleView
@@ -68,9 +71,10 @@ it("rebuilds run history and merges sources without losing events after a clock 
 			)
 			const fire = new RunAutomation({ automation_id: id })
 			const complete = (run: number) =>
-				automation.send(
+				routing.send(
 					new RouteAutomationRun({
 						automation_id: id,
+						run_id: automationRunId(id, run),
 						run,
 						trigger: "manual",
 						scheduled_at: null,

@@ -55,6 +55,11 @@ import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.t
 import { UpdateAutomationDecision } from "./Automation/UpdateAutomation.decision.ts"
 import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSession.decision.ts"
 import {
+	RecordAutomationRunFailedDecision,
+	RecordAutomationRunStartedDecision,
+	RouteAutomationRunDecision,
+} from "./Automation/AutomationRunReport.decisions.ts"
+import {
 	FreeAutomationSlot,
 	FreeAutomationSlotLive,
 } from "./Automation/FreeAutomationSlot.policy.ts"
@@ -160,6 +165,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
 		OpenAutomationSessionDecision,
+		RouteAutomationRunDecision,
+		RecordAutomationRunStartedDecision,
+		RecordAutomationRunFailedDecision,
 		StartWorkflowChildDecision,
 		StartWorkflowAgentRevisionDecision,
 		UpdateAutomationDecision,
