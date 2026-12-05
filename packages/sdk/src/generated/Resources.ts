@@ -8904,7 +8904,7 @@ export class SessionsResource {
 	delete(
 		sessionId: PathParam<"sessions", "delete", "session_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "delete">> {
+	): APIPromise<EndpointJsonResult<"sessions", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).delete(sessionId, {
 				...effectOpts,
