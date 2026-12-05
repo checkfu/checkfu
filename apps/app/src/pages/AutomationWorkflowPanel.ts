@@ -6,7 +6,7 @@ import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { WorkflowOverview } from "../workflow-overview.ts"
+import { WorkflowAgentIdentity, WorkflowOverview } from "../workflow-overview.ts"
 
 const Editor = Component.lazy("AutomationWorkflowEditor", () =>
 	import("./AutomationWorkflow.ts").then(
@@ -37,7 +37,7 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	Edit: {},
 	Closed: {},
-	Saved: {},
+	Saved: { selected: Schema.String },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
 })
@@ -51,6 +51,7 @@ export const AutomationWorkflowPanel = Html.component({
 		workflow: WorkflowOverview,
 		revision: Schema.Finite,
 		prompt: Schema.String,
+		agent: WorkflowAgentIdentity,
 		archived: Schema.Boolean,
 		startEditing: Schema.Boolean,
 		runs: Schema.Array(Schema.Struct({ id: Schema.String, run: Schema.Finite })),
@@ -72,7 +73,7 @@ export const AutomationWorkflowPanel = Html.component({
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
 		Closed: ($) => $.evolve({ editing: false }),
-		Saved: ($) => $.evolve({ editing: false }).emit(Events.Saved()),
+		Saved: ($, { selected }) => $.evolve({ editing: false, selected }).emit(Events.Saved()),
 		ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 		SelectNode: ($, { node }) => $.evolve({ selected: node }),
 	},
@@ -85,7 +86,10 @@ export const AutomationWorkflowPanel = Html.component({
 		if (model.editing) {
 			return Editor(h, {
 				props: { ...props, definition, map: model.map, selected },
-				onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
+				onEmit: {
+					Closed: () => Message.Closed(),
+					Saved: ({ selected }) => Message.Saved({ selected }),
+				},
 				fallback: () => h.p.attr("role", "status").children("Loading workflow editor…"),
 			})
 		}
@@ -105,7 +109,7 @@ export const AutomationWorkflowPanel = Html.component({
 				),
 			showMap
 				? PreviewMap(h, {
-						props: { selected, definition },
+						props: { selected, definition, agent: props.agent },
 						onEmit: { Selected: ({ node }) => Message.SelectNode({ node }) },
 						fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
 					})

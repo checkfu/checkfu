@@ -1372,6 +1372,7 @@ export const Automation = Html.component({
 												archived,
 												startEditing: model.editWorkflow,
 												prompt: messageOf(automation),
+												agent: automation.agent,
 												workflow: automation.workflow,
 												runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
 											},

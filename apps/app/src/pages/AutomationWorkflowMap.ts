@@ -1,14 +1,15 @@
 import { branchExits } from "@checkfu/domain/Automation/WorkflowLoop"
 import { AutomationNode } from "@checkfu/sdk/Schemas"
+import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { ui } from "@checkfu/ui/layout-styles"
-import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
-import { WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
+import { WorkflowAgentIdentity, WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
+import { agentPaths, workflowAgentChecks, WorkflowAgentVersion } from "./WorkflowAgentStep.ts"
 import * as stylex from "@stylexjs/stylex"
 
 export const approvalPaths = [
@@ -114,6 +115,27 @@ export const mapTargets = (node: typeof AutomationNode.Encoded) => {
 		targets: [...new Set(forward.filter((target) => target !== null))],
 		...(repeat === undefined || repeat === null ? {} : { repeat }),
 	}
+}
+
+export function forwardDestinations(graph: typeof AutomationGraph.Encoded, source: string) {
+	const incoming = new Map<string, Array<string>>()
+	for (const [id, node] of Object.entries(graph.nodes)) {
+		for (const target of mapTargets(node).targets) {
+			const previous = incoming.get(target)
+			if (previous === undefined) {
+				incoming.set(target, [id])
+			} else {
+				previous.push(id)
+			}
+		}
+	}
+	const ancestors = new Set([source])
+	for (const node of ancestors) {
+		for (const parent of incoming.get(node) ?? []) {
+			ancestors.add(parent)
+		}
+	}
+	return Object.keys(graph.nodes).filter((id) => !ancestors.has(id))
 }
 
 export interface WorkflowMapNode {
@@ -278,7 +300,12 @@ const formatTimeout = (seconds: number) => {
 	)
 }
 
-function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | undefined) {
+function selectedStep<M>(
+	h: Html.H<M>,
+	id: string,
+	raw: Schema.JsonObject | undefined,
+	defaultAgent: typeof WorkflowAgentIdentity.Type,
+) {
 	if (raw === undefined) {
 		return null
 	}
@@ -290,6 +317,36 @@ function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | unde
 	const details = h.details.children(h.summary.children("Step JSON"), rawView)
 	const destination = (target: string | null) =>
 		target === null ? "End workflow" : h.code.attrs(sx(ui.codeSmall)).children(target)
+	if (node?.type === "agent") {
+		const agent = node.agent ?? defaultAgent
+		const routes = node.then
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, node.agent === undefined ? "Workflow Agent" : "Pinned Agent", [
+					WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
+				]),
+				...Description(h, "Step task", [
+					node.prompt === undefined
+						? "Uses the Workflow starting message."
+						: h.p.attrs(sx(styles.detail)).children(node.prompt),
+				]),
+				...(routes === undefined
+					? Description(h, "Run behavior", ["Hands off to the Session when it starts."])
+					: [
+							...Description(h, "Turn timeout", [formatTimeout(node.timeout ?? 3600)]),
+							...agentPaths.flatMap(([exit, label, endLabel]) => {
+								const target = routes[exit]
+								return target === undefined
+									? []
+									: Description(h, label, [target === null ? endLabel : destination(target)])
+							}),
+						]),
+			]),
+			workflowAgentChecks(h, node.criteria),
+			details,
+		)
+	}
 	if (node?.type === "approve") {
 		return panel.children(
 			heading,
@@ -369,6 +426,7 @@ export const AutomationWorkflowPreviewMap = Html.component({
 	props: Schema.Struct({
 		selected: Schema.String,
 		definition: WorkflowOverview.fields.definition,
+		agent: WorkflowAgentIdentity,
 	}),
 	model: Schema.Null,
 	message: MapMessage,
@@ -378,14 +436,14 @@ export const AutomationWorkflowPreviewMap = Html.component({
 	init: () => null,
 	update: ($, message) => $.emit(message),
 	view: (h) => {
-		const { selected, definition } = h.props
+		const { selected, definition, agent } = h.props
 		const nodes = Object.entries(definition.nodes).flatMap(([id, raw]) => {
 			const node = decodeNode(raw)
 			return node._tag === "None" ? [] : [{ id, type: node.value.type, ...mapTargets(node.value) }]
 		})
 		return h.div.attrs(sx(styles.preview)).children(
 			automationWorkflowMap(h, nodes, selected, (node) => MapMessage.Selected({ node }), []),
-			selectedStep(h, selected, definition.nodes[selected]),
+			selectedStep(h, selected, definition.nodes[selected], agent),
 		)
 	},
 })

@@ -12,6 +12,7 @@ import {
 	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
 	MAX_AUTOMATION_WAIT_SECONDS,
+	MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS,
 } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -27,8 +28,21 @@ import { attemptAutomationWrite, automationScopeChanged } from "../automation-wr
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
-import { simpleChain, successor } from "../workflow-overview.ts"
-import { approvalPaths, automationWorkflowMap, mapTargets } from "./AutomationWorkflowMap.ts"
+import { simpleChain, successor, WorkflowAgentIdentity } from "../workflow-overview.ts"
+import {
+	approvalPaths,
+	automationWorkflowMap,
+	mapTargets,
+	forwardDestinations,
+} from "./AutomationWorkflowMap.ts"
+import {
+	agentPaths,
+	canHandOff,
+	endAgentPaths,
+	workflowAgentChecks,
+	WorkflowAgentVersion,
+} from "./WorkflowAgentStep.ts"
+import type { AgentStep } from "./WorkflowAgentStep.ts"
 import {
 	ConfidenceInput,
 	decisionConfidence,
@@ -115,7 +129,8 @@ const BranchFocus = Schema.Struct({
 	branch: Schema.Finite,
 	comparison: Schema.optionalKey(Schema.Finite),
 })
-const ApprovalTimeoutInput = Html.ref("AutomationWorkflow.approvalTimeout", "input")
+const StepTimeoutInput = Html.ref("AutomationWorkflow.stepTimeout", "input")
+const AgentModeButton = Html.ref("AutomationWorkflow.agentMode", "button")
 const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
 const AutomationNode = Schema.toEncoded(AutomationNodeCodec)
 const Outcome = Schema.Struct({
@@ -151,8 +166,9 @@ const Message = UiSchema.TaggedEnum({
 	ChooseDecisionPosition: { position: Schema.String },
 	InsertDecision: {},
 	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
-	ApprovalTimeout: { id: Schema.String, value: Schema.String },
-	FocusApprovalTimeout: { id: Schema.String },
+	StepTimeout: { id: Schema.String, value: Schema.String },
+	FocusStepTimeout: { id: Schema.String },
+	AgentWait: { id: Schema.String, wait: Schema.Boolean },
 	DecisionConfidence: { id: Schema.String, value: Schema.String },
 	FocusDecisionConfidence: { id: Schema.String },
 	DraftCriterion: {
@@ -184,6 +200,7 @@ type Message = typeof Message.Type
 type Graph = typeof AutomationGraph.Type
 type Node = typeof AutomationNode.Type
 type ApprovalNode = Extract<Node, { type: "approve" }>
+type TimedStep = ApprovalNode | AgentStep
 type ConditionNode = Extract<Node, { type: "if" }>
 type BranchFocus = typeof BranchFocus.Type
 const conditionId = (id: string, branch: number) => `${id}-branch-${branch + 1}`
@@ -200,15 +217,16 @@ const invalidDecisionConfidence = (graph: Graph, drafts: Readonly<Record<string,
 		)
 	})
 
-const approvalTimeout = (raw: string) => {
+const stepTimeoutLimit = (node: TimedStep) =>
+	node.type === "agent" ? MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS : MAX_AUTOMATION_WAIT_SECONDS
+
+const stepTimeout = (raw: string, limit: number) => {
 	const value = raw.trim()
 	if (value === "") {
 		return null
 	}
 	const seconds = Number(value)
-	return /^[0-9]+$/u.test(value) && seconds > 0 && seconds <= MAX_AUTOMATION_WAIT_SECONDS
-		? seconds
-		: undefined
+	return /^[0-9]+$/u.test(value) && seconds > 0 && seconds <= limit ? seconds : undefined
 }
 
 class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkflow", {
@@ -612,6 +630,7 @@ function workflowDestination(
 	busy: boolean,
 	update: (target: string | null) => Message,
 	repeats = false,
+	endLabel = "End workflow",
 ) {
 	return Field(h, { id: `workflow-${id}`, label, style: styles.path }, (attrs) => [
 		Select(h)
@@ -625,7 +644,7 @@ function workflowDestination(
 				return targets.includes(value) ? update(value) : undefined
 			})
 			.children(
-				repeats ? null : h.option.attr("value", "").children("End workflow"),
+				repeats ? null : h.option.attr("value", "").children(endLabel),
 				targets.map((target) => h.option.key(target).attr("value", target).children(target)),
 			),
 	])
@@ -856,6 +875,39 @@ function conditionBranches(
 	)
 }
 
+function stepTimeoutField(
+	h: Html.H<Message>,
+	id: string,
+	node: TimedStep,
+	invalidTimeout: string | undefined,
+	busy: boolean,
+) {
+	const timeoutError =
+		invalidTimeout === undefined
+			? undefined
+			: `Enter a whole number between 1 and ${stepTimeoutLimit(node).toLocaleString()} seconds.`
+	const agent = node.type === "agent"
+	return Field(
+		h,
+		{
+			id: `workflow-${id}-${agent ? "agent-timeout" : "timeout"}`,
+			label: agent ? "Turn timeout (seconds)" : "Timeout (seconds)",
+			description: agent
+				? "Defaults to one hour per turn. The run can expire sooner."
+				: "Defaults to 24 hours. The run can expire sooner.",
+			...(timeoutError === undefined ? {} : { error: timeoutError }),
+		},
+		(attrs) => [
+			Input(h, { invalid: timeoutError !== undefined })
+				.ref(StepTimeoutInput.at(id))
+				.attrs({ ...attrs, inputmode: "numeric" })
+				.value(invalidTimeout ?? (node.timeout === undefined ? "" : String(node.timeout)))
+				.disabled(busy)
+				.on("input", ({ value }) => Message.StepTimeout({ id, value })),
+		],
+	)
+}
+
 function approvalFields(
 	h: Html.H<Message>,
 	id: string,
@@ -865,10 +917,6 @@ function approvalFields(
 	busy: boolean,
 ) {
 	const update = (node: ApprovalNode) => Message.Replace({ id, node })
-	const timeoutError =
-		invalidTimeout === undefined
-			? undefined
-			: `Enter a whole number between 1 and ${MAX_AUTOMATION_WAIT_SECONDS.toLocaleString()} seconds.`
 	return [
 		Field(h, { id: `workflow-${id}-message`, label: "Approval message" }, (attrs) => [
 			Textarea(h)
@@ -877,23 +925,7 @@ function approvalFields(
 				.disabled(busy)
 				.on("input", ({ value }) => update({ ...node, message: value })),
 		]),
-		Field(
-			h,
-			{
-				id: `workflow-${id}-timeout`,
-				label: "Timeout (seconds)",
-				description: "Defaults to 24 hours. The run can expire sooner.",
-				...(timeoutError === undefined ? {} : { error: timeoutError }),
-			},
-			(attrs) => [
-				Input(h, { invalid: timeoutError !== undefined })
-					.ref(ApprovalTimeoutInput.at(id))
-					.attrs({ ...attrs, inputmode: "numeric" })
-					.value(invalidTimeout ?? (node.timeout === undefined ? "" : String(node.timeout)))
-					.disabled(busy)
-					.on("input", ({ value }) => Message.ApprovalTimeout({ id, value })),
-			],
-		),
+		stepTimeoutField(h, id, node, invalidTimeout, busy),
 		h.div
 			.attrs({ role: "group", "aria-label": "Approval outcomes", ...sx(styles.row) })
 			.children(
@@ -903,6 +935,96 @@ function approvalFields(
 					),
 				),
 			),
+	]
+}
+
+function agentFields(
+	h: Html.H<Message>,
+	id: string,
+	node: AgentStep,
+	defaultAgent: typeof WorkflowAgentIdentity.Type,
+	targets: ReadonlyArray<string>,
+	invalidTimeout: string | undefined,
+	busy: boolean,
+) {
+	const update = (node: AgentStep) => Message.Replace({ id, node })
+	const then = node.then
+	const mode = (wait: boolean, label: string) =>
+		Button(h, { size: "sm", variant: "outline" })
+			.ref(AgentModeButton.at(id))
+			.disabled(busy)
+			.on("click", Message.AgentWait({ id, wait }))
+			.children(label)
+	const agent = node.agent ?? defaultAgent
+	return [
+		h.div
+			.attrs(sx(styles.row))
+			.children(
+				h.span
+					.attrs(sx(ui.label))
+					.children(node.agent === undefined ? "Workflow Agent" : "Pinned Agent"),
+				WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
+			),
+		Field(
+			h,
+			{
+				id: `workflow-${id}-prompt`,
+				label: "Step task",
+				description: "Leave blank to use the Workflow starting message.",
+			},
+			(attrs) => [
+				Textarea(h)
+					.attrs({ ...attrs, rows: "3", maxlength: String(MAX_AUTOMATION_TEMPLATE_LENGTH) })
+					.value(node.prompt ?? "")
+					.disabled(busy)
+					.on("input", ({ value }) => {
+						const { prompt: _previous, ...saved } = node
+						return update(value === "" ? saved : { ...saved, prompt: value })
+					}),
+			],
+		),
+		...(then === undefined
+			? [
+					h.div
+						.attrs(sx(styles.row))
+						.children(
+							h.span
+								.attrs(sx(ui.controlHint))
+								.children("The Workflow hands off to the Session when it starts."),
+							mode(true, "Wait for the turn"),
+						),
+				]
+			: [
+					stepTimeoutField(h, id, node, invalidTimeout, busy),
+					h.div
+						.attrs({ role: "group", "aria-label": "Agent outcomes", ...sx(styles.insertFields) })
+						.children(
+							agentPaths.map(([exit, label, endLabel]) => {
+								const target = then[exit]
+								return target === undefined
+									? null
+									: workflowDestination(
+											h,
+											`${id}-${exit}`,
+											label,
+											target,
+											targets,
+											busy,
+											(target) => update({ ...node, then: { ...then, [exit]: target } }),
+											false,
+											endLabel,
+										)
+							}),
+						),
+					canHandOff(node)
+						? h.div.attrs(sx(styles.row)).children(mode(false, "Hand off to the Session"))
+						: null,
+				]),
+		workflowAgentChecks(h, node.criteria),
+		h.details.children(
+			h.summary.children("Step JSON"),
+			h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2)),
+		),
 	]
 }
 
@@ -966,7 +1088,7 @@ function stepFields(
 	return []
 }
 
-const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: {} })
+const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { selected: Schema.String } })
 const AutomationWorkflow = Html.component({
 	name: "AutomationWorkflow",
 	props: Schema.Struct({
@@ -974,6 +1096,7 @@ const AutomationWorkflow = Html.component({
 		graph: AutomationGraph,
 		revision: Schema.Finite,
 		prompt: Schema.String,
+		agent: WorkflowAgentIdentity,
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,
@@ -983,7 +1106,7 @@ const AutomationWorkflow = Html.component({
 		map: Schema.Boolean,
 		selected: Schema.String,
 		graph: AutomationGraph,
-		invalidApprovalTimeouts: Schema.Record(Schema.String, Schema.String),
+		invalidTimeouts: Schema.Record(Schema.String, Schema.String),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 		decisionInsertKind: DecisionKind,
@@ -1021,7 +1144,7 @@ const AutomationWorkflow = Html.component({
 			map: props.map,
 			selected: props.selected,
 			graph: props.graph,
-			invalidApprovalTimeouts: {},
+			invalidTimeouts: {},
 			decisionConfidenceDrafts: {},
 			criterionDrafts: {},
 			decisionInsertKind: "yes_no",
@@ -1048,7 +1171,7 @@ const AutomationWorkflow = Html.component({
 				const recipe = workflowRecipes[id]
 				return $.evolve({
 					graph: recipe.graph,
-					invalidApprovalTimeouts: {},
+					invalidTimeouts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					decisionInsertKind: "yes_no",
@@ -1070,14 +1193,14 @@ const AutomationWorkflow = Html.component({
 					baseSource,
 					prompt,
 					basePrompt,
-					invalidApprovalTimeouts,
+					invalidTimeouts,
 					decisionConfidenceDrafts,
 					criterionDrafts,
 				} = $.model
 				return source !== baseSource ||
 					prompt !== basePrompt ||
 					canonicalJson(graph) !== baseGraph ||
-					Object.keys(invalidApprovalTimeouts).length > 0 ||
+					Object.keys(invalidTimeouts).length > 0 ||
 					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
 					? $.evolve({ confirmDiscard: true })
@@ -1150,32 +1273,52 @@ const AutomationWorkflow = Html.component({
 							),
 				)
 			},
-			FocusApprovalTimeout: ($, { id }) =>
+			FocusStepTimeout: ($, { id }) =>
 				$.evolve({ selected: id }).run(
-					HtmlCommand.focus(ApprovalTimeoutInput.at(id), () => Component.noop),
+					HtmlCommand.focus(StepTimeoutInput.at(id), () => Component.noop),
 				),
-			ApprovalTimeout: ($, { id, value }) => {
+			StepTimeout: ($, { id, value }) => {
 				const node = $.model.graph.nodes[id]
-				if ($.model.busy || node?.type !== "approve") {
+				if ($.model.busy || (node?.type !== "approve" && node?.type !== "agent")) {
 					return $.model
 				}
-				const seconds = approvalTimeout(value)
+				const seconds = stepTimeout(value, stepTimeoutLimit(node))
 				if (seconds === undefined) {
 					return $.evolve({
-						invalidApprovalTimeouts: { ...$.model.invalidApprovalTimeouts, [id]: value },
+						invalidTimeouts: { ...$.model.invalidTimeouts, [id]: value },
 						preview: null,
 						toolCheck: null,
 					})
 				}
-				const { [id]: _draft, ...invalidApprovalTimeouts } = $.model.invalidApprovalTimeouts
-				const { timeout: _previous, ...approval } = node
-				const next = seconds === null ? approval : { ...approval, timeout: seconds }
+				const { [id]: _draft, ...invalidTimeouts } = $.model.invalidTimeouts
+				const { timeout: _previous, ...step } = node
+				const next = seconds === null ? step : { ...step, timeout: seconds }
 				return $.evolve({
-					invalidApprovalTimeouts,
+					invalidTimeouts,
 					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: next } },
 					preview: null,
 					toolCheck: null,
 				})
+			},
+			AgentWait: ($, { id, wait }) => {
+				const { graph, busy } = $.model
+				const node = graph.nodes[id]
+				if (
+					busy ||
+					node?.type !== "agent" ||
+					(wait ? node.then !== undefined : !canHandOff(node))
+				) {
+					return $.model
+				}
+				const { then: _previous, ...step } = node
+				const { [id]: _draft, ...invalidTimeouts } = $.model.invalidTimeouts
+				const next = wait ? { ...step, then: endAgentPaths } : step
+				return $.evolve({
+					graph: { ...graph, nodes: { ...graph.nodes, [id]: next } },
+					invalidTimeouts,
+					preview: null,
+					toolCheck: null,
+				}).run(HtmlCommand.focus(AgentModeButton.at(id), () => Component.noop))
 			},
 			FocusDecisionConfidence: ($, { id }) =>
 				$.evolve({ selected: id }).run(
@@ -1279,7 +1422,7 @@ const AutomationWorkflow = Html.component({
 			Submit: ($, { action }) => {
 				if (
 					$.model.busy ||
-					Object.keys($.model.invalidApprovalTimeouts).length > 0 ||
+					Object.keys($.model.invalidTimeouts).length > 0 ||
 					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
 						undefined ||
 					(action === "save" && $.model.saveRecovery === "scope-changed")
@@ -1334,7 +1477,7 @@ const AutomationWorkflow = Html.component({
 				$.evolve({
 					busy: false,
 					graph,
-					invalidApprovalTimeouts: {},
+					invalidTimeouts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					decisionInsertKind: "yes_no",
@@ -1345,7 +1488,7 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
-			Saved: ($) => $.emit(Events.Saved()),
+			Saved: ($) => $.emit(Events.Saved({ selected: $.model.selected })),
 			ReviewSave: ($, { resource, scope }) =>
 				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
 			SaveFailed: ($, { error, scope, recovery }) =>
@@ -1366,10 +1509,10 @@ const AutomationWorkflow = Html.component({
 			const placements = decisionPlacements(graph, selected, showMap)
 			const placement = decisionPosition(placements, model.decisionInsertPosition)
 			const canAddDecision = !model.busy && Object.keys(graph.nodes).length < MAX_AUTOMATION_NODES
-			const invalidApproval = Object.keys(model.invalidApprovalTimeouts)[0]
+			const invalidTimeout = Object.keys(model.invalidTimeouts)[0]
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
 			const submitDisabled =
-				model.busy || invalidApproval !== undefined || invalidConfidence !== undefined
+				model.busy || invalidTimeout !== undefined || invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
@@ -1385,7 +1528,7 @@ const AutomationWorkflow = Html.component({
 					h.h3
 						.ref(StepHeading.at(id))
 						.attrs({ tabindex: "-1", ...sx(ui.label, ui.fill) })
-						.children(node.type === "agent" ? "Start agent" : id),
+						.children(node.type === "agent" && order !== null ? "Start agent" : id),
 					order === null || node.type === "agent"
 						? null
 						: button("Remove", Message.Remove({ id })).attr("aria-label", `Remove ${id}`),
@@ -1424,13 +1567,24 @@ const AutomationWorkflow = Html.component({
 					},
 				)
 			const mapFields = (id: string, node: Node) => {
+				if (node.type === "agent") {
+					return agentFields(
+						h,
+						id,
+						node,
+						h.props.agent,
+						forwardDestinations(graph, id),
+						model.invalidTimeouts[id],
+						model.busy,
+					)
+				}
 				if (node.type === "approve") {
 					return approvalFields(
 						h,
 						id,
 						node,
 						Object.keys(graph.nodes).filter((target) => target !== id),
-						model.invalidApprovalTimeouts[id],
+						model.invalidTimeouts[id],
 						model.busy,
 					)
 				}
@@ -1508,14 +1662,13 @@ const AutomationWorkflow = Html.component({
 							])
 						: null,
 					model.error === null ? null : Callout(h, "error", [model.error]),
-					invalidApproval === undefined || invalidApproval === selected
+					invalidTimeout === undefined || invalidTimeout === selected
 						? null
 						: Callout(h, "error", [
-								"Fix the approval timeout before saving or testing. ",
-								button(
-									`Open ${invalidApproval}`,
-									Message.FocusApprovalTimeout({ id: invalidApproval }),
-								),
+								graph.nodes[invalidTimeout]?.type === "agent"
+									? "Fix the Agent timeout before saving or testing. "
+									: "Fix the approval timeout before saving or testing. ",
+								button(`Open ${invalidTimeout}`, Message.FocusStepTimeout({ id: invalidTimeout })),
 							]),
 					invalidConfidence === undefined || !showMap || invalidConfidence === selected
 						? null
@@ -1833,6 +1986,7 @@ export const AutomationWorkflowEditor = Html.component({
 		definition: Schema.JsonObject,
 		revision: Schema.Finite,
 		prompt: Schema.String,
+		agent: WorkflowAgentIdentity,
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,
@@ -1851,7 +2005,10 @@ export const AutomationWorkflowEditor = Html.component({
 		return graph._tag === "Some"
 			? AutomationWorkflow(h, {
 					props: { ...props, graph: graph.value },
-					onEmit: { Closed: () => Events.Closed(), Saved: () => Events.Saved() },
+					onEmit: {
+						Closed: () => Events.Closed(),
+						Saved: ({ selected }) => Events.Saved({ selected }),
+					},
 				})
 			: h.div.children(
 					Callout(h, "error", ["The saved workflow is invalid."]),

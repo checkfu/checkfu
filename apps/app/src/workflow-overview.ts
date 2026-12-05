@@ -9,6 +9,8 @@ import { Schema } from "effect"
 type Graph = typeof AutomationGraph.Encoded
 type Node = typeof AutomationNode.Encoded
 
+export const WorkflowAgentIdentity = Schema.Struct({ id: Schema.String, version: Schema.Finite })
+
 export const workflowTargets = (node: Node): ReadonlyArray<string | null> => {
 	if (node.type === "end") {
 		return []

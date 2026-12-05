@@ -1,0 +1,330 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import type { AutomationGraph } from "@checkfu/sdk/Schemas"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { Effect } from "effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { expect, it } from "vitest"
+import { makeApiHandler } from "../../api/src/Http/Router.ts"
+import {
+	extractLastUserText,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	TEST_API_KEY,
+	TEST_RUNTIME,
+} from "../../api/test/helpers/ApiHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"edits pinned Agent tasks and their outcomes on a branching Workflow map",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const prompts: Array<string> = []
+		const world = makePiDurableTestLayer(
+			async (model, context) => {
+				const text = extractLastUserText(context)
+				assert.ok(!prompts.includes(text), `Unexpected repeated provider dispatch for ${text}`)
+				prompts.push(text)
+				const reply = makeAssistantReply(model, null, `Reviewed: ${text}`, 4, 2)
+				return text === "Summarize missing paperwork for the queue."
+					? {
+							...reply,
+							content: [
+								{ type: "toolCall", id: "attachments", name: "receive_attachments", arguments: {} },
+							],
+							stopReason: "toolUse",
+						}
+					: reply
+			},
+			{ mcpTools: [] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const api = yield* makeApiHandler
+					const runWithApi = Effect.runPromiseWith(yield* Effect.context<never>())
+					yield* Effect.promise(async () => {
+						const apiFetch: typeof fetch = (input, init) =>
+							runWithApi(
+								api.fetch.pipe(
+									Effect.provideService(
+										HttpServerRequest.HttpServerRequest,
+										HttpServerRequest.fromWeb(new Request(input, init)),
+									),
+									Effect.provideService(RuntimeContext, TEST_RUNTIME),
+									Effect.map(HttpServerResponse.toWeb),
+								),
+							)
+						const client = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const primary = await client.agents.create({
+								name: "Intake assistant",
+								model: "gpt-4o-mini",
+							})
+							const reviewer = await client.agents.create({
+								name: "Request reviewer",
+								model: "gpt-4o-mini",
+								tools: [
+									{
+										type: "custom",
+										name: "receive_attachments",
+										description: "Read supplied documents.",
+										input_schema: { type: "object", properties: {} },
+									},
+								],
+							})
+							const workspace = await client.environments.create({ name: "Intake" })
+							const reviewSpace = await client.environments.create({ name: "Review room" })
+							const graph = {
+								start: "intake",
+								nodes: {
+									intake: {
+										type: "if",
+										cases: [
+											{
+												when: {
+													all: [{ value: "{{trigger.body.review}}", op: "equals", to: true }],
+												},
+												then: "review",
+											},
+										],
+										else: "handoff",
+									},
+									review: {
+										type: "agent",
+										agent: { type: "agent", id: reviewer.id, version: reviewer.version },
+										environment_id: reviewSpace.id,
+										custom_tools: "wait",
+										prompt: "Read {{trigger.body.subject}}.",
+										timeout: 120,
+										then: { done: "deferred", needs_action: "filed", error: null },
+									},
+									handoff: { type: "agent", prompt: "Acknowledge {{trigger.body.subject}}." },
+									deferred: { type: "end", result: "Review needs input" },
+									filed: { type: "end", result: "Filed: {{nodes.review.output.text}}" },
+								},
+							} as const satisfies AutomationGraph
+							const automation = await client.automations.create({
+								...graph,
+								name: "Handle incoming requests",
+								agent: primary.id,
+								environment_id: workspace.id,
+								initial_events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: "Handle this request." }],
+									},
+								],
+							})
+							for (const agent of [primary, reviewer]) {
+								expect(
+									(
+										await client.agents.update(agent.id, {
+											version: agent.version,
+											system: "Updated instructions.",
+										})
+									).version,
+								).toBe(agent.version + 1)
+							}
+
+							const task = "Summarize {{trigger.body.subject}} for the queue."
+							const handoff = "Acknowledge {{trigger.body.subject}} for intake."
+							await withDashboard(
+								apiFetch,
+								(origin) =>
+									withChrome(chrome, async (browser) => {
+										const { evaluate, send } = browser
+										const { click, choose, fill, text } = connectionControls(browser)
+										const step = (id: string) =>
+											until(
+												() =>
+													evaluate<boolean>(`(() => {
+										const node = [...document.querySelectorAll('[aria-label="Workflow map"] button')].find(button => button.title === ${JSON.stringify(id)})
+										if (!node) return false
+										if (node.getAttribute('aria-pressed') === 'true') return true
+										node.click()
+										return false
+									})()`),
+												`selecting ${id}`,
+											)
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: true,
+										})
+										await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await click("Sign in")
+										await click("Edit workflow")
+										await step("review")
+										await fill("#workflow-review-prompt", task)
+										await text(`Request reviewer v${reviewer.version}`)
+										expect(
+											await evaluate<boolean>(
+												`[...document.getElementById('workflow-review-done').options].some(({ value }) => value === 'intake' || value === 'review')`,
+											),
+										).toBe(false)
+										await choose("workflow-review-done", "filed")
+										await choose("workflow-review-needs_action", "deferred")
+										await fill("#workflow-review-agent-timeout", "0")
+										await until(
+											() =>
+												evaluate<boolean>(`document.getElementById('workflow-review-agent-timeout')?.getAttribute('aria-invalid') === 'true' &&
+									[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Save workflow' && button.disabled)`),
+											"blocking an invalid Agent timeout",
+										)
+										await step("handoff")
+										await fill("#workflow-handoff-prompt", handoff)
+										await text(`Intake assistant v${primary.version}`)
+										await click("Wait for the turn")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.getElementById('workflow-handoff-done') !== null`,
+												),
+											"the handoff’s explicit outcome fields",
+										)
+										await click("Hand off to the Session")
+										await click("Open review")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.activeElement?.id === 'workflow-review-agent-timeout' && document.activeElement.value === '0'`,
+												),
+											"restoring the unfinished Agent timeout",
+										)
+										await fill("#workflow-review-agent-timeout", "180")
+										await fill("#workflow-sample", '{"review":true,"subject":"a return"}')
+										await click("Test workflow")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`[...document.querySelectorAll('[aria-label="Preview result"] pre')].some(element => element.textContent.trim() === 'Summarize a return for the queue.')`,
+												),
+											"the rendered draft Agent task",
+										)
+										expect((await client.automations.retrieve(automation.id)).revision).toBe(
+											automation.revision,
+										)
+										await click("Save workflow")
+										const saved = await until(async () => {
+											const current = await client.automations.retrieve(automation.id)
+											return current.revision === automation.revision + 1 ? current : undefined
+										}, "the edited Workflow revision")
+										expect(saved.nodes).toEqual({
+											...graph.nodes,
+											review: {
+												...graph.nodes.review,
+												prompt: task,
+												timeout: 180,
+												then: { done: "filed", needs_action: "deferred", error: null },
+											},
+											handoff: { type: "agent", prompt: handoff },
+										})
+										await until(
+											() =>
+												evaluate<boolean>(
+													`[...document.querySelectorAll('[aria-label="Selected workflow node"] dt')].some(entry => entry.textContent.trim() === 'Step task' && entry.nextElementSibling.textContent.trim() === ${JSON.stringify(task)})`,
+												),
+											"the readable saved Agent task with the review step still selected",
+										)
+										await until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Selected workflow node"] a')].some(link =>
+										link.textContent.trim() === ${JSON.stringify(`Request reviewer v${reviewer.version}`)} &&
+										new URL(link.href).searchParams.get('version') === ${JSON.stringify(String(reviewer.version))})`),
+											"the link to the exact saved Agent version",
+										)
+									}),
+								TEST_API_KEY,
+							)
+
+							const reviewRun = async (subject: string) => {
+								const receipt = await client.automations.runWithInput(automation.id, {
+									input: { review: true, subject },
+								})
+								return until(async () => {
+									const current = await client.automationRuns.retrieve(receipt.id)
+									if (current.status === "failed") {
+										throw new Error(`The review Workflow failed: ${JSON.stringify(current.error)}`)
+									}
+									return current.status === "succeeded" ? current : undefined
+								}, `the review Agent’s routed result for ${subject}`)
+							}
+							const done = await reviewRun("a return")
+							expect(done.result).toBe("Filed: Reviewed: Summarize a return for the queue.")
+							expect(done.steps.map(({ node, exit }) => ({ node, exit }))).toEqual([
+								{ node: "intake", exit: "case_1" },
+								{ node: "review", exit: "done" },
+								{ node: "filed", exit: null },
+							])
+							const review = done.steps.find(({ node }) => node === "review")
+							assert.ok(review?.session_id)
+							expect(await client.sessions.retrieve(review.session_id)).toMatchObject({
+								agent: { id: reviewer.id, version: reviewer.version },
+								environment_id: reviewSpace.id,
+							})
+							const deferred = await reviewRun("missing paperwork")
+							expect(deferred.result).toBe("Review needs input")
+							expect(deferred.steps.map(({ node, exit }) => ({ node, exit }))).toEqual([
+								{ node: "intake", exit: "case_1" },
+								{ node: "review", exit: "needs_action" },
+								{ node: "deferred", exit: null },
+							])
+
+							const handedOff = await client.automations.runWithInput(automation.id, {
+								input: { review: false, subject: "a return" },
+							})
+							const opened = await until(async () => {
+								const current = await client.automationRuns.retrieve(handedOff.id)
+								if (current.status === "failed") {
+									throw new Error(`The handoff Workflow failed: ${JSON.stringify(current.error)}`)
+								}
+								return current.status === "started" && current.session_id !== null
+									? current.session_id
+									: undefined
+							}, "the handed-off Session")
+							expect(await client.sessions.retrieve(opened)).toMatchObject({
+								agent: { id: primary.id, version: primary.version },
+							})
+							const messages = await until(async () => {
+								const { data } = await client.sessions.events.list(opened, {
+									types: ["user.message"],
+								})
+								return data.length > 0 ? data : undefined
+							}, "the handed-off Session’s original task")
+							expect(messages).toMatchObject([
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Acknowledge a return for intake." }],
+								},
+							])
+							await until(() => prompts.length >= 3, "the three Agent turns reaching the provider")
+							expect(prompts).toEqual([
+								"Summarize a return for the queue.",
+								"Summarize missing paperwork for the queue.",
+								"Acknowledge a return for intake.",
+							])
+						} finally {
+							await client.close()
+						}
+					})
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
