@@ -24,9 +24,12 @@ export type SandboxWorkflowResult =
 	  }
 
 const SANDBOX_CLASS = "CodemodeSandbox"
+const sandboxWorkerEntry = import.meta.url.endsWith(".ts")
+	? "./PiCodemodeSandboxWorker.ts"
+	: "./PiCodemodeSandboxWorker.js"
 
 export const CodemodeSandboxWorker = Cloudflare.Worker("CodemodeSandboxWorker", {
-	main: new URL("./PiCodemodeSandboxWorker.ts", import.meta.url).href,
+	main: new URL(sandboxWorkerEntry, import.meta.url).href,
 	compatibility: { date: COMPATIBILITY_DATE },
 	workersDev: false,
 	codeUpdateStrategy: { mode: "deferred", maxDelay: "6 minutes" },
