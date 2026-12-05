@@ -560,7 +560,7 @@ const settledRuns = (apiFetch: ApiFetch, automationId: string, count: number) =>
 	call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
 		apiFetch,
 		"GET",
-		`/v1/automations/${automationId}/runs`,
+		`/v1/automations/${automationId}/runs?order=asc`,
 	).pipe(
 		Effect.repeat({
 			schedule: Schedule.spaced("5 millis"),
@@ -2237,7 +2237,7 @@ describe("Automations API", () => {
 						return seen
 					})
 				expect(yield* pages("")).toEqual(order)
-				expect(yield* pages("&order=desc")).toEqual(order.toReversed())
+				expect(yield* pages("&order=asc")).toEqual(order.toReversed())
 
 				const byAgent = yield* call<ListBody>(
 					apiFetch,

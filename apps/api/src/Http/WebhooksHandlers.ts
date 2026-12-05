@@ -261,7 +261,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						const page = yield* (
 							query.id !== undefined
 								? webhookListing.lookup(query.id)
-								: webhookListing.page(query.order ?? "asc", {
+								: webhookListing.page(query.order ?? "desc", {
 										take: query.limit ?? 50,
 										...(query.page === undefined ? {} : { after: query.page }),
 									})

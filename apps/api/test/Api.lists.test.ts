@@ -96,7 +96,7 @@ const create = (apiFetch: ApiFetch, path: string, body: unknown) =>
 	)
 
 describe("List endpoints", () => {
-	it("lists agents oldest first, a page at a time in either order, without archived ones by default", () =>
+	it("lists agents newest first by default, a page at a time in either order, without archived ones by default", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
 				expect(yield* call<ListBody>(apiFetch, "GET", "/v1/agents")).toEqual({
@@ -108,43 +108,105 @@ describe("List endpoints", () => {
 					ids.push(yield* create(apiFetch, "/v1/agents", { name, model: "gpt-4o-mini" }))
 				}
 				const all = yield* listed(apiFetch, "/v1/agents", 3)
-				expect(idsOf(all)).toEqual(ids)
+				expect(idsOf(all)).toEqual([ids[2], ids[1], ids[0]])
 				expect(all.body).toMatchObject({ next_page: null })
-				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/agents/${ids[0]}`)
+				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/agents/${ids[2]}`)
 				expect(all.body.data[0]).toEqual(fetched.body)
 
-				const first = yield* call<ListBody>(apiFetch, "GET", "/v1/agents?limit=2")
+				const newest = yield* call<ListBody>(apiFetch, "GET", "/v1/agents?limit=2")
+				expect(idsOf(newest)).toEqual([ids[2], ids[1]])
+				expect(newest.body.next_page).not.toBeNull()
+				const oldest = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/agents?limit=2&page=${newest.body.next_page}`,
+				)
+				expect(idsOf(oldest)).toEqual([ids[0]])
+				expect(oldest.body).toMatchObject({ next_page: null })
+
+				const first = yield* call<ListBody>(apiFetch, "GET", "/v1/agents?order=asc&limit=2")
 				expect(idsOf(first)).toEqual(ids.slice(0, 2))
-				expect(first.body.next_page).not.toBeNull()
 				const second = yield* call<ListBody>(
 					apiFetch,
 					"GET",
-					`/v1/agents?limit=2&page=${first.body.next_page}`,
+					`/v1/agents?order=asc&limit=2&page=${first.body.next_page}`,
 				)
 				expect(idsOf(second)).toEqual(ids.slice(2))
 				expect(second.body).toMatchObject({ next_page: null })
 
-				const newest = yield* call<ListBody>(apiFetch, "GET", "/v1/agents?order=desc&limit=2")
-				expect(idsOf(newest)).toEqual([ids[2], ids[1]])
-				const oldest = yield* call<ListBody>(
-					apiFetch,
-					"GET",
-					`/v1/agents?order=desc&page=${newest.body.next_page}`,
-				)
-				expect(idsOf(oldest)).toEqual([ids[0]])
-
 				yield* call(apiFetch, "POST", `/v1/agents/${ids[1]}/archive`)
-				expect(idsOf(yield* listed(apiFetch, "/v1/agents", 2))).toEqual([ids[0], ids[2]])
+				expect(idsOf(yield* listed(apiFetch, "/v1/agents", 2))).toEqual([ids[2], ids[0]])
 				const withArchived = yield* call<ListBody>(
 					apiFetch,
 					"GET",
-					"/v1/agents?include_archived=true",
+					"/v1/agents?include_archived=true&order=asc",
 				)
 				expect(idsOf(withArchived)).toEqual(ids)
 				expect(withArchived.body.data[1]?.archived_at).not.toBeNull()
 				expect(
 					idsOf(yield* call<ListBody>(apiFetch, "GET", "/v1/agents?include_archived=false")),
-				).toEqual([ids[0], ids[2]])
+				).toEqual([ids[2], ids[0]])
+			}),
+		))
+
+	it("lists vaults newest first by default and oldest first on request, across pages", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const ids: Array<string> = []
+				for (const name of ["First", "Second", "Third"]) {
+					ids.push(yield* create(apiFetch, "/v1/vaults", { display_name: name }))
+				}
+				expect(idsOf(yield* listed(apiFetch, "/v1/vaults", 3))).toEqual([ids[2], ids[1], ids[0]])
+				const newest = yield* call<ListBody>(apiFetch, "GET", "/v1/vaults?limit=2")
+				expect(idsOf(newest)).toEqual([ids[2], ids[1]])
+				const rest = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/vaults?limit=2&page=${newest.body.next_page}`,
+				)
+				expect(idsOf(rest)).toEqual([ids[0]])
+				expect(rest.body).toMatchObject({ next_page: null })
+				const oldest = yield* call<ListBody>(apiFetch, "GET", "/v1/vaults?order=asc&limit=2")
+				expect(idsOf(oldest)).toEqual([ids[0], ids[1]])
+				const later = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/vaults?order=asc&limit=2&page=${oldest.body.next_page}`,
+				)
+				expect(idsOf(later)).toEqual([ids[2]])
+			}),
+		))
+
+	it("lists webhooks newest first by default and oldest first on request, across pages", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const ids: Array<string> = []
+				for (const n of [1, 2, 3]) {
+					ids.push(
+						yield* create(apiFetch, "/v1/webhooks", {
+							url: `https://hooks.example.com/${n}`,
+							event_types: ["session.status_idled"],
+						}),
+					)
+				}
+				expect(idsOf(yield* listed(apiFetch, "/v1/webhooks", 3))).toEqual([ids[2], ids[1], ids[0]])
+				const newest = yield* call<ListBody>(apiFetch, "GET", "/v1/webhooks?limit=2")
+				expect(idsOf(newest)).toEqual([ids[2], ids[1]])
+				const rest = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/webhooks?limit=2&page=${newest.body.next_page}`,
+				)
+				expect(idsOf(rest)).toEqual([ids[0]])
+				expect(rest.body).toMatchObject({ next_page: null })
+				const oldest = yield* call<ListBody>(apiFetch, "GET", "/v1/webhooks?order=asc&limit=2")
+				expect(idsOf(oldest)).toEqual([ids[0], ids[1]])
+				const later = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/webhooks?order=asc&limit=2&page=${oldest.body.next_page}`,
+				)
+				expect(idsOf(later)).toEqual([ids[2]])
 			}),
 		))
 
@@ -155,12 +217,12 @@ describe("List endpoints", () => {
 				for (const name of ["kept", "archived", "deleted"]) {
 					ids.push(yield* create(apiFetch, "/v1/environments", { name }))
 				}
-				expect(idsOf(yield* listed(apiFetch, "/v1/environments", 3))).toEqual(ids)
+				expect(idsOf(yield* listed(apiFetch, "/v1/environments", 3))).toEqual([...ids].reverse())
 				yield* call(apiFetch, "POST", `/v1/environments/${ids[1]}/archive`)
 				yield* call(apiFetch, "DELETE", `/v1/environments/${ids[2]}`)
 				expect(idsOf(yield* listed(apiFetch, "/v1/environments", 1))).toEqual([ids[0]])
 				expect(idsOf(yield* listed(apiFetch, "/v1/environments?include_archived=true", 2))).toEqual(
-					[ids[0], ids[1]],
+					[ids[1], ids[0]],
 				)
 				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/environments/${ids[0]}`)
 				const page = yield* call<ListBody>(apiFetch, "GET", "/v1/environments")
@@ -184,28 +246,28 @@ describe("List endpoints", () => {
 						}),
 					)
 				}
-				expect(idsOf(yield* listed(apiFetch, "/v1/artifacts", 3))).toEqual(ids)
+				expect(idsOf(yield* listed(apiFetch, "/v1/artifacts", 3))).toEqual([...ids].reverse())
 				yield* call(apiFetch, "POST", `/v1/artifacts/${ids[2]}/versions`, {
 					version: 1,
 					files: [{ path: "next.html", content: "next" }],
 				})
 				expect((yield* call(apiFetch, "DELETE", `/v1/artifacts/${ids[1]}`)).status).toBe(200)
 				const page = yield* listed(apiFetch, "/v1/artifacts", 2)
-				expect(idsOf(page)).toEqual([ids[0], ids[2]])
+				expect(idsOf(page)).toEqual([ids[2], ids[0]])
 				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/artifacts/${ids[2]}`)
 				const { files: _files, ...summary } = fetched.body as Resource & { readonly files: unknown }
-				expect(page.body.data[1]).toEqual(summary)
+				expect(page.body.data[0]).toEqual(summary)
 				expect(fetched.body).toMatchObject({ version: 2, files: [{ path: "next.html" }] })
 
-				const first = yield* call<ListBody>(apiFetch, "GET", "/v1/artifacts?order=desc&limit=1")
-				expect(idsOf(first)).toEqual([ids[2]])
+				const first = yield* call<ListBody>(apiFetch, "GET", "/v1/artifacts?order=asc&limit=1")
+				expect(idsOf(first)).toEqual([ids[0]])
 				expect(first.body.next_page).not.toBeNull()
 				const rest = yield* call<ListBody>(
 					apiFetch,
 					"GET",
-					`/v1/artifacts?order=desc&limit=1&page=${first.body.next_page}`,
+					`/v1/artifacts?order=asc&limit=1&page=${first.body.next_page}`,
 				)
-				expect(idsOf(rest)).toEqual([ids[0]])
+				expect(idsOf(rest)).toEqual([ids[2]])
 				expect(rest.body).toMatchObject({ next_page: null })
 			}),
 		))
@@ -564,7 +626,7 @@ describe("List endpoints", () => {
 					expect(count === 1 || bytes <= LIST_PAGE_BYTES).toBe(true)
 				}
 				expect(pages).toBeGreaterThan(1)
-				expect(seen).toEqual(ids)
+				expect(seen).toEqual([...ids].reverse())
 			}),
 		))
 
@@ -582,14 +644,14 @@ describe("List endpoints", () => {
 					Effect.gen(function* () {
 						const { fetch: apiFetch } = yield* makeApiHandler
 						const ids: Array<string> = []
-						for (const name of ["Fits", "Overflows", "Fails"]) {
+						for (const name of ["Fails", "Overflows", "Fits"]) {
 							ids.push(yield* create(apiFetch, "/v1/agents", { name, model: "gpt-4o-mini" }))
 						}
 						yield* listed(apiFetch, "/v1/agents", 3)
 						const list = yield* makeLister
 						const half = "x".repeat(LIST_PAGE_BYTES / 2)
 						return yield* list("agent", { limit: 100 }, (id) =>
-							id === ids[2] ? beyond() : Effect.succeed({ id, archived_at: null, half }),
+							id === ids[0] ? beyond() : Effect.succeed({ id, archived_at: null, half }),
 						).pipe(Effect.timeout("2 seconds"))
 					}).pipe(Effect.scoped, Effect.provide(layer)),
 				)

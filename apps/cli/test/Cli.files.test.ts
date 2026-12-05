@@ -498,7 +498,7 @@ describe("CLI files", () => {
 							until: (result) => result.stdout.includes(second),
 						}),
 					)
-					expect(names(listed)).toEqual(["report.csv", "data.bin"])
+					expect(names(listed)).toEqual(["data.bin", "report.csv"])
 
 					const target = path.join(root, "copy.csv")
 					const downloaded = yield* run(

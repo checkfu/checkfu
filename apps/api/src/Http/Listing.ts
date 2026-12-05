@@ -264,7 +264,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					kind,
 					include_archived,
 					agent_id: input.agent_id ?? null,
-					order: input.order ?? "asc",
+					order: input.order ?? "desc",
 					...(input.agent_version === undefined ? {} : { agent_version: input.agent_version }),
 					...(input.name_contains === undefined ? {} : { name_contains: input.name_contains }),
 					...(input.title_contains === undefined ? {} : { title_contains: input.title_contains }),

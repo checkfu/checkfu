@@ -169,14 +169,14 @@ describe("Memory stores", () => {
 						({ data }) => data.map(({ name, archived_at }) => [name, archived_at === null]),
 					)
 				expect(yield* listed()).toEqual([
-					["Preferences", true],
 					["Bare", true],
+					["Preferences", true],
 				])
 
 				const firstPage = yield* json<{ data: ReadonlyArray<StoreBody>; next_page: string | null }>(
 					yield* request(apiFetch, "GET", "/v1/memory_stores?limit=1"),
 				)
-				expect(firstPage).toEqual({ data: [renamed], next_page: expect.any(String) })
+				expect(firstPage).toEqual({ data: [bare], next_page: expect.any(String) })
 				const nextPage = yield* json(
 					yield* request(
 						apiFetch,
@@ -184,13 +184,13 @@ describe("Memory stores", () => {
 						`/v1/memory_stores?limit=1&page=${encodeURIComponent(firstPage.next_page ?? "")}`,
 					),
 				)
-				expect(nextPage).toEqual({ data: [bare], next_page: null })
+				expect(nextPage).toEqual({ data: [renamed], next_page: null })
 
 				const archived = yield* json<StoreBody>(yield* request(apiFetch, "POST", `${path}/archive`))
 				expect(archived.archived_at).not.toBeNull()
 				expect(yield* listed()).toEqual([
-					["Preferences", false],
 					["Bare", true],
+					["Preferences", false],
 				])
 				const active = yield* json<{ data: ReadonlyArray<StoreBody> }>(
 					yield* request(apiFetch, "GET", "/v1/memory_stores"),

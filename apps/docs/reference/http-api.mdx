@@ -57,10 +57,10 @@ Pass `next_page` back as `page` until it is `null`. A page can hold fewer items 
 | :----------------- | :--------------------------- | :--------- |
 | `limit`            | 1 to 100                     | 50         |
 | `page`             | Previous `next_page`         | First page |
-| `order`            | `asc` or `desc`, by creation | `asc`      |
+| `order`            | `asc` or `desc`, by creation | `desc`     |
 | `include_archived` | `true` or `false`            | `false`    |
 
-Agent versions and Webhook deliveries return newest first. Memories sort by path. Artifact data returns oldest first.
+Agent versions and Webhook deliveries return newest first. Memories sort by path. Session events, output captures, model usage requests and Artifact data return oldest first by default.
 
 `GET /v1/sessions/{session_id}/resources` accepts `page` and a `limit` from 1 to 1000. Omit `limit` to return all remaining resources. When `next_page` has a value, pass it unchanged as `page`.
 

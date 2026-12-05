@@ -1093,7 +1093,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true. */
+	/** List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"agents", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -1131,7 +1131,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true. */
+	/** Auto-paginate pages for List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: RequestOptions<never>,
@@ -1146,7 +1146,7 @@ export class EffectAgentsResource {
 		})
 	}
 
-	/** Auto-paginate items for List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true. */
+	/** Auto-paginate items for List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: RequestOptions<never>,
@@ -1921,7 +1921,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
+	/** List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"artifacts", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -1955,7 +1955,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
+	/** Auto-paginate pages for List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: RequestOptions<never>,
@@ -1970,7 +1970,7 @@ export class EffectArtifactsResource {
 		})
 	}
 
-	/** Auto-paginate items for List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
+	/** Auto-paginate items for List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: RequestOptions<never>,
@@ -2262,7 +2262,7 @@ export class EffectAutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation that have started or failed, oldest first by default */
+	/** List the runs of an automation that have started or failed, newest first by default */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> | undefined,
@@ -2310,7 +2310,7 @@ export class EffectAutomationsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the runs of an automation that have started or failed, oldest first by default */
+	/** Auto-paginate pages for List the runs of an automation that have started or failed, newest first by default */
 	listPages(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -2331,7 +2331,7 @@ export class EffectAutomationsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List the runs of an automation that have started or failed, oldest first by default */
+	/** Auto-paginate items for List the runs of an automation that have started or failed, newest first by default */
 	listStream(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -2493,7 +2493,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
+	/** List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -2531,7 +2531,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
+	/** Auto-paginate pages for List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: RequestOptions<never>,
@@ -2546,7 +2546,7 @@ export class EffectAutomationsResource {
 		})
 	}
 
-	/** Auto-paginate items for List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
+	/** Auto-paginate items for List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: RequestOptions<never>,
@@ -2905,7 +2905,7 @@ export class EffectEnvironmentsResource {
 		)
 	}
 
-	/** List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
+	/** List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"environments", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -2943,7 +2943,7 @@ export class EffectEnvironmentsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
+	/** Auto-paginate pages for List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: RequestOptions<never>,
@@ -2958,7 +2958,7 @@ export class EffectEnvironmentsResource {
 		})
 	}
 
-	/** Auto-paginate items for List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
+	/** Auto-paginate items for List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: RequestOptions<never>,
@@ -3100,7 +3100,7 @@ export class EffectFilesResource {
 		)
 	}
 
-	/** List files in creation order, oldest first by default. Deleted files never appear. */
+	/** List files in creation order, newest first by default. Deleted files never appear. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"files", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -3135,7 +3135,7 @@ export class EffectFilesResource {
 		)
 	}
 
-	/** Auto-paginate pages for List files in creation order, oldest first by default. Deleted files never appear. */
+	/** Auto-paginate pages for List files in creation order, newest first by default. Deleted files never appear. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: RequestOptions<never>,
@@ -3150,7 +3150,7 @@ export class EffectFilesResource {
 		})
 	}
 
-	/** Auto-paginate items for List files in creation order, oldest first by default. Deleted files never appear. */
+	/** Auto-paginate items for List files in creation order, newest first by default. Deleted files never appear. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: RequestOptions<never>,
@@ -3979,7 +3979,7 @@ export class EffectMemoryStoresResource {
 		)
 	}
 
-	/** List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
+	/** List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -4017,7 +4017,7 @@ export class EffectMemoryStoresResource {
 		)
 	}
 
-	/** Auto-paginate pages for List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
+	/** Auto-paginate pages for List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: RequestOptions<never>,
@@ -4032,7 +4032,7 @@ export class EffectMemoryStoresResource {
 		})
 	}
 
-	/** Auto-paginate items for List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
+	/** Auto-paginate items for List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: RequestOptions<never>,
@@ -5423,7 +5423,7 @@ export class EffectVaultsCredentialsResource {
 		)
 	}
 
-	/** List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true. */
+	/** List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true. */
 	list(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
 		params: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">> | undefined,
@@ -5475,7 +5475,7 @@ export class EffectVaultsCredentialsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true. */
+	/** Auto-paginate pages for List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true. */
 	listPages(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
@@ -5492,7 +5492,7 @@ export class EffectVaultsCredentialsResource {
 		})
 	}
 
-	/** Auto-paginate items for List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true. */
+	/** Auto-paginate items for List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true. */
 	listStream(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
@@ -5788,7 +5788,7 @@ export class EffectVaultsResource {
 		)
 	}
 
-	/** List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true. */
+	/** List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"vaults", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -5825,7 +5825,7 @@ export class EffectVaultsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true. */
+	/** Auto-paginate pages for List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: RequestOptions<never>,
@@ -5840,7 +5840,7 @@ export class EffectVaultsResource {
 		})
 	}
 
-	/** Auto-paginate items for List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true. */
+	/** Auto-paginate items for List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: RequestOptions<never>,
@@ -6209,7 +6209,7 @@ export class EffectWebhooksResource {
 		)
 	}
 
-	/** List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear. */
+	/** List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"webhooks", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -6244,7 +6244,7 @@ export class EffectWebhooksResource {
 		)
 	}
 
-	/** Auto-paginate pages for List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear. */
+	/** Auto-paginate pages for List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: RequestOptions<never>,
@@ -6259,7 +6259,7 @@ export class EffectWebhooksResource {
 		})
 	}
 
-	/** Auto-paginate items for List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear. */
+	/** Auto-paginate items for List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: RequestOptions<never>,
@@ -6607,7 +6607,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true. */
+	/** List agents in creation order, newest first by default. Archived agents are left out unless include_archived is true. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -6890,7 +6890,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
+	/** List artifacts in creation order, newest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -7008,7 +7008,7 @@ export class AutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation that have started or failed, oldest first by default */
+	/** List the runs of an automation that have started or failed, newest first by default */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -7086,7 +7086,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
+	/** List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -7224,7 +7224,7 @@ export class EnvironmentsResource {
 		)
 	}
 
-	/** List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
+	/** List environments in creation order, newest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -7293,7 +7293,7 @@ export class FilesResource {
 		)
 	}
 
-	/** List files in creation order, oldest first by default. Deleted files never appear. */
+	/** List files in creation order, newest first by default. Deleted files never appear. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -7620,7 +7620,7 @@ export class MemoryStoresResource {
 		)
 	}
 
-	/** List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
+	/** List memory stores in creation order, newest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -8174,7 +8174,7 @@ export class VaultsCredentialsResource {
 		)
 	}
 
-	/** List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true. */
+	/** List a vault's credentials in creation order, newest first by default. Archived credentials are left out unless include_archived is true. */
 	list(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
@@ -8319,7 +8319,7 @@ export class VaultsResource {
 		)
 	}
 
-	/** List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true. */
+	/** List vaults in creation order, newest first by default. Archived vaults are left out unless include_archived is true. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -8468,7 +8468,7 @@ export class WebhooksResource {
 		)
 	}
 
-	/** List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear. */
+	/** List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: PromiseRequestOptions<never>,

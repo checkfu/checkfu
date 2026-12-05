@@ -239,24 +239,26 @@ describe("@checkfu/sdk live API integration", () => {
 							})
 							yield* client.automations.run(automation.id)
 							yield* client.automations.run(automation.id)
-							const runs = yield* client.automations.runs.list(automation.id, { limit: 5 }).pipe(
-								Effect.repeat({
-									schedule: Schedule.spaced("5 millis"),
-									times: 400,
-									until: (page) => page.data.length >= 3,
-								}),
-							)
+							const runs = yield* client.automations.runs
+								.list(automation.id, { limit: 5, order: "asc" })
+								.pipe(
+									Effect.repeat({
+										schedule: Schedule.spaced("5 millis"),
+										times: 400,
+										until: (page) => page.data.length >= 3,
+									}),
+								)
 							expect(runs.data[0]).toMatchObject({
 								run: 1,
 								status: "started",
 								session_id: `sess_${automation.id}_1`,
 							})
 							const paged = yield* Stream.runCollect(
-								client.automations.runs.listStream(automation.id, { limit: 1 }),
+								client.automations.runs.listStream(automation.id, { limit: 1, order: "asc" }),
 							)
 							expect(Array.from(paged, (entry) => entry.run)).toEqual([1, 2, 3])
 							const pagedNewestFirst = yield* Stream.runCollect(
-								client.automations.runs.listStream(automation.id, { limit: 1, order: "desc" }),
+								client.automations.runs.listStream(automation.id, { limit: 1 }),
 							)
 							expect(Array.from(pagedNewestFirst, (entry) => entry.run)).toEqual([3, 2, 1])
 							const third = yield* client.automations.runs.retrieve(automation.id, queued.run + 2)
@@ -482,8 +484,8 @@ describe("@checkfu/sdk live API integration", () => {
 									}
 									return numbers
 								}
-								await expect.poll(() => runNumbers(), { timeout: 5000 }).toEqual([1, 2, 3])
-								expect(await runNumbers("desc")).toEqual([3, 2, 1])
+								await expect.poll(() => runNumbers("asc"), { timeout: 5000 }).toEqual([1, 2, 3])
+								expect(await runNumbers()).toEqual([3, 2, 1])
 								const firstRun = await client.automations.run(automation.id)
 								await expect
 									.poll(() =>
