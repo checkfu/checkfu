@@ -53,7 +53,7 @@ const styles = stylex.create({
 		alignItems: "start",
 		gridTemplateColumns: {
 			default: "minmax(0, 1fr)",
-			"@media (min-width: 90rem)": "minmax(0, 1fr) 18rem",
+			"@media (min-width: 96rem)": "minmax(0, 1fr) 15rem",
 		},
 	},
 	panel: {
@@ -89,6 +89,7 @@ const styles = stylex.create({
 	},
 	runCardHeader: { justifyContent: "space-between" },
 	runTime: { whiteSpace: "nowrap" },
+	runDetails: { whiteSpace: "normal", overflowWrap: "anywhere" },
 	actions: {
 		display: "flex",
 		flexWrap: "wrap",
@@ -1045,11 +1046,13 @@ export const Automation = Html.component({
 											{
 												key: "waiting",
 												heading: "Waiting step",
+												style: styles.runDetails,
 												cell: (row) => waitingControls(row) ?? "—",
 											},
 											{
 												key: "path",
 												heading: "Path",
+												style: styles.runDetails,
 												cell: (row) => pathDetail(row) ?? "—",
 											},
 											{ key: "when", heading: "When", style: ui.muted, cell: when },
