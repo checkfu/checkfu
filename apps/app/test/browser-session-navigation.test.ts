@@ -166,7 +166,10 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(await evaluate("performance.timeOrigin")).toBe(documentStart)
 								expect(writes).toEqual([firstWrite, refusedWrite])
-								expect(await evaluate<string>("document.title")).toBe("Catalog review · Checkfu")
+								await until(
+									() => evaluate<boolean>('document.title === "Catalog review · Checkfu"'),
+									"the Session title to return after sign-in",
+								)
 								await click("Send")
 								await until(
 									() =>
