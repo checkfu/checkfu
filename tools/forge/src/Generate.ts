@@ -83,10 +83,10 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			content: openApiJson,
 		},
 		...generateApplySchemas(),
-		...["CanonicalJson", "CustomHarness"].map((name) => ({
-			relativePath: `packages/sdk/src/${name}.ts`,
-			content: harnessProtocol(name),
-		})),
+		{
+			relativePath: "packages/sdk/src/CustomHarness.ts",
+			content: harnessProtocol("CustomHarness"),
+		},
 		{
 			relativePath: "packages/sdk/src/WebhookUrl.ts",
 			content: harnessProtocol("Network"),
