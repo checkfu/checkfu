@@ -4,6 +4,8 @@ import { SessionId } from "../Session/Session.id.ts"
 import { ResourceId } from "../Session/SessionTypes.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationTypes.ts"
+import { AutomationRunStepsText } from "./Graph.ts"
+import { AutomationRunParent } from "./WorkflowChild.ts"
 
 export class AutomationRunStarted extends Domain.Event("automation.run_started", {
 	run: PositiveInt,
@@ -12,6 +14,9 @@ export class AutomationRunStarted extends Domain.Event("automation.run_started",
 	scheduled_at: Schema.NullOr(NonNegativeInt),
 	agent_id: ResourceId,
 	agent_version: PositiveInt,
+	steps: Schema.optionalKey(AutomationRunStepsText),
+	rerun_of: Schema.optionalKey(PositiveInt),
+	parent: Schema.optionalKey(AutomationRunParent),
 }) {}
 
 export class RecordAutomationRunStarted extends Domain.Command("RecordAutomationRunStarted", {
@@ -22,6 +27,9 @@ export class RecordAutomationRunStarted extends Domain.Command("RecordAutomation
 		scheduled_at: Schema.NullOr(NonNegativeInt),
 		agent_id: ResourceId,
 		agent_version: PositiveInt,
+		steps: Schema.optionalKey(AutomationRunStepsText),
+		rerun_of: Schema.optionalKey(PositiveInt),
+		parent: Schema.optionalKey(AutomationRunParent),
 	},
 	events: [AutomationRunStarted],
 	rejects: [],

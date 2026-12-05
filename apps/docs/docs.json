@@ -80,7 +80,9 @@
 							"guides/work-on-a-github-repo",
 							"guides/publish-an-artifact",
 							"guides/receive-webhooks",
-							"guides/incoming-integrations"
+							"guides/incoming-integrations",
+							"guides/gate-incoming-automation",
+							"guides/automation-workflow-recipes"
 						]
 					},
 					{

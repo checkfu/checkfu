@@ -9,6 +9,11 @@ export const sources = {
 	github: "GitHub",
 	linear: "Linear",
 	notion: "Notion",
+	clerk: "Clerk",
+	paddle: "Paddle",
+	polar: "Polar",
+	resend: "Resend",
+	stripe: "Stripe",
 } satisfies Record<Source, string>
 
 export const isSource = (source: string): source is Source => Object.hasOwn(sources, source)

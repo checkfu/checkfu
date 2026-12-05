@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import type * as Policy from "@alchemy.run/domain/Policy"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
@@ -15,11 +16,19 @@ import { ArtifactPublished } from "../Artifact/PublishArtifact.command.ts"
 import { ArtifactUnpublished } from "../Artifact/UnpublishArtifact.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
+import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunWaitOpened } from "../Automation/AutomationRunWait.command.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
+import { makePlatformAutomationDispatch } from "../Automation/DispatchPlatformAutomations.ts"
 import { AutomationPaused } from "../Automation/PauseAutomation.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
+import {
+	AutomationRunCancelled,
+	AutomationRunCompleted,
+	AutomationRunSkipped,
+} from "../Automation/RouteAutomationRun.command.ts"
 import { AutomationFired } from "../Automation/RunAutomation.command.ts"
 import { AutomationUnpaused } from "../Automation/ResumeAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
@@ -28,6 +37,10 @@ import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { EnvironmentUpdated } from "../Environment/UpdateEnvironment.command.ts"
+import { File } from "../File/File.aggregate.ts"
+import { FileCreated } from "../File/CreateFile.command.ts"
+import { FileDeleted } from "../File/DeleteFile.command.ts"
+import { ListingStore } from "../Listing/ListingStore.ts"
 import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
 import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
@@ -45,7 +58,17 @@ import type { WebhookPublicationEventType, WebhookResourceType } from "./Webhook
 export class PublishWebhookEvents extends Domain.Policy(
 	"PublishWebhookEvents",
 	{
-		from: [Agent, Environment, Session, SessionOutputs, Automation, Artifact, MemoryStore],
+		from: [
+			Agent,
+			Environment,
+			Session,
+			SessionOutputs,
+			Automation,
+			AutomationRunControl,
+			Artifact,
+			MemoryStore,
+			File,
+		],
 		on: [
 			AgentCreated,
 			AgentUpdated,
@@ -67,6 +90,10 @@ export class PublishWebhookEvents extends Domain.Policy(
 			AutomationFired,
 			AutomationRunStarted,
 			AutomationRunFailed,
+			AutomationRunSkipped,
+			AutomationRunCompleted,
+			AutomationRunCancelled,
+			AutomationRunWaitOpened,
 			ArtifactCreated,
 			ArtifactVersionAdded,
 			ArtifactPublished,
@@ -75,6 +102,8 @@ export class PublishWebhookEvents extends Domain.Policy(
 			MemoryStoreCreated,
 			MemoryStoreArchived,
 			MemoryStoreDeleted,
+			FileCreated,
+			FileDeleted,
 		],
 	},
 	{
@@ -93,6 +122,7 @@ interface WebhookNotification {
 
 type PolicyEvent = Policy.TriggerOf<typeof PublishWebhookEvents>["event"]
 type AutomationRunEvent = Extract<PolicyEvent, { readonly run: number; readonly trigger: string }>
+type RunWaitEvent = Extract<PolicyEvent, { readonly _tag: "automation_run.wait_opened" }>
 
 export const notificationOf = ({
 	source,
@@ -100,8 +130,9 @@ export const notificationOf = ({
 }: {
 	readonly source: { readonly id: string }
 	readonly event:
-		| Pick<Exclude<PolicyEvent, AutomationRunEvent>, "_tag">
+		| Pick<Exclude<PolicyEvent, AutomationRunEvent | RunWaitEvent>, "_tag">
 		| Pick<AutomationRunEvent, "_tag" | "trigger" | "run">
+		| Pick<RunWaitEvent, "_tag" | "automation_id">
 }): WebhookNotification | undefined => {
 	switch (event._tag) {
 		case "agent.created":
@@ -144,19 +175,30 @@ export const notificationOf = ({
 		case "automation.fired":
 		case "automation.run_started":
 		case "automation.run_failed":
-			if (event.trigger !== "schedule") {
-				return undefined
-			}
+		case "automation.run_skipped":
+		case "automation.run_completed":
+		case "automation.run_cancelled":
 			return {
 				event_type:
 					event._tag === "automation.fired"
 						? "automation_run.started"
-						: event._tag === "automation.run_started"
+						: event._tag === "automation.run_started" || event._tag === "automation.run_completed"
 							? "automation_run.succeeded"
-							: "automation_run.failed",
+							: event._tag === "automation.run_skipped"
+								? "automation_run.skipped"
+								: event._tag === "automation.run_cancelled"
+									? "automation_run.cancelled"
+									: "automation_run.failed",
 				resource_type: "automation_run",
 				resource_id: automationRunId(source.id, event.run),
 				automation_id: source.id,
+			}
+		case "automation_run.wait_opened":
+			return {
+				event_type: "automation_run.waiting",
+				resource_type: "automation_run",
+				resource_id: source.id,
+				automation_id: event.automation_id,
 			}
 		case "memory_store.created":
 		case "memory_store.archived":
@@ -168,23 +210,40 @@ export const notificationOf = ({
 		case "artifact.unpublished":
 		case "artifact.deleted":
 			return { event_type: event._tag, resource_type: "artifact", resource_id: source.id }
+		case "file.created":
+		case "file.deleted":
+			return { event_type: event._tag, resource_type: "file", resource_id: source.id }
 	}
 }
 
 export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 	Effect.gen(function* () {
 		const events = yield* WebhookEvents
+		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
+		const dispatch =
+			listing === undefined ? undefined : yield* makePlatformAutomationDispatch(listing)
 		return Effect.fn(function* (trigger) {
 			const notification = notificationOf(trigger)
 			if (notification === undefined) {
 				return
 			}
-			const { stream = notification.resource_type, ...publication } = notification
-			yield* events.publish({
+			const { stream = notification.resource_type, ...details } = notification
+			const publication = {
 				event_id: `evt_${stream}_${trigger.source.id}_${trigger.envelope.seq}`,
-				...publication,
+				...details,
 				occurred_at: DateTime.toEpochMillis(trigger.envelope.at),
-			})
+			}
+			yield* events.publish(publication)
+			if (dispatch !== undefined) {
+				const { event } = trigger
+				const originSessionId =
+					event._tag === "file.created" ||
+					event._tag === "artifact.created" ||
+					event._tag === "artifact.version_added"
+						? event.origin_session_id || undefined
+						: undefined
+				yield* dispatch(publication, originSessionId).pipe(Effect.orDie)
+			}
 		})
 	}),
 	{ retry: Schedule.max([Schedule.exponential("200 millis"), Schedule.recurs(6)]) },

@@ -1,0 +1,105 @@
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import type { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", gap: space.md },
+	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+	node: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.sm,
+		borderInlineStartWidth: 2,
+		borderInlineStartStyle: "solid",
+		borderInlineStartColor: color.border,
+		paddingInlineStart: space.lg,
+	},
+	bar: { width: "8rem", height: "0.6rem", borderRadius: radius.lg },
+})
+const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 })
+
+export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) {
+	return h.ol.attrs(sx(styles.stack)).children(
+		steps.map((step, index) =>
+			h.li
+				.key(`${step.node}-${index}`)
+				.attrs(sx(styles.node))
+				.children(
+					h.span.children(
+						h.strong.children(step.node),
+						` · ${step.exit ?? step.type}${step.visit === undefined ? "" : ` · Visit ${step.visit}`}`,
+					),
+					step.repeat === undefined
+						? null
+						: h.small
+								.attrs(sx(ui.muted))
+								.children(
+									step.repeat.exhausted ? "Repeat limit reached" : `Repeat ${step.repeat.attempt}`,
+								),
+					step.agent === undefined
+						? null
+						: h.a
+								.attr(
+									"href",
+									`/agents/${encodeURIComponent(step.agent.id)}?version=${step.agent.version}`,
+								)
+								.attrs(sx(ui.underlined))
+								.children(`Agent version ${step.agent.version}`),
+					step.session_id === undefined
+						? null
+						: h.a
+								.attr("href", `/sessions/${encodeURIComponent(step.session_id)}`)
+								.attrs(sx(ui.underlined))
+								.children("Open session"),
+					step.error === undefined ? null : h.span.children(step.error.message),
+					...(step.criteria ?? []).map(({ attempt, checks }) =>
+						h.div
+							.key(String(attempt))
+							.children(
+								h.strong.children(`Attempt ${attempt}`),
+								h.ul.children(
+									Object.entries(checks).map(([name, check]) =>
+										h.li
+											.key(name)
+											.children(
+												`${name} · ${check.answer} · ${percent.format(check.probability)} yes`,
+											),
+									),
+								),
+							),
+					),
+					step.guard === undefined
+						? null
+						: h.span.children(
+								`Guard: ${step.guard.answer}${step.guard.approval === undefined ? "" : ` · ${step.guard.approval}`}`,
+							),
+					...Object.entries(step.probabilities ?? step.guard?.probabilities ?? {}).map(
+						([option, confidence]) =>
+							h.div
+								.key(option)
+								.attrs(sx(styles.row))
+								.children(
+									h.progress.attrs({
+										value: String(confidence),
+										max: "1",
+										"aria-label": `${option} probability`,
+										...sx(styles.bar),
+									}),
+									h.span.children(`${option} ${percent.format(confidence)}`),
+								),
+					),
+					step.input_tokens === undefined
+						? null
+						: h.small.attrs(sx(ui.muted)).children(`${step.input_tokens} input tokens`),
+					step.started_at === undefined || step.finished_at === undefined
+						? null
+						: h.small
+								.attrs(sx(ui.muted))
+								.children(`${((step.finished_at - step.started_at) / 1000).toFixed(2)} s`),
+				),
+		),
+	)
+}

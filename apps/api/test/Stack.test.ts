@@ -414,7 +414,7 @@ describe("Alchemy stack and worker entry", () => {
 	)
 
 	it.live(
-		"keeps planned Worker exports within budget and declares no Durable Object renames",
+		"keeps fresh Worker exports within budget and declares no Durable Object renames",
 		() =>
 			Effect.gen(function* () {
 				const scratch = yield* Effect.acquireRelease(
@@ -438,8 +438,12 @@ describe("Alchemy stack and worker entry", () => {
 								continue
 							}
 							const exports = new Set(["default", ...Object.keys(entry.props.exports ?? {})])
+							const retiring = new Set<string>()
 							// Workers with a raw entry module declare local classes through their bindings.
 							for (const { data } of entry.bindings) {
+								for (const { className } of data.retiringClasses ?? []) {
+									retiring.add(className)
+								}
 								const bindings: ReadonlyArray<Cloudflare.Workers.WorkerBinding> =
 									data.bindings ?? []
 								for (const binding of bindings) {
@@ -458,6 +462,11 @@ describe("Alchemy stack and worker entry", () => {
 									}
 								}
 							}
+							// The provider drops retirement classes absent from the previous Worker.
+							// A fresh stage has no previous namespaces to migrate.
+							for (const name of retiring) {
+								exports.delete(name)
+							}
 							byWorker[id] = exports.size
 						}
 						return byWorker
@@ -474,7 +483,7 @@ describe("Alchemy stack and worker entry", () => {
 				expect(counts["PiHarnessWorker"]).toBeGreaterThan(1)
 				const exportBudget = 100
 				for (const [worker, count] of Object.entries(counts)) {
-					expect(count, `${worker} has ${count} planned exports`).toBeLessThanOrEqual(exportBudget)
+					expect(count, `${worker} has ${count} fresh exports`).toBeLessThanOrEqual(exportBudget)
 				}
 			}),
 		60_000,

@@ -117,7 +117,9 @@ describe("MCP tool projection", () => {
 			"artifacts_deleteArtifact",
 			"artifacts_deleteDocument",
 			"artifacts_putDocument",
+			"automationRuns_deleteDelivery",
 			"automations_archiveAutomation",
+			"automations_clearDecisionLabels",
 			"automations_createAutomation",
 			"environments_archiveEnvironment",
 			"environments_deleteEnvironment",
@@ -133,7 +135,9 @@ describe("MCP tool projection", () => {
 			"webhooks_pauseWebhook",
 			"webhooks_resumeWebhook",
 		])
-		expect(tools.filter((tool) => tool.readOnly && !tool.idempotent)).toEqual([])
+		expect(
+			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
+		).toEqual(["automations_testAutomation", "automations_testTools"])
 
 		expect(
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),

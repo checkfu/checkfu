@@ -500,7 +500,7 @@ it.skipIf(!required && !chrome)(
 							const listsBeforeCheck = fixture.mcp.lists.length
 							const refreshesBeforeCheck = fixture.provider.counts().refreshes
 							await click("List tools", "button", "#vault-connection-check")
-							await visible("Sign in again from the Vault to check this connection.")
+							await visible("Reconnect this account in its Vault, then refresh the tools.")
 							expect(fixture.provider.counts().refreshes).toBe(refreshesBeforeCheck + 1)
 							expect(fixture.mcp.lists).toHaveLength(listsBeforeCheck)
 							const accountHref = `#vault-credential-${credential.id}`

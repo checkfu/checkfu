@@ -1,0 +1,229 @@
+import { WorkflowTool, WorkflowToolRefused } from "@checkfu/domain/Automation/WorkflowTool.external"
+import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
+import type { AutomationToolNode, AutomationGraph } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Context from "effect/Context"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { harnessCall } from "../HarnessCall.ts"
+import { ApiAnswer, buildRequest } from "@checkfu/harnesses/openapi"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import type { SessionHostShape } from "../Harness/SessionHost.ts"
+import { MAX_TOOL_LIST_BYTES, McpCallOutcome, McpListOutcome } from "@checkfu/harnesses/mcp"
+
+const utf8 = new TextEncoder()
+const decodeTools = Schema.decodeUnknownOption(McpListOutcome)
+const decodeToolCall = Schema.decodeUnknownOption(McpCallOutcome)
+const decodeOpenApi = Schema.decodeUnknownOption(ApiAnswer)
+const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
+
+const refusal = (error_type: string, message: string) =>
+	WorkflowToolRefused.make({ error_type, message, unrecoverable: false })
+const failed = refusal(
+	"tool_failed",
+	"The tool call did not complete. Check the tool before retrying.",
+)
+
+type McpTarget = Extract<AutomationToolNode["target"], { type: "mcp" }>
+type ToolCredential = Pick<WorkflowToolRequest, "vault_id" | "credential_id">
+
+const unavailable = refusal(
+	"tool_unavailable",
+	"The MCP tool list could not be read with this credential.",
+)
+const missing = refusal("tool_not_found", "The selected MCP tool is unavailable.")
+const oversized = refusal("tool_result_too_large", "The tool result exceeds 2 KiB.")
+
+export const readAutomationToolCatalog = (harness: Pick<SessionHostShape, "mcpList">) =>
+	Effect.fn(function* (credential: ToolCredential, url: string, callId: string) {
+		const listing = yield* harnessCall(
+			harness.mcpList(
+				credential.vault_id,
+				credential.credential_id,
+				callId,
+				url,
+				MAX_TOOL_LIST_BYTES,
+				`${callId}/list`,
+			),
+		).pipe(Effect.mapError(() => failed))
+		const catalog = Option.getOrUndefined(decodeTools(listing))
+		return catalog?.ok === true ? (catalog.tools ?? []) : yield* Effect.fail(unavailable)
+	})
+
+export const AutomationToolCatalog = Context.Reference<ReturnType<
+	typeof readAutomationToolCatalog
+> | null>("@checkfu/api/AutomationToolCatalog", { defaultValue: () => null })
+
+export const AutomationToolCatalogLive = Layer.effect(
+	AutomationToolCatalog,
+	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), readAutomationToolCatalog),
+)
+
+type McpStep = { node: string; credential: ToolCredential; target: McpTarget }
+
+export const automationMcpTools = (graph: AutomationGraph): ReadonlyArray<McpStep> =>
+	Object.entries(graph.nodes).flatMap(([node, step]) => {
+		const tool = step.type === "each" ? step.do : step
+		return tool.type === "tool" && tool.target.type === "mcp"
+			? [{ node, credential: tool, target: tool.target }]
+			: []
+	})
+
+export const checkAutomationMcpTools = Effect.fn(function* (
+	tools: ReadonlyArray<McpStep>,
+	list: NonNullable<typeof AutomationToolCatalog.Service>,
+	random: SecureRandom.SecureRandom["Service"],
+) {
+	const groups = new Map<string, [McpStep, ...Array<McpStep>]>()
+	for (const tool of tools) {
+		const key = JSON.stringify([
+			tool.credential.vault_id,
+			tool.credential.credential_id,
+			tool.target.url,
+		])
+		const existing = groups.get(key)
+		if (existing === undefined) {
+			groups.set(key, [tool])
+		} else {
+			existing.push(tool)
+		}
+	}
+	const problems = yield* Effect.forEach(
+		groups.values(),
+		(group) =>
+			Effect.gen(function* () {
+				const [first] = group
+				const url = parsePublicHttpsWebhookUrl(first.target.url)
+				if (url === null) {
+					return group.map(({ node }) => ({
+						node,
+						problem: "Use a public HTTPS URL for the tool.",
+					}))
+				}
+				const catalog = yield* list(
+					first.credential,
+					url,
+					`workflow-tool-check/${yield* random.uuidV4()}`,
+				).pipe(
+					Effect.timeoutOption("5 seconds"),
+					Effect.catchTag("WorkflowToolRefused", () => Effect.succeedNone),
+				)
+				if (Option.isNone(catalog)) {
+					return group.map(({ node }) => ({ node, problem: unavailable.message }))
+				}
+				const names = new Set(catalog.value.map(({ name }) => name))
+				return group.flatMap(({ node, target }) =>
+					names.has(target.name) ? [] : [{ node, problem: missing.message }],
+				)
+			}),
+		{ concurrency: 8 },
+	)
+	return { checked: tools.length, problems: problems.flat() }
+})
+
+export const makeAutomationTool = (
+	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">,
+) => {
+	const list = readAutomationToolCatalog(harness)
+	const callMcp = Effect.fn(function* (
+		request: WorkflowToolRequest,
+		url: string,
+		callId: string,
+		name: string,
+	) {
+		const catalog = yield* list(request, url, callId)
+		const tool = catalog.find((descriptor) => descriptor.name === name)
+		if (tool === undefined) {
+			return yield* Effect.fail(missing)
+		}
+		const response = yield* harnessCall(
+			harness.mcpCall(
+				request.vault_id,
+				request.credential_id,
+				callId,
+				url,
+				tool,
+				request.arguments,
+				callId,
+			),
+		).pipe(Effect.mapError(() => failed))
+		const answer = Option.getOrUndefined(decodeToolCall(response))
+		if (answer?.ok !== true || answer.isError) {
+			return yield* Effect.fail(failed)
+		}
+		return answer.structuredContent ?? answer.content
+	})
+	const callOpenApi = Effect.fn(function* (
+		request: WorkflowToolRequest,
+		url: string,
+		callId: string,
+	) {
+		if (request.target.type !== "openapi") {
+			return yield* Effect.fail(failed)
+		}
+		const built = yield* buildRequest(request.target.operation, request.arguments, url).pipe(
+			Effect.mapError(() =>
+				refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
+			),
+		)
+		const response = yield* harnessCall(
+			harness.apiCall(
+				request.vault_id,
+				request.credential_id,
+				built,
+				callId,
+				undefined,
+				MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
+			),
+		).pipe(Effect.mapError(() => failed))
+		const answer = Option.getOrUndefined(decodeOpenApi(response))
+		if (answer?.ok !== true) {
+			return yield* Effect.fail(answer?.too_large === true ? oversized : failed)
+		}
+		if (answer.status < 200 || answer.status >= 300) {
+			return yield* Effect.fail(
+				refusal("tool_status_refused", `The operation returned HTTP ${answer.status}.`),
+			)
+		}
+		return {
+			status: answer.status,
+			body: Option.getOrElse(parseJson(answer.body), () => answer.body),
+		}
+	})
+	return WorkflowTool.of({
+		call: Effect.fn(function* ({ call_id, request }) {
+			const url = parsePublicHttpsWebhookUrl(request.target.url)
+			if (url === null) {
+				return yield* Effect.fail(
+					refusal("tool_url_refused", "Use a public HTTPS URL for the tool."),
+				)
+			}
+			if (
+				utf8.encode(JSON.stringify(request.arguments)).length > MAX_AUTOMATION_DECISION_INPUT_BYTES
+			) {
+				return yield* Effect.fail(
+					refusal("tool_input_too_large", "The tool arguments exceed 64 KiB."),
+				)
+			}
+			const output = yield* request.target.type === "mcp"
+				? callMcp(request, url, call_id, request.target.name)
+				: callOpenApi(request, url, call_id)
+			if (utf8.encode(JSON.stringify(output)).length > MAX_AUTOMATION_TOOL_OUTPUT_BYTES) {
+				return yield* Effect.fail(oversized)
+			}
+			return { output }
+		}),
+	})
+}
+
+export const AutomationToolLive = WorkflowTool.toLayer(
+	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), makeAutomationTool),
+)

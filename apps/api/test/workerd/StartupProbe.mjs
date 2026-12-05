@@ -21,6 +21,15 @@ registerHooks({
 			return { format: "module", shortCircuit: true, source: PLATFORM_STUB }
 		}
 		loaded.push(url)
+		if (new URL(url).pathname.endsWith(".wasm")) {
+			return {
+				format: "module",
+				shortCircuit: true,
+				// Workerd binds compiled Wasm and lets QuickJS provide the imports at instantiation.
+				source: `import { readFileSync } from "node:fs"
+export default new WebAssembly.Module(readFileSync(new URL(import.meta.url)))`,
+			}
+		}
 		return next(url, context)
 	},
 })

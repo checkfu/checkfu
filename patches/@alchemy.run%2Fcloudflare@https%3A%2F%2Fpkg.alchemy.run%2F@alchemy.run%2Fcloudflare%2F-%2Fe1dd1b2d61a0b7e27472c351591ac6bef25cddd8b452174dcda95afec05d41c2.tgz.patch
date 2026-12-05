@@ -299,3 +299,157 @@ index b82db48..6a38dd9 100644
    for (const item of bindings.flatMap((binding) => binding.data.bindings ?? []))
      if (
        item.type === "durable_object_namespace" &&
+diff --git a/lib/Workers/LocalWorkerProvider.js b/lib/Workers/LocalWorkerProvider.js
+--- a/lib/Workers/LocalWorkerProvider.js
++++ b/lib/Workers/LocalWorkerProvider.js
+@@ -84,6 +84,27 @@
+         ...lanAddresses.map((address) => `http://${address}:${port}`),
+     ];
+ });
++const isHostedBinding = (binding, name) => binding.type === "durable_object_namespace" &&
++    (!binding.scriptName || binding.scriptName === name);
++// A local stage should not create a Durable Object class merely to retire it.
++const absentRetiringClasses = (name, bindings, previous) => {
++    const retiring = bindings.flatMap(({ data }) => data?.retiringClasses ?? []);
++    if (retiring.length === 0)
++        return new Set();
++    // Older state may have saved the Worker's identity without its namespaces.
++    if (previous && (previous.workerName === undefined ||
++        (previous.workerName === name && previous.durableObjectNamespaces == null)))
++        return new Set();
++    const known = new Set(Object.keys(previous?.workerName === name ? previous.durableObjectNamespaces : {}));
++    for (const binding of bindings.flatMap(({ data }) => data?.bindings ?? [])) {
++        if (isHostedBinding(binding, name) &&
++            (binding.transferredFrom !== undefined || known.has(binding.renamedFrom)))
++            known.add(binding.className);
++    }
++    return new Set(retiring.map(({ className }) => className).filter((className) => !known.has(className)));
++};
++const isOmittedRetiringBinding = (binding, name, absent) => isHostedBinding(binding, name) &&
++    absent.has(binding.className);
+ export const LocalWorkerProvider = () => LocalProvider.make(Worker, LOCAL_PROVIDERS_URL, Effect.gen(function* () {
+     const runtimeBase = process.cwd();
+     const dotAlchemy = yield* dotAlchemyDirectory;
+@@ -255,9 +276,13 @@
+      * reconciles drive restarts through the `workerRestarts` hook — they
+      * are runtime wiring observed at start, not desired-state config.
+      */
+-    const resolveConfig = Effect.fn(function* ({ id, fqn, news, bindings, }) {
+-        const props = news;
+-        const name = yield* createWorkerName(id, props.name);
++    const resolveConfig = Effect.fn(function* ({ id, fqn, news, bindings, }, output) {
++        const name = yield* createWorkerName(id, news.name);
++        const absent = absentRetiringClasses(name, bindings, output);
++        const props = absent.size === 0 || news.exports === undefined
++            ? news
++            : { ...news, exports: Object.fromEntries(Object.entries(news.exports)
++                .filter(([className]) => !absent.has(className))) };
+         const compatibility = getCompatibility(props);
+         const bindingDescriptors = [];
+         const durableObjectNamespaces = {};
+@@ -282,10 +307,10 @@
+             if (data.env)
+                 Object.assign(boundEnv, data.env);
+             for (const binding of data.bindings ?? []) {
+-                if (binding.type === "durable_object_namespace" &&
+-                    // The `durableObjectNamespaces` property is only used to declare DOs in this worker.
+-                    // Otherwise, it's a cross-worker durable object binding, which cloudflare-runtime handles automatically.
+-                    (!binding.scriptName || binding.scriptName === name)) {
++                if (isOmittedRetiringBinding(binding, name, absent))
++                    continue;
++                // Cross-worker Durable Object bindings are handled by cloudflare-runtime.
++                if (isHostedBinding(binding, name)) {
+                     // Reuse the existing namespace id if it was provided, otherwise generate a new one.
+                     // `workerd` uses this for the object's storage path, so it must be safe to use as a file name.
+                     const namespaceId = binding.namespaceId ?? encodeURIComponent(`${name}-${binding.className}`);
+@@ -1154,9 +1179,12 @@
+         stables: ({ output, config }) => Effect.succeed(output?.workerName === config.name ? ["workerName"] : undefined),
+         precreate: Effect.fn(function* ({ id, fqn, news, bindings }) {
+             const name = yield* createWorkerName(id, news.name);
++            const absent = absentRetiringClasses(name, bindings, undefined);
+             const durableObjectNamespaces = {};
+             for (const { data } of bindings) {
+                 for (const binding of data?.bindings ?? []) {
++                    if (isOmittedRetiringBinding(binding, name, absent))
++                        continue;
+                     if (binding.type === "durable_object_namespace") {
+                         // Only classes this Worker hosts get a namespace, as in the
+                         // live provider's `getDurableObjectBindings`. A cross-script
+diff --git a/src/Workers/LocalWorkerProvider.ts b/src/Workers/LocalWorkerProvider.ts
+--- a/src/Workers/LocalWorkerProvider.ts
++++ b/src/Workers/LocalWorkerProvider.ts
+@@ -128,2 +128,40 @@
+
++const isHostedBinding = (
++  binding: WorkerBinding,
++  name: string,
++): binding is Extract<WorkerBinding, { type: "durable_object_namespace" }> =>
++  binding.type === "durable_object_namespace" &&
++  (!binding.scriptName || binding.scriptName === name);
++
++// A local stage should not create a Durable Object class merely to retire it.
++const absentRetiringClasses = (
++  name: string,
++  bindings: LocalProvider.LocalProviderInput<Worker>["bindings"],
++  previous: Worker["Attributes"] | undefined,
++): ReadonlySet<string> => {
++  const retiring = bindings.flatMap(({ data }) => data?.retiringClasses ?? []);
++  if (retiring.length === 0) return new Set();
++  // Older state may have saved the Worker's identity without its namespaces.
++  if (previous && (previous.workerName === undefined ||
++      (previous.workerName === name && previous.durableObjectNamespaces == null))) {
++    return new Set();
++  }
++  const known = new Set(Object.keys(
++    previous?.workerName === name ? previous.durableObjectNamespaces ?? {} : {},
++  ));
++  for (const binding of bindings.flatMap(({ data }) => data?.bindings ?? [])) {
++    if (isHostedBinding(binding, name) && (binding.transferredFrom !== undefined ||
++        (binding.renamedFrom !== undefined && known.has(binding.renamedFrom)))) {
++      known.add(binding.className);
++    }
++  }
++  return new Set(retiring.map(({ className }) => className).filter((className) => !known.has(className)));
++};
++
++const isOmittedRetiringBinding = (
++  binding: WorkerBinding,
++  name: string,
++  absent: ReadonlySet<string>,
++) => isHostedBinding(binding, name) && absent.has(binding.className);
++
+ export const LocalWorkerProvider = () =>
+@@ -336,5 +374,10 @@
+         bindings,
+-      }: LocalProvider.LocalProviderInput<Worker>) {
+-        const props = news as WorkerProps;
+-        const name = yield* createWorkerName(id, props.name);
++      }: LocalProvider.LocalProviderInput<Worker>, output: Worker["Attributes"] | undefined) {
++        const desired = news as WorkerProps;
++        const name = yield* createWorkerName(id, desired.name);
++        const absent = absentRetiringClasses(name, bindings, output);
++        const props = absent.size === 0 || desired.exports === undefined
++          ? desired
++          : { ...desired, exports: Object.fromEntries(Object.entries(desired.exports)
++              .filter(([className]) => !absent.has(className))) };
+         const compatibility = getCompatibility(props);
+@@ -365,8 +408,5 @@
+           for (const binding of data.bindings ?? []) {
+-            if (
+-              binding.type === "durable_object_namespace" &&
+-              // The `durableObjectNamespaces` property is only used to declare DOs in this worker.
+-              // Otherwise, it's a cross-worker durable object binding, which cloudflare-runtime handles automatically.
+-              (!binding.scriptName || binding.scriptName === name)
+-            ) {
++            if (isOmittedRetiringBinding(binding, name, absent)) continue;
++            // Cross-worker Durable Object bindings are handled by cloudflare-runtime.
++            if (isHostedBinding(binding, name)) {
+               // Reuse the existing namespace id if it was provided, otherwise generate a new one.
+@@ -1476,2 +1516,3 @@
+           const name = yield* createWorkerName(id, news.name);
++          const absent = absentRetiringClasses(name, bindings, undefined);
+           const durableObjectNamespaces: Record<string, string> = {};
+@@ -1479,2 +1520,3 @@
+             for (const binding of data?.bindings ?? []) {
++              if (isOmittedRetiringBinding(binding, name, absent)) continue;
+               if (binding.type === "durable_object_namespace") {

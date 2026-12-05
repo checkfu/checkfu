@@ -13,7 +13,7 @@ A deployment creates seven Workers. All API traffic goes through `ApiWorker`, wh
 | `ContentWorker`          | Serves Artifact viewing links and published sites.                                                                                                                      |
 | `PiHarnessWorker`        | Runs Pi turns and hosts the workspace service and Vault connections used by every harness. Private service binding.                                                     |
 | `AlternateHarnessWorker` | Runs DeepSeek and OpenCode in Durable Objects, Codex, Claude Code, Antigravity, and Grok Build in containers, and custom harnesses over HTTPS. Private service binding. |
-| `CodemodeSandboxWorker`  | Runs `codemode` JavaScript scripts in QuickJS. No public address.                                                                                                       |
+| `CodemodeSandboxWorker`  | Runs Pi codemode and workflow scripts in QuickJS over a private binding.                                                                                                |
 
 The API routes each turn using the Session's pinned Agent version. Both runtime Workers use the same workspace service. A Session starts its Linux workspace container when it needs filesystem or shell access. `PiHarnessWorker` proxies the workspace container's HTTP and HTTPS traffic under the [Environment](/concepts/environments)'s networking policy.
 
