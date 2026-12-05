@@ -23,6 +23,7 @@ export const POSTGRES_LISTING_SCHEMA = [
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_requires_action INTEGER",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_trigger TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_has_error INTEGER",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS file_session_id TEXT",
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_agent_version
 	ON listing (agent_id, session_agent_version, created_at, id) WHERE kind = 'session' AND status <= 1`,
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_deployment
@@ -33,6 +34,8 @@ export const POSTGRES_LISTING_SCHEMA = [
 	ON listing (session_requires_action, created_at, id) WHERE session_requires_action IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS listing_runs_by_deployment
 	ON listing (deployment_id, created_at, id) WHERE kind = 'deployment_run' AND status = 0`,
+	`CREATE INDEX IF NOT EXISTS listing_files_by_session
+	ON listing (file_session_id, created_at, id) WHERE kind = 'file' AND status = 0`,
 	`CREATE TABLE IF NOT EXISTS session_listing_memory (
 	session_id TEXT NOT NULL,
 	memory_store_id TEXT NOT NULL,

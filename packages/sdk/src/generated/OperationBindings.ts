@@ -590,7 +590,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/files",
 		pathParams: [],
-		queryParams: ["page", "limit", "order", "filename"],
+		queryParams: ["page", "limit", "order", "filename", "session_id"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		supportsIdempotencyKey: false,

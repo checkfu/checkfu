@@ -3084,6 +3084,7 @@ export class EffectFilesResource {
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
 							...(params?.["filename"] === undefined ? {} : { filename: params["filename"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -4433,7 +4434,7 @@ export class EffectSessionsOutputsResource {
 		})
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options: WithResponseRequestOptions<never>,
@@ -7714,7 +7715,7 @@ export class SessionsOutputsResource {
 		)
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options?: PromiseRequestOptions<never>,
