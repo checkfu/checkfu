@@ -1504,7 +1504,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Use the viewed Artifact or Skill version in a new Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome shows the Artifact name and viewed version in the tab title as it previews current and older bytes. It corrects an unavailable pin without losing the task and follows the handoff into a Session and Automation. A malformed current Skill is unavailable. Independent SDK reads verify the saved mount kinds, identities, and versions.",
+			"Chrome shows the viewed Artifact version and previews its exact bytes. At phone width, its Skill panel ignores nested manifests, reports an invalid root manifest, and retains the exact valid version when its validation request needs renewed sign-in. The Skill stays usable as the file preview changes. Independent SDK reads verify the saved mount kinds, identities, and versions.",
 		notApplicable: "This journey drives the dashboard route and Session form",
 	},
 	{
@@ -1514,7 +1514,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Start an Automation draft from the exact Artifact or Skill version on screen",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome opens the reviewed older Artifact and Skill directly in new Automation drafts and recovers the exact Skill after sign-in. An independent API reads the saved mount and task, verifies no Session before Run now, and confirms the same mount on the Session opened by native Workers. Malformed and unavailable pins block submission.",
+			"Chrome opens the reviewed older Artifact and the validated Skill directly in new Automation drafts without selecting a file. It recovers the exact Skill after sign-in. An independent API reads the saved mount and task, verifies no Session before Run now, and confirms the same mount on the Session opened by native Workers. Malformed and unavailable pins block submission.",
 		notApplicable: "The dashboard selects the on-screen resource and opens its matching draft",
 	},
 	{
