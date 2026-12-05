@@ -16,6 +16,8 @@ it.skipIf(!required && !chrome)(
 		const at = "2026-11-27T00:00:00Z"
 		const newer = "2026-11-27T00:01:00Z"
 		const vaultPath = "/v1/vaults/vlt_browser"
+		const server = "https://mcp.linear.app/mcp"
+		const destination = `/vaults/vlt_browser?${new URLSearchParams({ connector: "linear", server })}`
 		const credentialsPath = `${vaultPath}/credentials`
 		const credentialPath = `${credentialsPath}/vcrd_browser`
 		let vault = {
@@ -34,7 +36,7 @@ it.skipIf(!required && !chrome)(
 			display_name: "Workspace static key",
 			auth: {
 				type: "static_secret",
-				scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+				scope: { match: "exact", targets: [server] },
 				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 			},
 			custody: "held",
@@ -49,6 +51,7 @@ it.skipIf(!required && !chrome)(
 		let vaultDeletes = 0
 		let credentialDeletes = 0
 		let credentialReads = 0
+		let refusedVaultRead = false
 		await withDashboard(
 			async (input, init) => {
 				const request = new Request(input, init)
@@ -56,6 +59,13 @@ it.skipIf(!required && !chrome)(
 				const url = new URL(request.url)
 				if (url.pathname === vaultPath) {
 					if (request.method === "GET") {
+						if (!refusedVaultRead) {
+							refusedVaultRead = true
+							return Response.json(
+								{ error: { type: "authentication_error", message: "Signed out." } },
+								{ status: 401 },
+							)
+						}
 						return Response.json(vault)
 					}
 					if (request.method === "DELETE") {
@@ -168,7 +178,20 @@ it.skipIf(!required && !chrome)(
 							`focus on ${label} in ${selector}`,
 						)
 					try {
-						await send("Page.navigate", { url: origin + "/vaults/" + vault.id })
+						await send("Page.navigate", { url: origin + destination })
+						await enter('input[name="key"]', apiKey)
+						await click("Sign in")
+						await until(() => refusedVaultRead, "the refused Vault read")
+						await until(
+							() =>
+								evaluate<boolean>(
+									`location.pathname === "/sign-in" && document.querySelector('input[name="key"]') != null`,
+								),
+							"sign-in after the expired Vault read",
+						)
+						expect(
+							await evaluate<string>("new URLSearchParams(location.search).get('redirect')"),
+						).toBe(destination)
 						await enter('input[name="key"]', apiKey)
 						await click("Sign in")
 						await contains("Vault browser fixture")
@@ -179,7 +202,8 @@ it.skipIf(!required && !chrome)(
 							),
 						).toBe(false)
 						await enter("#vault-new-name", credential.display_name)
-						await enter("#vault-new-server", credential.auth.scope.targets[0] ?? "")
+						expect(await fieldValue("#vault-new-connector")).toBe("linear")
+						expect(await fieldValue("#vault-new-server")).toBe(server)
 						await enter("#vault-new-token", key)
 						await click("Save credential")
 						await contains("Secret storage is temporarily unavailable")
