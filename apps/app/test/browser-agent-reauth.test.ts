@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -113,6 +113,23 @@ it.skipIf(!required && !chrome)(
 									"the committed Agent",
 								)
 								expect(writes).toHaveLength(1)
+								await openDashboardLink(evaluate, "/environments")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === "/environments" && !document.querySelector("#agent-name")`,
+										),
+									"Environments replaced the editor after the lost response",
+								)
+								await openDashboardLink(evaluate, "/agents")
+								await openDashboardLink(evaluate, "/agents/new")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector("#agent-name")?.value === ${JSON.stringify(name)}`,
+										),
+									"the uncertain create draft in the reopened editor",
+								)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
 								expect(
 									await evaluate(

@@ -1,5 +1,10 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "./api.ts"
+import {
+	discardAgentCreateDraft,
+	rememberAgentCreateAttempt,
+	settleAgentCreateAttempt,
+} from "./agent-create-draft.ts"
 import { bodyOf, changesFrom, changesFromSource } from "./agent-draft-write.ts"
 import { loadAgentSource } from "./agent-source.ts"
 import {
@@ -8,7 +13,7 @@ import {
 	scopedDashboardClient,
 } from "./dashboard-write-scope.ts"
 import type { Agent, Draft } from "./effect-ui/AgentData.ts"
-import type { AgentWriteResult } from "./pages/AgentForm.ts"
+import type { AgentCreateDraft, AgentWriteResult } from "./pages/AgentForm.ts"
 import { agentWritesFor } from "./resource-writes-api.ts"
 
 export async function writeAgent(
@@ -17,12 +22,14 @@ export async function writeAgent(
 		draft,
 		text,
 		previous,
+		retain,
 		scope: originalScope,
 	}: {
 		readonly base: typeof Agent.Type | null
 		readonly draft: typeof Draft.Type
 		readonly text: string | null
 		readonly previous: { readonly body: string; readonly key: string } | null
+		readonly retain: { readonly ticket: number; readonly snapshot: AgentCreateDraft } | null
 		readonly scope: string | null
 	},
 	signal: AbortSignal,
@@ -38,7 +45,13 @@ export async function writeAgent(
 			const body = JSON.stringify(input)
 			const key = submission?.body === body ? submission.key : newIdempotencyKey()
 			submission = { body, key }
+			if (retain !== null) {
+				rememberAgentCreateAttempt(retain.ticket, retain.snapshot, submission)
+			}
 			const agent = await agentWrites.create(input, key)
+			if (retain !== null) {
+				discardAgentCreateDraft(retain.ticket)
+			}
 			return { _tag: "Saved", id: agent.id, version: 1 }
 		}
 		const changes =
@@ -51,6 +64,10 @@ export async function writeAgent(
 	} catch (error) {
 		const scopeChanged = dashboardScopeChanged(error)
 		const status = error instanceof ApiError ? error.status : 0
+		const retainedSubmission = status === 0 || status >= 500 ? submission : previous
+		if (retain !== null) {
+			settleAgentCreateAttempt(retain.ticket, retainedSubmission)
+		}
 		return {
 			_tag: "Failed",
 			error: errorMessage(error),
@@ -58,7 +75,7 @@ export async function writeAgent(
 			signedOut: isSignedOut(error),
 			scope,
 			scopeChanged,
-			submission: status === 0 || status >= 500 ? submission : previous,
+			submission: retainedSubmission,
 		}
 	}
 }

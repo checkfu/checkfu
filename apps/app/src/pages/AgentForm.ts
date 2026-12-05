@@ -4,13 +4,19 @@ import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
-import { draftOf, emptyDraft, hasProblems, problemsOf } from "../agent-draft.ts"
+import { draftOf, emptyDraft, hasProblems, problemsOf, same } from "../agent-draft.ts"
 import type { DraftProblems } from "../agent-draft.ts"
+import {
+	discardAgentCreateDraft,
+	openAgentCreateDraft,
+	rememberAgentCreateDraft,
+} from "../agent-create-draft.ts"
+import { readDashboardScope } from "../dashboard-write-scope.ts"
 import { agentStyles as styles } from "../agent-styles.ts"
 import {
 	Agent,
@@ -52,9 +58,24 @@ const DraftField = Html.ref("AgentForm.field", "input")
 const SaveButton = Html.ref("AgentForm.save", "button")
 const TestButton = Html.ref("AgentForm.test", "button")
 const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
+const DraftSnapshot = Schema.Struct({
+	draft: Draft,
+	source: Schema.NullOr(Source),
+	showYaml: Schema.Boolean,
+	testAccounts: AgentTestAccounts,
+})
+export type AgentCreateDraft = typeof DraftSnapshot.Type
+export type AgentCreateSubmission = typeof Submission.Type
 const Editable = Schema.Literals(["name", "model", "description", "system"])
 const Harness = Schema.Literals(AGENT_HARNESSES)
 const Message = UiSchema.TaggedEnum({
+	OpenedCreateDraft: {
+		ticket: Schema.NullOr(Schema.Int),
+		scope: Schema.NullOr(Schema.String),
+		draft: Schema.NullOr(DraftSnapshot),
+		submission: Schema.NullOr(Submission),
+	},
+	DiscardCreateDraft: {},
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedHarness: { harness: Harness },
@@ -103,6 +124,44 @@ export const AgentEditorEventFields = {
 }
 export const AgentEditorEvents = UiSchema.TaggedEnum(AgentEditorEventFields)
 
+class OpenCreateDraft extends Command.Service<OpenCreateDraft>()("dashboard/OpenAgentCreateDraft", {
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.promise(async (signal) => {
+			try {
+				const scope = await readDashboardScope(signal)
+				if (!signal.aborted) {
+					return Message.OpenedCreateDraft({ scope, ...openAgentCreateDraft(scope) })
+				}
+			} catch {
+				// A fresh form still works when the draft scope cannot be verified.
+			}
+			return Message.OpenedCreateDraft({ ticket: null, scope: null, draft: null, submission: null })
+		}),
+	)
+}
+
+class ForgetCreateDraft extends Command.Service<ForgetCreateDraft>()(
+	"dashboard/ForgetAgentCreateDraft",
+	{
+		args: { ticket: Schema.Int },
+	},
+) {
+	static readonly layer = this.toLayer(({ ticket }) =>
+		Effect.sync(() => discardAgentCreateDraft(ticket)),
+	)
+}
+
+const RememberCreateDraft = Mount.make(
+	"dashboard/RememberAgentCreateDraft",
+	{ args: { ticket: Schema.Int, draft: Schema.NullOr(DraftSnapshot) } },
+	(_element, _args, changes) =>
+		Stream.runForEach(changes, ({ ticket, draft }) =>
+			Effect.sync(() => rememberAgentCreateDraft(ticket, draft)),
+		).pipe(Effect.as(Component.noop)),
+)
+
 class LoadYaml extends Command.Service<LoadYaml>()("dashboard/LoadAgentFormYaml", {
 	args: { draft: Draft, editing: Schema.Boolean },
 	success: Message,
@@ -145,6 +204,7 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 		draft: Draft,
 		text: Schema.NullOr(Schema.String),
 		previous: Schema.NullOr(Submission),
+		retain: Schema.NullOr(Schema.Struct({ ticket: Schema.Int, snapshot: DraftSnapshot })),
 		scope: Schema.NullOr(Schema.String),
 	},
 	success: Message,
@@ -216,6 +276,9 @@ const FormModel = Schema.Struct({
 	submission: Schema.NullOr(Submission),
 	scope: Schema.NullOr(Schema.String),
 	scopeChanged: Schema.Boolean,
+	openingDraft: Schema.Boolean,
+	draftTicket: Schema.NullOr(Schema.Int),
+	draftRestored: Schema.Boolean,
 	signInRequired: Schema.Boolean,
 	addingCredential: Schema.Boolean,
 	pending: Schema.Boolean,
@@ -226,6 +289,16 @@ const FormModel = Schema.Struct({
 })
 type FormModel = typeof FormModel.Type
 type Agent = typeof Agent.Type
+
+const draftSnapshot = ({ draft, source, showYaml, testAccounts }: FormModel): AgentCreateDraft => ({
+	draft,
+	source,
+	showYaml: source !== null && showYaml,
+	testAccounts,
+})
+
+const hasCreateDraft = ({ draft, source, testAccounts }: FormModel) =>
+	source?.touched === true || Object.keys(testAccounts).length > 0 || !same(draft, emptyDraft)
 
 const findTestAccounts = ({ draft, testAccounts }: FormModel): typeof SessionTestAccounts.Type =>
 	draft.repliesOnly
@@ -281,6 +354,7 @@ export const AgentForm = Html.component({
 	props: Schema.Struct({
 		current: Schema.NullOr(Agent),
 		bindingSetup: Schema.optionalKey(BindingSetup),
+		retainCreateDraft: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: FormModel,
 	message: Message,
@@ -310,28 +384,69 @@ export const AgentForm = Html.component({
 	},
 })
 	.make({
-		init: ({ props }) => ({
-			base: props.current,
-			draft:
-				props.bindingSetup?.draft ?? (props.current === null ? emptyDraft : draftOf(props.current)),
-			showYaml: false,
-			showOpenApi: false,
-			source: null,
-			loadingYaml: false,
-			yamlError: null,
-			findingModels: false,
-			submission: null,
-			scope: null,
-			scopeChanged: false,
-			signInRequired: false,
-			addingCredential: false,
-			pending: false,
-			stale: false,
-			error: null,
-			testAccounts: props.bindingSetup?.testAccounts ?? {},
-			testRun: null,
-		}),
+		init: ($) => {
+			const { props } = $
+			const openingDraft = props.retainCreateDraft === true
+			const initial: FormModel = {
+				base: props.current,
+				draft:
+					props.bindingSetup?.draft ??
+					(props.current === null ? emptyDraft : draftOf(props.current)),
+				showYaml: false,
+				showOpenApi: false,
+				source: null,
+				loadingYaml: false,
+				yamlError: null,
+				findingModels: false,
+				submission: null,
+				scope: null,
+				scopeChanged: false,
+				openingDraft,
+				draftTicket: null,
+				draftRestored: false,
+				signInRequired: false,
+				addingCredential: false,
+				pending: false,
+				stale: false,
+				error: null,
+				testAccounts: props.bindingSetup?.testAccounts ?? {},
+				testRun: null,
+			}
+			return openingDraft ? $.set(initial).run(OpenCreateDraft.make()) : initial
+		},
 		update: {
+			OpenedCreateDraft: ($, { ticket, scope, draft, submission }) => {
+				const next = $.evolve({
+					openingDraft: false,
+					draftTicket: ticket,
+					draftRestored: draft !== null,
+					scope,
+					submission,
+					...(draft ?? {}),
+				})
+				return draft?.source?.parsing === true
+					? next.run(ParseYaml.make({ text: draft.source.text }))
+					: next
+			},
+			DiscardCreateDraft: ($) => {
+				const { draftTicket } = $.model
+				if (draftTicket === null || $.model.pending || $.model.submission !== null) {
+					return $.model
+				}
+				return $.evolve({
+					draft: emptyDraft,
+					source: null,
+					showYaml: false,
+					showOpenApi: false,
+					draftRestored: false,
+					findingModels: false,
+					error: null,
+					testAccounts: {},
+				}).run(
+					ForgetCreateDraft.make({ ticket: draftTicket }),
+					HtmlCommand.focus(DraftField.at("name"), () => Component.noop),
+				)
+			},
 			ChangedDraft: ($, { draft }) => $.evolve({ draft, source: null }),
 			ChangedText: ($, { field, value }) =>
 				$.evolve({
@@ -432,7 +547,7 @@ export const AgentForm = Html.component({
 				})
 			},
 			Submit: ($, { test }) => {
-				const { base, draft, source, showYaml, submission, scope } = $.model
+				const { base, draft, source, showYaml, submission, scope, draftTicket } = $.model
 				if (!canSubmit($.model, $.props.current, problemsOf(draft))) {
 					return $.model
 				}
@@ -442,7 +557,19 @@ export const AgentForm = Html.component({
 					pending: true,
 					error: null,
 					testRun: test ? findTestAccounts($.model) : null,
-				}).run(WriteAgent.make({ base, draft, text, previous: submission, scope }))
+				}).run(
+					WriteAgent.make({
+						base,
+						draft,
+						text,
+						previous: submission,
+						scope,
+						retain:
+							draftTicket === null
+								? null
+								: { ticket: draftTicket, snapshot: draftSnapshot($.model) },
+					}),
+				)
 				return base === null
 					? saving.emit(AgentEditorEvents.ChangedCreate({ pending: true }))
 					: saving
@@ -506,7 +633,11 @@ export const AgentForm = Html.component({
 			},
 		},
 		view: (h, model) => {
-			const { draft, base, showYaml, source, loadingYaml, yamlError, pending, error } = model
+			const { draft, base, showYaml, source, loadingYaml, yamlError, pending, error, draftTicket } =
+				model
+			if (model.openingDraft) {
+				return h.p.attr("role", "status").children("Opening editor…")
+			}
 			if (model.signInRequired) {
 				return h.div.attrs(sx(styles.form)).children(
 					h.p
@@ -524,6 +655,7 @@ export const AgentForm = Html.component({
 			}
 			const problems = problemsOf(draft)
 			const blocked = pending
+			const hasDraft = draftTicket !== null && hasCreateDraft(model)
 			const review = needsReview(model, h.props.current)
 			const unavailable = draft.harness === ""
 			const suggestions = valueOf(h.queries.models)
@@ -536,7 +668,17 @@ export const AgentForm = Html.component({
 						h.h2.attrs(sx(styles.sectionTitle)).children(title),
 						h.div.attrs(sx(styles.fields)).children(...fields),
 					)
-			return h.form
+			const form = h.form
+			const editor =
+				draftTicket === null
+					? form
+					: form.onMount(
+							RememberCreateDraft({
+								ticket: draftTicket,
+								draft: hasDraft ? draftSnapshot(model) : null,
+							}),
+						)
+			return editor
 				.attrs(sx(styles.form))
 				.on("submit", Message.Submit({ test: false }))
 				.children(
@@ -544,6 +686,9 @@ export const AgentForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
+							model.draftRestored
+								? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Draft restored.")
+								: null,
 							ModeControl(
 								h,
 								"Form",
@@ -726,7 +871,11 @@ export const AgentForm = Html.component({
 								: null,
 							h.div.attrs(sx(styles.formActions)).children(
 								base === null
-									? null
+									? hasDraft && model.submission === null
+										? Button(h, { variant: "ghost" })
+												.on("click", Message.DiscardCreateDraft())
+												.children("Discard draft")
+										: null
 									: Button(h, { variant: "ghost" })
 											.on("click", Message.Cancel())
 											.children("Cancel"),
@@ -750,6 +899,8 @@ export const AgentForm = Html.component({
 			RefreshModelKeys.layer,
 			ListModels.layer,
 			RefreshModels.layer,
+			OpenCreateDraft.layer,
+			ForgetCreateDraft.layer,
 			LoadYaml.layer,
 			ParseYaml.layer,
 			WriteAgent.layer,

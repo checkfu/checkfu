@@ -255,6 +255,16 @@ export const enterDashboardKey = async (
 
 type ChromeTab = Awaited<ReturnType<typeof openDevtools>>
 
+export const openDashboardLink = (evaluate: ChromeTab["evaluate"], href: string) =>
+	until(
+		() =>
+			evaluate<boolean>(`[...document.querySelectorAll("a[href]")].some(link => {
+				if (link.getAttribute("href") !== ${JSON.stringify(href)} || !link.getClientRects().length) return false;
+				link.click(); return true;
+			})`),
+		href,
+	)
+
 export const openSessionOptions = (evaluate: ChromeTab["evaluate"]) =>
 	until(
 		() =>
