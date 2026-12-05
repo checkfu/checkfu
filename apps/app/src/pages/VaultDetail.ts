@@ -242,7 +242,7 @@ export const VaultDetail = Html.component({
 		},
 		update: ($, message) => {
 			const vault = valueOf($.queries.vault)
-			const { vaultId } = $.props
+			const { vaultId, connector, server } = $.props
 			const { watch, before, pending, receipt, confirming, removed } = $.model
 			const refresh = RefreshVault.make({ vaultId })
 			const write = (action: typeof Pending.Type) =>
@@ -257,9 +257,13 @@ export const VaultDetail = Html.component({
 						return $.model
 					}
 					if (message.signedOut) {
+						const destination = hrefWith(`/vaults/${encodeURIComponent(vaultId)}`, {
+							connector,
+							server,
+						})
 						return $.run(
 							Navigate.make({
-								href: hrefWith("/sign-in", signInSearch(`/vaults/${encodeURIComponent(vaultId)}`)),
+								href: hrefWith("/sign-in", signInSearch(destination)),
 								replace: true,
 							}),
 						)
