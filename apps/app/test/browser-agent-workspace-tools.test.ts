@@ -20,7 +20,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"edits workspace tool policies without losing prior restrictions and approves the exact saved tool call",
+	"preserves workspace policies and approves the exact tool call from an Automation run",
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async () => {
 		assert.ok(chrome)
@@ -94,7 +94,7 @@ it.skipIf(!required && !chrome)(
 								(origin) =>
 									withChrome(chrome, async (browser) => {
 										const { send, evaluate } = browser
-										const { click, fill, choose, text } = connectionControls(browser)
+										const { click, fill, choose, text, link } = connectionControls(browser)
 										const agentUrl = `${origin}/agents/${agent.id}`
 										await send("Emulation.setDeviceMetricsOverride", {
 											width: 390,
@@ -156,7 +156,8 @@ it.skipIf(!required && !chrome)(
 											(await client.agents.retrieve(agent.id, { version: agent.version })).tools,
 										).toEqual([policy])
 
-										const session = await client.sessions.create({
+										const automation = await client.automations.create({
+											name: "Publish the visitor list",
 											agent: { type: "agent", id: saved.id, version: saved.version },
 											environment_id: environment.id,
 											initial_events: [
@@ -166,9 +167,16 @@ it.skipIf(!required && !chrome)(
 												},
 											],
 										})
-										await send("Page.navigate", { url: `${origin}/sessions/${session.id}` })
-										await text("The agent wants to run this call.")
-										await text("in the workspace")
+										await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+										await click("Run now")
+										const run = await until(async () => {
+											const [item] = (await client.automations.runs.list(automation.id)).data
+											return item?.session_id && item.first_turn?.status === "requires_action"
+												? item
+												: undefined
+										}, "the exact manual run needs an approval")
+										const sessionId = run.session_id
+										assert.ok(sessionId)
 										expect(world.requests[0]?.builtins).toEqual({
 											default: { enabled: false },
 											tools: {
@@ -179,7 +187,7 @@ it.skipIf(!required && !chrome)(
 										expect(runs).toEqual([])
 										const pending = await until(
 											async () =>
-												(await client.sessions.events.list(session.id)).data.find(
+												(await client.sessions.events.list(sessionId)).data.find(
 													(event) => event.type === "agent.mcp_tool_use",
 												),
 											"the saved approval request",
@@ -189,10 +197,24 @@ it.skipIf(!required && !chrome)(
 											mcp_server_name: "builtin",
 											evaluated_permission: "ask",
 										})
+										await click(`Run #${run.run}`, "a")
+										const review = new URL(await link("Review tool request"))
+										expect(review.pathname).toBe(`/sessions/${sessionId}`)
+										expect(review.searchParams.get("review")).toBe(pending.tool_use_id)
+										await click("Review tool request", "a")
+										await text("The agent wants to run this call.")
+										await text("in the workspace")
 										await click("Allow")
 										await text(reply)
 										expect(runs).toEqual(["write"])
 										expect(world.requests).toHaveLength(1)
+										await until(async () => {
+											const settled = await client.automations.runs.retrieve(automation.id, run.run)
+											return (
+												settled.session_id === sessionId &&
+												settled.first_turn?.status === "completed"
+											)
+										}, "the exact manual Automation run completes after approval")
 										await send("Page.navigate", { url: agentUrl })
 										await click("Edit")
 										await click("Workspace tools", "summary")
