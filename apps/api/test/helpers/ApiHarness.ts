@@ -3,9 +3,12 @@ import { makeArtifactDatabaseMemory } from "../../src/ArtifactData/ArtifactDatab
 import { makeDataThrottleMemory } from "../../src/ArtifactData/DataThrottle.ts"
 import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
 import * as Domain from "@alchemy.run/domain"
-import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/harnesses/providers"
+import {
+	allProviders,
+	CUSTOM_PROVIDERS_ENV,
+	parseCustomProvidersManifest,
+} from "@checkfu/harnesses/providers"
 import type { ProviderSpec } from "@checkfu/harnesses/providers"
-import { allProviders } from "@checkfu/harnesses/internal/Providers/Catalog"
 import { buildPiProvider } from "@checkfu/harnesses/provider-runtime"
 import { withDynamicModelLookup } from "@checkfu/harnesses/internal/Providers/Runtime"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
