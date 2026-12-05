@@ -101,10 +101,6 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		},
 		...generateApplySchemas(),
 		{
-			relativePath: "packages/sdk/src/CustomHarness.ts",
-			content: harnessProtocol("CustomHarness"),
-		},
-		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
 			content: inboundSourceNames(),
 		},

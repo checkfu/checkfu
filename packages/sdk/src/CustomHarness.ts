@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "./Limits.ts"
+import { AgentEffort } from "./ModelEffort.ts"
 
 export const CUSTOM_HARNESS_VERSION = 1
 export const MAX_CUSTOM_HARNESS_TOOL_CALLS = MAX_TOOL_CALLS_PER_TURN
@@ -41,6 +42,7 @@ export const CustomHarnessRequest = Schema.Struct({
 		Schema.isLessThanOrEqualTo(MAX_CUSTOM_HARNESS_TOOL_CALLS + 1),
 	),
 	model: Identity,
+	effort: Schema.optionalKey(AgentEffort),
 	system: Schema.NullOr(Schema.String),
 	system_context: Schema.optionalKey(Schema.String),
 	input: Schema.String,
