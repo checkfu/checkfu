@@ -1,6 +1,7 @@
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
-import { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
+import { AutomationRunOutcome, automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -15,7 +16,12 @@ import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel } from "../automation-firing-label.ts"
 import { messageOf } from "../automation-labels.ts"
 import { readSchedulePreset } from "../automation-schedule-preset.ts"
-import { readRunHistoryFilter, RunHistoryFilter } from "../automation-run-filter.ts"
+import {
+	matchesRunHistory,
+	readRunHistoryFilter,
+	RunHistoryFilter,
+	runHistoryFilterLabel,
+} from "../automation-run-filter.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
 import {
 	automationPath,
@@ -501,9 +507,11 @@ export const Automation = Html.component({
 				canWatchRequest &&
 				(requested === undefined ||
 					runIsInProgress(requested.status) ||
-					((filter === "all" || filter === requested.status) &&
+					(matchesRunHistory(filter, requested) &&
 						rows?.some(
-							({ run, status }) => run === requested.run && status === requested.status,
+							(row) =>
+								row.run === requested.run &&
+								automationRunOutcome(row) === automationRunOutcome(requested),
 						) !== true))
 			const follow = model.runFollow
 			const controlled = valueOf(queries.controlled)
@@ -996,9 +1004,18 @@ export const Automation = Html.component({
 									)
 									.children(
 										h.option.attr("value", "all").children("All statuses"),
-										...AutomationRunStatus.literals.map((status) =>
-											h.option.key(status).attr("value", status).children(capitalize(status)),
+										...AutomationRunOutcome.literals.map((outcome) =>
+											h.option
+												.key(outcome)
+												.attr("value", outcome)
+												.children(runHistoryFilterLabel(outcome)),
 										),
+										filter === "started" || filter === "succeeded"
+											? h.option
+													.key(filter)
+													.attr("value", filter)
+													.children(runHistoryFilterLabel(filter))
+											: null,
 									),
 						page === undefined ? null : link(automationPath(automation.id, filter), "Latest runs"),
 						Button(h, { size: "sm", variant: "outline" })

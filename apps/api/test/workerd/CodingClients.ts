@@ -6,6 +6,7 @@ import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import type { ApplicationToolPause, ResumeToolCallsResult } from "@checkfu/sdk"
+import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type {
@@ -17,6 +18,7 @@ import type {
 	InboundBinding,
 	InboundBindingInput,
 	InboundBindingPage,
+	ListAutomationRunsResponse,
 	ListFilesResponse,
 	ListSessionEventsResponse,
 	ListSessionsResponse,
@@ -317,6 +319,20 @@ export const installCodingClients = async () => {
 									["automations", "run-with-input", "--automation-id", id],
 									{ input: delivery },
 								),
+					listAutomationRuns: (surface: "cli" | "sdk", id: string, outcome: AutomationRunOutcome) =>
+						surface === "sdk"
+							? sdk<typeof ListAutomationRunsResponse.Encoded>("listAutomationRuns", {
+									id,
+									outcome,
+								})
+							: cli<typeof ListAutomationRunsResponse.Encoded>([
+									"automations:runs",
+									"list",
+									"--automation-id",
+									id,
+									"--outcome",
+									outcome,
+								]),
 					retrieveWorkflow: (id: string) =>
 						cli<typeof AutomationRunResource.Encoded>([
 							"automation-runs",
@@ -675,6 +691,11 @@ export const codingMcpClient = async (
 			call<typeof AutomationRunQueued.Encoded>("automations_runWithInput", {
 				path: { automation_id },
 				body: { input },
+			}),
+		listAutomationRuns: (automation_id: string, outcome: AutomationRunOutcome) =>
+			call<typeof ListAutomationRunsResponse.Encoded>("automations_listRuns", {
+				path: { automation_id },
+				query: { outcome },
 			}),
 		replayWorkflow: (automation_run_id: string, start: string, idempotency_key: string) =>
 			call<typeof AutomationRunQueued.Encoded>("automationRuns_rerun", {

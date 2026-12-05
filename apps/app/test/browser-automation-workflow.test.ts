@@ -892,7 +892,7 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
-									?.textContent.includes("Run #${replay.run} succeeded.") === true`),
+									?.textContent.includes("Run #${replay.run} completed.") === true`),
 								"the acknowledged replay reflects the approval result",
 							)
 							await send("Page.navigate", {
@@ -902,7 +902,7 @@ it.skipIf(!required && !chrome)(
 								() =>
 									evaluate<boolean>(`document.querySelector('[aria-label="Run details"]')
 									?.textContent.includes("Approved: Issue assignment") === true &&
-									document.querySelector("main h1")?.parentElement?.textContent.includes("Succeeded") === true &&
+									document.querySelector("main h1")?.parentElement?.textContent.includes("Completed") === true &&
 									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
 								"the shareable run link shows the workflow result and path",
 							)

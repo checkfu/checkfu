@@ -2719,7 +2719,7 @@ export class EffectAutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation, newest first by default. Use the status filter to select specific run states. */
+	/** List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> | undefined,
@@ -2755,6 +2755,7 @@ export class EffectAutomationsRunsResource {
 									params: pathParams,
 									query: {
 										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+										...(params?.["outcome"] === undefined ? {} : { outcome: params["outcome"] }),
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
@@ -2768,7 +2769,7 @@ export class EffectAutomationsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the runs of an automation, newest first by default. Use the status filter to select specific run states. */
+	/** Auto-paginate pages for List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
 	listPages(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -2789,7 +2790,7 @@ export class EffectAutomationsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List the runs of an automation, newest first by default. Use the status filter to select specific run states. */
+	/** Auto-paginate items for List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
 	listStream(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -7751,7 +7752,7 @@ export class AutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation, newest first by default. Use the status filter to select specific run states. */
+	/** List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,

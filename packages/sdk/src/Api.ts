@@ -80,6 +80,8 @@ import {
 	AutomationNodes,
 	AutomationOnceSchedule,
 	AutomationRunError,
+	AutomationRunFirstTurnStatus,
+	AutomationRunOutcome,
 	AutomationRunStatus,
 	AutomationRunStep,
 	DEFAULT_AUTOMATION_GRAPH,
@@ -1521,14 +1523,7 @@ export const AutomationResource = Schema.Struct({
 export type Automation = typeof AutomationResource.Type
 
 export const AutomationRunFirstTurn = Schema.Struct({
-	status: Schema.Literals([
-		"running",
-		"requires_action",
-		"completed",
-		"failed",
-		"interrupted",
-		"terminated",
-	]),
+	status: AutomationRunFirstTurnStatus,
 	stop_reason: Schema.NullOr(IdleStopReason.fields.type),
 	event_seq: PositiveInt,
 	updated_at: Schema.DateTimeUtc,
@@ -3953,6 +3948,12 @@ const Automations = HttpApiGroup.make("automations")
 			params: automationParams,
 			query: {
 				status: Schema.optionalKey(AutomationRunStatus),
+				outcome: Schema.optionalKey(
+					AutomationRunOutcome.annotate({
+						description:
+							"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
+					}),
+				),
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(EventListLimitFromString),
 				order: Schema.optionalKey(
@@ -3967,7 +3968,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs")
 			.annotate(
 				OpenApi.Description,
-				"List the runs of an automation, newest first by default. Use the status filter to select specific run states.",
+				"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations.runs",

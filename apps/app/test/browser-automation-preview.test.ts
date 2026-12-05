@@ -635,7 +635,7 @@ it.skipIf(!required && !chrome)(
 										return (
 											request.method === "GET" &&
 											pathname === `/v1/automations/${id}/runs` &&
-											searchParams.get("status") === "waiting"
+											searchParams.get("outcome") === "waiting"
 										)
 									}).length
 								await send("Page.navigate", { url: `${origin}/automations/${id}?runs=waiting` })

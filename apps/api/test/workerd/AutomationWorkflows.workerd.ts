@@ -301,6 +301,21 @@ describe("automation workflows through native Workers", () => {
 								rerun_of: queued.id,
 								steps: [{ node: "done" }],
 							})
+						for (const [outcome, expected] of [
+							["completed", repeated.id],
+							["skipped", queued.id],
+						] as const) {
+							await expect
+								.poll(
+									async () => {
+										const page = await (mcp?.listAutomationRuns(id, outcome) ??
+											client.listAutomationRuns(transport, id, outcome))
+										return { ids: page.data.map((run) => run.id), next: page.next_page }
+									},
+									{ timeout: 15_000 },
+								)
+								.toEqual({ ids: [expected], next: null })
+						}
 						const originalDelivery = `/v1/automation_runs/${queued.id}/delivery`
 						expect(await apiJson(originalDelivery, { signal })).toMatchObject({
 							status: 200,
