@@ -829,7 +829,8 @@ export const SessionDetail = Html.component({
 			const automation = session.automation_run
 			const automationHref =
 				automation === undefined ? undefined : automationPath(automation.automation_id)
-			const runHref = automation === undefined ? undefined : automationRunPathOf(automation)
+			const runPath = automation === undefined ? undefined : automationRunPathOf(automation)
+			const runHref = origin.href.split("?", 1)[0] === runPath ? origin.href : runPath
 			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
 			const jumpToLatest =
 				latestTranscriptMessage(events) === undefined

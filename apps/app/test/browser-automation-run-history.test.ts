@@ -1647,6 +1647,71 @@ it.skipIf(!required && !chrome)(
 							expectedReplyRequest,
 						])
 
+						await send("Emulation.setDeviceMetricsOverride", {
+							width: 390,
+							height: 844,
+							deviceScaleFactor: 1,
+							mobile: false,
+						})
+
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const panel = document.querySelector(${JSON.stringify(taskReply)});
+									const link = [...panel?.querySelectorAll('a') ?? []]
+										.find(item => item.textContent.trim() === 'View turn in session');
+									if (!link || window.innerWidth !== 390) return false;
+									const copy = panel.querySelector('button[aria-label="Copy task reply"]');
+									if (!copy || [link, copy].some(action => {
+											const box = action.getBoundingClientRect();
+											return box.width <= 0 || box.left < 0 || box.right > innerWidth;
+										})) return false;
+									link.focus();
+									return document.activeElement === link;
+								})()`),
+							"the original reply links to its turn",
+							5000,
+						)
+						const documentStarted = await evaluate<number>("performance.timeOrigin")
+						for (const type of ["keyDown", "keyUp"] as const) {
+							await send("Input.dispatchKeyEvent", {
+								type,
+								key: "Enter",
+								code: "Enter",
+								...(type === "keyDown" ? { text: "\r" } : {}),
+								windowsVirtualKeyCode: 13,
+							})
+						}
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const params = new URLSearchParams(location.search);
+									const turn = document.querySelector('[aria-label="Turn 1 activity"]');
+									return location.pathname === ${JSON.stringify(`/sessions/${session}`)} &&
+										params.get('from') === ${JSON.stringify(filteredRun)} && params.get('turn') === '1' &&
+										${transcript}?.innerText.includes(${JSON.stringify(reply)}) &&
+										${transcript}?.innerText.includes(${JSON.stringify(toolPauseExample.setupReply)}) &&
+										turn?.contains(document.activeElement) === true;
+								})()`),
+							"the original turn receives focus even after the later reply",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = [...document.querySelectorAll('aside[aria-label="Session activity and settings"] a')]
+										.find(item => item.textContent.trim() === 'Open run');
+									if (link?.getAttribute('href') !== ${JSON.stringify(filteredRun)}) return false;
+									link.click();
+									return true;
+								})()`),
+							"the Session inspector preserves the original Run history filter",
+							5000,
+						)
+						await seeReply()
+						expect(await evaluate<string>("location.pathname + location.search")).toBe(filteredRun)
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStarted)
+						await send("Emulation.clearDeviceMetricsOverride")
+
 						const other = await owner.automations.create(
 							{
 								name: "Check for Field Notes",
