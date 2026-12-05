@@ -23,11 +23,11 @@
 			"@earendil-works/pi-durable": "1.7.0",
 			"@earendil-works/pi-schema": "1.7.0",
 			"@platformatic/vfs": "0.4.1",
-			"@effect/platform-bun": "4.1.7",
-			"@effect/platform-node": "4.1.7",
-			"@effect/sql-pg": "4.1.7",
+			"@effect/platform-bun": "4.2.0",
+			"@effect/platform-node": "4.2.0",
+			"@effect/sql-pg": "4.2.0",
 			"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9d672ab",
-			"@effect/vitest": "4.1.7",
+			"@effect/vitest": "4.2.0",
 			"@emulators/core": "0.15.0",
 			"@emulators/github": "0.15.0",
 			"@emulators/linear": "0.15.0",
@@ -36,7 +36,7 @@
 			"@types/node": "26.6.6",
 			"agents": "https://pkg.pr.new/agents@015ae2611e43a894b6137f8d15d941804cf22c19",
 			"alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
-			"effect": "4.1.7",
+			"effect": "4.2.0",
 			"fast-check": "4.9.0",
 			"modern-tar": "0.8.6",
 			"typescript": "7.0.2",
@@ -97,7 +97,7 @@
 			"glob": "14.0.6",
 			"minimatch": "11.0.9"
 		},
-		"effect": "4.1.7"
+		"effect": "4.2.0"
 	},
 	"engines": {
 		"bun": ">=1.4.0",
