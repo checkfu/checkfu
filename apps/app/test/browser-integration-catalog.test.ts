@@ -539,6 +539,7 @@ it.skipIf(!required && !chrome)(
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify endpoint recovery in Chrome.")
 		const apiKey = "ck_incoming_recovery_fixture"
+		const publicApiUrl = "https://api.example.test"
 		const automation = {
 			id: "aut_000000000000000000000001",
 			name: "Issue triage",
@@ -639,6 +640,23 @@ it.skipIf(!required && !chrome)(
 								),
 							`the inventory row for ${id}`,
 						)
+					await send("Emulation.setDeviceMetricsOverride", {
+						width: 390,
+						height: 680,
+						deviceScaleFactor: 1,
+						mobile: false,
+					})
+					await send("Page.addScriptToEvaluateOnNewDocument", {
+						source: `(() => {
+							window.copies = []
+							Object.defineProperty(navigator, 'clipboard', { value: {
+								async writeText(text) {
+									if (window.refuseClipboard) throw new Error("Clipboard denied")
+									window.copies.push(text)
+								}
+							} })
+						})()`,
+					})
 					await send("Page.navigate", {
 						url: `${origin}/integrations?source=github&automation=${automation.id}`,
 					})
@@ -718,9 +736,45 @@ it.skipIf(!required && !chrome)(
 					expect(creates).toBe(3)
 					await click("Create endpoint")
 					await contains("GitHub endpoint created")
+					await until(
+						() =>
+							evaluate<boolean>(`document.activeElement?.matches("section h2") &&
+							document.activeElement.textContent === "GitHub endpoint created"`),
+						"keyboard focus on the new endpoint receipt",
+					)
+					const endpointUrl = new URL(replacement.path, publicApiUrl).href
+					expect(
+						await evaluate<string>('document.getElementById("created-endpoint-url").value'),
+					).toBe(endpointUrl)
+					const copy = async (label: string) => {
+						await evaluate<void>(`document.querySelector('#created-endpoint-url').closest('section')
+							.querySelector('button[aria-label="${label}"]').focus()`)
+						const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+						await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+						await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+					}
+					await evaluate<void>("window.refuseClipboard = true")
+					await copy("Copy endpoint URL")
+					await contains("Could not copy. Select and copy the text manually.")
+					expect(await evaluate<ReadonlyArray<string>>("window.copies")).toEqual([])
+					await evaluate<void>("window.refuseClipboard = false")
+					await copy("Copy endpoint URL")
+					await until(
+						() => evaluate<boolean>(`window.copies[0] === ${JSON.stringify(endpointUrl)}`),
+						"the generated URL copied to the clipboard",
+					)
+					await copy("Copy signing secret")
+					await until(
+						() => evaluate<boolean>("window.copies.length === 2"),
+						"the signing secret copied to the clipboard",
+					)
 					expect(
 						await evaluate<string>('document.querySelector("#created-endpoint-secret").value'),
 					).toBe(signingSecret)
+					expect(await evaluate<ReadonlyArray<string>>("window.copies")).toEqual([
+						endpointUrl,
+						signingSecret,
+					])
 					expect(
 						await evaluate<boolean>(
 							'document.querySelector("form button[type=submit]").matches(":disabled")',
@@ -728,8 +782,18 @@ it.skipIf(!required && !chrome)(
 					).toBe(true)
 					expect(creates).toBe(4)
 					await click("Done")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.activeElement?.matches('section[aria-label="Incoming endpoints"] h2')`,
+							),
+						"keyboard focus back on the saved endpoint inventory",
+					)
+					await inventoryHas(replacement.id)
 					expect(
-						await evaluate<boolean>('document.querySelector("#created-endpoint-secret") === null'),
+						await evaluate<boolean>(`document.querySelector(
+							'#created-endpoint-secret, button[aria-label="Copy signing secret"]'
+						) === null`),
 					).toBe(true)
 					await fillRepository()
 					await click("Create endpoint")
@@ -740,6 +804,7 @@ it.skipIf(!required && !chrome)(
 					expect(creates).toBe(5)
 				}),
 			apiKey,
+			publicApiUrl,
 		)
 	},
 )

@@ -1,10 +1,11 @@
 import { PageHeader } from "@checkfu/ui/collection"
+import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { errorMessage } from "../api.ts"
@@ -30,6 +31,7 @@ import {
 	revokeBinding,
 } from "../inbound-endpoints.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 
 const Setup = Component.lazy("InboundSetup", () =>
 	import("./InboundSetup.ts").then(({ InboundSetup }) => InboundSetup),
@@ -45,6 +47,12 @@ const styles = stylex.create({
 		justifyContent: "space-between",
 	},
 	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
+	copyField: {
+		display: "grid",
+		gridTemplateColumns: "minmax(0, 1fr) auto",
+		alignItems: "center",
+		gap: space.sm,
+	},
 	editor: { maxWidth: "36rem" },
 	card: {
 		borderColor: color.border,
@@ -54,6 +62,7 @@ const styles = stylex.create({
 		padding: space.lg,
 	},
 })
+const EndpointInventory = Html.ref("Integrations.endpointInventory", "h2")
 const Reveal = Schema.Struct({
 	...InboundEndpoint.fields,
 	secret: Schema.NullOr(Schema.Redacted(Schema.String)),
@@ -227,7 +236,8 @@ export const Integrations = Html.component({
 			CreateUncertain: ($, { id }) => $.evolve({ creating: false, createRecovery: { id } }),
 			RefreshEndpoints: ($) => $.run(ReloadIncomingEndpoints.make()),
 			AllowReplacement: ($) => $.evolve({ createRecovery: null }),
-			Clear: ($) => $.evolve({ reveal: null }),
+			Clear: ($) =>
+				$.evolve({ reveal: null }).run(HtmlCommand.focus(EndpointInventory, () => Component.noop)),
 			RequestedRevoke: ($, { id }) =>
 				$.model.revoking ? $.model : $.evolve({ revokeTarget: id, revokeError: null }),
 			CancelRevoke: ($) =>
@@ -296,12 +306,25 @@ export const Integrations = Html.component({
 				errorOf(h.queries.destination) !== undefined || destinationPage?.more._tag === "Failed"
 			const createAutomation = newEventAutomationHref(source)
 			const navigate = (href: string) => Message.Navigate({ href })
-			const displayUrl = (entry: typeof InboundEndpoint.Type, id: string) =>
-				Field(h, { id, label: "Endpoint URL" }, (attrs) => [
-					Input(h)
-						.attrs({ ...attrs, readonly: "" })
-						.value(endpointHref(entry, url)),
+			const copyField = (
+				field: { id: string; label: string; description?: string },
+				value: string | Redacted.Redacted<string>,
+				copyLabel: string,
+			) =>
+				Field(h, field, (attrs) => [
+					h.div.attrs(sx(styles.copyField)).children(
+						Input(h)
+							.attrs({ ...attrs, readonly: "", autocomplete: "off", spellcheck: "false" })
+							.value(typeof value === "string" ? value : Redacted.value(value)),
+						CopyButton(h, { key: field.id, props: { value, label: copyLabel } }),
+					),
 				])
+			const displayUrl = (entry: typeof InboundEndpoint.Type, id: string) =>
+				copyField(
+					{ id, label: url === undefined ? "Endpoint path" : "Endpoint URL" },
+					endpointHref(entry, url),
+					url === undefined ? "Copy endpoint path" : "Copy endpoint URL",
+				)
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title: "Integrations",
@@ -474,32 +497,36 @@ export const Integrations = Html.component({
 					),
 				reveal === null
 					? null
-					: h.section.attrs(sx(styles.card, styles.stack)).children(
-							h.h2.attrs(sx(ui.label)).children(`${sources[reveal.type]} endpoint created`),
-							h.p.attrs(sx(ui.hint)).children(finishSetup(reveal.type)),
-							displayUrl(reveal, "created-endpoint-url"),
-							reveal.secret === null
-								? null
-								: Field(
-										h,
-										{
-											id: "created-endpoint-secret",
-											label: "Signing secret",
-											description: "Copy this value to the sender before closing.",
-										},
-										(attrs) => [
-											Input(h)
-												.attrs({ ...attrs, readonly: "", autocomplete: "off", spellcheck: "false" })
-												.value(reveal.secret === null ? "" : Redacted.value(reveal.secret)),
-										],
-									),
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Clear())
-								.children("Done"),
-							routeLink(h, automationHref(reveal), navigate(automationHref(reveal)))
-								.attrs(sx(ui.link))
-								.children("View automation runs"),
-						),
+					: h.section
+							.attrs({
+								"aria-labelledby": "incoming-endpoint-receipt",
+								...sx(styles.card, styles.stack),
+							})
+							.children(
+								h.h2
+									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
+									.onMount(FocusOnMount({ enabled: true }))
+									.children(`${sources[reveal.type]} endpoint created`),
+								h.p.attrs(sx(ui.hint)).children(finishSetup(reveal.type)),
+								displayUrl(reveal, "created-endpoint-url"),
+								reveal.secret === null
+									? null
+									: copyField(
+											{
+												id: "created-endpoint-secret",
+												label: "Signing secret",
+												description: "Copy this value to the sender before closing.",
+											},
+											reveal.secret,
+											"Copy signing secret",
+										),
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.Clear())
+									.children("Done"),
+								routeLink(h, automationHref(reveal), navigate(automationHref(reveal)))
+									.attrs(sx(ui.link))
+									.children("View automation runs"),
+							),
 				errorOf(h.queries.api) === undefined
 					? null
 					: Callout(h, "error", [
@@ -507,7 +534,10 @@ export const Integrations = Html.component({
 						]),
 				h.section.attrs({ "aria-label": "Incoming endpoints", ...sx(styles.stack) }).children(
 					h.div.attrs(sx(styles.row)).children(
-						h.h2.attrs(sx(ui.label)).children("Incoming endpoints"),
+						h.h2
+							.ref(EndpointInventory)
+							.attrs({ tabindex: "-1", ...sx(ui.label) })
+							.children("Incoming endpoints"),
 						automation === ""
 							? null
 							: Button(h, { size: "sm", variant: scoped ? "default" : "outline" })
