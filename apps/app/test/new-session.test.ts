@@ -674,7 +674,7 @@ describe("starting a session", () => {
 		const api = server()
 		const mounted = await open()
 		try {
-			await click(mounted.getByText("Title and spend limit"))
+			await click(mounted.getByText("Session options"))
 			const input = await mounted.findByRole<HTMLInputElement>("textbox", {
 				name: "Title",
 			})
@@ -692,7 +692,7 @@ describe("starting a session", () => {
 		const mounted = await open()
 		try {
 			const { container } = mounted
-			await click(mounted.getByText("Title and spend limit"))
+			await click(mounted.getByText("Session options"))
 			const input = await mounted.findByRole<HTMLInputElement>("textbox", { name: "Title" })
 			const form = container.querySelector("form")
 			const title = "x".repeat(MAX_TITLE_LENGTH - 2) + "📝"
@@ -781,7 +781,7 @@ describe("starting a session", () => {
 		try {
 			const { container } = mounted
 			await type(container.querySelector("textarea"), prompt)
-			await click(mounted.getByText("Title and spend limit"))
+			await click(mounted.getByText("Session options"))
 			const spendLimit = () =>
 				container.querySelector<HTMLInputElement>("#session-start-spend-limit")
 			await vi.waitFor(() => expect(spendLimit()).not.toBeNull())
@@ -859,7 +859,7 @@ describe("starting a session", () => {
 				expect(fresh.container.querySelector("textarea")).toHaveProperty("value", "")
 				expect(fresh.container.querySelector("#session-options")).toHaveProperty("open", false)
 				expect(fresh.container.querySelector("#session-options > summary")?.textContent).toBe(
-					"Title and spend limit",
+					"Session options",
 				)
 				expect(writes()).toHaveLength(writeCount)
 			} finally {

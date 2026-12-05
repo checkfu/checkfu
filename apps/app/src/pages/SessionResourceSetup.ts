@@ -19,7 +19,7 @@ import {
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { harnessLabels } from "../harness-labels.ts"
-import { FocusSetupHeading } from "./SessionSetupHeading.ts"
+import { FocusSetupHeading } from "./SessionWorkspaceSetup.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
 import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"

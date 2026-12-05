@@ -15,7 +15,7 @@ import { signInSearch } from "../return-to.ts"
 import { readSessionPosition, sessionOrigin, sessionPath } from "../session-navigation.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
-import { sessionTitle } from "../session-title.ts"
+import { sessionModelId, sessionTitle } from "../session-summary.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -1102,7 +1102,7 @@ export const SessionDetail = Html.component({
 												"aria-label": "Message",
 												"aria-describedby":
 													draftError === undefined ? undefined : "session-message-error",
-												placeholder: "Message the agent",
+												placeholder: "Message",
 											})
 											.value(model.draft)
 											.on("input", ({ value }) => Message.SetDraft({ text: value }))
@@ -1148,7 +1148,7 @@ export const SessionDetail = Html.component({
 										.attrs(sx(ui.underlined))
 										.children(environmentName ?? "Open environment"),
 								]),
-								...Description(h, "Model", [(session.runtime ?? session.agent).model.id]),
+								...Description(h, "Model", [sessionModelId(session)]),
 								...Description(h, "Tokens", [tokens.toLocaleString()]),
 								...(automationHref === undefined
 									? []

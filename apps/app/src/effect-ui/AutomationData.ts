@@ -91,6 +91,10 @@ export const ScheduleSeed = Schema.Struct({
 	title: Schema.String,
 	draft: Draft,
 	startingEvents: StartEvents,
-	runtime: Schema.Struct({ harness: Schema.String, model: Schema.String }),
+	runtime: Schema.Struct({
+		harness: Schema.String,
+		model: Schema.String,
+		customizedAgent: Schema.optionalKey(Schema.Boolean),
+	}),
 	hasRepositories: Schema.Boolean,
 })

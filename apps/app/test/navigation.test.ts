@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { automationRunPathOf } from "../src/automation-run-path.ts"
 import { returnTo } from "../src/return-to.ts"
 import { selection } from "../src/selection.ts"
-import { sessionTitle } from "../src/session-title.ts"
+import { sessionTitle } from "../src/session-summary.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
 it("links Session provenance to its own canonical Automation run", () => {
