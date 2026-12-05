@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { UpdateEnvironmentBody } from "@checkfu/sdk/Api"
 import type { JsonEnvironment } from "@checkfu/sdk/client"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import {

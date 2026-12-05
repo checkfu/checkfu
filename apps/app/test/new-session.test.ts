@@ -12,7 +12,7 @@ import {
 	MAX_SESSION_VAULTS,
 	MAX_TITLE_LENGTH,
 } from "@checkfu/sdk/Limits"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { within } from "@testing-library/dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { NewSession } from "../src/pages/NewSession.ts"

@@ -1,5 +1,5 @@
 import type { JsonEnvironment } from "@checkfu/sdk/client"
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import type { Agent } from "./AgentReads.ts"

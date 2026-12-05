@@ -1,7 +1,7 @@
 import { AutomationRunStep } from "@checkfu/sdk/AutomationRuns"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"

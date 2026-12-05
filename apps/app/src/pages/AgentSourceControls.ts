@@ -1,6 +1,6 @@
 import { Button } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { sourceStyles as styles } from "../agent-styles.ts"
 
 export function ModeControl<M>(
@@ -15,12 +15,12 @@ export function ModeControl<M>(
 		.attrs({ role: "group", "aria-label": "Agent configuration view", ...sx(styles.row) })
 		.children(
 			Button(h, { size: "sm", variant: yaml ? "ghost" : "outline" })
-				.attr("aria-pressed", String(!yaml))
+				.attr("aria-pressed", !yaml ? "true" : "false")
 				.disabled(loading || disableForm)
 				.on("click", toggle(false))
 				.children(formLabel),
 			Button(h, { size: "sm", variant: yaml ? "outline" : "ghost" })
-				.attr("aria-pressed", String(yaml))
+				.attr("aria-pressed", yaml ? "true" : "false")
 				.disabled(loading)
 				.on("click", toggle(true))
 				.children("YAML"),

@@ -8,8 +8,8 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -761,7 +761,7 @@ const Memory = Html.component({
 									Button(h, { variant: "destructive", size: "sm" })
 										.ref(ArchiveTrigger)
 										.ref(DeleteTrigger)
-										.attr("aria-expanded", String(model.deleting !== null))
+										.attr("aria-expanded", model.deleting !== null ? "true" : "false")
 										.disabled(model.pending === "Delete")
 										.on("click", MemoryMessage.ClickedDelete())
 										.children("Delete"),

@@ -1,7 +1,7 @@
 import { Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 
 export const styles = stylex.create({

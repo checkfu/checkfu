@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
 	byteSize,

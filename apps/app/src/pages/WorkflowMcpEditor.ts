@@ -1,7 +1,7 @@
 import { AutomationToolNode, OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
 import { Field, Input, Textarea } from "@checkfu/ui/controls"
 import { font } from "@checkfu/ui/tokens.stylex"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { ConnectionCheck } from "./ConnectionCheck.ts"

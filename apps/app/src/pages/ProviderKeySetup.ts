@@ -1,6 +1,6 @@
 import { Button, Callout } from "@checkfu/ui/controls"
-import { Component } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 
 const AddKey = Html.ref("ProviderKeySetup.add", "button")
 const CredentialForm = Component.lazy("InlineProviderCredentialForm", () =>

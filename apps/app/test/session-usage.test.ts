@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { Component } from "@effect/ui"
-import { BrowserHost, Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { BrowserHost, Html } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect, Exit, Scheduler, Schema, Scope } from "effect"
 import { afterEach, expect, it, vi } from "vitest"

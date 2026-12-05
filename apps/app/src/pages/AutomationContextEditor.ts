@@ -1,5 +1,5 @@
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { sx } from "@checkfu/ui/sx"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
@@ -71,7 +71,7 @@ export const AutomationContextEditor = Html.component({
 				},
 			}),
 			Button(h, { size: "sm", variant: "outline" })
-				.attr("aria-expanded", String(choosingFile))
+				.attr("aria-expanded", choosingFile ? "true" : "false")
 				.on("click", Message.ToggleFiles())
 				.children(choosingFile ? "Close saved Files" : "Choose a saved File"),
 			choosingFile

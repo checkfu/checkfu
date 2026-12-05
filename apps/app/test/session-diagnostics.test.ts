@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"

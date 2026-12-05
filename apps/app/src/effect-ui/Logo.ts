@@ -1,6 +1,6 @@
 import { sx } from "@checkfu/ui/sx"
 import type { Style } from "@checkfu/ui/sx"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import logo from "../checkfu-logo.svg?no-inline"
 
 export const Logo = <M>(h: Html.H<M>, style: Style) =>

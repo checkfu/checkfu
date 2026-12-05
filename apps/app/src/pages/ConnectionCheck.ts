@@ -3,8 +3,8 @@ import { MAX_MCP_TOOL_NAME_LENGTH, MAX_MCP_TOOL_POLICIES } from "@checkfu/sdk/Sc
 import { Button, ButtonLink, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { McpPreview, McpPreviewRequest } from "@checkfu/api/Connection/McpPreview"
 import { toolStyles as styles } from "../agent-styles.ts"
@@ -267,7 +267,7 @@ function ListedTools(
 									Button(h, { size: "sm", variant: "outline" })
 										.attrs({
 											"aria-label": `Inspect ${name}`,
-											"aria-expanded": String(tool === name),
+											"aria-expanded": tool === name ? "true" : "false",
 											"aria-controls": detailId,
 										})
 										.on("click", Message.Inspect({ name }))

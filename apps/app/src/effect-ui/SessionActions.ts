@@ -1,4 +1,4 @@
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { sessionDetails } from "../session-details-api.ts"

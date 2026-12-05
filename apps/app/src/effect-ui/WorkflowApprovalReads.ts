@@ -1,4 +1,4 @@
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { AutomationRunsChanged } from "./AutomationCache.ts"

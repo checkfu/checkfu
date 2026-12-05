@@ -4,8 +4,8 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Router, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -877,7 +877,7 @@ export const SessionDetail = Html.component({
 							: Button(h, { variant: "outline", size: "sm" })
 									.ref(RenameTrigger)
 									.attrs({
-										"aria-expanded": String(rename !== null),
+										"aria-expanded": rename !== null ? "true" : "false",
 										"aria-controls": rename === null ? undefined : renameFormId,
 									})
 									.disabled(reviewingArchive || rename !== null)
@@ -888,7 +888,7 @@ export const SessionDetail = Html.component({
 							: Button(h, { variant: "ghost", size: "sm" })
 									.ref(ArchiveTrigger)
 									.attrs({
-										"aria-expanded": String(reviewingArchive),
+										"aria-expanded": reviewingArchive ? "true" : "false",
 										"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
 									})
 									.disabled(reviewingArchive || rename !== null)

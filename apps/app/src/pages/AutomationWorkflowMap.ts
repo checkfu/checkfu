@@ -5,8 +5,8 @@ import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Component, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Component, Subscription, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { Schema, Stream } from "effect"
 import { WorkflowAgentIdentity, WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
 import { agentPaths, workflowAgentChecks, WorkflowAgentVersion } from "./WorkflowAgentStep.ts"
@@ -298,7 +298,11 @@ export function automationWorkflowMap<M>(
 						: h.button
 								.key(card.id)
 								.ref(WorkflowCard.at(card.id))
-								.attrs({ ...attrs, type: "button", "aria-pressed": String(card.id === selected) })
+								.attrs({
+									...attrs,
+									type: "button",
+									"aria-pressed": card.id === selected ? "true" : "false",
+								})
 								.on("click", select(card.id))
 								.children(contents)
 				}),

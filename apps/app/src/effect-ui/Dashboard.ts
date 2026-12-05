@@ -4,8 +4,8 @@ import { Logo } from "./Logo.ts"
 import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { STORAGE_KEY } from "@checkfu/ui/theme-script"
-import { Command, Component, Head, Query, Router, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, Query, Router, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -345,7 +345,7 @@ export const Dashboard = Html.component({
 								.ref(NavigationToggle)
 								.attrs({
 									"aria-controls": "dashboard-navigation",
-									"aria-expanded": String(navigationOpen),
+									"aria-expanded": navigationOpen ? "true" : "false",
 								})
 								.on("click", DashboardMessage.ToggledNavigation())
 								.children("Menu"),

@@ -1,4 +1,4 @@
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { ScheduleSeed } from "./AutomationData.ts"
 import { CollectionError, collectionError } from "./Collection.ts"

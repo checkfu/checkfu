@@ -1,7 +1,7 @@
 import type { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { Button, Field, Select } from "@checkfu/ui/controls"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
 
 interface ModelCredentialFieldOptions<Message> {

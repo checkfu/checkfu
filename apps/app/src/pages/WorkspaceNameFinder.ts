@@ -3,8 +3,8 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
@@ -171,7 +171,10 @@ export const WorkspaceNameFinder = Html.component({
 			return h.div.attrs(sx(styles.root)).children(
 				Button(h, { size: "sm", variant: "outline" })
 					.ref(Trigger)
-					.attrs({ "aria-expanded": String(open), "aria-controls": open ? panelId : undefined })
+					.attrs({
+						"aria-expanded": open ? "true" : "false",
+						"aria-controls": open ? panelId : undefined,
+					})
 					.on("click", open ? Message.Close() : Message.Open())
 					.children(open ? `Close ${label} search` : `Find ${label} by name`),
 				open

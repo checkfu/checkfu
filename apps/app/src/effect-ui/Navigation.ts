@@ -1,5 +1,5 @@
-import { Command, Router } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Router } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
 export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {
@@ -24,6 +24,30 @@ export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", 
 // Preserve real link targets, new tabs, and browser context menus.
 export const followsLink = (event: Html.PointerPayload) =>
 	event.button === 0 && !event.ctrl && !event.meta && !event.shift && !event.alt
+
+export const showInvalidInitialRoute = (
+	element: HTMLElement,
+	resolves: (href: string) => boolean,
+): boolean => {
+	const { pathname, search, hash } = window.location
+	let validPath: boolean
+	try {
+		validPath = decodeURI(pathname).startsWith("/")
+	} catch {
+		validPath = false
+	}
+	// Malformed escapes match the router's catch-all. Show the error before checking sign-in.
+	if (validPath && resolves(pathname + search + hash)) {
+		return false
+	}
+	const heading = document.createElement("h1")
+	heading.textContent = "Page not found"
+	const sessions = document.createElement("a")
+	sessions.href = "/sessions"
+	sessions.textContent = "Open Sessions"
+	element.replaceChildren(heading, sessions)
+	return true
+}
 
 export const hrefWith = (
 	path: string,

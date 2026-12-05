@@ -1,6 +1,6 @@
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
-import { Html, HtmlServer } from "@effect/ui/html"
+import { Html, HtmlServer } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { SessionTranscript } from "../src/pages/SessionTranscript.ts"
 import { toolCallsOf } from "../src/tool-calls.ts"

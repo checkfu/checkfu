@@ -1,7 +1,7 @@
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Component, Mount } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Mount } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
 export const FocusSetupHeading = Mount.make(

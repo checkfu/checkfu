@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { JsonSession, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
-import { BrowserHost, HtmlServer } from "@effect/ui/html"
+import { BrowserHost, HtmlServer } from "effect/ui/html"
 import { Effect } from "effect"
 import { MachineCredentialEnv } from "@checkfu/sdk/Schemas"
 import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"

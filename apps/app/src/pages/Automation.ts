@@ -7,8 +7,8 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, Subscription, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
@@ -1222,7 +1222,7 @@ export const Automation = Html.component({
 												Button(h, { size: "sm", variant: "outline" })
 													.ref(RunInputTrigger)
 													.attrs({
-														"aria-expanded": String(editingRunInput),
+														"aria-expanded": editingRunInput ? "true" : "false",
 														"aria-controls": editingRunInput ? "automation-run-input" : undefined,
 													})
 													.disabled(controlsBlocked || model.runAttempt !== null)
@@ -1370,7 +1370,7 @@ export const Automation = Html.component({
 															Button(h, { size: "sm", variant: "ghost" })
 																.ref(ArchiveTrigger)
 																.attrs({
-																	"aria-expanded": String(archiveReview !== null),
+																	"aria-expanded": archiveReview !== null ? "true" : "false",
 																	"aria-controls":
 																		archiveReview === null ? undefined : archiveConfirmationId,
 																})

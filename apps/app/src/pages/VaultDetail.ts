@@ -4,8 +4,8 @@ import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, Subscription, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { Schema, Stream } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -507,9 +507,10 @@ export const VaultDetail = Html.component({
 													Button(h, { size: "sm", variant: "outline" })
 														.attrs({
 															"aria-label": `Check connection for ${credential.display_name || shortId(credential.id)}`,
-															"aria-expanded": String(
-																inspection?.id === credential.id && inspection.mode === "check",
-															),
+															"aria-expanded":
+																inspection?.id === credential.id && inspection.mode === "check"
+																	? "true"
+																	: "false",
 															"aria-controls": "vault-connection-check",
 														})
 														.on(
@@ -524,9 +525,10 @@ export const VaultDetail = Html.component({
 													Button(h, { size: "sm", variant: "outline" })
 														.attrs({
 															"aria-label": `Use ${credential.display_name || shortId(credential.id)} with an Agent`,
-															"aria-expanded": String(
-																inspection?.id === credential.id && inspection.mode === "agent",
-															),
+															"aria-expanded":
+																inspection?.id === credential.id && inspection.mode === "agent"
+																	? "true"
+																	: "false",
 															"aria-controls": "vault-agent-connection",
 														})
 														.on(
