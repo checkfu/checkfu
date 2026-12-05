@@ -9,9 +9,11 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Layer from "effect/Layer"
+import type * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 import { CheckfuApi } from "./Api.ts"
 import { EffectFiles } from "./FileTransfer.ts"
+import { EffectWebhooks } from "./Webhooks.ts"
 import type { CheckfuHttpApiClient } from "./Api.ts"
 import type { CheckfuConfigError } from "./Errors.ts"
 import { EffectResources } from "./generated/Resources.ts"
@@ -40,6 +42,7 @@ import {
 	resolveBaseUrl,
 	resolveDefaultHeaders,
 	resolveLogger,
+	resolveWebhookSecret,
 } from "./Transport.ts"
 import type { FetchRequestOptions, HeaderMap, LogLevel, Logger } from "./Transport.ts"
 
@@ -75,6 +78,8 @@ export interface CheckfuClientConfig {
 	readonly logLevel?: LogLevel | undefined
 	readonly logger?: Logger | undefined
 	readonly autoIdempotencyKey?: boolean | undefined
+	/** Signing secret `webhooks.unwrap` verifies with. Defaults to `CHECKFU_WEBHOOK_SECRET`. */
+	readonly webhookSecret?: string | Redacted.Redacted<string> | undefined
 }
 
 export interface CheckfuClientEnvConfig {
@@ -92,6 +97,8 @@ export interface CheckfuClientEnvConfig {
 	readonly logLevel?: LogLevel | undefined
 	readonly logger?: Logger | undefined
 	readonly autoIdempotencyKey?: boolean | undefined
+	/** Signing secret `webhooks.unwrap` verifies with. Defaults to `CHECKFU_WEBHOOK_SECRET`. */
+	readonly webhookSecret?: string | Redacted.Redacted<string> | undefined
 }
 
 export interface CheckfuClientFetchOptions {
@@ -104,6 +111,8 @@ export class CheckfuSdkClient extends EffectResources {
 	override readonly artifacts: EffectArtifactsWithContent
 	/** Generated file methods plus hand-written `upload` and `content` (see FileTransfer.ts). */
 	override readonly files: EffectFiles
+	/** Generated webhook methods plus hand-written `unwrap` and `verifySignature` (see Webhooks.ts). */
+	override readonly webhooks: EffectWebhooks
 	readonly baseURL: string
 	readonly raw: CheckfuHttpApiClient
 	readonly generateIdempotencyKey: Effect.Effect<string>
@@ -117,9 +126,11 @@ export class CheckfuSdkClient extends EffectResources {
 		withOptionsImpl: (
 			overrides: CheckfuClientEnvConfig,
 		) => Effect.Effect<CheckfuClientService, CheckfuConfigError>,
+		webhookSecret: Option.Option<Redacted.Redacted<string>>,
 	) {
 		super(runtime)
 		this.files = new EffectFiles(runtime)
+		this.webhooks = new EffectWebhooks(runtime, webhookSecret)
 		this.artifacts = new EffectArtifactsWithContent(runtime)
 		this[INTERNAL_EFFECT_RUNTIME] = runtime
 		this.baseURL = runtime.baseUrl
@@ -173,6 +184,7 @@ const buildCheckfuClient = (params: {
 	readonly logLevel: LogLevel | undefined
 	readonly logger: Logger | undefined
 	readonly autoIdempotencyKey: boolean
+	readonly webhookSecret: Option.Option<Redacted.Redacted<string>>
 	readonly rawHttpClient: HttpClient.HttpClient
 	readonly existingRequestInit: globalThis.RequestInit | undefined
 	readonly random: SecureRandom.SecureRandom["Service"]
@@ -234,10 +246,11 @@ const buildCheckfuClient = (params: {
 					logLevel: overrides.logLevel ?? params.logLevel,
 					logger: overrides.logger ?? params.logger,
 					autoIdempotencyKey: overrides.autoIdempotencyKey ?? params.autoIdempotencyKey,
+					webhookSecret: yield* resolveWebhookSecret(overrides.webhookSecret, params.webhookSecret),
 				})
 			})
 
-		return new CheckfuSdkClient(runtime, withOptions)
+		return new CheckfuSdkClient(runtime, withOptions, params.webhookSecret)
 	})
 
 const makeCheckfuSdkClientInternal = (
@@ -275,6 +288,7 @@ const makeCheckfuSdkClientInternal = (
 			logLevel: config.logLevel,
 			logger: config.logger,
 			autoIdempotencyKey: config.autoIdempotencyKey ?? true,
+			webhookSecret: yield* resolveWebhookSecret(config.webhookSecret),
 			rawHttpClient,
 			existingRequestInit,
 			random,

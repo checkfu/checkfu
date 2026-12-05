@@ -1,3 +1,4 @@
+import * as Data from "effect/Data"
 import * as Schema from "effect/Schema"
 import { NonEmptyString, WebhookEventType } from "./Schemas.ts"
 
@@ -28,19 +29,14 @@ export const WebhookEventEnvelope = Schema.Struct({
 export type WebhookEventEnvelope = typeof WebhookEventEnvelope.Type
 
 const decodeEnvelope = Schema.decodeUnknownSync(WebhookEventEnvelope)
-const decodeRawEnvelope = Schema.decodeUnknownSync(Schema.JsonObject)
-const decodeSignedEnvelope = Schema.decodeUnknownSync(
+const decodeUnknownEnvelope = Schema.decodeUnknownSync(
 	Schema.Struct({
 		type: Schema.Literal("event"),
 		id: NonEmptyString,
 		created_at: NonEmptyString,
-		data: Schema.JsonObject,
-	}),
-)
-const decodeEventIdentity = Schema.decodeUnknownSync(
-	Schema.Struct({
-		type: NonEmptyString,
-		id: NonEmptyString,
+		data: Schema.StructWithRest(Schema.Struct({ type: NonEmptyString, id: NonEmptyString }), [
+			Schema.Record(Schema.String, Schema.Json),
+		]),
 	}),
 )
 const isWebhookEventType = Schema.is(WebhookEventType)
@@ -99,17 +95,24 @@ export interface VerifyWebhookOptions {
 	readonly toleranceSeconds?: number
 }
 
-export interface UnwrapWebhookOptions extends VerifyWebhookOptions {
-	readonly allowUnknownEventTypes?: boolean | undefined
-}
-
-export interface UnknownWebhookEventEnvelope {
-	readonly type: "unknown_event"
+export interface UnknownWebhookEvent {
+	readonly type: "event"
 	readonly id: string
 	readonly created_at: string
-	readonly event_type: string
-	readonly raw: Schema.JsonObject
+	readonly data: {
+		readonly type: string
+		readonly id: string
+		readonly [key: string]: Schema.Json
+	}
 }
+
+/** A known event, or one added to the API after this SDK version, returned with its `data` as sent. */
+export type WebhookEvent = WebhookEventEnvelope | UnknownWebhookEvent
+
+export class WebhookVerificationError extends Data.TaggedError("WebhookVerificationError")<{
+	readonly message: string
+	readonly cause?: unknown
+}> {}
 
 /**
  * Verifies a Standard Webhooks HMAC-SHA256 signature (`v1,<base64>`) and checks
@@ -181,46 +184,32 @@ export const verifyWebhookSignature = async (
 }
 
 /**
- * Verifies the Standard Webhooks signature and replay window, then decodes and
- * returns the typed webhook event envelope.
+ * Verifies the Standard Webhooks signature and replay window, then decodes the event.
+ * Event types this SDK version does not know are returned with their `data` as sent.
  */
-export function unwrapWebhookEvent(
+export const unwrapWebhookEvent = async (
 	payload: string | Uint8Array,
 	headers: WebhookHeaderBag,
-	options: UnwrapWebhookOptions & { readonly allowUnknownEventTypes?: false | undefined },
-): Promise<WebhookEventEnvelope>
-export function unwrapWebhookEvent(
-	payload: string | Uint8Array,
-	headers: WebhookHeaderBag,
-	options: UnwrapWebhookOptions,
-): Promise<WebhookEventEnvelope | UnknownWebhookEventEnvelope>
-export async function unwrapWebhookEvent(
-	payload: string | Uint8Array,
-	headers: WebhookHeaderBag,
-	options: UnwrapWebhookOptions,
-): Promise<WebhookEventEnvelope | UnknownWebhookEventEnvelope> {
+	options: VerifyWebhookOptions,
+): Promise<WebhookEvent> => {
 	const valid = await verifyWebhookSignature(payload, headers, options)
 	if (!valid) {
-		throw new Error("Invalid webhook signature or expired timestamp.")
+		throw new WebhookVerificationError({
+			message: "Invalid webhook signature or expired timestamp.",
+		})
 	}
-	const text =
-		typeof payload === "string"
-			? payload
-			: new TextDecoder("utf-8", { fatal: true }).decode(payload)
-	const json: unknown = JSON.parse(text)
-	if (options.allowUnknownEventTypes !== true) {
-		return decodeEnvelope(json)
+	try {
+		const text =
+			typeof payload === "string"
+				? payload
+				: new TextDecoder("utf-8", { fatal: true }).decode(payload)
+		const json: unknown = JSON.parse(text)
+		const event = decodeUnknownEnvelope(json)
+		return isWebhookEventType(event.data.type) ? decodeEnvelope(json) : event
+	} catch (error) {
+		throw new WebhookVerificationError({
+			message: "Malformed webhook event payload.",
+			cause: error,
+		})
 	}
-	const raw = decodeRawEnvelope(json)
-	const signed = decodeSignedEnvelope(raw)
-	const identity = decodeEventIdentity(signed.data)
-	return isWebhookEventType(identity.type)
-		? decodeEnvelope(json)
-		: {
-				type: "unknown_event",
-				id: signed.id,
-				created_at: signed.created_at,
-				event_type: identity.type,
-				raw,
-			}
 }

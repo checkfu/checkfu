@@ -1,5 +1,18 @@
 import { describe, expect, it } from "@effect/vitest"
-import { unwrapWebhookEvent, verifyWebhookSignature } from "../src/WebhookVerification.ts"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import { afterEach, vi } from "vitest"
+import { Checkfu } from "../src/Checkfu.ts"
+import { CheckfuClient } from "../src/Client.ts"
+import type { CheckfuClientService } from "../src/Client.ts"
+import { CheckfuConfigError } from "../src/Errors.ts"
+import {
+	WebhookVerificationError,
+	unwrapWebhookEvent,
+	verifyWebhookSignature,
+} from "../src/WebhookVerification.ts"
 
 const utf8 = new TextEncoder()
 
@@ -41,32 +54,23 @@ const SECRET_A = `whsec_${btoa("checkfu-webhook-test-secret-alpha-01")}`
 const SECRET_B = `whsec_${btoa("checkfu-webhook-test-secret-beta-002")}`
 
 describe("SDK WebhookVerification", () => {
-	it("can preserve a signed future event without relaxing known event validation", async () => {
+	it("returns a signed event of a type this SDK does not know, with its data as sent", async () => {
 		const now = 1_770_000_000
 		const future = {
 			type: "event",
 			id: "evt_future_1",
 			created_at: "2026-02-02T00:00:00.000Z",
 			data: { type: "session.future_update", id: "sess_1", details: { total: 2 } },
-			extra: "preserved",
 		}
-		const body = JSON.stringify(future)
+		const body = JSON.stringify({ ...future, extra: "dropped" })
 		const headers = {
 			"webhook-id": future.id,
 			"webhook-timestamp": String(now),
 			"webhook-signature": await sign(SECRET_A, future.id, now, body),
 		}
 		const verify = { secret: SECRET_A, nowSeconds: now }
-		const tolerant = { ...verify, allowUnknownEventTypes: true }
-		await expect(unwrapWebhookEvent(body, headers, verify)).rejects.toThrow()
-		await expect(unwrapWebhookEvent(body, headers, tolerant)).resolves.toEqual({
-			type: "unknown_event",
-			id: future.id,
-			created_at: future.created_at,
-			event_type: future.data.type,
-			raw: future,
-		})
-		await expect(unwrapWebhookEvent(`${body} `, headers, tolerant)).rejects.toThrow(/signature/)
+		await expect(unwrapWebhookEvent(body, headers, verify)).resolves.toEqual(future)
+		await expect(unwrapWebhookEvent(`${body} `, headers, verify)).rejects.toThrow(/signature/)
 		const malformedKnown = JSON.stringify({ ...future, data: { type: "webhook.test" } })
 		await expect(
 			unwrapWebhookEvent(
@@ -75,9 +79,9 @@ describe("SDK WebhookVerification", () => {
 					...headers,
 					"webhook-signature": await sign(SECRET_A, future.id, now, malformedKnown),
 				},
-				tolerant,
+				verify,
 			),
-		).rejects.toThrow()
+		).rejects.toBeInstanceOf(WebhookVerificationError)
 	})
 
 	it("verifies and unwraps valid Standard Webhooks payloads including vault_id and automation_id", async () => {
@@ -265,5 +269,120 @@ describe("SDK WebhookVerification", () => {
 				{ secret: SECRET_A, nowSeconds: now },
 			),
 		).toBe(false)
+	})
+})
+
+describe("client.webhooks", () => {
+	const now = Math.floor(Date.now() / 1000)
+	const event = {
+		type: "event",
+		id: "evt_client_1",
+		created_at: "2026-02-02T00:00:00.000Z",
+		data: { type: "webhook.test", id: "whe_1" },
+	}
+	const body = JSON.stringify(event)
+	const signed = async (secret: string, timestamp = now) => ({
+		"webhook-id": event.id,
+		"webhook-timestamp": String(timestamp),
+		"webhook-signature": await sign(secret, event.id, timestamp, body),
+	})
+	const base = { apiKey: "ck_test", baseURL: "https://api.example.test" }
+	const withEffectClient = <A, E>(
+		config: Parameters<typeof CheckfuClient.layerFetch>[0],
+		use: (client: CheckfuClientService) => Effect.Effect<A, E>,
+		env: Record<string, string> = {},
+	) =>
+		Effect.runPromiseExit(
+			Effect.flatMap(CheckfuClient, use).pipe(
+				Effect.provide(
+					CheckfuClient.layerFetch(config).pipe(
+						Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+					),
+				),
+			),
+		)
+
+	afterEach(() => {
+		vi.unstubAllEnvs()
+	})
+
+	it("unwraps with the secret from client options in both clients", async () => {
+		const headers = await signed(SECRET_A)
+		const client = new Checkfu({ ...base, webhookSecret: SECRET_A })
+		try {
+			await expect(client.webhooks.unwrap(body, headers)).resolves.toEqual(event)
+			await expect(client.webhooks.verifySignature(body, headers)).resolves.toBe(true)
+			const other = client.withOptions({ maxRetries: 0 })
+			await expect(other.webhooks.unwrap(body, headers)).resolves.toEqual(event)
+			await other.close()
+		} finally {
+			await client.close()
+		}
+		const exit = await withEffectClient({ ...base, webhookSecret: SECRET_A }, (effect) =>
+			effect.webhooks.unwrap(body, headers),
+		)
+		expect(exit).toEqual(Exit.succeed(event))
+	})
+
+	it("reads CHECKFU_WEBHOOK_SECRET when no option is set, and a call can override it", async () => {
+		vi.stubEnv("CHECKFU_WEBHOOK_SECRET", SECRET_A)
+		const headers = await signed(SECRET_A)
+		const client = new Checkfu(base)
+		try {
+			await expect(client.webhooks.unwrap(body, headers)).resolves.toEqual(event)
+			await expect(
+				client.webhooks.unwrap(body, await signed(SECRET_B), { secret: SECRET_B }),
+			).resolves.toEqual(event)
+		} finally {
+			await client.close()
+		}
+		const exit = await withEffectClient(base, (effect) => effect.webhooks.unwrap(body, headers), {
+			CHECKFU_WEBHOOK_SECRET: SECRET_A,
+		})
+		expect(exit).toEqual(Exit.succeed(event))
+	})
+
+	it("fails with a configuration error when no secret is configured", async () => {
+		vi.stubEnv("CHECKFU_WEBHOOK_SECRET", "")
+		const headers = await signed(SECRET_A)
+		const client = new Checkfu(base)
+		try {
+			await expect(client.webhooks.unwrap(body, headers)).rejects.toBeInstanceOf(CheckfuConfigError)
+			await expect(client.webhooks.verifySignature(body, headers)).rejects.toThrow(
+				/CHECKFU_WEBHOOK_SECRET/,
+			)
+		} finally {
+			await client.close()
+		}
+		const exit = await withEffectClient(base, (effect) => effect.webhooks.unwrap(body, headers))
+		expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toMatchObject({
+			value: { _tag: "CheckfuConfigError" },
+		})
+	})
+
+	it("rejects a bad signature or an expired timestamp", async () => {
+		const client = new Checkfu({ ...base, webhookSecret: SECRET_A })
+		try {
+			await expect(client.webhooks.unwrap(body, await signed(SECRET_B))).rejects.toBeInstanceOf(
+				WebhookVerificationError,
+			)
+			await expect(client.webhooks.unwrap(body, await signed(SECRET_A, now - 301))).rejects.toThrow(
+				/expired timestamp/,
+			)
+			await expect(
+				client.webhooks.unwrap(body, await signed(SECRET_A, now - 301), {
+					toleranceSeconds: 600,
+				}),
+			).resolves.toEqual(event)
+		} finally {
+			await client.close()
+		}
+		const bad = await signed(SECRET_B)
+		const exit = await withEffectClient({ ...base, webhookSecret: SECRET_A }, (effect) =>
+			effect.webhooks.unwrap(body, bad),
+		)
+		expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toMatchObject({
+			value: { _tag: "WebhookVerificationError" },
+		})
 	})
 })

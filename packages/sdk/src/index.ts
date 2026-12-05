@@ -39,6 +39,7 @@ export {
 	SessionsResource,
 } from "./generated/Resources.ts"
 export { EffectFiles, Files } from "./FileTransfer.ts"
+export { Webhooks } from "./Webhooks.ts"
 export { secret } from "./Secret.ts"
 export type { Secret } from "./Secret.ts"
 export type { FileBytes, UploadFileParams } from "./FileTransfer.ts"

@@ -414,6 +414,32 @@ export const resolveApiKey = (
 	)
 }
 
+const nonEmptySecret = (raw: string | Redacted.Redacted<string>) => {
+	const value = (typeof raw === "string" ? raw : Redacted.value(raw)).trim()
+	return value.length > 0 ? Option.some(Redacted.make(value)) : Option.none()
+}
+
+export const resolveWebhookSecret = (
+	override: string | Redacted.Redacted<string> | undefined,
+	current?: Option.Option<Redacted.Redacted<string>>,
+): Effect.Effect<Option.Option<Redacted.Redacted<string>>, CheckfuConfigError> => {
+	if (override !== undefined) {
+		return Effect.succeed(nonEmptySecret(override))
+	}
+	if (current !== undefined) {
+		return Effect.succeed(current)
+	}
+	return Config.option(Config.Redacted("CHECKFU_WEBHOOK_SECRET")).pipe(
+		Effect.mapBoth({
+			onSuccess: Option.flatMap(nonEmptySecret),
+			onFailure: (err) =>
+				new CheckfuConfigError({
+					message: `Failed to read CHECKFU_WEBHOOK_SECRET: ${err.message}`,
+				}),
+		}),
+	)
+}
+
 export const lookupHeader = (
 	headers: HeaderMap | undefined,
 	lowerName: string,

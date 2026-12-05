@@ -228,17 +228,16 @@ npx tsx server.ts
 
 Checkfu computes HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed with the base64-decoded bytes after `whsec_`. Always verify the exact raw bytes you received; parsing and re-serializing JSON changes them.
 
-For a wildcard subscription, use the receiver above or call the SDK's `verifyWebhookSignature` on the raw body before parsing it. Acknowledge a verified, well-formed event you do not handle with `204`. Return the normal error response when verification, parsing, or processing fails.
-
-For a subscription to specific event types, you can use the SDK's `unwrapWebhookEvent`. It verifies the signature and timestamp, then decodes the payload against the event types known to that SDK version. A valid signature can accompany a type the decoder does not recognize.
+If you do not need the receiver above, call `client.webhooks.unwrap` on the raw body. It reads the signing secret from the client's `webhookSecret` option or `CHECKFU_WEBHOOK_SECRET`, verifies the signature and timestamp, and returns the event. An event type added after your SDK version is returned with its `data` as sent, so acknowledge a verified event you do not handle with `204`. Return the normal error response when verification, parsing, or processing fails.
 
 ```ts
-import { unwrapWebhookEvent } from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
 
-const event = await unwrapWebhookEvent(body, request.headers, {
-	secret: process.env.CHECKFU_WEBHOOK_SECRET!,
-})
+const client = new Checkfu()
+const event = await client.webhooks.unwrap(body, request.headers)
 ```
+
+`client.webhooks.verifySignature(body, headers)` checks the signature without parsing. `unwrapWebhookEvent(body, headers, { secret })` does the same as `unwrap` without a client.
 
 ## Rules for a reliable receiver
 

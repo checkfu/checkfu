@@ -100,15 +100,18 @@ export {
 	DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
 	WebhookEventData,
 	WebhookEventEnvelope,
+	WebhookVerificationError,
 	unwrapWebhookEvent,
 	verifyWebhookSignature,
 } from "./WebhookVerification.ts"
 export type {
-	UnknownWebhookEventEnvelope,
-	UnwrapWebhookOptions,
+	UnknownWebhookEvent,
 	VerifyWebhookOptions,
+	WebhookEvent,
 	WebhookHeaderBag,
 } from "./WebhookVerification.ts"
+export { EffectWebhooks } from "./Webhooks.ts"
+export type { WebhookReceiveOptions } from "./Webhooks.ts"
 export { streamApiSse, streamSessionEvents } from "./Sse.ts"
 export type {
 	ApiSseError,
