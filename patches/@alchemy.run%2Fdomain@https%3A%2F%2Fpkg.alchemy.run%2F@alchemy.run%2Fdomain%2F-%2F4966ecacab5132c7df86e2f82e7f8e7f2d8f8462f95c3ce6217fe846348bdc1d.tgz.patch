@@ -249,14 +249,70 @@ diff --git a/lib/Prove/internal/Symbolic.js b/lib/Prove/internal/Symbolic.js
              return value._tag === "Term" && sort === "String"
                  ? all(checkFormulas(checks, "String", value.term.text))
                  : "false";
-@@ -1057,8 +1119,12 @@
+@@ -879,7 +941,12 @@
+  */
+ export const concretize = (value, model, 
+ /** The items each list was given on the path the values come from. */
+-lists) => {
++lists, mode = "proof") => {
++    // A solver fact must follow from the arguments it can pin. A replay may still use a sample.
++    const unmodeled = (name) => ({
++        _tag: "Unbuildable",
++        reason: `the solver did not determine ${name}`,
++    });
+     /**
+      * What a field the code may not have read holds: what the path chose, and
+      * for one no code read, the least its schema allows. `undefined` for a
+@@ -891,8 +958,13 @@
+             return known === Value.absent ? undefined : known;
+         // Read only for a value: the solver says whether it holds one.
+         const held = keptOf(pending, lists);
+-        if (held)
++        if (held) {
++            if (mode === "observation" && !model.has(held.present.text))
++                return unmodeled(pending.name);
+             return model.get(held.present.text) === true ? held.whole : held.others[0];
++        }
++        if (mode === "observation")
++            return unmodeled(pending.name);
+         if (pending.optional)
+             return undefined;
+         const least = sample(pending.ast);
+@@ -918,6 +990,8 @@
+                     const self = build(v.split.self);
+                     return isUnbuildable(self) ? self : String(self).split(v.split.separator);
+                 }
++                if (mode === "observation")
++                    return unmodeled(v.name);
+                 // No code looked at it: the shortest list its schema allows will do.
+                 const ast = v.ast;
+                 if (Math.max(ast.elements.length, checksOf(ast).minLength) === 0)
+@@ -935,6 +1009,8 @@
+             case "Undef":
+                 return undefined;
+             case "Term": {
++                if (mode === "observation" && !model.has(v.term.text))
++                    return unmodeled(v.term.text);
+                 const found = model.get(v.term.text) ?? fallback(v.term.sort);
+                 return v.big === true && typeof found === "number"
+                     ? BigInt(Math.trunc(found))
+@@ -943,6 +1019,8 @@
+                         : found;
+             }
+             case "Time": {
++                if (mode === "observation" && !model.has(v.millis.text))
++                    return unmodeled(v.millis.text);
+                 const millis = model.get(v.millis.text) ?? 0;
+                 const time = DateTime.make(millis);
+                 return Option.isSome(time)
+@@ -1057,8 +1135,12 @@
                  }
                  return out;
              }
 -            case "Opaque":
 -                return { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` };
 +            case "Opaque": {
-+                const ast = indexedInputs.get(v);
++                const ast = mode === "replay" ? indexedInputs.get(v) : undefined;
 +                return ast !== undefined && hasEmptyRecordMember(ast)
 +                    ? {}
 +                    : { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` };
@@ -531,14 +587,65 @@ diff --git a/src/Prove/internal/Symbolic.ts b/src/Prove/internal/Symbolic.ts
        return value._tag === "Term" && sort === "String"
          ? all(checkFormulas(checks, "String", value.term.text))
          : "false";
-@@ -1167,8 +1235,12 @@
+@@ -990,7 +1058,13 @@
+   model: ReadonlyMap<string, number | bigint | string | boolean>,
+   /** The items each list was given on the path the values come from. */
+   lists?: ReadonlyMap<string, V>,
++  mode: "proof" | "replay" | "observation" = "proof",
+ ): { readonly value: unknown } | Unbuildable => {
++  // A solver fact must follow from the arguments it can pin. A replay may still use a sample.
++  const unmodeled = (name: string): Unbuildable => ({
++    _tag: "Unbuildable",
++    reason: `the solver did not determine ${name}`,
++  });
+   /**
+    * What a field the code may not have read holds: what the path chose, and
+    * for one no code read, the least its schema allows. `undefined` for a
+@@ -1001,7 +1075,11 @@
+     if (known) return known === Value.absent ? undefined : known;
+     // Read only for a value: the solver says whether it holds one.
+     const held = keptOf(pending, lists);
+-    if (held) return model.get(held.present.text) === true ? held.whole : held.others[0];
++    if (held) {
++      if (mode === "observation" && !model.has(held.present.text)) return unmodeled(pending.name);
++      return model.get(held.present.text) === true ? held.whole : held.others[0];
++    }
++    if (mode === "observation") return unmodeled(pending.name);
+     if (pending.optional) return undefined;
+     const least = sample(pending.ast as SchemaAST.AST);
+     return least ?? { _tag: "Unbuildable", reason: `the prover cannot pick a ${pending.name}` };
+@@ -1025,6 +1103,7 @@
+           const self = build(v.split.self);
+           return isUnbuildable(self) ? self : String(self).split(v.split.separator);
+         }
++        if (mode === "observation") return unmodeled(v.name);
+         // No code looked at it: the shortest list its schema allows will do.
+         const ast = v.ast as SchemaAST.Arrays;
+         if (Math.max(ast.elements.length, checksOf(ast).minLength) === 0) return [];
+@@ -1041,6 +1120,7 @@
+       case "Undef":
+         return undefined;
+       case "Term": {
++        if (mode === "observation" && !model.has(v.term.text)) return unmodeled(v.term.text);
+         const found = model.get(v.term.text) ?? fallback(v.term.sort);
+         return v.big === true && typeof found === "number"
+           ? BigInt(Math.trunc(found))
+@@ -1049,6 +1129,7 @@
+             : found;
+       }
+       case "Time": {
++        if (mode === "observation" && !model.has(v.millis.text)) return unmodeled(v.millis.text);
+         const millis = model.get(v.millis.text) ?? 0;
+         const time = DateTime.make(millis as number);
+         return Option.isSome(time)
+@@ -1167,8 +1248,12 @@
          }
          return out;
        }
 -      case "Opaque":
 -        return { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` } as Unbuildable;
 +      case "Opaque": {
-+        const ast = indexedInputs.get(v);
++        const ast = mode === "replay" ? indexedInputs.get(v) : undefined;
 +        return ast !== undefined && hasEmptyRecordMember(ast)
 +          ? {}
 +          : { _tag: "Unbuildable", reason: `the prover cannot build ${v.what}` } as Unbuildable;
@@ -1256,3 +1363,75 @@ diff --git a/lib/Backfill.js b/lib/Backfill.js
      return { kind: kind, name: rest.replace(/[#@]\d+$/, "") };
  };
 -//# sourceMappingURL=Backfill.js.map
+diff --git a/src/Prove/internal/Check.ts b/src/Prove/internal/Check.ts
+--- a/src/Prove/internal/Check.ts
++++ b/src/Prove/internal/Check.ts
+@@ -215,7 +215,7 @@
+     }),
+     // Whether an opaque function's result is truthy: the real function says, on these arguments.
+     ...tests.flatMap((test) => {
+-      const built = Symbolic.concretize(test.applied, model, run.lists);
++      const built = Symbolic.concretize(test.applied, model, run.lists, "observation");
+       if (!("value" in built)) return [];
+       const observed = test.read(built.value);
+       // The result is not of the kind the code took it for: the real code is what says so.
+@@ -583,8 +583,16 @@
+   );
+   if (answer._tag !== "Sat") return { _tag: "Skipped", taken: false } as const;
+   const model = answer.model;
++  // Confirm the opaque tests before sampling any data the path did not inspect.
++  for (const { applied, read, term } of run.tests.values()) {
++    const built = Symbolic.concretize(applied, model, run.lists, "observation");
++    const observed = "value" in built ? read(built.value) : undefined;
++    if (observed === undefined || observed !== model.get(term.text)) {
++      return skipped;
++    }
++  }
+   const build = (value: V) => {
+-    const built = Symbolic.concretize(value, model, run.lists);
++    const built = Symbolic.concretize(value, model, run.lists, "replay");
+     return "value" in built ? Effect.succeed(built.value) : Effect.fail(skipped);
+   };
+   /**
+diff --git a/lib/Prove/internal/Check.js b/lib/Prove/internal/Check.js
+--- a/lib/Prove/internal/Check.js
++++ b/lib/Prove/internal/Check.js
+@@ -158,7 +158,7 @@
+         }),
+         // Whether an opaque function's result is truthy: the real function says, on these arguments.
+         ...tests.flatMap((test) => {
+-            const built = Symbolic.concretize(test.applied, model, run.lists);
++            const built = Symbolic.concretize(test.applied, model, run.lists, "observation");
+             if (!("value" in built))
+                 return [];
+             const observed = test.read(built.value);
+@@ -422,8 +422,16 @@
+     if (answer._tag !== "Sat")
+         return { _tag: "Skipped", taken: false };
+     const model = answer.model;
++    // Confirm the opaque tests before sampling any data the path did not inspect.
++    for (const { applied, read, term } of run.tests.values()) {
++        const built = Symbolic.concretize(applied, model, run.lists, "observation");
++        const observed = "value" in built ? read(built.value) : undefined;
++        if (observed === undefined || observed !== model.get(term.text)) {
++            return skipped;
++        }
++    }
+     const build = (value) => {
+-        const built = Symbolic.concretize(value, model, run.lists);
++        const built = Symbolic.concretize(value, model, run.lists, "replay");
+         return "value" in built ? Effect.succeed(built.value) : Effect.fail(skipped);
+     };
+     /**
+diff --git a/lib/Prove/internal/Symbolic.d.ts b/lib/Prove/internal/Symbolic.d.ts
+--- a/lib/Prove/internal/Symbolic.d.ts
++++ b/lib/Prove/internal/Symbolic.d.ts
+@@ -105,7 +105,7 @@
+  */
+ export declare const concretize: (value: V, model: ReadonlyMap<string, number | bigint | string | boolean>, 
+ /** The items each list was given on the path the values come from. */
+-lists?: ReadonlyMap<string, V>) => {
++lists?: ReadonlyMap<string, V>, mode?: "proof" | "replay" | "observation") => {
+     readonly value: unknown;
+ } | Unbuildable;
+ /** A value as it would be written in TypeScript, on one line. */
