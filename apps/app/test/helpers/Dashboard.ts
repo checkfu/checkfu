@@ -4,7 +4,12 @@ import { createServer } from "node:http"
 import { extname, resolve } from "node:path"
 import { once } from "node:events"
 import dashboard from "../../worker.ts"
+import type { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
 import { TEST_API_KEY } from "../../../mcp/test/helpers/McpHarness.ts"
+
+interface DashboardOwnerApi {
+	readonly previewMcpTools: (request: McpPreviewRequest) => Promise<McpPreview>
+}
 
 const dist = resolve(import.meta.dirname, "../../dist")
 const assetTypes = new Map([
@@ -34,6 +39,7 @@ export const withDashboard = async <A>(
 	apiKey = TEST_API_KEY,
 	publicApiUrl = "https://api.test",
 	assetDirectory = dist,
+	ownerApi?: DashboardOwnerApi,
 ): Promise<A> => {
 	await access(resolve(assetDirectory, "index.html")).catch((error: unknown) => {
 		throw new Error("Build the dashboard with bun run --cwd apps/app build before opening it.", {
@@ -66,6 +72,7 @@ export const withDashboard = async <A>(
 			const response = await dashboard.fetch(request, {
 				CHECKFU_API_KEY: apiKey,
 				CHECKFU_PUBLIC_API_URL: publicApiUrl,
+				OWNER_API: ownerApi,
 				API: { fetch: apiFetch },
 				ASSETS: { fetch: assets(assetDirectory) },
 			})

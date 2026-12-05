@@ -1,6 +1,6 @@
 import { searchToolCatalog } from "@checkfu/integrations/tool-catalog"
 import { MAX_MCP_TOOL_NAME_LENGTH, MAX_MCP_TOOL_POLICIES } from "@checkfu/sdk/Schemas"
-import { Button, ButtonLink, Field, Input } from "@checkfu/ui/controls"
+import { Button, ButtonLink, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
@@ -9,19 +9,24 @@ import { Effect, Schema } from "effect"
 import { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { valueOf } from "../effect-ui/query-result.ts"
 
 const MESSAGES = {
 	invalid_server: "Enter a public HTTPS MCP server URL.",
-	sign_in_required: "Sign in again from the Vault to check this connection.",
+	sign_in_required: "Reconnect this account in its Vault, then refresh the tools.",
 	too_large: "The server’s catalog exceeds the connection check limit.",
 	unavailable: "Tools could not be listed. Check the server address and connection.",
 	schema_unavailable: "The server did not provide a usable input schema for this tool.",
 } as const
-const failed = "The connection check failed. Try again."
+const CheckFailure = Schema.Struct({ status: Schema.Literals(["signed_out", "failed"]) })
+const CheckResult = Schema.Union([McpPreview, CheckFailure])
+const checkFailed = Schema.is(CheckFailure)
 const decode = Schema.decodeUnknownSync(McpPreview)
 
-const loadCheck = async (input: McpPreviewRequest, signal: AbortSignal) => {
+const loadCheck = async (
+	input: McpPreviewRequest,
+	signal: AbortSignal,
+): Promise<typeof CheckResult.Type> => {
 	const response = await fetch("/connections/tools", {
 		method: "POST",
 		body: new URLSearchParams(input),
@@ -29,25 +34,28 @@ const loadCheck = async (input: McpPreviewRequest, signal: AbortSignal) => {
 		redirect: "error",
 		signal,
 	})
-	if (!response.ok) {
-		throw new Error(failed)
+	if (response.status === 401) {
+		return { status: "signed_out" }
 	}
-	return decode(await response.json())
+	return response.ok ? decode(await response.json()) : { status: "failed" }
 }
 
 const CheckArgs = Schema.Struct({ connection: McpPreviewRequest })
 
 class CheckTools extends Query.Service<CheckTools>()("dashboard/PreviewMcpTools", {
 	args: CheckArgs,
-	success: McpPreview,
-	error: Schema.String,
-	staleTime: 0,
+	success: CheckResult,
+	staleTime: "Infinity",
+	idleTimeToLive: 0,
 }) {
 	static readonly layer = this.toLayer(({ connection }) =>
 		Effect.tryPromise({
 			try: (signal) => loadCheck(connection, signal),
-			catch: () => failed,
-		}),
+			catch: () => ({ status: "failed" as const }),
+		}).pipe(
+			// Keep failures as results too, so returning to the tab never contacts the account.
+			Effect.catch(Effect.succeed),
+		),
 	)
 }
 
@@ -63,6 +71,7 @@ const Message = UiSchema.TaggedEnum({
 	Search: { query: Schema.String },
 	Page: { offset: Schema.Int },
 	Inspect: { name: Schema.String },
+	RetrySchema: {},
 	Rule: { name: Schema.String },
 })
 const Events = UiSchema.TaggedEnum({ Rule: { name: Schema.String } })
@@ -113,6 +122,14 @@ export const ConnectionCheck = Html.component({
 			Search: ($, { query }) => $.evolve({ search: query.slice(0, 256), offset: 0, tool: null }),
 			Page: ($, { offset }) => $.evolve({ offset, tool: null }),
 			Inspect: ($, { name }) => $.evolve({ tool: $.model.tool === name ? null : name }),
+			RetrySchema: ($) =>
+				$.model.tool === null || $.queries.detail.waiting
+					? $.model
+					: $.run(
+							RefreshTools.make({
+								connection: { ...$.props.connection, tool_name: $.model.tool },
+							}),
+						),
 			Rule: ($, { name }) => $.emit(Events.Rule({ name })),
 		},
 		view: (h, model) => {
@@ -131,8 +148,12 @@ export const ConnectionCheck = Html.component({
 				model.checked && catalog.waiting && h.p.attr("role", "status").children("Listing tools…"),
 				model.checked &&
 					!catalog.waiting &&
-					errorOf(catalog) !== undefined &&
-					h.p.attr("role", "status").attrs(sx(ui.controlHint)).children(failed),
+					checkFailed(result) &&
+					Callout(h, "error", [
+						result.status === "signed_out"
+							? SignInToRetry(h)
+							: "Could not list tools. Refresh to try again.",
+					]),
 				model.checked &&
 					!catalog.waiting &&
 					result?.status === "listed" &&
@@ -145,11 +166,11 @@ export const ConnectionCheck = Html.component({
 						model,
 						detail.waiting ? undefined : valueOf(detail),
 						detail.waiting,
-						errorOf(detail) !== undefined,
 					),
 				model.checked &&
 					!catalog.waiting &&
 					result !== undefined &&
+					!checkFailed(result) &&
 					result.status !== "listed" &&
 					result.status !== "schema" &&
 					h.div.attrs(sx(styles.row)).children(
@@ -169,6 +190,15 @@ export const ConnectionCheck = Html.component({
 	})
 	.pipe(Component.provide([CheckTools.layer, RefreshTools.layer]))
 
+function SignInToRetry(h: Html.H<typeof Message.Type>) {
+	return h.span.children(
+		"Sign in to Checkfu, then retry here. ",
+		ButtonLink(h, "/sign-in", { size: "sm", variant: "outline" })
+			.attrs({ target: "_blank", rel: "noopener" })
+			.children("Sign in (new tab)"),
+	)
+}
+
 function ListedTools(
 	h: Html.H<typeof Message.Type>,
 	id: string,
@@ -180,9 +210,8 @@ function ListedTools(
 		offset,
 		tool,
 	}: { readonly search: string; readonly offset: number; readonly tool: string | null },
-	detail: McpPreview | undefined,
+	detail: typeof CheckResult.Type | undefined,
 	waiting: boolean,
-	failedDetail: boolean,
 ) {
 	if (tools.length === 0) {
 		return h.p
@@ -254,7 +283,15 @@ function ListedTools(
 								.attrs({ id: detailId, ...sx(styles.previewSchema) })
 								.children(
 									waiting && h.p.attr("role", "status").children("Loading schema…"),
-									failedDetail && h.p.attr("role", "status").children(failed),
+									checkFailed(detail) &&
+										Callout(h, "error", [
+											detail.status === "signed_out"
+												? SignInToRetry(h)
+												: "Could not read this schema. ",
+											Button(h, { size: "sm", variant: "outline" })
+												.on("click", Message.RetrySchema())
+												.children("Retry schema"),
+										]),
 									detail?.status === "schema" &&
 										detail.name === name &&
 										h.div
@@ -275,6 +312,7 @@ function ListedTools(
 														),
 											),
 									detail !== undefined &&
+										!checkFailed(detail) &&
 										detail.status !== "schema" &&
 										detail.status !== "listed" &&
 										h.p.attr("role", "status").children(MESSAGES[detail.status]),
