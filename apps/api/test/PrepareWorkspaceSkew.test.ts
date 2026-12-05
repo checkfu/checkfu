@@ -18,7 +18,7 @@ const LIMITED = Schema.decodeSync(EnvironmentConfig)({
 		allow_package_managers: false,
 		allowed_hosts: ["api.example.com"],
 	},
-	setup: { packages: { npm: ["typescript"] } },
+	packages: { npm: ["typescript"] },
 })
 
 const previousArgs = Schema.Tuple([

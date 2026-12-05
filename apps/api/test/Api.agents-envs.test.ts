@@ -548,7 +548,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
-		const setup = { packages: { npm: ["@scope/cli@1.2.3"] }, script: "cli --version" }
+		const packages = { npm: ["@scope/cli@1.2.3"] }
+		const setup = { script: "cli --version" }
 		const limited = {
 			type: "limited",
 			allow_mcp_servers: false,
@@ -563,7 +564,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						sendRequest(fetch, { method: "POST", path, body, headers: AUTH_HEADERS })
 					const refused = yield* post("/v1/environments", {
 						name: "Blocked",
-						config: { type: "cloud", networking: limited, setup },
+						config: { type: "cloud", networking: limited, packages, setup },
 					})
 					expect(refused.status).toBe(400)
 					expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain(
@@ -574,24 +575,29 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						config: {
 							type: "cloud",
 							networking: { type: "unrestricted" },
-							setup: { packages: { apt: ["; rm -rf /"] } },
+							packages: { apt: ["; rm -rf /"] },
 						},
 					})
 					expect(injected.status).toBe(400)
 
 					const created = yield* post("/v1/environments", {
 						name: "Tools",
-						config: { type: "cloud", networking: { type: "unrestricted" }, setup },
+						config: { type: "cloud", networking: { type: "unrestricted" }, packages, setup },
 					})
 					expect(created.status).toBe(201)
 					const env = (yield* Effect.promise(() => created.json())) as {
 						readonly id: string
 						readonly config: unknown
 					}
-					expect(env.config).toEqual({ type: "cloud", networking: { type: "unrestricted" }, setup })
+					expect(env.config).toEqual({
+						type: "cloud",
+						networking: { type: "unrestricted" },
+						packages,
+						setup,
+					})
 					const blockedUpdate = yield* post(`/v1/environments/${env.id}`, {
 						version: 1,
-						config: { type: "cloud", networking: limited, setup },
+						config: { type: "cloud", networking: limited, packages, setup },
 					})
 					expect(blockedUpdate.status).toBe(400)
 					expect(JSON.stringify(yield* Effect.promise(() => blockedUpdate.json()))).toContain(
@@ -609,7 +615,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(
 						(yield* post(`/v1/environments/${restrictedId}`, {
 							version: 1,
-							config: { type: "cloud", setup },
+							config: { type: "cloud", packages },
 						})).status,
 					).toBe(400)
 					const scriptOnly = { script: "printf ready" }
@@ -621,6 +627,16 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(yield* Effect.promise(() => addedSetup.json())).toMatchObject({
 						version: 2,
 						config: { type: "cloud", networking: limited, setup: scriptOnly },
+					})
+
+					const pip = { pip: ["httpie==3.2.4"] }
+					const addedPackages = yield* post(`/v1/environments/${env.id}`, {
+						config: { type: "cloud", packages: pip },
+					})
+					expect(addedPackages.status).toBe(200)
+					expect(yield* Effect.promise(() => addedPackages.json())).toMatchObject({
+						version: 2,
+						config: { type: "cloud", networking: { type: "unrestricted" }, packages: pip, setup },
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -1966,13 +1982,21 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(stale.status).toBe(409)
 					expect((yield* errorOf(stale)).message).toBe("Environment version does not match.")
 
+					const unversioned = yield* update(env.id, { name: "Locked Down" })
+					expect(unversioned.status).toBe(200)
+					expect(yield* Effect.promise(() => unversioned.json())).toMatchObject({
+						version: 8,
+						name: "Locked Down",
+						config: limited,
+					})
+
 					const archiveRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/environments/${env.id}/archive`,
 						headers: AUTH_HEADERS,
 					})
 					expect(archiveRes.status).toBe(200)
-					const archived = yield* update(env.id, { version: 7, name: "After Archive" })
+					const archived = yield* update(env.id, { version: 8, name: "After Archive" })
 					expect(archived.status).toBe(409)
 					expect((yield* errorOf(archived)).message).toBe(
 						"Environment is archived and cannot be modified.",
@@ -1984,7 +2008,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 					})
 					expect(yield* Effect.promise(() => getRes.json())).toMatchObject({
-						version: 7,
+						version: 8,
 						name: "Locked Down",
 						description: null,
 						config: limited,
@@ -1996,7 +2020,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 					})
 					expect(deleteRes.status).toBe(200)
-					expect((yield* update(env.id, { version: 7, name: "After Delete" })).status).toBe(404)
+					expect((yield* update(env.id, { version: 8, name: "After Delete" })).status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

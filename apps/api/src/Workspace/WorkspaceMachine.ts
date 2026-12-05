@@ -10,13 +10,12 @@ import {
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { currentTurnSignal } from "./CallSignal.ts"
 import { COMMAND_MARK, runMachineCommand } from "./MachineCommand.ts"
 import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
-import type { SetupOutcome } from "./MachineSetup.ts"
+import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./SavedDisk.ts"
 import type { Archive, SavedDisk } from "./SavedDisk.ts"
@@ -311,7 +310,7 @@ export const makeWorkspaceMachine = (options: {
 	readonly stored: StoredFiles
 	readonly settled: () => Promise<void>
 	readonly touched: () => void
-	readonly setup?: () => EnvironmentSetup | null
+	readonly setup?: () => MachineSetupPlan | null
 	readonly now?: () => number
 	readonly environment?: () => Readonly<Record<string, string>>
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void

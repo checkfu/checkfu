@@ -353,9 +353,22 @@ describe("Environments", () => {
 				}),
 			),
 			Story.replied({ version: 7 }),
+			Story.when(
+				new UpdateEnvironment({ environment_id: env.id, expected_version: null, changes: {} }),
+			),
+			Story.then(
+				env,
+				new EnvironmentUpdated({
+					version: 8,
+					name: "Locked Down",
+					description: null,
+					config: limitedConfig,
+				}),
+			),
+			Story.replied({ version: 8 }),
 			Story.state(env, {
 				status: "active",
-				version: 7,
+				version: 8,
 				name: "Locked Down",
 				description: null,
 				config: limitedConfig,
@@ -363,7 +376,7 @@ describe("Environments", () => {
 			Story.view(EnvironmentView, env, {
 				id: env.id,
 				type: "environment",
-				version: 7,
+				version: 8,
 				name: "Locked Down",
 				description: null,
 				config: limitedConfig,

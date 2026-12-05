@@ -32,7 +32,7 @@ export class EnvironmentVersionConflict extends Domain.Rejection(
 export class UpdateEnvironment extends Domain.Command("UpdateEnvironment", {
 	input: {
 		environment_id: EnvironmentId,
-		expected_version: PositiveInt,
+		expected_version: Schema.NullOr(PositiveInt),
 		changes: Schema.Struct({
 			name: Schema.optionalKey(EnvironmentName),
 			description: Schema.optionalKey(Schema.NullOr(EnvironmentDescription)),

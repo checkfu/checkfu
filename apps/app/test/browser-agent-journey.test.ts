@@ -1867,7 +1867,8 @@ it.skipIf(!required && !chrome)(
 										allow_mcp_servers: false,
 										allow_package_managers: false,
 									},
-									setup: { packages: { apt: ["jq"] }, script },
+									packages: { apt: ["jq"] },
+									setup: { script },
 								}
 								expect((await other.environments.retrieve(environment.id)).config).toEqual(
 									expectedConfig,

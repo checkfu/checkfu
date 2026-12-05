@@ -48,6 +48,7 @@ import { makeTurnFence } from "./WorkspaceFence.ts"
 import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts"
 import { makeSavedDisk } from "./SavedDisk.ts"
 import type { SavedDisk } from "./SavedDisk.ts"
+import { machineSetupOf } from "./MachineSetup.ts"
 import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
@@ -388,7 +389,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					touched: () => {
 						fork(stayAwake)
 					},
-					setup: () => environmentConfig()?.setup ?? null,
+					setup: () => machineSetupOf(environmentConfig()),
 					environment: () => machineEnvironment(machineCredentials()),
 					onEvent: ({ level, event, fields }) => {
 						fork(

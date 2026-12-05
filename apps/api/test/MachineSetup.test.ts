@@ -30,10 +30,10 @@ import {
 
 const decodeConfig = Schema.decodeUnknownResult(EnvironmentConfig)
 
-const configWith = (setup: unknown) => ({
+const configWith = (fields: { readonly packages?: unknown; readonly setup?: unknown }) => ({
 	type: "cloud",
 	networking: { type: "unrestricted" },
-	setup,
+	...fields,
 })
 
 describe("environment setup contract", () => {
@@ -46,7 +46,7 @@ describe("environment setup contract", () => {
 						npm: ["@scope/cli@1.2.3", "typescript", "vercel@39.1.0-beta.2"],
 						pip: ["httpie==3.2.4", "requests[socks]", "black"],
 					},
-					script: "gh --version",
+					setup: { script: "gh --version" },
 				}),
 			)._tag,
 		).toBe("Success")
@@ -96,7 +96,7 @@ describe("environment setup contract", () => {
 	it("refuses more than 64 packages for one manager and a script over 16 KiB", () => {
 		const many = Array.from({ length: 65 }, (_, index) => `pkg${index}`)
 		expect(decodeConfig(configWith({ packages: { npm: many } }))._tag).toBe("Failure")
-		expect(decodeConfig(configWith({ script: "x".repeat(16_385) }))._tag).toBe("Failure")
+		expect(decodeConfig(configWith({ setup: { script: "x".repeat(16_385) } }))._tag).toBe("Failure")
 	})
 })
 
@@ -109,7 +109,7 @@ describe("networking for setup", () => {
 			allow_package_managers,
 			allowed_hosts,
 		},
-		setup: { packages: { pip: ["httpie"], npm: ["typescript"] } },
+		packages: { pip: ["httpie"], npm: ["typescript"] },
 	})
 
 	it("takes each manager's hosts from the package registry list", () => {
@@ -137,7 +137,11 @@ describe("networking for setup", () => {
 			),
 		).toBeUndefined()
 		expect(
-			setupNetworkingProblem({ ...limited(false), setup: { script: "echo only a script" } }),
+			setupNetworkingProblem({
+				...limited(false),
+				packages: {},
+				setup: { script: "echo only a script" },
+			}),
 		).toBeUndefined()
 	})
 })

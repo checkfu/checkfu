@@ -86,15 +86,15 @@ const EnvironmentConfig = Schema.Struct({
 			allow_package_managers: Schema.Boolean,
 		}),
 	]),
+	packages: Schema.optionalKey(
+		Schema.Struct({
+			apt: Schema.optionalKey(Packages),
+			npm: Schema.optionalKey(Packages),
+			pip: Schema.optionalKey(Packages),
+		}),
+	),
 	setup: Schema.optionalKey(
 		Schema.Struct({
-			packages: Schema.optionalKey(
-				Schema.Struct({
-					apt: Schema.optionalKey(Packages),
-					npm: Schema.optionalKey(Packages),
-					pip: Schema.optionalKey(Packages),
-				}),
-			),
 			script: Schema.optionalKey(Schema.String),
 		}),
 	),
@@ -636,7 +636,7 @@ function networkFacts(h: Html.H<Message>, current: Environment) {
 function setupFacts(h: Html.H<Message>, current: Environment) {
 	const setup = current.config.setup
 	const packages = MANAGERS.flatMap(({ key }) =>
-		(setup?.packages?.[key] ?? []).map((name) => `${key} ${name}`),
+		(current.config.packages?.[key] ?? []).map((name) => `${key} ${name}`),
 	)
 	return [
 		...Description(h, "Packages", [packages.join(", ") || "None"]),
@@ -711,7 +711,8 @@ function reviewView(
 						...Description(h, "Name", [current.name]),
 						...Description(h, "Description", [current.description || "None"]),
 						...networkFacts(h, current),
-						...(review.setup.length === 0 && current.config.setup !== undefined
+						...(review.setup.length === 0 &&
+						(current.config.setup !== undefined || current.config.packages !== undefined)
 							? setupFacts(h, current)
 							: []),
 					]),

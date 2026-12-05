@@ -372,7 +372,7 @@
 			},
 			"Environment.AnUpdateAppliesOnlyAtTheExpectedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"UpdateEnvironment\" ||\n\t\t\tafter.version === before.version ||\n\t\t\tcommand.expected_version === before.version"
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"UpdateEnvironment\" ||\n\t\t\tafter.version === before.version ||\n\t\t\tcommand.expected_version === null ||\n\t\t\tcommand.expected_version === before.version"
 			},
 			"Session.AWorkerCommandRecordsOnlyForTheRunningTurn": {
 				"kind": "transition",
