@@ -514,7 +514,15 @@ export const Dashboard = Html.component({
 						})
 					}
 					case "Environment":
-						return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
+						return EnvironmentDetail(h, {
+							key: route.params.id,
+							props: route.params,
+							onEmit: {
+								ChangedEdit: ChangedOperation,
+								RenewedSession: () => DashboardMessage.ClickedRetry(),
+							},
+							fallback,
+						})
 					case "NewEnvironment":
 						return NewEnvironment(h, {
 							props: {},

@@ -1635,6 +1635,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the Environment page link and Automation form",
 	},
 	{
+		id: "browser-environment-edit-signin",
+		group: "browser",
+		file: suite.browserEnvironmentArchive,
+		promise:
+			"Keep an Environment draft through sign-in and review the latest revision before saving",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome returns to the editor after sign-in expires without sending a write, then receives a refused save and keeps the edited name and setup script. A held latest read blocks saving until the user reviews a concurrent update. After another expiry, sign-in reads the accepted change and an independent SDK read confirms exactly one saved revision.",
+		notApplicable: "This journey verifies the dashboard's in-place sign-in and draft recovery",
+	},
+	{
 		id: "browser-environment-archive",
 		group: "browser",
 		file: suite.browserEnvironmentArchive,
