@@ -18,6 +18,7 @@ import {
 } from "@checkfu/api/Connection/CredentialCustody"
 import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
+import { SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { makeWebhooksTestSupport } from "@checkfu/api/Webhooks/WebhookTestLayer"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
@@ -193,7 +194,11 @@ let temporaryDirectorySequence = 0
 
 export const makeTestServer = (
 	handler?: ModelHandler,
-	options?: { readonly pendingProjectWrites?: boolean },
+	options?: {
+		readonly pendingProjectWrites?: boolean
+		readonly typesafeKey?: string
+		readonly systemOneNetwork?: typeof fetch
+	},
 ) =>
 	Effect.gen(function* () {
 		const effective: Required<ModelHandler> = {
@@ -293,12 +298,22 @@ export const makeTestServer = (
 				Effect.succeed(customToolFaults(tools, taken)),
 			),
 			Layer.succeed(OpenApiImporter, importOpenApi),
+			options?.systemOneNetwork === undefined
+				? Layer.empty
+				: Layer.succeed(SystemOneNetwork, options.systemOneNetwork),
 		).pipe(
 			Layer.provide(Domain.InMemory),
 			Layer.provideMerge(Digest.layerWebCrypto),
 			Layer.provideMerge(SecureRandom.layerWebCrypto),
 			Layer.provideMerge(
-				ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_API_KEY: TEST_API_KEY })),
+				ConfigProvider.layer(
+					ConfigProvider.fromUnknown({
+						CHECKFU_API_KEY: TEST_API_KEY,
+						...(options?.typesafeKey === undefined
+							? {}
+							: { TYPESAFE_API_KEY: options.typesafeKey }),
+					}),
+				),
 			),
 			Layer.provideMerge(TestRuntimeContext),
 		)

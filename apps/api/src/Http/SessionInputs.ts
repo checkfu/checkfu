@@ -413,6 +413,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 						new AdmitMountedSession({
 							session_id: args.session_id,
 							automation_id: args.automation_id,
+							...(args.automation_run === undefined ? {} : { automation_run: args.automation_run }),
 							...(asked.custom_tools === "wait" ? { custom_tools: "wait" as const } : {}),
 							agent_id: BoundedAgentId.make(args.agent_id),
 							agent_version: args.agent_version,

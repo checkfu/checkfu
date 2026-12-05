@@ -134,11 +134,12 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"defaults to on demand, previews an explicit schedule, and follows an on-demand run",
+	"defaults to on demand, verifies workspace selection, and authors recurring and one-time schedules",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
 		const now = Date.parse("2027-03-12T12:00:00Z")
+		const elapsed = new Date(now).toISOString()
 		const newYork = [
 			"2027-03-12T14:00:00.000Z",
 			"2027-03-13T14:00:00.000Z",
@@ -202,11 +203,28 @@ it.skipIf(!required && !chrome)(
 								runWrites++
 								runPath = path + "s"
 							}
-							if (request.method === "GET" && path === runPath && response.ok) {
+							if (
+								request.method === "GET" &&
+								path === runPath &&
+								!new URL(request.url).searchParams.has("status") &&
+								response.ok
+							) {
 								historyReads++
 								if (historyReads === 1) {
 									await response.body?.cancel()
 									return Response.json({ data: [], next_page: null })
+								}
+								if (historyReads === 2) {
+									await response.body?.cancel()
+									const automation = path.slice("/v1/automations/".length, -"/runs".length)
+									const run = await until(async () => {
+										const runs = await client.automations.runs.list(automation)
+										return runs.data.find(({ session_id }) => session_id !== null)
+									}, "the newest run for the delayed history response")
+									return Response.json({
+										data: [{ ...run, status: "queued", session_id: null }],
+										next_page: null,
+									})
 								}
 							}
 							return response
@@ -241,7 +259,16 @@ it.skipIf(!required && !chrome)(
 											})()`),
 										label,
 									)
-									await send("Input.insertText", { text })
+									if (text === "") {
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											key: "Backspace",
+											code: "Backspace",
+											windowsVirtualKeyCode: 8,
+										})
+									} else {
+										await send("Input.insertText", { text })
+									}
 								}
 								const pressTab = async () => {
 									await send("Input.dispatchKeyEvent", {
@@ -262,6 +289,15 @@ it.skipIf(!required && !chrome)(
 										`Array.from(document.querySelectorAll('[aria-label="Next scheduled times"] time'),
 											time => ({ at: time.dateTime, label: time.textContent }))`,
 									)
+								const noUpcomingOnce = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector('[aria-label="Next scheduled times"]')
+												?.textContent.includes("This time has passed") === true`),
+										"the elapsed one-time schedule warning",
+									)
+									expect(await preview()).toEqual([])
+								}
 								const upcoming = async (expected: ReadonlyArray<string>, localTime = "9:00") => {
 									const rows = await until(async () => {
 										const times = await preview()
@@ -284,6 +320,9 @@ it.skipIf(!required && !chrome)(
 										`Array.from(document.querySelectorAll("#workspace-agent, #workspace-environment"),
 											field => ({ value: field.value, label: field.selectedOptions[0]?.textContent ?? null }))`,
 									)
+
+								const savedAutomation = async () =>
+									client.automations.retrieve(await newAutomation())
 
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
@@ -400,6 +439,22 @@ it.skipIf(!required && !chrome)(
 									newYork.map((at) => at.replace(":00.000Z", ":30.000Z")),
 								)
 								expect((await preview()).every(({ label }) => label.includes("9:00:30"))).toBe(true)
+								const onceAt = "2027-03-18T14:25:00.000Z"
+								await click("Once")
+								await fill("Run once at", elapsed)
+								await noUpcomingOnce()
+								await fill("Run once at", onceAt.replace(".000Z", "Z"))
+								await until(async () => {
+									const rows = await preview()
+									return rows.length === 1 && rows[0]?.at === onceAt
+								}, "one firing while drafting a one-time automation")
+								expect(
+									await evaluate<boolean>(
+										'document.querySelector("#automation-expression, #automation-timezone") === null',
+									),
+								).toBe(true)
+								await click("On a schedule")
+								await upcoming(shown)
 								expect(
 									await evaluate<boolean>(
 										`Array.from(document.querySelectorAll("button")).some(button =>
@@ -465,7 +520,7 @@ it.skipIf(!required && !chrome)(
 								expect(await preview()).toEqual([])
 								await click("On a schedule")
 								expect(await upcoming(shown)).toEqual(shown)
-								const setScheduleControl = (selector: string, value: string) =>
+								const setControl = (selector: string, value: string) =>
 									until(
 										() =>
 											evaluate<boolean>(`(() => {
@@ -477,8 +532,8 @@ it.skipIf(!required && !chrome)(
 											})()`),
 										selector,
 									)
-								await setScheduleControl("#automation-frequency", "1")
-								await setScheduleControl("#automation-local-time", "08:30")
+								await setControl("#automation-frequency", "1")
+								await setControl("#automation-local-time", "08:30")
 								const mondays = [
 									"2027-03-15T12:30:00.000Z",
 									"2027-03-22T12:30:00.000Z",
@@ -534,7 +589,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(reopened).toBe("30 8 * * 1")
 								await fill("Schedule", "30 17 * * 1,3")
-								await setScheduleControl("#automation-frequency", "1-5")
+								await setControl("#automation-frequency", "1-5")
 								const weekdays = await upcoming(
 									[
 										"2027-03-12T22:30:00.000Z",
@@ -573,6 +628,32 @@ it.skipIf(!required && !chrome)(
 								expect(revised.agent).toEqual(saved.agent)
 								expect(revised.environment_id).toBe(saved.environment_id)
 
+								const runFilter = '[aria-label="Run status"]'
+								const filteredReads = () =>
+									apiRequests.filter((request) => {
+										const { pathname, searchParams } = new URL(request.url)
+										return (
+											request.method === "GET" &&
+											pathname === `/v1/automations/${id}/runs` &&
+											searchParams.get("status") === "waiting"
+										)
+									}).length
+								await send("Page.navigate", { url: `${origin}/automations/${id}?runs=waiting` })
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector(${JSON.stringify(runFilter)})?.value === "waiting"`,
+										),
+									"the selected history filter from the URL",
+								)
+								await until(() => Promise.resolve(filteredReads() > 0), "the filtered run history")
+								const filteredBeforeRefresh = filteredReads()
+								await click("Refresh runs")
+								await until(
+									() => Promise.resolve(filteredReads() > filteredBeforeRefresh),
+									"refreshing the selected run history",
+								)
+
 								await click("Run now")
 								const run = await until(async () => {
 									const page = await client.automations.runs.list(id)
@@ -592,7 +673,59 @@ it.skipIf(!required && !chrome)(
 									"automatic run history refresh",
 								)
 								expect(runWrites).toBe(1)
-								expect(historyReads).toBeGreaterThanOrEqual(2)
+								expect(historyReads).toBeGreaterThanOrEqual(3)
+								expect(
+									await evaluate<string>(
+										`document.querySelector(${JSON.stringify(runFilter)}).value`,
+									),
+								).toBe("all")
+
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await fill("Name", "One-time reading list")
+								await fill("Message", "Review the reading list once.")
+								await click("Once")
+								await fill("Run once at", "2027-02-30T14:25:00.000Z")
+								expect(await preview()).toEqual([])
+								expect(
+									await evaluate<boolean>(
+										`Array.from(document.querySelectorAll("button")).some(button =>
+										button.textContent.trim() === "Create automation" && button.disabled)`,
+									),
+								).toBe(true)
+								await fill("Run once at", onceAt)
+								await click("Create automation")
+								const oneTime = await savedAutomation()
+								expect(oneTime).toMatchObject({
+									name: "One-time reading list",
+									schedule: { type: "once", at: onceAt },
+									upcoming_runs_at: [onceAt],
+								})
+								expect(writes()).toHaveLength(2)
+								await click("Edit")
+								await until(async () => {
+									const rows = await preview()
+									return rows.length === 1 && rows[0]?.at === onceAt
+								}, "the reopened one-time schedule")
+								await fill("Run once at", elapsed)
+								await noUpcomingOnce()
+								await click("Save")
+								const exhausted = await until(async () => {
+									const read = await client.automations.retrieve(oneTime.id)
+									return read.schedule?.type === "once" &&
+										read.schedule.at === elapsed &&
+										read.revision > oneTime.revision
+										? read
+										: undefined
+								}, "the persisted elapsed one-time schedule")
+								expect(exhausted.upcoming_runs_at).toEqual([])
+								await click("Edit")
+								await noUpcomingOnce()
+								await click("On demand")
+								await click("Save")
+								await until(async () => {
+									const read = await client.automations.retrieve(oneTime.id)
+									return read.schedule === null && read.revision > exhausted.revision
+								}, "removing a one-time schedule")
 
 								const otherAgent = await client.agents.create({
 									name: "Meeting recap helper",

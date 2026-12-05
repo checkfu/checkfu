@@ -1,5 +1,5 @@
 import type * as Query from "@alchemy.run/domain/Query"
-import type { AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStatus, AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -48,6 +48,7 @@ export interface ListingChange {
 	readonly memory_store_ids?: ReadonlyArray<string>
 	readonly run_trigger?: AutomationTrigger
 	readonly run_has_error?: boolean
+	readonly run_status?: AutomationRunStatus
 	readonly session_status?: {
 		readonly value: SessionStatus
 		readonly requires_action: boolean
@@ -71,6 +72,7 @@ export interface ListingFilter {
 	readonly session_id?: string
 	readonly trigger_type?: AutomationTrigger
 	readonly has_error?: boolean
+	readonly run_status?: AutomationRunStatus
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 	readonly requires_action?: boolean
 }
@@ -119,6 +121,9 @@ const compareIds = (a: string, b: string): number => {
 const compareRows = (a: ListingPosition, b: ListingPosition): number =>
 	a.created_at - b.created_at || compareIds(a.id, b.id)
 
+const isPendingRun = (status: AutomationRunStatus | undefined) =>
+	status === "queued" || status === "running" || status === "waiting"
+
 export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => ({
 	...row,
 	...change,
@@ -127,6 +132,11 @@ export const mergeListingChange = (row: ListingChange, change: ListingChange): L
 		(change.session_agent_version === undefined ? row.created_at : change.created_at),
 	agent_id: change.agent_id ?? row.agent_id,
 	status: change.status > row.status ? change.status : row.status,
+	...(row.run_status !== undefined &&
+	isPendingRun(change.run_status) &&
+	(change.run_status === "queued" || !isPendingRun(row.run_status))
+		? { run_status: row.run_status }
+		: {}),
 	...(row.resource_name !== undefined &&
 	row.resource_name.version >= (change.resource_name?.version ?? 0)
 		? { resource_name: row.resource_name }
@@ -170,7 +180,8 @@ export const makeListingStoreMemory = () => {
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
 						(filter.session_id === undefined || row.file_session_id === filter.session_id) &&
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
-						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&
+						(filter.has_error === undefined || (row.run_has_error ?? false) === filter.has_error) &&
+						(filter.run_status === undefined || row.run_status === filter.run_status) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
 						(filter.statuses === undefined ||

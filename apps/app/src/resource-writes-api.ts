@@ -7,8 +7,8 @@ import type {
 	UpdateAutomationBody,
 	UpdateEnvironmentBody,
 } from "@checkfu/sdk/Api"
-import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { apiRequest as request } from "./api.ts"
+import { requireArchiveVersion } from "./resource-archive-version.ts"
 
 type BodyOf<Op extends JsonOperationId> =
 	FetchInput<Op> extends { readonly body: infer Body } ? Body : never
@@ -20,13 +20,6 @@ export const requireAutomationRevision = (revision: number): number => {
 		)
 	}
 	return revision
-}
-
-export const requireArchiveVersion = (version: number): number => {
-	if (!Number.isInteger(version) || version < 1 || version > MAX_QUERY_INTEGER) {
-		throw new Error("The API did not return a usable version. Reload before archiving.")
-	}
-	return version
 }
 
 export const agentWritesFor = (client: FetchClient) => ({
@@ -61,7 +54,7 @@ export const automationWritesFor = (client: FetchClient, signal?: AbortSignal) =
 			client("automations.retrieve", { path: { automation_id }, ...cancellation }),
 		update: async (
 			automation_id: string,
-			body: UpdateAutomationBody & { readonly revision: number },
+			body: typeof UpdateAutomationBody.Encoded & { readonly revision: number },
 		) => {
 			requireAutomationRevision(body.revision)
 			return client("automations.update", { path: { automation_id }, body, ...cancellation })

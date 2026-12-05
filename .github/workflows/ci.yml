@@ -223,6 +223,9 @@ jobs:
             timeout: 16
           - name: coding-cli-yaml
             group: coding-cli-yaml
+          - name: automation-workflows
+            group: workflow-workerd
+            timeout: 14
           - name: sandboxes
             group: ""
             args: >-
@@ -247,6 +250,10 @@ jobs:
               --exclude test/workerd/HarnessAutomations.workerd.ts
               --exclude test/workerd/HarnessAutomationTriggers.workerd.ts
               --exclude test/workerd/ScheduleArming.workerd.ts
+              --exclude test/workerd/WorkflowTools.workerd.ts
+              --exclude test/workerd/AutomationWorkflows.workerd.ts
+              --exclude test/workerd/AutomationWorkflowRestarts.workerd.ts
+              --exclude test/workerd/WorkflowJudgment.workerd.ts
               --exclude test/workerd/WorkerRetirement.workerd.ts
               --exclude test/workerd/HarnessOpenApi.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts

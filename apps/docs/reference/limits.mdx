@@ -116,6 +116,31 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Credential secret                   | 8 to 16,384                                                |
 | Live Automations                    | 100. The next returns `429` `automation_capacity_reached`. |
 | Automation `name` / `description`   | 256 / 2,048                                                |
+| Workflow nodes / node name          | 32 per automation / 40 characters                          |
+| Condition cases / comparisons       | 16 per condition node / 8 per case                         |
+| Choice options / score levels       | 32 options / 10 levels                                     |
+| Decision question / criterion       | 4,096 / 1,024 characters                                   |
+| Workflow template                   | 4,096 characters                                           |
+| Workflow result                     | 65,536 characters                                          |
+| Agent node timeout                  | 24 hours maximum, 1 hour by default                        |
+| Workflow run deadline               | 24 hours                                                   |
+| Agent output in a workflow          | First 2,048 characters of the last reply                   |
+| Wait and approval timeout           | 30 days maximum                                            |
+| HTTP response in a workflow         | 2 KiB                                                      |
+| Workflow script source              | 16,384 characters                                          |
+| Workflow script timeout             | 30 seconds maximum, 5 seconds by default                   |
+| Workflow script input / output      | 64 KiB / 2 KiB                                             |
+| Workflow tool arguments / result    | 64 KiB / 2 KiB                                             |
+| Workflow steps                      | 100 per run, including each item action                    |
+| Workflow each items / concurrency   | 50 items / 8 concurrent actions, 1 by default              |
+| Workflow each combined result       | 16 KiB                                                     |
+| Workflow nested automation depth    | 3 child calls from the original run                        |
+| Workflow repeat attempts            | 10 per repeated exit                                       |
+| Unfinished runs per automation      | 50                                                         |
+| Firings per automation              | 60 per rolling minute                                      |
+| Criteria per agent node / attempts  | 16 checks / 5 attempts                                     |
+| Calibration labels per decision     | 500                                                        |
+| Incoming delivery                   | 64 KiB                                                     |
 | Cron `expression` / `timezone`      | 256 / 64                                                   |
 | Schedule                            | Fires at most once per clock hour                          |
 | Webhook `url` / `description`       | 2,048 / 1,024                                              |
@@ -125,7 +150,7 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 
 ## Rate limits
 
-`/v1` has no request rate limit. Its only `429` responses are the queued-message limit (8) and live Automation capacity (100). Scheduled and on-demand Automations share this capacity. Artifact data calls from signed links and public sites are rate-limited.
+`/v1` applies limits to queued messages, live Automations, and firing admission. An automation can have 50 unfinished runs and can start 60 runs per rolling minute. Manual and signed deliveries over either firing limit return `429`. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation. Artifact data calls from signed links and public sites are also rate-limited.
 
 | Limit                                                        | Value                                   |
 | :----------------------------------------------------------- | :-------------------------------------- |

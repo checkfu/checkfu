@@ -1,0 +1,1138 @@
+import { automationWritesFor } from "../resource-writes-api.ts"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import {
+	AutomationComparison,
+	AutomationGraph as AutomationGraphCodec,
+	AutomationNode as AutomationNodeCodec,
+	AutomationRunStep,
+	DEFAULT_AUTOMATION_GRAPH,
+	MAX_AUTOMATION_NODES,
+} from "@checkfu/sdk/Schemas"
+import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema } from "effect"
+import { ApiError, errorMessage, isSignedOut } from "../api.ts"
+import { messageOf } from "../automation-labels.ts"
+import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
+import { workflowApi } from "../workflow-api.ts"
+import { AgentCredentials } from "../effect-ui/AgentData.ts"
+import { valueOf } from "../effect-ui/query-result.ts"
+import type { CredentialChoice } from "../model-provider-credentials.ts"
+import { simpleChain, successor } from "../workflow-overview.ts"
+import { automationWorkflowMap, mapTargets } from "./AutomationWorkflowMap.ts"
+import { automationTrace } from "./AutomationWorkflowTrace.ts"
+import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", gap: space.md },
+	row: { display: "flex", flexWrap: "wrap", gap: space.sm, alignItems: "center" },
+	node: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.sm,
+		borderInlineStartWidth: 2,
+		borderInlineStartStyle: "solid",
+		borderInlineStartColor: color.border,
+		paddingInlineStart: space.lg,
+	},
+	source: { fontFamily: font.mono, minHeight: "8rem" },
+	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+})
+
+const Sample = Schema.Struct({
+	source: Schema.optionalKey(Schema.String),
+	event: Schema.optionalKey(Schema.String),
+	body: Schema.Json,
+})
+const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
+const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
+const AutomationNode = Schema.toEncoded(AutomationNodeCodec)
+const Outcome = Schema.Struct({
+	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
+	steps: Schema.Array(AutomationRunStep),
+	text: Schema.NullOr(Schema.String),
+	result: Schema.optionalKey(Schema.String),
+	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
+})
+const ToolCheck = Schema.Struct({
+	checked: Schema.Finite,
+	problems: Schema.Array(Schema.Struct({ node: Schema.String, problem: Schema.String })),
+})
+const Action = Schema.Literals(["save", "test", "testTools", "useYaml", "showYaml"])
+const SaveRecovery = Schema.NullOr(Schema.Literals(["signed-out", "scope-changed"]))
+const SavedRevision = Schema.Struct({
+	revision: Schema.Finite,
+	yaml: Schema.String,
+	prompt: Schema.String,
+})
+const Message = UiSchema.TaggedEnum({
+	Close: {},
+	KeepEditing: {},
+	Discard: {},
+	Recipe: { id: Schema.Literals(workflowRecipeIds) },
+	ToggleMap: {},
+	SelectNode: { node: Schema.String },
+	Yaml: { text: Schema.String },
+	Sample: { text: Schema.String },
+	Prompt: { text: Schema.String },
+	Add: { kind: Schema.Literals(["if", "decide"]) },
+	Replace: { id: Schema.String, node: AutomationNode },
+	Remove: { id: Schema.String },
+	Reference: { reference: Schema.String },
+	Submit: { action: Action },
+	Loaded: { source: Sample },
+	Load: { run: Schema.String },
+	Tested: { result: Outcome },
+	ToolsChecked: { result: ToolCheck },
+	Decoded: { graph: AutomationGraph },
+	YamlOpened: { yaml: Schema.String },
+	Saved: {},
+	ReviewSave: { resource: SavedRevision, scope: Schema.String },
+	SaveFailed: {
+		error: Schema.NullOr(Schema.String),
+		scope: Schema.NullOr(Schema.String),
+		recovery: SaveRecovery,
+	},
+	Failed: { error: Schema.String },
+})
+type Message = typeof Message.Type
+type Graph = typeof AutomationGraph.Type
+type Node = typeof AutomationNode.Type
+
+class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkflow", {
+	args: {
+		action: Action,
+		id: Schema.String,
+		revision: Schema.Finite,
+		graph: AutomationGraph,
+		yaml: Schema.NullOr(Schema.String),
+		prompt: Schema.String,
+		savedPrompt: Schema.String,
+		savedGraph: Schema.String,
+		saveScope: Schema.NullOr(Schema.String),
+		trigger: Sample,
+	},
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(
+		({ action, id, revision, graph, yaml, prompt, savedPrompt, savedGraph, saveScope, trigger }) =>
+			Effect.promise(async (signal) => {
+				try {
+					if (action === "showYaml") {
+						const { automationGraphYaml } = await import("@checkfu/authoring/document")
+						return Message.YamlOpened({ yaml: automationGraphYaml(graph) })
+					}
+					const config =
+						yaml === null
+							? graph
+							: (await import("@checkfu/authoring/document")).parseAutomationGraph(yaml)
+					if (action === "useYaml") {
+						return Message.Decoded({ graph: config })
+					}
+					if (action === "test") {
+						const result = await workflowApi.test({ ...config, text: prompt, trigger }, signal)
+						return Message.Tested({ result })
+					}
+					if (action === "testTools") {
+						const result = await workflowApi.testTools(config, signal)
+						return Message.ToolsChecked({ result })
+					}
+					const changes = {
+						...(canonicalJson(config) === savedGraph ? {} : config),
+						...(prompt === savedPrompt
+							? {}
+							: {
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: prompt }] },
+									] as const,
+								}),
+					}
+					if (Object.keys(changes).length === 0) {
+						return Message.Saved()
+					}
+					const outcome = await attemptAutomationWrite(
+						saveScope,
+						signal,
+						async (client) => {
+							const writes = automationWritesFor(client, signal)
+							try {
+								await writes.update(id, { ...changes, revision })
+								return null
+							} catch (error) {
+								if (
+									!(error instanceof ApiError) ||
+									error.status !== 409 ||
+									automationScopeChanged(error)
+								) {
+									throw error
+								}
+								const latest = await writes.retrieve(id)
+								if (
+									latest.id !== id ||
+									latest.status === "archived" ||
+									latest.revision <= revision
+								) {
+									throw error
+								}
+								if (
+									(changes.start === undefined || latest.start === changes.start) &&
+									(changes.nodes === undefined ||
+										canonicalJson(latest.nodes) === canonicalJson(changes.nodes)) &&
+									(changes.initial_events === undefined || messageOf(latest) === prompt)
+								) {
+									return null
+								}
+								const { automationGraphYaml } = await import("@checkfu/authoring/document")
+								return {
+									revision: latest.revision,
+									yaml: automationGraphYaml({
+										start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+										nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+									}),
+									prompt: messageOf(latest),
+								}
+							}
+						},
+						{ keepScopeAfterSignOut: true },
+					)
+					if (outcome._tag === "Saved") {
+						return outcome.value === null
+							? Message.Saved()
+							: Message.ReviewSave({ resource: outcome.value, scope: outcome.scope })
+					}
+					const recovery = isSignedOut(outcome.error)
+						? "signed-out"
+						: automationScopeChanged(outcome.error)
+							? "scope-changed"
+							: null
+					return Message.SaveFailed({
+						error: recovery === "signed-out" ? null : errorMessage(outcome.error),
+						scope: outcome.scope,
+						recovery,
+					})
+				} catch (error) {
+					return Message.Failed({ error: errorMessage(error) })
+				}
+			}),
+	)
+}
+
+class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
+	args: { run: Schema.String },
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ run }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const delivery = await workflowApi.delivery(run, signal)
+				return Message.Loaded({
+					source: {
+						body: delivery.body,
+						source: delivery.source,
+						...(delivery.event === null ? {} : { event: delivery.event }),
+					},
+				})
+			} catch (error) {
+				if (error instanceof ApiError && error.status === 404) {
+					return Message.Loaded({ source: { body: null } })
+				}
+				return Message.Failed({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+const repoint = (node: Node, previous: string | undefined, next: string): Node => {
+	if (
+		previous === undefined ||
+		node.type === "agent" ||
+		node.type === "end" ||
+		node.type === "wait" ||
+		node.type === "http" ||
+		node.type === "code" ||
+		node.type === "tool" ||
+		node.type === "each" ||
+		node.type === "run" ||
+		node.type === "approve"
+	) {
+		return node
+	}
+	if (node.type === "if") {
+		return {
+			...node,
+			cases: node.cases.map((item) => ({
+				...item,
+				then: item.then === previous ? next : item.then,
+			})),
+			else: node.else === previous ? next : node.else,
+		}
+	}
+	return {
+		...node,
+		then: Object.fromEntries(
+			Object.entries(node.then).map(([exit, target]) => [
+				exit,
+				target === previous ? next : target,
+			]),
+		),
+	}
+}
+
+const addStep = (graph: Graph, kind: "if" | "decide"): Graph => {
+	if (Object.keys(graph.nodes).length >= MAX_AUTOMATION_NODES) {
+		return graph
+	}
+	const agent = simpleChain(graph)?.at(-1)
+	if (agent === undefined) {
+		return graph
+	}
+	let counter = 1
+	while (Object.hasOwn(graph.nodes, `${kind}_${counter}`)) {
+		counter += 1
+	}
+	const id = `${kind}_${counter}`
+	const node: Node =
+		kind === "if"
+			? {
+					type: "if",
+					cases: [
+						{
+							when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
+							then: agent,
+						},
+					],
+					else: null,
+				}
+			: {
+					type: "decide",
+					input: "{{trigger.body}}",
+					question: { type: "yes_no", ask: "Does this need a maintainer's attention?" },
+					then: { yes: agent, no: null, unsure: agent },
+				}
+	return {
+		start: graph.start === agent ? id : graph.start,
+		nodes: Object.fromEntries([
+			...Object.entries(graph.nodes).map(
+				([name, existing]) => [name, repoint(existing, agent, id)] as const,
+			),
+			[id, node],
+		]),
+	}
+}
+
+const removeStep = (graph: Graph, id: string): Graph => {
+	const node = graph.nodes[id]
+	const next = node === undefined ? undefined : successor(node)
+	return next === undefined
+		? graph
+		: {
+				start: graph.start === id ? next : graph.start,
+				nodes: Object.fromEntries(
+					Object.entries(graph.nodes)
+						.filter(([name]) => name !== id)
+						.map(([name, existing]) => [name, repoint(existing, id, next)]),
+				),
+			}
+}
+
+const triggerPaths = (root: Schema.Json) => {
+	const paths: Array<string> = []
+	const add = (path: string, value: Schema.Json, depth: number) => {
+		if (paths.length >= 60) {
+			return
+		}
+		paths.push(path)
+		if (depth >= 8 || typeof value !== "object" || value === null) {
+			return
+		}
+		for (const [key, child] of Object.entries<Schema.Json>(value).slice(0, 60 - paths.length)) {
+			if (/^[a-zA-Z0-9_-]+$/u.test(key)) {
+				add(`${path}.${key}`, child, depth + 1)
+			}
+		}
+	}
+	add("trigger.body", root, 0)
+	return paths
+}
+
+const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+const triggerFieldPicker = (
+	h: Html.H<Message>,
+	id: string,
+	label: string,
+	fields: ReadonlyArray<string>,
+	busy: boolean,
+	pick: (reference: string) => Message,
+) =>
+	Field(h, { id, label }, (attrs) => [
+		Select(h)
+			.attrs(attrs)
+			.value("")
+			.disabled(busy || fields.length === 0)
+			.on("change", ({ value }) => (value === "" ? undefined : pick(`{{${value}}}`)))
+			.children(
+				h.option.attr("value", "").children("Select a field"),
+				fields.map((field) => h.option.key(field).attr("value", field).children(field)),
+			),
+	])
+const previewLabel: Record<typeof Outcome.Type.verdict, string> = {
+	agent: "Would start agent",
+	ended: "Would skip",
+	failed: "Would fail",
+	waiting: "Would wait",
+	completed: "Would complete",
+	cancelled: "Cancelled",
+}
+
+const comparisonLabels = {
+	equals: "Equals",
+	not_equals: "Does not equal",
+	contains: "Contains",
+	exists: "Exists",
+	gt: "Greater than",
+	gte: "Greater than or equal to",
+	lt: "Less than",
+	lte: "Less than or equal to",
+} satisfies Record<AutomationComparison["op"], string>
+
+const comparisonTypes = [
+	{ type: "string", label: "Text", initial: "" },
+	{ type: "number", label: "Number", initial: 0 },
+	{ type: "boolean", label: "True or false", initial: false },
+] as const
+
+const requiresNumericOperand = (op: AutomationComparison["op"]) =>
+	op === "gt" || op === "gte" || op === "lt" || op === "lte"
+
+const numericOperand = (value: AutomationComparison["to"]) => {
+	if (typeof value === "number") {
+		return value
+	}
+	if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+		return Number(value)
+	}
+	return undefined
+}
+
+function comparisonFields(
+	h: Html.H<Message>,
+	id: string,
+	comparison: AutomationComparison,
+	busy: boolean,
+	update: (comparison: AutomationComparison) => Message,
+) {
+	const { value: reference, op, to } = comparison
+	const numeric = requiresNumericOperand(op)
+	const type =
+		numeric || typeof to === "number" ? "number" : typeof to === "boolean" ? "boolean" : "string"
+	const shownValue = type === "number" ? numericOperand(to) : to
+	const setOperand = (to: NonNullable<AutomationComparison["to"]>) => update({ ...comparison, to })
+	const operators = AutomationComparison.fields.op.literals
+	return [
+		Field(h, { id: `workflow-${id}-operator`, label: "Operator" }, (attrs) => [
+			Select(h)
+				.attrs(attrs)
+				.value(op)
+				.disabled(busy)
+				.on("change", ({ value }) => {
+					const next = operators.find((operator) => operator === value)
+					if (next === undefined || next === op) {
+						return undefined
+					}
+					if (next === "exists") {
+						return update({ value: reference, op: next })
+					}
+					const operand = requiresNumericOperand(next) ? (numericOperand(to) ?? 0) : (to ?? "")
+					return update({ value: reference, op: next, to: operand })
+				})
+				.children(
+					operators.map((operator) =>
+						h.option.key(operator).attr("value", operator).children(comparisonLabels[operator]),
+					),
+				),
+		]),
+		op === "exists" || numeric
+			? null
+			: Field(h, { id: `workflow-${id}-type`, label: "Value type" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(type)
+						.disabled(busy)
+						.on("change", ({ value }) => {
+							const next = comparisonTypes.find((item) => item.type === value)
+							return next === undefined || next.type === type ? undefined : setOperand(next.initial)
+						})
+						.children(
+							comparisonTypes.map((item) =>
+								h.option.key(item.type).attr("value", item.type).children(item.label),
+							),
+						),
+				]),
+		op === "exists"
+			? null
+			: Field(h, { id: `workflow-${id}-to`, label: "Value" }, (attrs) =>
+					type === "boolean"
+						? [
+								Select(h)
+									.attrs(attrs)
+									.value(String(to))
+									.disabled(busy)
+									.on("change", ({ value }) => setOperand(value === "true"))
+									.children(
+										h.option.attr("value", "true").children("True"),
+										h.option.attr("value", "false").children("False"),
+									),
+							]
+						: [
+								Input(h)
+									.attrs(attrs)
+									.attr("type", type === "number" ? "number" : "text")
+									.attr("step", "any")
+									.value(String(shownValue ?? ""))
+									.disabled(busy)
+									.on("input", ({ value }) => {
+										const operand = type === "number" ? numericOperand(value) : value
+										return operand === undefined ? undefined : setOperand(operand)
+									}),
+							],
+				),
+	]
+}
+
+function stepFields(
+	h: Html.H<Message>,
+	id: string,
+	node: Node,
+	credentials: ReadonlyArray<CredentialChoice>,
+	fields: ReadonlyArray<string>,
+	busy: boolean,
+) {
+	const next = successor(node)
+	const update = (changed: Node) => Message.Replace({ id, node: changed })
+	const exit = (
+		label: string,
+		target: string | null | undefined,
+		replace: (target: string | null) => Message,
+	) =>
+		Field(h, { id: `workflow-${id}-${label}`, label }, (attrs) => [
+			Select(h)
+				.attrs(attrs)
+				.value(target === null || target === undefined ? "stop" : "next")
+				.disabled(busy || next === undefined)
+				.on("change", ({ value }) => replace(value === "next" ? (next ?? null) : null))
+				.children(
+					h.option.attr("value", "next").children("Continue"),
+					h.option.attr("value", "stop").children("Stop"),
+				),
+		])
+	if (node.type === "decide" && node.question.type === "yes_no") {
+		return [
+			Field(h, { id: `workflow-${id}-ask`, label: "Question" }, (attrs) => [
+				Input(h)
+					.attrs(attrs)
+					.value(node.question.ask)
+					.disabled(busy)
+					.on("input", ({ value }) =>
+						update({ ...node, question: { ...node.question, ask: value } }),
+					),
+			]),
+			Field(h, { id: `workflow-${id}-input`, label: "Question input" }, (attrs) => [
+				Input(h)
+					.attrs(attrs)
+					.value(node.input)
+					.disabled(busy)
+					.on("input", ({ value }) => update({ ...node, input: value })),
+			]),
+			Field(h, { id: `workflow-${id}-credential`, label: "Decision credential" }, (attrs) => [
+				Select(h)
+					.attrs(attrs)
+					.value(node.provider_credential_id ?? "")
+					.disabled(busy)
+					.on("change", ({ value }) => {
+						const chosen = credentials.find(({ id }) => id === value)
+						const { provider_credential_id: _previous, ...config } = node
+						return update(
+							chosen === undefined ? config : { ...config, provider_credential_id: chosen.id },
+						)
+					})
+					.children(
+						h.option.attr("value", "").children("Deployment key"),
+						...(node.provider_credential_id !== undefined &&
+						!credentials.some(({ id }) => id === node.provider_credential_id)
+							? [
+									h.option
+										.attr("value", node.provider_credential_id)
+										.children("Saved credential unavailable"),
+								]
+							: []),
+						...credentials.map(({ id, display_name }) =>
+							h.option.key(id).attr("value", id).children(display_name),
+						),
+					),
+			]),
+			h.div
+				.attrs(sx(styles.row))
+				.children(
+					...["yes", "no", "unsure"].map((name) =>
+						exit(name, node.then[name], (target) =>
+							update({ ...node, then: { ...node.then, [name]: target } }),
+						),
+					),
+				),
+		]
+	}
+	if (node.type === "if") {
+		const item = node.cases[0]
+		const comparison = item !== undefined && "all" in item.when ? item.when.all[0] : undefined
+		if (item !== undefined && comparison !== undefined) {
+			const setComparison = (updated: AutomationComparison) =>
+				update({ ...node, cases: [{ ...item, when: { all: [updated] } }] })
+			const setValue = (value: string) => setComparison({ ...comparison, value })
+			return [
+				Field(
+					h,
+					{
+						id: `workflow-${id}-value`,
+						label: "Compare",
+						...(fields.length === 0
+							? { description: "Enter valid sample JSON below to choose a trigger field." }
+							: {}),
+					},
+					(attrs) => [
+						Input(h)
+							.attrs(attrs)
+							.value(comparison.value)
+							.disabled(busy)
+							.on("input", ({ value }) => setValue(value)),
+					],
+				),
+				fields.length === 0
+					? null
+					: triggerFieldPicker(
+							h,
+							`workflow-${id}-field`,
+							"Choose a trigger field to compare",
+							fields,
+							busy,
+							setValue,
+						),
+				...comparisonFields(h, id, comparison, busy, setComparison),
+				h.div.attrs(sx(styles.row)).children(
+					exit("Match", item.then, (target) =>
+						update({ ...node, cases: [{ ...item, then: target }] }),
+					),
+					exit("Otherwise", node.else, (target) => update({ ...node, else: target })),
+				),
+			]
+		}
+	}
+	return []
+}
+
+const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: {} })
+const AutomationWorkflow = Html.component({
+	name: "AutomationWorkflow",
+	props: Schema.Struct({
+		id: Schema.String,
+		graph: AutomationGraph,
+		revision: Schema.Finite,
+		prompt: Schema.String,
+		archived: Schema.Boolean,
+		map: Schema.Boolean,
+		selected: Schema.String,
+		runs: Schema.Array(Run),
+	}),
+	model: Schema.Struct({
+		map: Schema.Boolean,
+		selected: Schema.String,
+		graph: AutomationGraph,
+		prompt: Schema.String,
+		source: Schema.NullOr(Schema.String),
+		baseSource: Schema.NullOr(Schema.String),
+		confirmDiscard: Schema.Boolean,
+		sample: Schema.String,
+		sampleMeta: Sample,
+		preview: Schema.NullOr(Outcome),
+		toolCheck: Schema.NullOr(ToolCheck),
+		busy: Schema.Boolean,
+		error: Schema.NullOr(Schema.String),
+		baseRevision: Schema.Finite,
+		baseGraph: Schema.String,
+		basePrompt: Schema.String,
+		saveScope: Schema.NullOr(Schema.String),
+		saveRecovery: SaveRecovery,
+		saveReview: Schema.NullOr(SavedRevision),
+	}),
+	message: Message,
+	events: Events,
+	queries: {
+		credentials: {
+			query: AgentCredentials,
+			args: ({ model }) =>
+				Object.values(model.graph.nodes).some((node) => node.type === "decide") ? {} : undefined,
+		},
+	},
+	restore: false,
+})
+	.make({
+		init: ({ props }) => ({
+			map: props.map,
+			selected: props.selected,
+			graph: props.graph,
+			prompt: props.prompt,
+			source: null,
+			baseSource: null,
+			confirmDiscard: false,
+			sample: "{}",
+			sampleMeta: { body: null },
+			preview: null,
+			toolCheck: null,
+			busy: false,
+			error: null,
+			baseRevision: props.revision,
+			baseGraph: canonicalJson(props.graph),
+			basePrompt: props.prompt,
+			saveScope: null,
+			saveRecovery: null,
+			saveReview: null,
+		}),
+		update: {
+			Recipe: ($, { id }) => {
+				const recipe = workflowRecipes[id]
+				return $.evolve({
+					graph: recipe.graph,
+					selected: recipe.graph.start,
+					prompt: recipe.prompt ?? $.model.prompt,
+					sample: JSON.stringify(recipe.sample, null, 2),
+					sampleMeta: { body: recipe.sample },
+					preview: null,
+					toolCheck: null,
+					error: null,
+				})
+			},
+			Close: ($) => {
+				const { graph, baseGraph, source, baseSource, prompt, basePrompt } = $.model
+				return source !== baseSource || prompt !== basePrompt || canonicalJson(graph) !== baseGraph
+					? $.evolve({ confirmDiscard: true })
+					: $.emit(Events.Closed())
+			},
+			KeepEditing: ($) => $.evolve({ confirmDiscard: false }),
+			Discard: ($) => $.emit(Events.Closed()),
+			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
+			SelectNode: ($, { node }) => $.evolve({ selected: node }),
+			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
+			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
+			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
+			Add: ($, { kind }) =>
+				$.evolve({ graph: addStep($.model.graph, kind), preview: null, toolCheck: null }),
+			Replace: ($, { id, node }) =>
+				$.model.busy
+					? $.model
+					: $.evolve({
+							graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: node } },
+							preview: null,
+							toolCheck: null,
+						}),
+			Remove: ($, { id }) =>
+				$.evolve({ graph: removeStep($.model.graph, id), preview: null, toolCheck: null }),
+			Reference: ($, { reference }) =>
+				$.evolve({ prompt: $.model.prompt + reference, preview: null }),
+			Load: ($, { run }) =>
+				run === "" ? $.model : $.evolve({ busy: true, error: null }).run(Load.make({ run })),
+			Loaded: ($, { source }) =>
+				$.evolve({
+					busy: false,
+					sampleMeta: source,
+					sample: JSON.stringify(source.body, null, 2),
+					preview: null,
+				}),
+			Submit: ($, { action }) => {
+				if ($.model.busy || (action === "save" && $.model.saveRecovery === "scope-changed")) {
+					return $.model
+				}
+				try {
+					const trigger =
+						action === "test"
+							? { ...$.model.sampleMeta, body: decodeSample($.model.sample) }
+							: $.model.sampleMeta
+					return $.evolve({
+						busy: true,
+						error: null,
+						...(action === "testTools" ? { toolCheck: null } : {}),
+					}).run(
+						Submit.make({
+							action,
+							id: $.props.id,
+							revision: $.model.saveReview?.revision ?? $.model.baseRevision,
+							graph: $.model.graph,
+							yaml: $.model.source,
+							prompt: $.model.prompt,
+							savedPrompt: $.model.basePrompt,
+							savedGraph: $.model.baseGraph,
+							saveScope: $.model.saveScope,
+							trigger,
+						}),
+					)
+				} catch (error) {
+					return $.evolve({ error: errorMessage(error) })
+				}
+			},
+			Tested: ($, { result }) => $.evolve({ busy: false, preview: result }),
+			ToolsChecked: ($, { result }) => $.evolve({ busy: false, toolCheck: result }),
+			Decoded: ($, { graph }) =>
+				$.evolve({
+					busy: false,
+					graph,
+					source: null,
+					baseSource: null,
+					preview: null,
+					toolCheck: null,
+				}),
+			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
+			Saved: ($) => $.emit(Events.Saved()),
+			ReviewSave: ($, { resource, scope }) =>
+				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
+			SaveFailed: ($, { error, scope, recovery }) =>
+				$.evolve({ busy: false, error, saveScope: scope, saveRecovery: recovery }),
+			Failed: ($, { error }) => $.evolve({ busy: false, error }),
+		},
+		view: (h, model) => {
+			const graph = model.graph
+			const hasMcp = Object.values(graph.nodes).some((node) => {
+				const step = node.type === "each" ? node.do : node
+				return step.type === "tool" && step.target.type === "mcp"
+			})
+			const order = simpleChain(graph)
+			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
+			const showMap = order === null || model.map
+			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
+			const selectedNode = graph.nodes[selected]
+			const sample = parseSample(model.sample)
+			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
+			const credentials = (valueOf(h.queries.credentials) ?? []).filter(
+				({ provider }) => provider === "typesafe",
+			)
+			const button = (label: string, message: Message, disabled = model.busy) =>
+				Button(h, { size: "sm", variant: "outline" })
+					.disabled(disabled)
+					.on("click", message)
+					.children(label)
+			const text = (
+				id: string,
+				label: string,
+				value: string,
+				onInput: (value: string) => Message,
+				rows: string,
+				source = false,
+			) =>
+				Field(h, { id, label }, (attrs) => [
+					Textarea(h, source ? { style: styles.source } : {})
+						.attrs({ ...attrs, rows })
+						.value(value)
+						.disabled(model.busy)
+						.on("input", ({ value }) => onInput(value)),
+				])
+			return h.section
+				.attrs({ "aria-label": "Before the agent runs", ...sx(styles.stack) })
+				.children(
+					h.div
+						.attrs(sx(styles.row))
+						.children(
+							h.h2.attrs(sx(ui.label, ui.fill)).children("Before the agent runs"),
+							order === null || defaultGraph || model.source !== null
+								? null
+								: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
+						),
+					model.saveRecovery === "signed-out"
+						? Callout(h, "error", [
+								h.p.children("Your session expired. Sign in again, then retry the workflow save."),
+								h.a
+									.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.link) })
+									.children("Sign in (new tab)"),
+							])
+						: null,
+					model.error === null ? null : Callout(h, "error", [model.error]),
+					model.saveReview === null
+						? null
+						: Callout(h, "info", [
+								h.p.children(
+									`Revision ${model.saveReview.revision} was saved while you were editing. Review it before applying your edits.`,
+								),
+								h.details
+									.attr("aria-label", "Saved workflow revision")
+									.children(
+										h.summary.children("View saved workflow and starting message"),
+										h.pre.attrs(sx(styles.detail)).children(model.saveReview.yaml),
+										h.h3.attrs(sx(ui.label)).children("Saved starting message"),
+										h.pre.attrs(sx(styles.detail)).children(model.saveReview.prompt),
+									),
+							]),
+					defaultGraph && model.source === null
+						? h.details.children(
+								h.summary.children("Start with a recipe"),
+								h.ul.attrs(sx(styles.stack)).children(
+									workflowRecipeIds.map((id) => {
+										const recipe = workflowRecipes[id]
+										return h.li
+											.key(id)
+											.children(
+												button(recipe.title, Message.Recipe({ id })),
+												h.p.attrs(sx(ui.hint)).children(recipe.description),
+											)
+									}),
+								),
+							)
+						: null,
+					model.source !== null
+						? [
+								text(
+									"workflow-yaml",
+									"Workflow YAML",
+									model.source,
+									(text) => Message.Yaml({ text }),
+									"12",
+									true,
+								),
+								button("Use YAML in editor", Message.Submit({ action: "useYaml" })),
+							]
+						: showMap
+							? [
+									automationWorkflowMap(
+										h,
+										Object.entries(graph.nodes).map(([id, node]) => ({
+											id,
+											type: node.type,
+											...mapTargets(node),
+										})),
+										selected,
+										(node) => Message.SelectNode({ node }),
+										model.preview?.steps ?? [],
+									),
+									selectedNode === undefined
+										? null
+										: h.section
+												.attrs({ "aria-label": "Selected workflow node", ...sx(styles.node) })
+												.children(
+													h.strong.children(selected),
+													order !== null
+														? stepFields(h, selected, selectedNode, credentials, fields, model.busy)
+														: h.pre
+																.attrs(sx(styles.detail))
+																.children(JSON.stringify(selectedNode, null, 2)),
+												),
+								]
+							: h.ol.attrs(sx(styles.stack)).children(
+									order.map((id) => {
+										const node = graph.nodes[id]
+										return node === undefined
+											? null
+											: h.li
+													.key(id)
+													.attrs(sx(styles.node))
+													.children(
+														h.div
+															.attrs(sx(styles.row))
+															.children(
+																h.strong
+																	.attrs(sx(ui.fill))
+																	.children(node.type === "agent" ? "Start agent" : id),
+																node.type === "agent"
+																	? null
+																	: button("Remove", Message.Remove({ id })),
+															),
+														...stepFields(h, id, node, credentials, fields, model.busy),
+													)
+									}),
+								),
+					[
+						h.div
+							.attrs(sx(styles.row))
+							.children(
+								...(model.source !== null || order === null
+									? []
+									: [
+											button(
+												"Add condition",
+												Message.Add({ kind: "if" }),
+												model.busy || order.length >= MAX_AUTOMATION_NODES,
+											),
+											button(
+												"Add question",
+												Message.Add({ kind: "decide" }),
+												model.busy || order.length >= MAX_AUTOMATION_NODES,
+											),
+										]),
+								model.source === null
+									? button("Edit workflow YAML", Message.Submit({ action: "showYaml" }))
+									: null,
+							),
+						text(
+							"workflow-prompt",
+							"Starting message",
+							model.prompt,
+							(text) => Message.Prompt({ text }),
+							"3",
+						),
+						triggerFieldPicker(
+							h,
+							"workflow-reference",
+							"Insert a trigger field in the starting message",
+							fields,
+							model.busy,
+							(reference) => Message.Reference({ reference }),
+						),
+						h.h3.attrs(sx(ui.label)).children("Try it"),
+						h.p
+							.attrs(sx(ui.muted))
+							.children(
+								"Preview the path and starting message with sample data. Decision questions use the configured model.",
+							),
+						h.props.runs.length === 0
+							? null
+							: Field(
+									h,
+									{ id: "workflow-past-delivery", label: "Load input from a run" },
+									(attrs) => [
+										Select(h)
+											.attrs(attrs)
+											.value("")
+											.disabled(model.busy)
+											.on("change", ({ value }) => Message.Load({ run: value }))
+											.children(
+												h.option.attr("value", "").children("Select a run"),
+												...h.props.runs.map(({ id, run }) =>
+													h.option.key(id).attr("value", id).children(`Run #${run}`),
+												),
+											),
+									],
+								),
+						text(
+							"workflow-sample",
+							"Sample trigger body (JSON)",
+							model.sample,
+							(text) => Message.Sample({ text }),
+							"5",
+							true,
+						),
+						h.div.attrs(sx(styles.row)).children(
+							button("Test workflow", Message.Submit({ action: "test" })),
+							model.source !== null || hasMcp
+								? button("Check MCP tools", Message.Submit({ action: "testTools" }))
+								: null,
+							Button(h, { size: "sm" })
+								.disabled(model.busy || h.props.archived || model.saveRecovery === "scope-changed")
+								.on("click", Message.Submit({ action: "save" }))
+								.children(
+									model.saveRecovery === "signed-out"
+										? "Retry save"
+										: model.saveReview !== null
+											? `Save my edits to revision ${model.saveReview.revision}`
+											: model.saveScope !== null
+												? "Retry save"
+												: "Save workflow",
+								),
+							Button(h, { size: "sm", variant: "outline" })
+								.attr("aria-expanded", String(model.confirmDiscard))
+								.disabled(model.busy)
+								.on("click", Message.Close())
+								.children("Cancel"),
+						),
+						model.confirmDiscard
+							? Callout(h, "info", [
+									h.p.children("Discard the unsaved workflow changes?"),
+									h.div
+										.attrs(sx(styles.row))
+										.children(
+											button("Keep editing", Message.KeepEditing()),
+											button("Discard changes", Message.Discard()),
+										),
+								])
+							: null,
+						model.busy ? h.p.attr("role", "status").children("Working…") : null,
+						model.toolCheck === null
+							? null
+							: model.toolCheck.problems.length === 0
+								? Callout(h, "info", [
+										model.toolCheck.checked === 0
+											? "This workflow has no MCP tools to check."
+											: "All configured MCP tools are available.",
+									])
+								: Callout(h, "error", [
+										h.ul.children(
+											model.toolCheck.problems.map(({ node, problem }) =>
+												h.li.key(node).children(h.strong.children(node), " — ", problem),
+											),
+										),
+										h.a
+											.attrs({ href: "/vaults", target: "_blank", rel: "noopener", ...sx(ui.link) })
+											.children("Open Vaults"),
+									]),
+						model.preview === null
+							? null
+							: h.section
+									.attrs({ "aria-label": "Preview result", ...sx(styles.stack) })
+									.children(
+										h.h3.children(
+											model.preview.verdict === "waiting" &&
+												model.preview.steps.at(-1)?.type === "http"
+												? "Would send HTTP request"
+												: previewLabel[model.preview.verdict],
+										),
+										model.preview.error === null
+											? null
+											: Callout(h, "error", [model.preview.error.message]),
+										automationTrace(h, model.preview.steps),
+										model.preview.result === undefined
+											? null
+											: h.pre.attrs(sx(styles.detail)).children(model.preview.result),
+										model.preview.text === null
+											? null
+											: h.pre.attrs(sx(styles.detail)).children(model.preview.text),
+									),
+					],
+				)
+		},
+	})
+	.pipe(Component.provide([Submit.layer, Load.layer, AgentCredentials.layer]))
+
+const decodeGraph = Schema.decodeUnknownOption(AutomationGraph)
+
+export const AutomationWorkflowEditor = Html.component({
+	name: "AutomationWorkflowEditor",
+	props: Schema.Struct({
+		id: Schema.String,
+		definition: Schema.JsonObject,
+		revision: Schema.Finite,
+		prompt: Schema.String,
+		archived: Schema.Boolean,
+		map: Schema.Boolean,
+		selected: Schema.String,
+		runs: Schema.Array(Run),
+	}),
+	model: Schema.Null,
+	message: Events,
+	events: Events,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) => {
+		const { definition, ...props } = h.props
+		const graph = decodeGraph(definition)
+		return graph._tag === "Some"
+			? AutomationWorkflow(h, {
+					props: { ...props, graph: graph.value },
+					onEmit: { Closed: () => Events.Closed(), Saved: () => Events.Saved() },
+				})
+			: h.div.children(
+					Callout(h, "error", ["The saved workflow is invalid."]),
+					Button(h, { variant: "outline" }).on("click", Events.Closed()).children("Close"),
+				)
+	},
+})

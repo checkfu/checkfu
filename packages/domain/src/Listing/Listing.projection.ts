@@ -9,9 +9,24 @@ import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AgentUpdated } from "../Agent/UpdateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
-import { automationRunId } from "../Automation/Automation.id.ts"
+import { AutomationView } from "../Automation/AutomationView.view.ts"
+import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
+import {
+	AutomationRunExecutionOpened,
+	AutomationRunExecutionQueued,
+} from "../Automation/AutomationRunLifecycle.command.ts"
+import {
+	AutomationRunWaitOpened,
+	AutomationRunWaitResolved,
+} from "../Automation/AutomationRunWait.command.ts"
+import { automationRunId, automationRunPosition } from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
+import {
+	AutomationRunCancelled,
+	AutomationRunCompleted,
+	AutomationRunSkipped,
+} from "../Automation/RouteAutomationRun.command.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -41,13 +56,23 @@ import type { ListingChange } from "./ListingStore.ts"
 export class Listing extends Domain.Projection(
 	"Listing",
 	{
-		from: [Agent, Environment, Session, Automation, Artifact, MemoryStore, File],
+		from: [
+			Agent,
+			Environment,
+			Session,
+			Automation,
+			AutomationRunControl,
+			Artifact,
+			MemoryStore,
+			File,
+		],
 		key: Schema.String,
 		keyOf: {
 			Agent: ({ source }) => source.id,
 			Environment: ({ source }) => source.id,
 			Session: ({ source }) => source.id,
 			Automation: ({ source }) => source.id,
+			AutomationRunControl: ({ source }) => source.id,
 			Artifact: ({ source }) => source.id,
 			File: ({ source }) => source.id,
 			MemoryStore: ({ source }) => source.id,
@@ -70,6 +95,13 @@ export class Listing extends Domain.Projection(
 			AutomationArchived,
 			AutomationRunStarted,
 			AutomationRunFailed,
+			AutomationRunSkipped,
+			AutomationRunCompleted,
+			AutomationRunCancelled,
+			AutomationRunWaitOpened,
+			AutomationRunWaitResolved,
+			AutomationRunExecutionOpened,
+			AutomationRunExecutionQueued,
 			ArtifactCreated,
 			ArtifactDeleted,
 			FileCreated,
@@ -163,6 +195,9 @@ const changeOf = ({
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
 		case "automation.run_started":
 		case "automation.run_failed":
+		case "automation.run_skipped":
+		case "automation.run_completed":
+		case "automation.run_cancelled":
 			return {
 				kind: "deployment_run",
 				id: automationRunId(id, event.run),
@@ -172,6 +207,43 @@ const changeOf = ({
 				deployment_id: id,
 				run_trigger: event.trigger,
 				run_has_error: event._tag === "automation.run_failed",
+				run_status:
+					event._tag === "automation.run_started"
+						? "started"
+						: event._tag === "automation.run_skipped"
+							? "skipped"
+							: event._tag === "automation.run_cancelled"
+								? "cancelled"
+								: event._tag === "automation.run_completed"
+									? "succeeded"
+									: "failed",
+			}
+		case "automation_run.wait_opened":
+		case "automation_run.execution_opened":
+		case "automation_run.execution_queued":
+			return {
+				kind: "deployment_run",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				deployment_id: event.automation_id,
+				run_trigger: event.trigger,
+				run_status:
+					event._tag === "automation_run.wait_opened"
+						? "waiting"
+						: event._tag === "automation_run.execution_queued"
+							? "queued"
+							: "running",
+			}
+		case "automation_run.wait_resolved":
+			return {
+				kind: "deployment_run",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				run_status: "running",
 			}
 		case "automation.archived":
 			return { kind: "automation", id, created_at, agent_id: null, status: ARCHIVED }
@@ -200,12 +272,42 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 11
+export const LISTING_VERSION = 16
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {
 		const store = yield* ListingStore
-		return (batch) => store.record(batch.map(changeOf))
+		const automations = yield* AutomationView
+		return Effect.fnUntraced(function* (batch: ReadonlyArray<Projection.InputOf<typeof Listing>>) {
+			const rows = batch.map(changeOf)
+			const opening = batch.find(
+				({ event }) =>
+					event._tag === "automation_run.execution_queued" ||
+					event._tag === "automation_run.execution_opened",
+			)
+			const position = opening === undefined ? undefined : automationRunPosition(opening.key)
+			if (position === undefined) {
+				return yield* store.record(rows)
+			}
+
+			// Run-control events can arrive well after the original firing. Backfill uses
+			// the same retained firing to repair the creation time in an existing row.
+			const automation = Automation.ref(position.id)
+			yield* automations
+				.waitFor(automation, { runs: { gte: position.run } }, { timeout: "5 seconds" })
+				.pipe(Effect.orDie)
+			const {
+				entries: [firing],
+			} = yield* automations.list(automation, {
+				where: { _tag: "automation.fired", run: position.run },
+				take: 1,
+			})
+			if (firing === undefined) {
+				return yield* store.record(rows)
+			}
+			const resource_created_at = DateTime.toEpochMillis(firing.envelope.at)
+			yield* store.record(rows.map((row) => ({ ...row, resource_created_at })))
+		})
 	}),
 	{ batch: { size: 100 }, version: LISTING_VERSION },
 )

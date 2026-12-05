@@ -47,6 +47,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(providerCredentials().createProviderCredential(...args)),
 			revokeProviderCredential: (id) =>
 				Effect.orDie(providerCredentials().revokeProviderCredential(id)),
+			dispatchJudgment: (id, body) =>
+				Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		}
 		return SessionHostWorker.of({
 			...credentialAdmin,

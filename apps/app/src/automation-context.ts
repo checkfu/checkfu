@@ -1,6 +1,6 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
-import type { JsonAutomation } from "@checkfu/sdk/client"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import type { Automation } from "./effect-ui/AutomationData.ts"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { MachineChoices } from "./pages/session-machine-choices.ts"
 import type { ResourceDraftRow } from "./pages/resource-mount-errors.ts"
 import { resourceBody } from "./session-resources.ts"
@@ -14,13 +14,13 @@ export type AutomationResourceDraft = ResourceDraftRow & {
 
 export interface AutomationContext {
 	readonly resources: ReadonlyArray<AutomationResourceDraft>
-	readonly vaultIds: JsonAutomation["vault_ids"]
+	readonly vaultIds: Automation["vault_ids"]
 	readonly bindings: ReadonlyArray<
-		JsonAutomation["mcp_server_credentials"][number] & { readonly vault_id?: string }
+		Automation["mcp_server_credentials"][number] & { readonly vault_id?: string }
 	>
 	readonly forMachine: boolean
 	readonly machine: MachineChoices
-	readonly customTools: JsonAutomation["custom_tools"]
+	readonly customTools: Automation["custom_tools"]
 }
 
 export const emptyContext = (): AutomationContext => ({
@@ -80,7 +80,7 @@ export const resourceDraftsOf = (resources: ReadonlyArray<ResourceInput>) =>
 		return { ...draft, key: `saved-resource-${index}`, original: { draft, body } }
 	})
 
-export const contextOf = (automation: JsonAutomation): AutomationContext => ({
+export const contextOf = (automation: Automation): AutomationContext => ({
 	resources: resourceDraftsOf(automation.resources),
 	vaultIds: automation.vault_ids,
 	bindings: automation.mcp_server_credentials,
@@ -93,10 +93,7 @@ export const contextOf = (automation: JsonAutomation): AutomationContext => ({
 
 const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
 	const { key: _key, original, ...draft } = row
-	if (
-		original !== undefined &&
-		canonicalProjectJson(draft) === canonicalProjectJson(original.draft)
-	) {
+	if (original !== undefined && canonicalJson(draft) === canonicalJson(original.draft)) {
 		return original.body
 	}
 	const safeDraft = draft.type === "github_repository" ? { ...draft, token: "" } : draft

@@ -176,7 +176,8 @@ const configuration = {
 	},
 	automations: {
 		title: "Automations",
-		description: "Start agent sessions on demand, on a schedule, or from a connected endpoint.",
+		description:
+			"Workflows that run on a schedule, on demand, or when an incoming endpoint receives an event.",
 		create: "New automation",
 		headings: ["Trigger", "Status", "Next run", "Last run"],
 		empty: "No automations yet.",
@@ -353,9 +354,17 @@ export const Catalog = Html.component({
 						entry === undefined
 							? description
 							: `Choose a vault for ${entry.name} or create one to continue.`,
-					...(create !== null && (canIncludeArchived || !firstPageEmpty)
-						? { actions: [createAction()] }
-						: {}),
+					actions: [
+						kind === "automations"
+							? actionLink(
+									h,
+									"/automations/approvals",
+									link("/automations/approvals"),
+									"outline",
+								).children("Approvals")
+							: null,
+						canIncludeArchived || !firstPageEmpty ? createAction() : null,
+					],
 				}),
 				!canIncludeArchived
 					? null

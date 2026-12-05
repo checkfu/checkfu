@@ -20,18 +20,11 @@ Redelivery returns the same run and Session IDs. The Dashboard's Runs list group
 
 ## Recover an uncertain creation
 
-If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Sources that import a secret and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
+If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear, Notion, and the providers that generate their own signing secrets use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
 
 If you need a fresh signing secret or choose to replace the endpoint, select **Allow replacement**, then **Create endpoint**. Revoke an earlier endpoint by selecting its specific row and confirming the revocation. Separate endpoints can share the same settings.
 
 After a successful create, copy the URL and any signing secret, then select **Done** before creating another endpoint.
-
-## Clerk, Paddle, Polar, Resend, and Stripe
-
-1. Choose the provider and the event that should start your automation.
-2. Create the endpoint in Checkfu. In the sending service, add the endpoint URL and subscribe to the same event.
-3. Copy the endpoint signing secret from the sending service. Open **Set signing secret** on the saved Checkfu endpoint and save it.
-4. Send a test event and check **View automation runs**. When you rotate the secret, update the same endpoint with **Replace signing secret**.
 
 ## GitHub
 
@@ -52,6 +45,17 @@ For a verified issue or pull request, the session starts with the event type, re
 For tools, choose **Linear** under **Vaults → Connect an MCP server** and sign in. Add Linear to the agent's MCP servers and attach the same Vault to its session or automation.
 
 For a verified issue delivery, the session starts with the Linear issue ID and event type alongside your automation's starting message. For example, ask the agent to look up the triggering issue and summarize it. The agent reads the issue through its configured Linear MCP connection.
+
+## Clerk, Paddle, Polar, Resend, and Stripe
+
+1. In Checkfu, select the provider and the event that should start the automation.
+2. In your provider’s webhook settings, enter the Checkfu endpoint URL and subscribe to that event. Use raw JSON delivery where the provider offers a choice.
+3. Copy the endpoint signing secret from the provider. In Checkfu, open **Set signing secret** for the saved endpoint. After a provider rotates its secret, use **Replace signing secret** on the same endpoint.
+4. Send a test event and open the automation’s **Run history**. Workflow expressions can read the event type through `trigger.event` and the verified payload through `trigger.body`.
+
+Use a distinct provider-generated secret for each endpoint. A successful retry of the same signed event returns the original run.
+
+[Clerk](https://clerk.com/docs/guides/development/webhooks/overview) · [Paddle](https://developer.paddle.com/webhooks/about/signature-verification/) · [Polar](https://polar.sh/docs/integrate/webhooks/endpoints) · [Resend](https://resend.com/docs/webhooks/verify-webhooks-requests) · [Stripe](https://docs.stripe.com/events/set-up-events)
 
 ## Notion
 
@@ -86,7 +90,7 @@ For a binding with `type: "webhook"`, `POST /v1/incoming/{binding_id}` returns H
 }
 ```
 
-Both fields are nonempty, opaque strings. Use the same binding and `webhook-id` for retries of a delivery. Sign each attempt with a fresh timestamp over the original body bytes. Checkfu returns the original run and Session IDs. The run uses the automation's configured agent, environment, and starting message.
+Both fields are nonempty, opaque strings. Use the same binding and `webhook-id` for retries of a delivery. Sign each attempt with a fresh timestamp over the original body bytes. Checkfu returns the original run ID and reserved Session ID. The Session exists only if the run starts. Use `{{trigger.body}}` and references such as `{{trigger.body.issue.title}}` to include fields from the verified delivery. [Workflow conditions and decisions](/concepts/automations#conditions-and-decisions)
 
 ## Discord
 
@@ -110,7 +114,7 @@ Set the Discord application's **Interactions Endpoint URL** to your Checkfu API 
 
 A Discord binding uses the same delivery route and returns a Discord interaction response. The ping response is HTTP 200 with `{"type":1}`. A valid slash command in the configured channel returns HTTP 200 with the private deferred acknowledgement `{"type":5,"data":{"flags":64}}`. Checkfu uses that acknowledgement before starting the run and on retries of the same interaction. A refused interaction can return a private message with `type: 4`. These responses use Discord's interaction fields. Check the automation's Runs list for the run and Session IDs.
 
-Checkfu edits the deferred response when the first agent turn finishes. If the session needs an approval, continue it in Checkfu. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+Checkfu edits the deferred response when a workflow requests approval and again when the workflow or its first terminal agent turn finishes. Answer workflow requests in **Workflow approvals** in Checkfu. Continue any action requested by an agent in its session. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
 ## List incoming endpoints
 

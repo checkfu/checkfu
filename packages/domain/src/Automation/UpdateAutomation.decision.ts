@@ -3,11 +3,16 @@ import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { agentRefusal, environmentRefusal } from "../Session/AdmissionRefusal.ts"
-import { AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
+import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
-import { isUsableSchedule, changesSchedule } from "./Schedule.ts"
+import { isUsableGraphText } from "./Graph.ts"
+import {
+	automationScheduleFields,
+	isUsableAutomationSchedule,
+	changesSchedule,
+} from "./Schedule.ts"
 import {
 	AutomationRevisionConflict,
 	AutomationUpdated,
@@ -46,11 +51,15 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (!Boolean.some([cmd.content_changed, agentChanged, environmentChanged, scheduleChanged])) {
 			return []
 		}
-		if (
-			cmd.schedule !== null &&
-			!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)
-		) {
-			return new AutomationScheduleUnusable(cmd.schedule)
+		if (!isUsableAutomationSchedule(cmd.schedule)) {
+			const fields = automationScheduleFields(cmd.schedule)
+			return new AutomationScheduleUnusable({
+				expression: fields.schedule_expression,
+				timezone: fields.schedule_timezone,
+			})
+		}
+		if (!isUsableGraphText(cmd.graph, cmd.text)) {
+			return new AutomationGraphUnusable()
 		}
 		const agentRefused = agentChanged ? agentRefusal(agent, agentVersion) : undefined
 		if (agentRefused !== undefined) {
@@ -73,6 +82,11 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
 					...(cmd.metadata === undefined ? {} : { metadata: cmd.metadata }),
+					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
+					...(cmd.platform_triggers === undefined
+						? {}
+						: { platform_triggers: cmd.platform_triggers }),
+					...(cmd.polling === undefined ? {} : { polling: cmd.polling }),
 					revision: current.revision + 1,
 					activation: rescheduled ? current.activation + 1 : current.activation,
 					rescheduled,
@@ -102,8 +116,10 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			].some((ok) => ok),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
-			command.schedule === null ||
-			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
+			isUsableAutomationSchedule(command.schedule),
+		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
+			after.automation.revision === before.automation.revision ||
+			isUsableGraphText(command.graph, command.text),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
 			[

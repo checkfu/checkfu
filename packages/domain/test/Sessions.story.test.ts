@@ -778,6 +778,9 @@ describe("Sessions", () => {
 			),
 			Story.state(session, { _tag: "Running", turn: 2, pending_user_messages: 0 }),
 			Story.view(TurnInput, session, { turn: 2, input: ["Second"], unsent: [] }),
+			Story.when(new SendUserInterrupt({ session_id: session.id, expected_turn: 1 })),
+			Story.rejected(new StaleTurn({ session_id: session.id, active_turn: 2, received_turn: 1 })),
+			Story.state(session, { _tag: "Running", turn: 2, interrupted: false }),
 		)
 	})
 

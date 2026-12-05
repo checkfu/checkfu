@@ -1339,7 +1339,8 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 	const page = await open(interrupted, "/automations/new")
 	const exerciseRepositoryEditor = async (submitLabel: string) => {
-		await click(await waitFor(() => button(page.container, "Repository")))
+		// The context editor loads after the resources panel opens.
+		await click(await waitFor(() => button(page.container, "Repository"), { timeout: 6000 }))
 		const url = await waitFor(() => field(page.container, "Repository URL"))
 		await type(url, "https://github.com/example/source")
 		await choose(page.container, "Checkout", "Branch")
@@ -1482,7 +1483,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		}
 		await click(summary)
 		expect(context?.open).toBe(true)
-		expect(context?.textContent).toContain("input/total.ts")
+		await waitFor(() => expect(context?.textContent).toContain("input/total.ts"))
 		expect(page.container.textContent).not.toContain("fixture-docs-secret")
 		await click(button(page.container, "Edit"))
 		await waitFor(() => expect(page.container.textContent).toContain("Runs use agent v1."))

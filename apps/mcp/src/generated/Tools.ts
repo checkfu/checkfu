@@ -2758,10 +2758,174 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automationRuns_cancel",
+		title: "Cancel an automation run",
+		description:
+			"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/cancel",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						node: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+						},
+						visit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Workflow step visit",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automationRuns_deleteDelivery",
+		title: "Delete the stored delivery from a finished Automation run",
+		description:
+			"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+		method: "DELETE",
+		path: "/v1/automation_runs/{automation_run_id}/delivery",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automationRuns_delivery",
+		title: "Retrieve an automation run's incoming delivery",
+		description:
+			"Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404.",
+		method: "GET",
+		path: "/v1/automation_runs/{automation_run_id}/delivery",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automationRuns_labelDecision",
+		title: "Label a workflow decision",
+		description:
+			"Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						node: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							maxLength: 40,
+							allOf: [
+								{
+									pattern: "^[a-z][a-z0-9_]*$",
+								},
+							],
+						},
+					},
+					required: ["automation_run_id", "node"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						expected_exit: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+						},
+					},
+					required: ["expected_exit"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automationRuns_list",
 		title: "List automation runs across automations",
 		description:
-			"List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation.",
+			"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
 		method: "GET",
 		path: "/v1/automation_runs",
 		readOnly: true,
@@ -2773,6 +2937,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				query: {
 					type: "object",
 					properties: {
+						status: {
+							type: "string",
+							enum: [
+								"queued",
+								"running",
+								"started",
+								"failed",
+								"skipped",
+								"succeeded",
+								"cancelled",
+								"waiting",
+							],
+						},
+						wait_kind: {
+							type: "string",
+							enum: ["delay", "approval", "signal"],
+						},
 						automation_id: {
 							type: "string",
 							minLength: 1,
@@ -2804,11 +2985,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						has_error: {
 							type: "boolean",
-							description: "Only successful runs when false, or failed runs when true.",
+							description: "Only failed runs when true, or runs without errors when false.",
 						},
 						trigger_type: {
 							type: "string",
-							enum: ["manual", "schedule"],
+							enum: ["manual", "schedule", "platform", "poll"],
 						},
 					},
 					required: [],
@@ -2816,6 +2997,109 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				},
 			},
 			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automationRuns_rerun",
+		title: "Run a workflow again with its original delivery",
+		description:
+			"Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/rerun",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						start: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automationRuns_resolveApproval",
+		title: "Answer an automation run approval",
+		description:
+			"Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/approval",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						node: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+						},
+						resolution: {
+							type: "string",
+							enum: ["approved", "declined"],
+						},
+						visit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 9007199254740991,
+						},
+					},
+					required: ["node", "resolution"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
 			additionalProperties: false,
 		},
 	},
@@ -2895,10 +3179,91 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_calibration",
+		title: "Compare thresholds for a workflow decision",
+		description:
+			"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+		method: "GET",
+		path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						node: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							maxLength: 40,
+							allOf: [
+								{
+									pattern: "^[a-z][a-z0-9_]*$",
+								},
+							],
+						},
+					},
+					required: ["automation_id", "node"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automations_clearDecisionLabels",
+		title: "Clear a workflow node's calibration labels",
+		description: "Clear a workflow node's calibration labels",
+		method: "DELETE",
+		path: "/v1/automations/{automation_id}/nodes/{node}/feedback",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						node: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							maxLength: 40,
+							allOf: [
+								{
+									pattern: "^[a-z][a-z0-9_]*$",
+								},
+							],
+						},
+					},
+					required: ["automation_id", "node"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_createAutomation",
 		title: "Create an automation",
 		description:
-			"Create an automation that runs an agent on a cron schedule, on demand, or from incoming integrations. Each run starts a new session in the configured environment and sends the initial events.",
+			"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error.",
 		method: "POST",
 		path: "/v1/automations",
 		readOnly: false,
@@ -3027,11 +3392,32 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									additionalProperties: false,
 								},
 								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["once"],
+										},
+										at: {
+											type: "string",
+											minLength: 1,
+											allOf: [
+												{
+													maxLength: 35,
+													format: "date-time",
+												},
+											],
+										},
+									},
+									required: ["type", "at"],
+									additionalProperties: false,
+								},
+								{
 									type: "null",
 								},
 							],
 							description:
-								"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York. Omit it or send null to run this automation only on demand or from incoming integrations.",
+								"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled.",
 						},
 						resources: {
 							type: "array",
@@ -3328,6 +3714,109 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxProperties: 16,
 							description: "Key-value metadata for the automation.",
 						},
+						start: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+							description: "Name of the first workflow node. Supply start and nodes together.",
+						},
+						nodes: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								$ref: "#/$defs/AutomationNode",
+							},
+							description:
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						platform_triggers: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									event: {
+										type: "string",
+										enum: [
+											"session.status_idled",
+											"session.status_terminated",
+											"automation_run.succeeded",
+											"automation_run.failed",
+											"automation_run.skipped",
+											"automation_run.cancelled",
+											"artifact.created",
+											"artifact.version_added",
+											"artifact.published",
+											"artifact.unpublished",
+											"artifact.deleted",
+											"memory_store.created",
+											"memory_store.archived",
+											"memory_store.deleted",
+											"file.created",
+											"file.deleted",
+										],
+									},
+									dedupe: {
+										type: "string",
+										maxLength: 256,
+										pattern:
+											"^\\{\\{\\s*trigger\\.body((?:\\.[A-Za-z_][A-Za-z0-9_-]*)+)\\s*\\}\\}$",
+									},
+								},
+								required: ["event"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+						},
+						polling: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										every_seconds: {
+											type: "integer",
+											minimum: 60,
+											maximum: 86400,
+										},
+										cursor_parameter: {
+											type: "string",
+											pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+									},
+									required: ["url", "every_seconds"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
+						},
 					},
 					required: ["name", "agent", "environment_id", "initial_events"],
 					additionalProperties: false,
@@ -3343,6 +3832,1610 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			},
 			required: ["body", "idempotency_key"],
 			additionalProperties: false,
+			$defs: {
+				AutomationNode: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["agent"],
+								},
+								agent: {
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["agent"],
+										},
+										id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+									},
+									required: ["type", "id", "version"],
+									additionalProperties: false,
+								},
+								environment_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								resources: {
+									type: "array",
+									items: {
+										anyOf: [
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["github_repository"],
+													},
+													url: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+													},
+													checkout: {
+														anyOf: [
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["branch"],
+																	},
+																	name: {
+																		type: "string",
+																		minLength: 1,
+																		maxLength: 255,
+																	},
+																},
+																required: ["type", "name"],
+																additionalProperties: false,
+															},
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["commit"],
+																	},
+																	sha: {
+																		type: "string",
+																		pattern: "^[0-9a-f]{40}$",
+																	},
+																},
+																required: ["type", "sha"],
+																additionalProperties: false,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"Branch or commit to check out. Defaults to the default branch.",
+													},
+													mount_path: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+														allOf: [
+															{
+																pattern: "^\\/workspace\\/\\S+$",
+																description:
+																	"Where the repository is cloned. Defaults to /workspace/<repository>.",
+															},
+														],
+													},
+												},
+												required: ["type", "url"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["memory_store"],
+													},
+													memory_store_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Memory store to mount",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) saves the session's changes; read_only does not",
+													},
+													instructions: {
+														anyOf: [
+															{
+																type: "string",
+																maxLength: 4096,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"How this session should use the store. Shown to the agent.",
+													},
+												},
+												required: ["type", "memory_store_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["artifact"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Artifact whose files to mount, read-only",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to mount (default: the current version)",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 504,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														allOf: [
+															{
+																pattern: "^[^/]+$",
+																description:
+																	"Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name.",
+															},
+														],
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["skill"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description:
+															"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to use (default: the current version)",
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["file"],
+													},
+													file_id: {
+														type: "string",
+														minLength: 1,
+														description:
+															"File to place in the session's uploads directory, read-only",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														description:
+															"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													},
+												},
+												required: ["type", "file_id"],
+												additionalProperties: false,
+											},
+										],
+									},
+									maxItems: 72,
+								},
+								vault_ids: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+									},
+									maxItems: 20,
+								},
+								mcp_server_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											mcp_server_name: {
+												type: "string",
+												minLength: 1,
+												maxLength: 32,
+												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+											},
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+										},
+										required: ["mcp_server_name", "credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 40,
+								},
+								machine_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+											env: {
+												type: "string",
+												maxLength: 64,
+												pattern: "^[A-Z_][A-Z0-9_]*$",
+											},
+										},
+										required: ["credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 16,
+								},
+								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								prompt: {
+									type: "string",
+									maxLength: 4096,
+								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 86400,
+								},
+								then: {
+									type: "object",
+									properties: {
+										done: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										needs_action: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["done", "needs_action", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationEachNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["end"],
+								},
+								result: {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								for: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+									description: "Duration in seconds.",
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["approve"],
+								},
+								message: {
+									type: "string",
+									maxLength: 4096,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										approved: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										declined: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["approved", "declined", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "message", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["if"],
+								},
+								cases: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											when: {
+												$ref: "#/$defs/AutomationCondition",
+											},
+											then: {
+												anyOf: [
+													{
+														type: "string",
+														pattern: "^[a-z][a-z0-9_]*$",
+														maxLength: 40,
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+										},
+										required: ["when", "then"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 16,
+								},
+								else: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "cases", "else"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["decide"],
+								},
+								input: {
+									type: "string",
+									maxLength: 4096,
+								},
+								question: {
+									$ref: "#/$defs/AutomationQuestion",
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+								model: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								then: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "input", "question", "then"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
+				AutomationHttpNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["http"],
+						},
+						method: {
+							type: "string",
+							enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+						},
+						url: {
+							type: "string",
+							maxLength: 4096,
+						},
+						headers: {
+							type: "object",
+							patternProperties: {
+								"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							additionalProperties: false,
+						},
+						body: {
+							type: "string",
+							maxLength: 4096,
+						},
+						credential: {
+							type: "object",
+							properties: {
+								vault_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								credential_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["vault_id", "credential_id"],
+							additionalProperties: false,
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+					additionalProperties: false,
+				},
+				AutomationEachNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["each"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						max_items: {
+							type: "integer",
+							minimum: 1,
+							maximum: 50,
+						},
+						concurrency: {
+							type: "integer",
+							minimum: 1,
+							maximum: 8,
+						},
+						do: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["http"],
+										},
+										method: {
+											type: "string",
+											enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+										},
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										headers: {
+											type: "object",
+											patternProperties: {
+												"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+													type: "string",
+													maxLength: 4096,
+												},
+											},
+											additionalProperties: false,
+										},
+										body: {
+											type: "string",
+											maxLength: 4096,
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "method", "url"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["tool"],
+										},
+										target: {
+											$ref: "#/$defs/AutomationToolTarget",
+										},
+										vault_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										credential_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										arguments: {
+											type: "object",
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "target", "vault_id", "credential_id", "arguments"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["code"],
+										},
+										script: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "script"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "do", "then"],
+					additionalProperties: false,
+				},
+				AutomationCondition: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								all: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["all"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								any: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["any"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationQuestion: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["yes_no"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								yes: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								no: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["choose"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								options: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "options"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["score"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								levels: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+									minItems: 2,
+									maxItems: 10,
+								},
+								pass_at: {
+									type: "integer",
+									minimum: 1,
+									maximum: 9007199254740991,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
+							additionalProperties: false,
+						},
+					],
+				},
+			},
 		},
 	},
 	{
@@ -3469,7 +5562,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_listRuns",
 		title: "List automation runs",
 		description:
-			"List the runs of an automation that have started or failed, newest first by default",
+			"List the runs of an automation, newest first by default. Use the status filter to select specific run states.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/runs",
 		readOnly: true,
@@ -3495,6 +5588,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				query: {
 					type: "object",
 					properties: {
+						status: {
+							type: "string",
+							enum: [
+								"queued",
+								"running",
+								"started",
+								"failed",
+								"skipped",
+								"succeeded",
+								"cancelled",
+								"waiting",
+							],
+						},
 						page: {
 							type: "string",
 							pattern: "^\\d{1,15}$",
@@ -3509,7 +5615,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order: asc or desc",
+							description: "Sort order: desc (newest first, the default) or asc",
 						},
 					},
 					required: [],
@@ -3524,7 +5630,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_pauseAutomation",
 		title: "Pause an automation",
 		description:
-			"Pause scheduled runs. You can still run the automation manually, and sessions from earlier runs continue.",
+			"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/pause",
 		readOnly: false,
@@ -3556,7 +5662,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_runAutomation",
 		title: "Run an automation now",
 		description:
-			"Trigger a run, including while paused. Check the result by the queued run ID. If the run starts, it uses the returned session ID. Retrying with the same Idempotency-Key returns the same run.",
+			"Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/run",
 		readOnly: false,
@@ -3593,10 +5699,3379 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_runWithInput",
+		title: "Run an automation with input",
+		description:
+			"Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed.",
+		method: "POST",
+		path: "/v1/automations/{automation_id}/run_with_input",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						input: {},
+					},
+					required: ["input"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automations_testAutomation",
+		title: "Test an automation graph",
+		description:
+			"Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges.",
+		method: "POST",
+		path: "/v1/automations/test",
+		readOnly: true,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				body: {
+					type: "object",
+					properties: {
+						start: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+							description: "Name of the first workflow node. Supply start and nodes together.",
+						},
+						nodes: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								$ref: "#/$defs/AutomationNode",
+							},
+							description:
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						text: {
+							type: "string",
+							minLength: 1,
+							maxLength: 16384,
+						},
+						trigger: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["manual", "schedule", "incoming", "platform", "poll"],
+								},
+								source: {
+									type: "string",
+								},
+								event: {
+									type: "string",
+								},
+								scheduled_at: {
+									type: "string",
+								},
+								body: {},
+							},
+							required: ["body"],
+							additionalProperties: false,
+						},
+					},
+					required: ["start", "nodes", "trigger"],
+					additionalProperties: false,
+				},
+			},
+			required: ["body"],
+			additionalProperties: false,
+			$defs: {
+				AutomationNode: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["agent"],
+								},
+								agent: {
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["agent"],
+										},
+										id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+									},
+									required: ["type", "id", "version"],
+									additionalProperties: false,
+								},
+								environment_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								resources: {
+									type: "array",
+									items: {
+										anyOf: [
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["github_repository"],
+													},
+													url: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+													},
+													checkout: {
+														anyOf: [
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["branch"],
+																	},
+																	name: {
+																		type: "string",
+																		minLength: 1,
+																		maxLength: 255,
+																	},
+																},
+																required: ["type", "name"],
+																additionalProperties: false,
+															},
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["commit"],
+																	},
+																	sha: {
+																		type: "string",
+																		pattern: "^[0-9a-f]{40}$",
+																	},
+																},
+																required: ["type", "sha"],
+																additionalProperties: false,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"Branch or commit to check out. Defaults to the default branch.",
+													},
+													mount_path: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+														allOf: [
+															{
+																pattern: "^\\/workspace\\/\\S+$",
+																description:
+																	"Where the repository is cloned. Defaults to /workspace/<repository>.",
+															},
+														],
+													},
+												},
+												required: ["type", "url"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["memory_store"],
+													},
+													memory_store_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Memory store to mount",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) saves the session's changes; read_only does not",
+													},
+													instructions: {
+														anyOf: [
+															{
+																type: "string",
+																maxLength: 4096,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"How this session should use the store. Shown to the agent.",
+													},
+												},
+												required: ["type", "memory_store_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["artifact"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Artifact whose files to mount, read-only",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to mount (default: the current version)",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 504,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														allOf: [
+															{
+																pattern: "^[^/]+$",
+																description:
+																	"Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name.",
+															},
+														],
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["skill"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description:
+															"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to use (default: the current version)",
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["file"],
+													},
+													file_id: {
+														type: "string",
+														minLength: 1,
+														description:
+															"File to place in the session's uploads directory, read-only",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														description:
+															"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													},
+												},
+												required: ["type", "file_id"],
+												additionalProperties: false,
+											},
+										],
+									},
+									maxItems: 72,
+								},
+								vault_ids: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+									},
+									maxItems: 20,
+								},
+								mcp_server_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											mcp_server_name: {
+												type: "string",
+												minLength: 1,
+												maxLength: 32,
+												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+											},
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+										},
+										required: ["mcp_server_name", "credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 40,
+								},
+								machine_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+											env: {
+												type: "string",
+												maxLength: 64,
+												pattern: "^[A-Z_][A-Z0-9_]*$",
+											},
+										},
+										required: ["credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 16,
+								},
+								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								prompt: {
+									type: "string",
+									maxLength: 4096,
+								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 86400,
+								},
+								then: {
+									type: "object",
+									properties: {
+										done: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										needs_action: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["done", "needs_action", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationEachNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["end"],
+								},
+								result: {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								for: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+									description: "Duration in seconds.",
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["approve"],
+								},
+								message: {
+									type: "string",
+									maxLength: 4096,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										approved: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										declined: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["approved", "declined", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "message", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["if"],
+								},
+								cases: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											when: {
+												$ref: "#/$defs/AutomationCondition",
+											},
+											then: {
+												anyOf: [
+													{
+														type: "string",
+														pattern: "^[a-z][a-z0-9_]*$",
+														maxLength: 40,
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+										},
+										required: ["when", "then"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 16,
+								},
+								else: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "cases", "else"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["decide"],
+								},
+								input: {
+									type: "string",
+									maxLength: 4096,
+								},
+								question: {
+									$ref: "#/$defs/AutomationQuestion",
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+								model: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								then: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "input", "question", "then"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
+				AutomationHttpNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["http"],
+						},
+						method: {
+							type: "string",
+							enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+						},
+						url: {
+							type: "string",
+							maxLength: 4096,
+						},
+						headers: {
+							type: "object",
+							patternProperties: {
+								"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							additionalProperties: false,
+						},
+						body: {
+							type: "string",
+							maxLength: 4096,
+						},
+						credential: {
+							type: "object",
+							properties: {
+								vault_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								credential_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["vault_id", "credential_id"],
+							additionalProperties: false,
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+					additionalProperties: false,
+				},
+				AutomationEachNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["each"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						max_items: {
+							type: "integer",
+							minimum: 1,
+							maximum: 50,
+						},
+						concurrency: {
+							type: "integer",
+							minimum: 1,
+							maximum: 8,
+						},
+						do: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["http"],
+										},
+										method: {
+											type: "string",
+											enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+										},
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										headers: {
+											type: "object",
+											patternProperties: {
+												"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+													type: "string",
+													maxLength: 4096,
+												},
+											},
+											additionalProperties: false,
+										},
+										body: {
+											type: "string",
+											maxLength: 4096,
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "method", "url"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["tool"],
+										},
+										target: {
+											$ref: "#/$defs/AutomationToolTarget",
+										},
+										vault_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										credential_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										arguments: {
+											type: "object",
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "target", "vault_id", "credential_id", "arguments"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["code"],
+										},
+										script: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "script"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "do", "then"],
+					additionalProperties: false,
+				},
+				AutomationCondition: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								all: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["all"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								any: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["any"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationQuestion: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["yes_no"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								yes: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								no: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["choose"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								options: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "options"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["score"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								levels: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+									minItems: 2,
+									maxItems: 10,
+								},
+								pass_at: {
+									type: "integer",
+									minimum: 1,
+									maximum: 9007199254740991,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
+							additionalProperties: false,
+						},
+					],
+				},
+			},
+		},
+	},
+	{
+		name: "automations_testTools",
+		title: "Check an automation's MCP tools",
+		description:
+			"Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check.",
+		method: "POST",
+		path: "/v1/automations/test_tools",
+		readOnly: true,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				body: {
+					type: "object",
+					properties: {
+						start: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+							description: "Name of the first workflow node. Supply start and nodes together.",
+						},
+						nodes: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								$ref: "#/$defs/AutomationNode",
+							},
+							description:
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+					},
+					required: ["start", "nodes"],
+					additionalProperties: false,
+				},
+			},
+			required: ["body"],
+			additionalProperties: false,
+			$defs: {
+				AutomationNode: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["agent"],
+								},
+								agent: {
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["agent"],
+										},
+										id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+									},
+									required: ["type", "id", "version"],
+									additionalProperties: false,
+								},
+								environment_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								resources: {
+									type: "array",
+									items: {
+										anyOf: [
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["github_repository"],
+													},
+													url: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+													},
+													checkout: {
+														anyOf: [
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["branch"],
+																	},
+																	name: {
+																		type: "string",
+																		minLength: 1,
+																		maxLength: 255,
+																	},
+																},
+																required: ["type", "name"],
+																additionalProperties: false,
+															},
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["commit"],
+																	},
+																	sha: {
+																		type: "string",
+																		pattern: "^[0-9a-f]{40}$",
+																	},
+																},
+																required: ["type", "sha"],
+																additionalProperties: false,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"Branch or commit to check out. Defaults to the default branch.",
+													},
+													mount_path: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+														allOf: [
+															{
+																pattern: "^\\/workspace\\/\\S+$",
+																description:
+																	"Where the repository is cloned. Defaults to /workspace/<repository>.",
+															},
+														],
+													},
+												},
+												required: ["type", "url"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["memory_store"],
+													},
+													memory_store_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Memory store to mount",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) saves the session's changes; read_only does not",
+													},
+													instructions: {
+														anyOf: [
+															{
+																type: "string",
+																maxLength: 4096,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"How this session should use the store. Shown to the agent.",
+													},
+												},
+												required: ["type", "memory_store_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["artifact"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Artifact whose files to mount, read-only",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to mount (default: the current version)",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 504,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														allOf: [
+															{
+																pattern: "^[^/]+$",
+																description:
+																	"Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name.",
+															},
+														],
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["skill"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description:
+															"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to use (default: the current version)",
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["file"],
+													},
+													file_id: {
+														type: "string",
+														minLength: 1,
+														description:
+															"File to place in the session's uploads directory, read-only",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														description:
+															"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													},
+												},
+												required: ["type", "file_id"],
+												additionalProperties: false,
+											},
+										],
+									},
+									maxItems: 72,
+								},
+								vault_ids: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+									},
+									maxItems: 20,
+								},
+								mcp_server_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											mcp_server_name: {
+												type: "string",
+												minLength: 1,
+												maxLength: 32,
+												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+											},
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+										},
+										required: ["mcp_server_name", "credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 40,
+								},
+								machine_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+											env: {
+												type: "string",
+												maxLength: 64,
+												pattern: "^[A-Z_][A-Z0-9_]*$",
+											},
+										},
+										required: ["credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 16,
+								},
+								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								prompt: {
+									type: "string",
+									maxLength: 4096,
+								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 86400,
+								},
+								then: {
+									type: "object",
+									properties: {
+										done: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										needs_action: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["done", "needs_action", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationEachNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["end"],
+								},
+								result: {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								for: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+									description: "Duration in seconds.",
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["approve"],
+								},
+								message: {
+									type: "string",
+									maxLength: 4096,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										approved: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										declined: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["approved", "declined", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "message", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["if"],
+								},
+								cases: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											when: {
+												$ref: "#/$defs/AutomationCondition",
+											},
+											then: {
+												anyOf: [
+													{
+														type: "string",
+														pattern: "^[a-z][a-z0-9_]*$",
+														maxLength: 40,
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+										},
+										required: ["when", "then"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 16,
+								},
+								else: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "cases", "else"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["decide"],
+								},
+								input: {
+									type: "string",
+									maxLength: 4096,
+								},
+								question: {
+									$ref: "#/$defs/AutomationQuestion",
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+								model: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								then: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "input", "question", "then"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
+				AutomationHttpNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["http"],
+						},
+						method: {
+							type: "string",
+							enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+						},
+						url: {
+							type: "string",
+							maxLength: 4096,
+						},
+						headers: {
+							type: "object",
+							patternProperties: {
+								"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							additionalProperties: false,
+						},
+						body: {
+							type: "string",
+							maxLength: 4096,
+						},
+						credential: {
+							type: "object",
+							properties: {
+								vault_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								credential_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["vault_id", "credential_id"],
+							additionalProperties: false,
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+					additionalProperties: false,
+				},
+				AutomationEachNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["each"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						max_items: {
+							type: "integer",
+							minimum: 1,
+							maximum: 50,
+						},
+						concurrency: {
+							type: "integer",
+							minimum: 1,
+							maximum: 8,
+						},
+						do: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["http"],
+										},
+										method: {
+											type: "string",
+											enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+										},
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										headers: {
+											type: "object",
+											patternProperties: {
+												"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+													type: "string",
+													maxLength: 4096,
+												},
+											},
+											additionalProperties: false,
+										},
+										body: {
+											type: "string",
+											maxLength: 4096,
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "method", "url"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["tool"],
+										},
+										target: {
+											$ref: "#/$defs/AutomationToolTarget",
+										},
+										vault_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										credential_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										arguments: {
+											type: "object",
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "target", "vault_id", "credential_id", "arguments"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["code"],
+										},
+										script: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "script"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "do", "then"],
+					additionalProperties: false,
+				},
+				AutomationCondition: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								all: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["all"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								any: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["any"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationQuestion: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["yes_no"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								yes: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								no: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["choose"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								options: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "options"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["score"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								levels: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+									minItems: 2,
+									maxItems: 10,
+								},
+								pass_at: {
+									type: "integer",
+									minimum: 1,
+									maximum: 9007199254740991,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
+							additionalProperties: false,
+						},
+					],
+				},
+			},
+		},
+	},
+	{
 		name: "automations_unpauseAutomation",
 		title: "Unpause an automation",
-		description:
-			"Resume an automation's schedule from now, without running the occurrences it missed",
+		description: "Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/unpause",
 		readOnly: false,
@@ -3777,11 +9252,32 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									additionalProperties: false,
 								},
 								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["once"],
+										},
+										at: {
+											type: "string",
+											minLength: 1,
+											allOf: [
+												{
+													maxLength: 35,
+													format: "date-time",
+												},
+											],
+										},
+									},
+									required: ["type", "at"],
+									additionalProperties: false,
+								},
+								{
 									type: "null",
 								},
 							],
 							description:
-								"New schedule, with the same rules as on create, or null to remove the schedule. A field left out keeps its value when a schedule is already set; when adding a schedule to an unscheduled automation, supply both expression and timezone. On an active automation the next firing moves to it.",
+								"New schedule or null to remove it. When editing a cron schedule, omitted fields keep their values. Supply both expression and timezone when adding a cron schedule. An active automation uses the new schedule for its next firing.",
 						},
 						resources: {
 							type: "array",
@@ -4089,12 +9585,1719 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 						},
+						start: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+							description: "Name of the first workflow node. Supply start and nodes together.",
+						},
+						nodes: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								$ref: "#/$defs/AutomationNode",
+							},
+							description:
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						platform_triggers: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									event: {
+										type: "string",
+										enum: [
+											"session.status_idled",
+											"session.status_terminated",
+											"automation_run.succeeded",
+											"automation_run.failed",
+											"automation_run.skipped",
+											"automation_run.cancelled",
+											"artifact.created",
+											"artifact.version_added",
+											"artifact.published",
+											"artifact.unpublished",
+											"artifact.deleted",
+											"memory_store.created",
+											"memory_store.archived",
+											"memory_store.deleted",
+											"file.created",
+											"file.deleted",
+										],
+									},
+									dedupe: {
+										type: "string",
+										maxLength: 256,
+										pattern:
+											"^\\{\\{\\s*trigger\\.body((?:\\.[A-Za-z_][A-Za-z0-9_-]*)+)\\s*\\}\\}$",
+									},
+								},
+								required: ["event"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+						},
+						polling: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										every_seconds: {
+											type: "integer",
+											minimum: 60,
+											maximum: 86400,
+										},
+										cursor_parameter: {
+											type: "string",
+											pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+									},
+									required: ["url", "every_seconds"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
+						},
 					},
 					additionalProperties: false,
 				},
 			},
 			required: ["path", "body"],
 			additionalProperties: false,
+			$defs: {
+				AutomationNode: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["agent"],
+								},
+								agent: {
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["agent"],
+										},
+										id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+									},
+									required: ["type", "id", "version"],
+									additionalProperties: false,
+								},
+								environment_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								resources: {
+									type: "array",
+									items: {
+										anyOf: [
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["github_repository"],
+													},
+													url: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+													},
+													checkout: {
+														anyOf: [
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["branch"],
+																	},
+																	name: {
+																		type: "string",
+																		minLength: 1,
+																		maxLength: 255,
+																	},
+																},
+																required: ["type", "name"],
+																additionalProperties: false,
+															},
+															{
+																type: "object",
+																properties: {
+																	type: {
+																		type: "string",
+																		enum: ["commit"],
+																	},
+																	sha: {
+																		type: "string",
+																		pattern: "^[0-9a-f]{40}$",
+																	},
+																},
+																required: ["type", "sha"],
+																additionalProperties: false,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"Branch or commit to check out. Defaults to the default branch.",
+													},
+													mount_path: {
+														type: "string",
+														maxLength: 1024,
+														pattern:
+															"^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+														allOf: [
+															{
+																pattern: "^\\/workspace\\/\\S+$",
+																description:
+																	"Where the repository is cloned. Defaults to /workspace/<repository>.",
+															},
+														],
+													},
+												},
+												required: ["type", "url"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["memory_store"],
+													},
+													memory_store_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Memory store to mount",
+													},
+													access: {
+														type: "string",
+														enum: ["read_write", "read_only"],
+														description:
+															"read_write (default) saves the session's changes; read_only does not",
+													},
+													instructions: {
+														anyOf: [
+															{
+																type: "string",
+																maxLength: 4096,
+															},
+															{
+																type: "null",
+															},
+														],
+														description:
+															"How this session should use the store. Shown to the agent.",
+													},
+												},
+												required: ["type", "memory_store_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["artifact"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description: "Artifact whose files to mount, read-only",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to mount (default: the current version)",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 504,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														allOf: [
+															{
+																pattern: "^[^/]+$",
+																description:
+																	"Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name.",
+															},
+														],
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["skill"],
+													},
+													artifact_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+														description:
+															"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to use (default: the current version)",
+													},
+												},
+												required: ["type", "artifact_id"],
+												additionalProperties: false,
+											},
+											{
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["file"],
+													},
+													file_id: {
+														type: "string",
+														minLength: 1,
+														description:
+															"File to place in the session's uploads directory, read-only",
+													},
+													mount_path: {
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+														description:
+															"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													},
+												},
+												required: ["type", "file_id"],
+												additionalProperties: false,
+											},
+										],
+									},
+									maxItems: 72,
+								},
+								vault_ids: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+									},
+									maxItems: 20,
+								},
+								mcp_server_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											mcp_server_name: {
+												type: "string",
+												minLength: 1,
+												maxLength: 32,
+												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+											},
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+										},
+										required: ["mcp_server_name", "credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 40,
+								},
+								machine_credentials: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											credential_id: {
+												type: "string",
+												minLength: 1,
+											},
+											env: {
+												type: "string",
+												maxLength: 64,
+												pattern: "^[A-Z_][A-Z0-9_]*$",
+											},
+										},
+										required: ["credential_id"],
+										additionalProperties: false,
+									},
+									maxItems: 16,
+								},
+								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								prompt: {
+									type: "string",
+									maxLength: 4096,
+								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 86400,
+								},
+								then: {
+									type: "object",
+									properties: {
+										done: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										needs_action: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["done", "needs_action", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
+						},
+						{
+							$ref: "#/$defs/AutomationEachNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["end"],
+								},
+								result: {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								for: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+									description: "Duration in seconds.",
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["approve"],
+								},
+								message: {
+									type: "string",
+									maxLength: 4096,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										approved: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										declined: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["approved", "declined", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "message", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["if"],
+								},
+								cases: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											when: {
+												$ref: "#/$defs/AutomationCondition",
+											},
+											then: {
+												anyOf: [
+													{
+														type: "string",
+														pattern: "^[a-z][a-z0-9_]*$",
+														maxLength: 40,
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+										},
+										required: ["when", "then"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 16,
+								},
+								else: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "cases", "else"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["decide"],
+								},
+								input: {
+									type: "string",
+									maxLength: 4096,
+								},
+								question: {
+									$ref: "#/$defs/AutomationQuestion",
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+								model: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								then: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "input", "question", "then"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
+				AutomationHttpNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["http"],
+						},
+						method: {
+							type: "string",
+							enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+						},
+						url: {
+							type: "string",
+							maxLength: 4096,
+						},
+						headers: {
+							type: "object",
+							patternProperties: {
+								"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+									type: "string",
+									maxLength: 4096,
+								},
+							},
+							additionalProperties: false,
+						},
+						body: {
+							type: "string",
+							maxLength: 4096,
+						},
+						credential: {
+							type: "object",
+							properties: {
+								vault_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								credential_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["vault_id", "credential_id"],
+							additionalProperties: false,
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+					additionalProperties: false,
+				},
+				AutomationEachNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["each"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						max_items: {
+							type: "integer",
+							minimum: 1,
+							maximum: 50,
+						},
+						concurrency: {
+							type: "integer",
+							minimum: 1,
+							maximum: 8,
+						},
+						do: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["http"],
+										},
+										method: {
+											type: "string",
+											enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+										},
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										headers: {
+											type: "object",
+											patternProperties: {
+												"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+													type: "string",
+													maxLength: 4096,
+												},
+											},
+											additionalProperties: false,
+										},
+										body: {
+											type: "string",
+											maxLength: 4096,
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "method", "url"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["tool"],
+										},
+										target: {
+											$ref: "#/$defs/AutomationToolTarget",
+										},
+										vault_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										credential_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										arguments: {
+											type: "object",
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "target", "vault_id", "credential_id", "arguments"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["code"],
+										},
+										script: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
+									},
+									required: ["type", "script"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "do", "then"],
+					additionalProperties: false,
+				},
+				AutomationCondition: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								all: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["all"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								any: {
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											value: {
+												type: "string",
+												maxLength: 4096,
+											},
+											op: {
+												type: "string",
+												enum: [
+													"equals",
+													"not_equals",
+													"contains",
+													"exists",
+													"gt",
+													"gte",
+													"lt",
+													"lte",
+												],
+											},
+											to: {
+												anyOf: [
+													{
+														type: "string",
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+												],
+											},
+										},
+										required: ["value", "op"],
+										additionalProperties: false,
+									},
+									minItems: 1,
+									maxItems: 8,
+								},
+							},
+							required: ["any"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationQuestion: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["yes_no"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								yes: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								no: {
+									type: "string",
+									minLength: 1,
+									maxLength: 1024,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["choose"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								options: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "options"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["score"],
+								},
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								levels: {
+									type: "array",
+									items: {
+										type: "string",
+										minLength: 1,
+										maxLength: 1024,
+									},
+									minItems: 2,
+									maxItems: 10,
+								},
+								pass_at: {
+									type: "integer",
+									minimum: 1,
+									maximum: 9007199254740991,
+								},
+								sure_at: {
+									type: "number",
+									minimum: 0.5,
+									maximum: 1,
+								},
+							},
+							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
+							additionalProperties: false,
+						},
+					],
+				},
+			},
 		},
 	},
 	{
@@ -7192,6 +14395,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"automation_run.started",
 									"automation_run.succeeded",
 									"automation_run.failed",
+									"automation_run.skipped",
+									"automation_run.waiting",
+									"automation_run.cancelled",
 									"artifact.created",
 									"artifact.version_added",
 									"artifact.published",
@@ -7206,6 +14412,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"memory_store.created",
 									"memory_store.archived",
 									"memory_store.deleted",
+									"file.created",
+									"file.deleted",
 									"webhook.test",
 								],
 							},
@@ -7666,6 +14874,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"automation_run.started",
 									"automation_run.succeeded",
 									"automation_run.failed",
+									"automation_run.skipped",
+									"automation_run.waiting",
+									"automation_run.cancelled",
 									"artifact.created",
 									"artifact.version_added",
 									"artifact.published",
@@ -7680,6 +14891,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"memory_store.created",
 									"memory_store.archived",
 									"memory_store.deleted",
+									"file.created",
+									"file.deleted",
 									"webhook.test",
 								],
 							},

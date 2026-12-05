@@ -3,7 +3,13 @@ import { ArtifactId } from "./Artifact.id.ts"
 import { CapabilitiesText } from "./ArtifactCapabilities.ts"
 import { MadeFromText } from "./ArtifactMadeFrom.ts"
 import { ArtifactNotFound } from "./ArtifactNotFound.rejection.ts"
-import { ArtifactWriteRequest, ManifestHash, NonNegativeInt, PositiveInt } from "./ArtifactTypes.ts"
+import {
+	ArtifactOriginSessionId,
+	ArtifactWriteRequest,
+	ManifestHash,
+	NonNegativeInt,
+	PositiveInt,
+} from "./ArtifactTypes.ts"
 
 export class ArtifactVersionAdded extends Domain.Event("artifact.version_added", {
 	version: PositiveInt,
@@ -13,6 +19,7 @@ export class ArtifactVersionAdded extends Domain.Event("artifact.version_added",
 	capabilities: CapabilitiesText,
 	made_from: MadeFromText,
 	request: ArtifactWriteRequest,
+	origin_session_id: ArtifactOriginSessionId,
 }) {}
 
 export class ArtifactVersionConflict extends Domain.Rejection(
@@ -35,6 +42,7 @@ export class AddArtifactVersion extends Domain.Command("AddArtifactVersion", {
 		capabilities: CapabilitiesText,
 		made_from: MadeFromText,
 		request: ArtifactWriteRequest,
+		origin_session_id: ArtifactOriginSessionId,
 	},
 	events: [ArtifactVersionAdded],
 	rejects: [ArtifactNotFound, ArtifactVersionConflict],

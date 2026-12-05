@@ -29,6 +29,20 @@ export const NO_SESSION_INPUTS: AutomationSessionInputs = {
 	custom_tools: "refuse",
 }
 
+export const overrideAutomationSessionInputs = (
+	defaults: AutomationSessionInputs,
+	override: Partial<AutomationSessionInputs>,
+): AutomationSessionInputs => ({
+	resources: override.resources ?? defaults.resources,
+	vault_ids: override.vault_ids ?? defaults.vault_ids,
+	mcp_server_credentials: override.mcp_server_credentials ?? defaults.mcp_server_credentials,
+	machine_credentials: override.machine_credentials ?? defaults.machine_credentials,
+	custom_tools: override.custom_tools ?? defaults.custom_tools,
+})
+
+export const hasAutomationSessionInputs = (override: Partial<AutomationSessionInputs>): boolean =>
+	Object.keys(NO_SESSION_INPUTS).some((key) => Object.hasOwn(override, key))
+
 export const MAX_AUTOMATION_SESSION_INPUTS_TEXT_LENGTH = 200_000
 
 export const AutomationSessionInputsText = Schema.String.check(

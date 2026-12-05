@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationId } from "../Automation/Automation.id.ts"
+import { AutomationId, WorkflowSessionLink } from "../Automation/Automation.id.ts"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
@@ -15,6 +15,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	agent_version: PositiveInt,
 	environment_id: ResourceId,
 	automation_id: Schema.optionalKey(AutomationId),
+	automation_run: Schema.optionalKey(WorkflowSessionLink),
 	unattended: Schema.optionalKey(Unattended),
 	title: Schema.NullOr(Schema.String),
 	mcp_server_credentials: Schema.optionalKey(McpServerCredentialsText),

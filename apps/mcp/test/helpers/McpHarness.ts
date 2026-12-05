@@ -3,6 +3,7 @@ import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.extern
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
+import { WorkflowHttp } from "@checkfu/domain/Automation/WorkflowHttp.external"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
@@ -15,6 +16,7 @@ import {
 import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
+import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
@@ -64,9 +66,23 @@ const CustomHarnessEnabledInTest = Context.Reference<boolean>("CustomHarnessEnab
 	defaultValue: () => false,
 })
 
+export const JudgmentNetworkInTest = Context.Reference<typeof fetch | null>(
+	"JudgmentNetworkInTest",
+	{
+		defaultValue: () => null,
+	},
+)
+
+export const WorkflowHttpInTest = Context.Reference<WorkflowHttp["Service"] | null>(
+	"WorkflowHttpInTest",
+	{ defaultValue: () => null },
+)
+
 export const makeTestServer = Effect.gen(function* () {
 	const memoryIndexInTest = yield* MemoryIndexInTest
 	const customHarnessEnabled = yield* CustomHarnessEnabledInTest
+	const judgmentNetwork = yield* JudgmentNetworkInTest
+	const workflowHttp = yield* WorkflowHttpInTest
 	const HarnessLive = boundedHarness(
 		Effect.succeed({
 			runTurn: (args: { readonly input: ReadonlyArray<string> }) =>
@@ -115,6 +131,10 @@ export const makeTestServer = Effect.gen(function* () {
 				Layer.provide(listingStore),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(HarnessLive),
+				Layer.provide(SystemOneJudgmentLive),
+				Layer.provide(
+					workflowHttp === null ? Layer.empty : Layer.succeed(WorkflowHttp, workflowHttp),
+				),
 			),
 		).pipe(Layer.provide(Domain.InMemory)),
 		Layer.mergeAll(
@@ -127,10 +147,12 @@ export const makeTestServer = Effect.gen(function* () {
 	).pipe(
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
+		Layer.provideMerge(Layer.succeed(SystemOneNetwork, judgmentNetwork ?? globalThis.fetch)),
 		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					CHECKFU_API_KEY: TEST_API_KEY,
+					...(judgmentNetwork === null ? {} : { TYPESAFE_API_KEY: "fixture-key" }),
 					...(customHarnessEnabled ? { CHECKFU_CUSTOM_HARNESS_ENABLED: "1" } : {}),
 				}),
 			),

@@ -1,5 +1,6 @@
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
+import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/AutomationRunActivities"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import type { DocumentId } from "@earendil-works/pi-durable"
 import { expect, it } from "@effect/vitest"
@@ -74,7 +75,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
-				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(18)
+				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(21)
 				expect(persistedShapes.map((shape) => shape.id)).toEqual(
 					expect.arrayContaining([
 						"saga-input:Checkfu.RunTurn",
@@ -85,6 +86,10 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"command-reply:Checkfu/RunAutomation",
 						"command-reply:Checkfu/AdmitAutomation",
 						"state:Checkfu.AutomationCapacity",
+						"state:Checkfu.WorkflowActionDispatch",
+						"event:Checkfu.WorkflowActionDispatch/workflow_action.dispatch_claimed",
+						"scheduled-command:Checkfu.WorkflowActionDispatch/ClaimWorkflowActionDispatch",
+						"command-reply:Checkfu/ClaimWorkflowActionDispatch",
 						"state:Checkfu.SystemContext",
 						"state:Checkfu.ModelRequest",
 						"state:Checkfu.SessionUsage",
@@ -210,6 +215,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"createProviderCredential",
 					"customToolFaults",
 					"discardWorkspace",
+					"dispatchJudgment",
 					"eraseSecret",
 					"getProviderCredential",
 					"importOpenApi",
@@ -313,14 +319,19 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 		}).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))),
 	)
 
-	it.effect("derives the activity lock from the steps RunTurn executes", () =>
+	it.effect("derives the activity lock from the steps both sagas execute", () =>
 		Effect.sync(() => {
 			const steps = persistedShapes
 				.filter((shape) => shape.kind === "saga-step")
 				.map((shape) => shape.id)
-			const declared = Object.values(RUN_TURN_ACTIVITIES).map(
-				(activity) => `saga-step:Checkfu.RunTurn/${activity.name}`,
-			)
+			const declared = [
+				...Object.values(RUN_TURN_ACTIVITIES).map(
+					(activity) => `saga-step:Checkfu.RunTurn/${activity.name}`,
+				),
+				...Object.values(AUTOMATION_RUN_ACTIVITIES).map(
+					(activity) => `saga-step:Checkfu.ExecuteAutomationRun/${activity.name}`,
+				),
+			]
 			expect(steps.toSorted()).toEqual(declared.toSorted())
 		}),
 	)

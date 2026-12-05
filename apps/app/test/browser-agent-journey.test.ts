@@ -1997,6 +1997,34 @@ it.skipIf(!required && !chrome)(
 								expect(environmentPages.every((page) => page === null)).toBe(true)
 								limitEnvironmentList = false
 
+								const automationPath = "/automations/" + automation.id
+								const beforeRepin = await other.automations.retrieve(automation.id)
+								await click("button", "Use v3")
+								await view(automationPath, "pinned to v3")
+								const repinned = await other.automations.retrieve(automation.id)
+								expect(repinned).toMatchObject({
+									revision: beforeRepin.revision + 1,
+									agent: { id: agent.id, version: 3 },
+									environment_id: beforeRepin.environment_id,
+								})
+								await click("button", "Archive")
+								await view(
+									automationPath,
+									`Archive ${repinned.name} (revision ${repinned.revision})?`,
+								)
+								expect(await other.automations.retrieve(automation.id)).toEqual(repinned)
+								await click("button", "Archive automation")
+								await view(automationPath, "Archived")
+								expect(await other.automations.retrieve(automation.id)).toMatchObject({
+									status: "archived",
+									agent: repinned.agent,
+								})
+								expect(
+									await evaluate<boolean>(
+										"[...document.querySelectorAll('main button')].some(button => button.textContent.trim() === 'Run now')",
+									),
+								).toBe(false)
+
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
 								const verifyCliExample = async (revision: number) => {
