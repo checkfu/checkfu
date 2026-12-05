@@ -5,6 +5,10 @@ import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import {
 	pausedWorkspacePrompt,
+	pinnedSkillPrompt,
+	pinnedSkillReply,
+	pinnedSkillPath,
+	pinnedSkillText,
 	privateHandoffRepo,
 	productJourneyRepo,
 	productJourneyRepoText,
@@ -28,6 +32,9 @@ let providers: Awaited<ReturnType<typeof startProductProviders>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 const startedStages = new Set<string>()
+
+const skillDocument = (text: string) =>
+	`---\nname: handoff-format\ndescription: Format the handoff.\n---\n${text}\n`
 
 const helpers = () =>
 	piSessionHelpers({
@@ -77,6 +84,79 @@ afterAll(async () => {
 		}
 	}
 }, 120_000)
+
+it.for(AGENT_HARNESSES)(
+	"reads the pinned Agent Skill in an Automation using %s",
+	{ tags: ["acceptance"], timeout: 240_000 },
+	async (harness, { signal }) => {
+		const { apiJson, createResource, pollResourceReady, listAllEvents } = helpers()
+		const skill = await createResource("/v1/artifacts", {
+			name: "Handoff format",
+			files: [{ path: "SKILL.md", content: skillDocument(pinnedSkillText) }],
+		})
+		const agent = await createResource("/v1/agents", {
+			name: "Handoff reviewer",
+			harness,
+			model: productModels[harness],
+			skills: [{ type: "skill", artifact_id: skill.id }],
+		})
+		const update = await apiJson(`/v1/artifacts/${skill.id}/versions`, {
+			method: "POST",
+			body: { version: 1, files: [{ path: "SKILL.md", content: skillDocument("New revision.") }] },
+			signal,
+		})
+		expect(update).toMatchObject({ status: 201, body: { version: 2 } })
+		const environment = await createResource("/v1/environments", { name: "Handoff" })
+		const automation = await createHandoffAutomation(
+			apiJson,
+			{
+				name: "Review the pinned Skill",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [userMessage(pinnedSkillPrompt)],
+			},
+			`pinned-agent-skill-${agent.id}`,
+		)
+		type Run = typeof AutomationRunResource.Encoded
+		const queued = await apiJson<Run>(`/v1/automations/${automation}/run`, {
+			method: "POST",
+			signal,
+		})
+		expect(queued.status).toBe(201)
+		const started = await pollResourceReady<Run>(
+			`/v1/automation_runs/${queued.body.id}`,
+			(row) => typeof row.session_id === "string",
+			60_000,
+			signal,
+		)
+		if (started.session_id === null) {
+			throw new Error("The Automation did not open a Session.")
+		}
+		const session = started.session_id
+		const saved = await pollResourceReady<typeof SessionResource.Encoded>(`/v1/sessions/${session}`)
+		expect(saved.resources).toContainEqual(
+			expect.objectContaining({
+				type: "skill",
+				artifact_id: skill.id,
+				version: 1,
+				mount_path: pinnedSkillPath.slice(0, -"/SKILL.md".length),
+			}),
+		)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session)).findLast((event) => event.type === "session.status_idle")
+						?.stop_reason?.type,
+				{ timeout: 120_000 },
+			)
+			.toBe("end_turn")
+		const events = await listAllEvents(session)
+		expect(events.filter((event) => event.type === "session.error")).toEqual([])
+		expect(events.findLast((event) => event.type === "agent.message")?.content).toEqual([
+			{ type: "text", text: pinnedSkillReply },
+		])
+	},
+)
 
 it.for(AGENT_HARNESSES)(
 	"returns a committed agent reply from a child workflow to its parent using %s",
