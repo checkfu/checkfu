@@ -149,7 +149,7 @@ it.skipIf(!required && !chrome)(
 											expect(contents).toBe(text)
 											expect(
 												await evaluate<string>(
-													`document.querySelector('${disclosure} a')?.getAttribute('href')`,
+													`document.querySelector('${disclosure} a[aria-label="Use in new session: report.txt"]')?.getAttribute('href')`,
 												),
 											).toBe("/sessions/new?file=" + id)
 										}
@@ -409,6 +409,25 @@ it.skipIf(!required && !chrome)(
 										await click(`${stepPanel} summary`)
 										await preview(stepFile.id, stepText, stepPanel)
 										expect(outputsRead.some(({ pathname }) => pathname === stepOutputs)).toBe(true)
+										const stepLibrary = `/files?session_id=${stepSession}`
+										const browse = `${stepPanel} a[href=${JSON.stringify(stepLibrary)}]`
+										expect(
+											await evaluate<string>(
+												`document.querySelector(${JSON.stringify(browse)})?.textContent.trim()`,
+											),
+										).toBe("Browse session files")
+										await click(browse)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const files = [...document.querySelectorAll('table[aria-label="Saved Files"] a')].map(
+													link => new URL(link.href).searchParams.get("file")
+												).filter(Boolean)
+												return location.pathname + location.search === ${JSON.stringify(stepLibrary)} &&
+													files.length === 1 && files[0] === ${JSON.stringify(stepFile.id)}
+											})()`),
+											"the workflow step's scoped saved file in the library",
+										)
 									}),
 								TEST_API_KEY,
 							)
