@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { DEFAULT_PROVIDERS } from "@checkfu/harnesses/internal/Providers/Catalog"
+import { BUILTIN_PROVIDERS } from "@checkfu/harnesses/providers"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -19,7 +19,7 @@ const defaults = Object.fromEntries(
 )
 const declaration = {
 	name: "Fixture",
-	format: DEFAULT_PROVIDERS[0].defaultFormat,
+	format: BUILTIN_PROVIDERS[0].defaultFormat,
 	context_window: 128_000,
 	max_tokens: 4096,
 	allow_unlisted_models: true,
