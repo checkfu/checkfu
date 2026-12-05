@@ -6,7 +6,7 @@ import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { Checkfu } from "@checkfu/sdk"
 import { strFromU8, unzipSync } from "fflate"
 import { expect, it } from "vitest"
-import { installCodingClients } from "../../api/test/workerd/CodingClients.ts"
+import { codingMcpClient, installCodingClients } from "../../api/test/workerd/CodingClients.ts"
 import { startToolPauseFixture } from "../../api/test/workerd/ToolPauseFixture.ts"
 import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -63,12 +63,27 @@ it.skipIf(!required && !chrome)(
 									when: {
 										all: [{ value: "{{trigger.body.has_updates}}", op: "equals", to: true }],
 									},
-									then: "done",
+									then: "label_books",
 								},
 							],
 							else: null,
 						},
-						done: { type: "end", result: "Reading list reviewed." },
+						label_books: {
+							type: "each",
+							items: "{{trigger.body.titles}}",
+							max_items: 3,
+							concurrency: 2,
+							do: {
+								type: "code",
+								script: "return { title: trigger.item, position: trigger.index + 1 };",
+							},
+							then: { out: "done", error: null },
+						},
+						done: {
+							type: "end",
+							result:
+								"Reviewed {{nodes.label_books.output.0.title}} and {{nodes.label_books.output.1.title}}.",
+						},
 					},
 					initial_events: [
 						{
@@ -162,14 +177,20 @@ it.skipIf(!required && !chrome)(
 			const updatedName = "Friday reading review"
 			expect(definition).toContain("name: Monthly reading review")
 			expect(definition).toContain("start: review")
+			const loop = original.nodes?.label_books
+			assert.ok(loop?.type === "each" && loop.do.type === "code")
+			expect(definition).toContain(loop.do.script)
+			const script = loop.do.script.replace("+ 1", "+ 10")
 			await writeFile(
 				path,
-				definition.replace("name: Monthly reading review", `name: ${updatedName}`),
+				definition
+					.replace("name: Monthly reading review", `name: ${updatedName}`)
+					.replace(loop.do.script, script),
 			)
 			expect(await applyProject(project, "--dry-run")).toMatchObject([
 				{ action: "update", id: original.id },
 			])
-			expect((await readOriginal()).name).toBe(original.name)
+			expect(await readOriginal()).toMatchObject({ name: original.name, nodes: original.nodes })
 			expect(await applyProject(project, "--yes")).toMatchObject([
 				{ action: "update", id: original.id },
 			])
@@ -179,12 +200,45 @@ it.skipIf(!required && !chrome)(
 				environment_id: original.environment_id,
 				initial_events: original.initial_events,
 				start: original.start,
-				nodes: original.nodes,
+				nodes: { ...original.nodes, label_books: { ...loop, do: { ...loop.do, script } } },
 			})
 			expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([original.id])
 			expect(await applyProject(project, "--dry-run")).toMatchObject([
 				{ action: "unchanged", id: original.id },
 			])
+			const address = await until(fixture.mcpAddress, "the management MCP endpoint")
+			const mcp = await codingMcpClient(
+				`${address}/mcp`,
+				fixture.baseUrl,
+				agent.id,
+				fixture.environmentId,
+			)
+			cleanup.unshift(mcp.close)
+			const run = await mcp.runWorkflow(original.id, {
+				has_updates: true,
+				titles: ["River Maps", "City Walks"],
+			})
+			await expect
+				.poll(() => owner.automationRuns.retrieve(run.id), { timeout: 20_000 })
+				.toMatchObject({
+					automation_id: original.id,
+					session_id: null,
+					status: "succeeded",
+					result: "Reviewed River Maps and City Walks.",
+					steps: [
+						{ node: "review", exit: "case_1" },
+						{
+							node: "label_books",
+							exit: "out",
+							output: [
+								{ position: 10, title: "River Maps" },
+								{ position: 11, title: "City Walks" },
+							],
+						},
+						{ node: "done" },
+					],
+				})
+			expect(fixture.calls).toEqual([])
 			const agentProject = join(directory, "agent")
 			const exported = await unpackProject(
 				join(directory, "reading-list-helper.zip"),
