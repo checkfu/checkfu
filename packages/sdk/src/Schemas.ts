@@ -152,6 +152,11 @@ export const AutomationId = Schema.String.check(
 ).pipe(Schema.brand("AutomationId"))
 export type AutomationId = typeof AutomationId.Type
 
+export const VaultId = Schema.String.check(Schema.isMinLength(1), SinglePathSegmentCheck).pipe(
+	Schema.brand("VaultId"),
+)
+export type VaultId = typeof VaultId.Type
+
 export const AgentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_AGENT_NAME_LENGTH),
@@ -1189,11 +1194,15 @@ export const SessionSnapshot = Schema.Struct({
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	turn: NonNegativeInt,
 	usage: ModelUsage,
+	vault_ids: Schema.Array(VaultId).annotate({
+		description: "Vaults whose credentials the session may use, in the order given at create",
+	}),
 	mcp_server_credentials: McpServerCredentials,
 	machine_credentials: MachineCredentials.annotate({
 		description:
 			"Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine",
 	}),
+	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -1823,11 +1832,6 @@ export const MAX_VAULT_DISPLAY_NAME_LENGTH = 255
 export const MAX_CREDENTIAL_DISPLAY_NAME_LENGTH = 255
 export const MAX_CREDENTIAL_SECRET_LENGTH = 16_384
 export const MAX_VAULT_CREDENTIALS = 20
-
-export const VaultId = Schema.String.check(Schema.isMinLength(1), SinglePathSegmentCheck).pipe(
-	Schema.brand("VaultId"),
-)
-export type VaultId = typeof VaultId.Type
 
 export const CredentialId = Schema.String.check(Schema.isMinLength(1), SinglePathSegmentCheck).pipe(
 	Schema.brand("CredentialId"),

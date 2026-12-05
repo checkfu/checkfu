@@ -107,6 +107,8 @@ import type { ToolCall } from "../src/Session/SessionTypes.ts"
 import { SessionTurnCompletion, sessionTurnKey } from "../src/Session/SessionTurnCompletion.view.ts"
 import { PauseTurn, TurnAwaiting, TurnContinued } from "../src/Session/PauseTurn.command.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
+import { SessionUpdated, UpdateSession } from "../src/Session/UpdateSession.command.ts"
+import { VaultId } from "../src/Vault/Vault.id.ts"
 import { StaleTurn } from "../src/Session/StaleTurn.rejection.ts"
 import { StartTurn, StartTurnLive } from "../src/Session/StartTurn.policy.ts"
 import {
@@ -397,6 +399,78 @@ describe("Sessions", () => {
 			Story.state(session, { _tag: "AdmissionFenced" }),
 		)
 	})
+
+	it.effect(
+		"updates a session's title and metadata while idle and while running, keeping the turn",
+		() => {
+			const session = Session.ref("sess_001")
+			const missing = Session.ref("sess_missing")
+			return story(
+				Story.when(
+					new CreateSession({
+						session_id: session.id,
+						agent_id: "agent_001",
+						agent_version: 1,
+						environment_id: "env_001",
+						title: "First",
+						vault_ids: [VaultId.make("vlt_001")],
+						metadata: '{"ticket":"42"}',
+					}),
+				),
+				Story.then(
+					session,
+					new SessionCreated({
+						agent_id: "agent_001",
+						agent_version: 1,
+						environment_id: "env_001",
+						title: "First",
+						vault_ids: [VaultId.make("vlt_001")],
+						metadata: '{"ticket":"42"}',
+					}),
+				),
+				Story.when(new UpdateSession({ session_id: session.id, changes: { title: "Second" } })),
+				Story.then(session, new SessionUpdated({ title: "Second" })),
+				Story.state(session, { _tag: "Idle", turn: 0 }),
+				Story.view(SessionView, session, {
+					title: "Second",
+					metadata: '{"ticket":"42"}',
+					vault_ids: [VaultId.make("vlt_001")],
+				}),
+				Story.when(new UpdateSession({ session_id: session.id, changes: {} })),
+				Story.then(session),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Hi") })),
+				Story.then(
+					session,
+					new UserMessage({ content: [{ type: "text", text: "Hi" }] }),
+					new SessionStatusRunning({ turn: 1 }),
+				),
+				Story.when(
+					new UpdateSession({
+						session_id: session.id,
+						changes: { title: null, metadata: '{"phase":"working"}' },
+					}),
+				),
+				Story.then(session, new SessionUpdated({ title: null, metadata: '{"phase":"working"}' })),
+				Story.state(session, { _tag: "Running", turn: 1, pending_user_messages: 0 }),
+				Story.view(SessionView, session, {
+					status: "running",
+					turn: 1,
+					title: null,
+					metadata: '{"phase":"working"}',
+				}),
+				Story.when(new ArchiveSession({ session_id: session.id })),
+				Story.then(
+					session,
+					new SessionStatusTerminated({ running_turn: 1, event_ids: "[]" }),
+					new SessionArchived(),
+				),
+				Story.when(new UpdateSession({ session_id: session.id, changes: { title: "Late" } })),
+				Story.rejected(new SessionTerminated({ session_id: session.id })),
+				Story.when(new UpdateSession({ session_id: missing.id, changes: { title: "None" } })),
+				Story.rejected(new SessionNotFound({ session_id: missing.id })),
+			)
+		},
+	)
 
 	it.effect("runs a full turn from user.message to session.status_idle", () => {
 		const session = Session.ref("sess_001")

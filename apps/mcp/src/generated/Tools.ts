@@ -12994,6 +12994,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Repositories, memory stores, artifacts, skills and files to mount in the session's workspace",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the session.",
+						},
 					},
 					required: ["agent", "environment_id"],
 					additionalProperties: false,
@@ -13875,6 +13888,83 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["limit_micro_usd"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "sessions_updateSession",
+		title: "Update a session",
+		description:
+			"Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						title: {
+							anyOf: [
+								{
+									type: "string",
+									maxLength: 1024,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "New session title, or null to clear it",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+						},
+					},
 					additionalProperties: false,
 				},
 			},

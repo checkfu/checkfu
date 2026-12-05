@@ -4,6 +4,7 @@ import { Sessions } from "../src/Sessions.model.ts"
 import {
 	RUNTIME_OWNERSHIP_STANDING,
 	SESSION_SPEND_LIMIT_STANDING,
+	SESSION_UPDATE_STANDING,
 } from "./Sessions.verify.standing.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
@@ -213,6 +214,7 @@ const STANDING = {
 	"Session.IdleTurnIsNonNegative": "proved",
 	...RUNTIME_OWNERSHIP_STANDING,
 	...SESSION_SPEND_LIMIT_STANDING,
+	...SESSION_UPDATE_STANDING,
 	"SystemContext.LengthStaysWithinCapacity": "proved",
 	"SendSystemMessage.SystemContextGrowsOnAnActiveSession": "proved",
 	"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": "proved",

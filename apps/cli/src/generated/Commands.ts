@@ -4947,6 +4947,14 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -5006,6 +5014,11 @@ const sessionsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the session. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -5339,6 +5352,65 @@ const sessionsSelectRuntimeCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions update",
+	apiGroup: "sessions",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "title",
+			flagName: "title",
+			wireName: "title",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const sessionsUpdateCommand = CommandMake(
+	"update",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		title: FlagString("title").pipe(
+			FlagWithDescription("New session title, or null to clear it"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7428,6 +7500,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsListCommand,
 				sessionsRetrieveCommand,
 				sessionsSelectRuntimeCommand,
+				sessionsUpdateCommand,
 				...(extras?.["sessions"] ?? ([] as const)),
 			]),
 		),

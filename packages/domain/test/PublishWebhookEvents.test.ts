@@ -339,6 +339,8 @@ describe("PublishWebhookEvents policy", () => {
 					title: "Session 1",
 					mcp_server_credentials: "[]",
 					resources: [],
+					vault_ids: [],
+					metadata: "{}",
 				})
 				yield* domain.ReserveArtifact({ artifact_id: artifactId })
 				yield* domain.CreateArtifact({

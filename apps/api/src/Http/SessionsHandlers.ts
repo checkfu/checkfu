@@ -1,6 +1,9 @@
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
+import { UpdateSession } from "@checkfu/domain/Session/UpdateSession.command"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import {
 	SetSessionModelSpendLimit,
 	sessionModelSpendLimitOf,
@@ -365,11 +368,13 @@ const serializeSession = (
 		agent_id: _agentId,
 		agent_version: _agentVersion,
 		preview: _preview,
+		metadata,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
 ) => ({
 	...snapshot,
+	...resourceMetadataFields(metadata),
 	agent: pinnedAgent(agent),
 	resources: serializeResources(snapshot.resources, snapshot.created_at),
 })
@@ -804,6 +809,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? {}
 								: { machine_credentials: payload.machine_credentials }),
 							...(asked.length === 0 ? {} : { resources: asked }),
+							...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
 						},
 					})
 					const id = SessionId.make(identity.id)
@@ -855,6 +861,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						title,
 						...sessionModelSpendLimitOf(payload),
 						resources,
+						vault_ids: [...new Set(payload.vault_ids)],
+						...(payload.metadata === undefined
+							? {}
+							: { metadata: encodeResourceMetadata(payload.metadata) }),
 					}
 					const refused = {
 						SessionAlreadyExists: () => reusedKey,
@@ -1107,6 +1117,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						session_id: sessionId,
 						limit_micro_usd: payload.limit_micro_usd,
 					}
+				}).pipe(handled),
+			)
+			.handle("update", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const sessionId = params.session_id
+					const current = yield* existing(sessionId)
+					const metadata =
+						payload.metadata === undefined
+							? undefined
+							: yield* applyMetadataPatch(current.metadata, payload.metadata)
+					const receipt = yield* sessions.send(
+						new UpdateSession({
+							session_id: sessionId,
+							changes: {
+								...(payload.title === undefined ? {} : { title: payload.title }),
+								...(metadata === undefined || metadata === current.metadata ? {} : { metadata }),
+							},
+						}),
+					)
+					const updated = yield* sessionViews
+						.get(Session.ref(sessionId), { atLeast: receipt })
+						.pipe(orCommitted(notReadable(sessionId)))
+					const snapshot = yield* present(updated, 500, "Failed to load updated session.")
+					const agent = yield* resolvePinnedAgent(snapshot.agent_id, snapshot.agent_version).pipe(
+						orCommitted(notReadable(sessionId)),
+					)
+					return serializeSession(snapshot, agent)
 				}).pipe(handled),
 			)
 			.handle("selectRuntime", ({ params, payload }) =>

@@ -443,6 +443,7 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/runtime",
 			},
+			{ group: "sessions", name: "update", httpMethod: "POST", path: "/v1/sessions/{session_id}" },
 			{
 				group: "sessions:events",
 				name: "list",

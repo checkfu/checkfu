@@ -262,6 +262,8 @@ const run = <A, E, R>(
 			title: null,
 			mcp_server_credentials: "[]",
 			resources: [],
+			vault_ids: [],
+			metadata: "{}",
 		})
 		yield* settle(platform)
 		return yield* body(platform, clock)

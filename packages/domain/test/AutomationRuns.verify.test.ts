@@ -37,6 +37,7 @@ import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 import {
 	RUNTIME_OWNERSHIP_STANDING,
 	SESSION_SPEND_LIMIT_STANDING,
+	SESSION_UPDATE_STANDING,
 } from "./Sessions.verify.standing.ts"
 
 const story = Story.make(AutomationRuns, {
@@ -93,6 +94,7 @@ it("recognizes a release witness only for the archived Automation's capacity own
 const STANDING = {
 	...RUNTIME_OWNERSHIP_STANDING,
 	...SESSION_SPEND_LIMIT_STANDING,
+	...SESSION_UPDATE_STANDING,
 	"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",
 	"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": "proved",
 	"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": "proved",

@@ -95,6 +95,8 @@ describe("ListResources", () => {
 					title: null,
 					mcp_server_credentials: "[]",
 					resources: [],
+					vault_ids: [],
+					metadata: "{}",
 				})
 			}
 			const automations = [

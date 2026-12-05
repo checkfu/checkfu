@@ -106,6 +106,7 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 			usage: { input_tokens: 0, output_tokens: 0 },
 			mcp_server_credentials: [],
 			machine_credentials: [],
+			vault_ids: [],
 			preview: emptySessionPreview,
 			created_at: "2026-11-26T00:00:00.000Z",
 			updated_at: "2026-11-26T00:00:00.000Z",

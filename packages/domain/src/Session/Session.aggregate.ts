@@ -17,7 +17,12 @@ import {
 	SpanModelRequestEnd,
 } from "./CommitModelReply.command.ts"
 import { ClaimIdempotencyKey, IdempotencyKeyClaimed } from "./ClaimIdempotencyKey.command.ts"
-import { CreateSession, SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
+import {
+	CreateSession,
+	SessionAlreadyExists,
+	SessionCreated,
+	sessionTagsOf,
+} from "./CreateSession.command.ts"
 import { FailModelRequest } from "./FailModelRequest.command.ts"
 import { InterruptModelRequest } from "./InterruptModelRequest.command.ts"
 import {
@@ -85,6 +90,7 @@ import {
 } from "./SessionTypes.ts"
 import type { StopReason, ModelUsage } from "./SessionTypes.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
+import { SessionUpdated, UpdateSession } from "./UpdateSession.command.ts"
 import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 
@@ -267,6 +273,7 @@ export class Session extends Domain.Aggregate("Session", {
 		SendUserMessage,
 		SelectSessionRuntime,
 		SetSessionModelSpendLimit,
+		UpdateSession,
 		MarkSessionModelSpendBlocked,
 		RecordInitialMessage,
 		SendUserInterrupt,
@@ -328,6 +335,12 @@ export class Session extends Domain.Aggregate("Session", {
 				(after._tag === "Idle" || after._tag === "Running") &&
 				after._tag === before._tag &&
 				after.turn === before.turn),
+		UpdatingTitleOrMetadataKeepsTheSessionState: ({ before, after, events }) =>
+			!events.some((event) => event._tag === "session.updated") ||
+			(sessionWasAdmitted(before) &&
+				after._tag === before._tag &&
+				((before._tag !== "Idle" && before._tag !== "Running") ||
+					((after._tag === "Idle" || after._tag === "Running") && after.turn === before.turn))),
 		OnlyAnIdleSessionChangesRuntime: ({ before, after, events }) =>
 			!events.some((event) => event._tag === "session.runtime_selected") ||
 			(before._tag === "Idle" && after._tag === "Idle" && before.turn === after.turn),
@@ -615,6 +628,7 @@ export class Session extends Domain.Aggregate("Session", {
 							environment_id: cmd.environment_id,
 							title: cmd.title,
 							resources: [],
+							...sessionTagsOf(cmd),
 							...sessionModelSpendLimitOf(cmd),
 						}),
 					],
@@ -663,6 +677,22 @@ export class Session extends Domain.Aggregate("Session", {
 			return (active.model_spend_limit_micro_usd ?? null) === command.limit_micro_usd
 				? []
 				: [new SessionModelSpendLimitChanged({ limit_micro_usd: command.limit_micro_usd })]
+		},
+		UpdateSession: (state, { changes }, ctx) => {
+			if (!sessionWasAdmitted(state)) {
+				return new SessionNotFound({ session_id: ctx.id })
+			}
+			if (state._tag === "Terminated" && state.archived) {
+				return new SessionTerminated({ session_id: ctx.id })
+			}
+			return changes.title === undefined && changes.metadata === undefined
+				? []
+				: [
+						new SessionUpdated({
+							...(changes.title === undefined ? {} : { title: changes.title }),
+							...(changes.metadata === undefined ? {} : { metadata: changes.metadata }),
+						}),
+					]
 		},
 		SelectSessionRuntime: (state, command, ctx) => {
 			const active = requireActive(state, ctx.id)
@@ -1036,6 +1066,10 @@ export class Session extends Domain.Aggregate("Session", {
 				? { ...rest, updated_at }
 				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd, updated_at }
 		},
+		"session.updated": (state, _e, envelope) =>
+			state._tag === "Idle" || state._tag === "Running" || state._tag === "Terminated"
+				? { ...state, updated_at: millisOf(envelope) }
+				: state,
 		"session.runtime_selected": (state, { harness, model, generation }, envelope) =>
 			state._tag === "Idle"
 				? { ...state, runtime: { harness, model, generation }, updated_at: millisOf(envelope) }

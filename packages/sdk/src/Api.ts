@@ -1030,8 +1030,25 @@ export const CreateSessionBody = Schema.Struct({
 				"Repositories, memory stores, artifacts, skills and files to mount in the session's workspace",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the session." }),
+	),
 })
 export type CreateSessionBody = typeof CreateSessionBody.Type
+
+export const UpdateSessionBody = Schema.Struct({
+	title: Schema.optionalKey(
+		Schema.NullOr(SessionTitle).annotate({
+			description: "New session title, or null to clear it",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+})
+export type UpdateSessionBody = typeof UpdateSessionBody.Type
 
 const AutomationInitialEvent = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -3354,6 +3371,25 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "get" },
 				"x-checkfu-mcp": { name: "sessions_getSession" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/sessions/:session_id", {
+			params: sessionParams,
+			payload: UpdateSessionBody,
+			success: SessionResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update a session")
+			.annotate(
+				OpenApi.Description,
+				"Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "update" },
+				"x-checkfu-mcp": { name: "sessions_updateSession" },
 			}),
 	)
 	.add(

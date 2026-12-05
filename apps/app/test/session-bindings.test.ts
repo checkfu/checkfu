@@ -260,6 +260,8 @@ describe("session credential bindings", () => {
 			usage: { input_tokens: 0, output_tokens: 0 },
 			mcp_server_credentials: [{ mcp_server_name: "github", credential_id: "vcrd_work" }],
 			machine_credentials: [],
+			vault_ids: [],
+			metadata: {},
 			created_at: AT,
 			updated_at: AT,
 			archived_at: null,

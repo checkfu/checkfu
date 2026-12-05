@@ -211,6 +211,149 @@ it(
 	},
 )
 
+it(
+	"stores a session's metadata and vault IDs, and updates its title and metadata while idle, while running, and not once archived",
+	{ timeout: 30_000, tags: ["acceptance"] },
+	async () => {
+		let release: () => void = () => {}
+		const released = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		let providerCalls = 0
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) => {
+			providerCalls += 1
+			await released
+			return makeAssistantReply(model, null, "Done", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const client = yield* makeApiTestClient(fetch)
+					const agent = yield* client.agents.create({
+						headers: {},
+						payload: { name: "Tagged agent", model: "gpt-4o-mini" },
+					})
+					const environment = yield* client.environments.create({
+						headers: {},
+						payload: { name: "Tagged environment" },
+					})
+					const first = yield* client.vaults.create({
+						headers: {},
+						payload: { display_name: "First" },
+					})
+					const second = yield* client.vaults.create({
+						headers: {},
+						payload: { display_name: "Second" },
+					})
+					const plain = yield* client.sessions.create({
+						headers: {},
+						payload: { agent: agent.id, environment_id: environment.id },
+					})
+					expect(plain.metadata).toEqual({})
+					expect(plain.vault_ids).toEqual([])
+
+					const tagged = yield* client.sessions.create({
+						headers: {},
+						payload: {
+							agent: agent.id,
+							environment_id: environment.id,
+							title: "Ticket 42",
+							vault_ids: [second.id, first.id, second.id],
+							metadata: { ticket: "42", user: "ada" },
+						},
+					})
+					expect(tagged.metadata).toEqual({ ticket: "42", user: "ada" })
+					expect(tagged.vault_ids).toEqual([second.id, first.id])
+					const read = yield* client.sessions.get({ params: { session_id: tagged.id } })
+					expect(read.metadata).toEqual({ ticket: "42", user: "ada" })
+					expect(read.vault_ids).toEqual([second.id, first.id])
+
+					const update = (session_id: string, body: unknown) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session_id}`,
+							headers: AUTH_HEADERS,
+							body,
+						})
+					const json = (response: Response) =>
+						Effect.promise(() => response.json()) as Effect.Effect<{
+							readonly title: string | null
+							readonly metadata: Record<string, string>
+							readonly vault_ids: ReadonlyArray<string>
+							readonly status: string
+						}>
+
+					const renamed = yield* update(tagged.id, { title: "Ticket 43" })
+					expect(renamed.status).toBe(200)
+					expect(yield* json(renamed)).toMatchObject({
+						title: "Ticket 43",
+						metadata: { ticket: "42", user: "ada" },
+						vault_ids: [second.id, first.id],
+						status: "idle",
+					})
+					const patched = yield* update(tagged.id, {
+						metadata: { user: null, team: "core" },
+					})
+					expect(patched.status).toBe(200)
+					expect(yield* json(patched)).toMatchObject({
+						title: "Ticket 43",
+						metadata: { ticket: "42", team: "core" },
+					})
+					const cleared = yield* update(tagged.id, { title: null, metadata: null })
+					expect(yield* json(cleared)).toMatchObject({ title: null, metadata: {} })
+					const stored = yield* client.sessions.get({ params: { session_id: tagged.id } })
+					expect(stored.title).toBeNull()
+					expect(stored.metadata).toEqual({})
+					expect(
+						(yield* update(tagged.id, {
+							metadata: Object.fromEntries(
+								Array.from({ length: 17 }, (_, index) => [`key${index}`, "v"]),
+							),
+						})).status,
+					).toBe(400)
+					expect((yield* update("sess_missing", { title: "Nobody" })).status).toBe(404)
+
+					const running = yield* client.sessions.create({
+						headers: {},
+						payload: {
+							agent: agent.id,
+							environment_id: environment.id,
+							initial_events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
+						},
+					})
+					expect(running.status).toBe("running")
+					const midTurn = yield* update(running.id, { metadata: { phase: "working" } })
+					expect(midTurn.status).toBe(200)
+					expect(yield* json(midTurn)).toMatchObject({
+						status: "running",
+						metadata: { phase: "working" },
+					})
+					release()
+					yield* waitForSession(
+						fetch,
+						running.id,
+						(session) => session.status === "idle" && session.turn === 1,
+					)
+					const settled = yield* client.sessions.get({ params: { session_id: running.id } })
+					expect(settled.metadata).toEqual({ phase: "working" })
+					expect(providerCalls).toBe(1)
+
+					const archived = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${tagged.id}/archive`,
+						headers: AUTH_HEADERS,
+					})
+					expect(archived.status).toBe(200)
+					expect((yield* update(tagged.id, { title: "Too late" })).status).toBe(409)
+				}).pipe(Effect.provide(layer), Effect.scoped),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
 describe("Session admission fences", () => {
 	it("keeps a never-admitted reservation out of reads, archives, and listing pages", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
@@ -3479,6 +3622,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							title: null,
 							mcp_server_credentials: "[]",
 							resources: [],
+							vault_ids: [],
+							metadata: "{}",
 						}),
 					)
 					expect(badAgent._tag).toBe("Failure")
@@ -3493,6 +3638,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							title: null,
 							mcp_server_credentials: "[]",
 							resources: [],
+							vault_ids: [],
+							metadata: "{}",
 						}),
 					)
 					expect(badEnv._tag).toBe("Failure")
@@ -4300,6 +4447,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						type: "session" as const,
 						mcp_server_credentials: [],
 						machine_credentials: [],
+						vault_ids: [],
+						metadata: "{}",
 						status: "terminated" as const,
 						preview: emptySessionPreview,
 						agent_id: "agent_1",
