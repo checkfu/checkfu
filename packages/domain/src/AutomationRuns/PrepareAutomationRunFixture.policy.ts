@@ -12,6 +12,7 @@ import { CreateEnvironment } from "../Environment/CreateEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { EnvironmentId } from "../Environment/Environment.id.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../Mcp/McpServers.ts"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { AutomationRunSetup } from "./AutomationRunSetup.aggregate.ts"
 import { AutomationRunPrepared } from "./PrepareAutomationRun.command.ts"
@@ -40,11 +41,12 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 				)
 				yield* agents.send(
 					new CreateAgent({
+						metadata: EMPTY_RESOURCE_METADATA,
 						harness: "pi",
 						agent_id: agentId,
 						version_id: AgentVersionId.make("aver_automation_run"),
 						name: "Run agent",
-						model: { id: "test-model" },
+						model: { id: "test-model", provider_credential_id: "" },
 						description: null,
 						system: null,
 						mcp_servers: NO_MCP_SERVERS,
