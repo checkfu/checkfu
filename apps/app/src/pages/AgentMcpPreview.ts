@@ -344,7 +344,7 @@ export const AgentMcpPreview = Html.component({
 													reconnectHref: `/vaults/${encodeURIComponent(model.vault)}#vault-credential-${encodeURIComponent(model.credential)}`,
 												}),
 									},
-									onEmit: { Rule: ({ name }) => Message.AddRule({ name }) },
+									onEmit: { Selected: ({ name }) => Message.AddRule({ name }) },
 								}),
 					),
 			)

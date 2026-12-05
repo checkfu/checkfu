@@ -7,11 +7,13 @@ import type { DecisionNode } from "./AutomationDecisionFields.ts"
 import {
 	approvalPaths,
 	httpPaths,
+	toolPaths,
 	scriptPaths,
 	waitExitLabel,
 	workflowNamedExits,
 } from "./AutomationWorkflowMap.ts"
 import { agentPaths, endAgentPaths } from "./WorkflowAgentStep.ts"
+import type { McpNode } from "./WorkflowMcpEditor.ts"
 
 type Graph = typeof AutomationGraph.Encoded
 type Node = typeof AutomationNode.Encoded
@@ -25,6 +27,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"wait",
 	"code",
 	"http",
+	"mcp",
 	"agent",
 	"end",
 ])
@@ -40,6 +43,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	wait: "Wait",
 	code: "Script",
 	http: "HTTP request",
+	mcp: "MCP tool",
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -125,6 +129,9 @@ function exitLabel(node: Node, exit: string) {
 	if (node.type === "http") {
 		return httpPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
+	if (node.type === "tool") {
+		return toolPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
 	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
 		return waitExitLabel(node, exit)
 	}
@@ -168,7 +175,10 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 						kind: "exit",
 						value: `route:${source}:${name}`,
 						label:
-							(node.type === "agent" || node.type === "code" || node.type === "http") &&
+							(node.type === "agent" ||
+								node.type === "code" ||
+								node.type === "http" ||
+								node.type === "tool") &&
 							name === "error" &&
 							target === null
 								? `${source} · ${exitLabel(node, name)} → Fail run`
@@ -287,7 +297,11 @@ export function replaceWorkflowExit(node: Node, exit: string, target: Automation
 	return node.type === "end" ? node : replaceNamedExit(node, exit, target)
 }
 
-function stepForRoute(kind: WorkflowStepKind, placement: Placement): Node {
+function stepForRoute(
+	kind: WorkflowStepKind,
+	placement: Placement,
+	mcp?: McpNode,
+): Node | undefined {
 	const { target } = placement
 	switch (kind) {
 		case "if":
@@ -317,6 +331,8 @@ function stepForRoute(kind: WorkflowStepKind, placement: Placement): Node {
 			}
 		case "http":
 			return { type: kind, method: "GET", url: "", then: { out: target, error: null } }
+		case "mcp":
+			return mcp === undefined ? undefined : { ...mcp, then: { out: target, error: null } }
 		case "agent":
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":
@@ -331,8 +347,12 @@ export function insertStep(
 	selected: string,
 	kind: WorkflowStepKind,
 	placement: Placement,
+	mcp?: McpNode,
 ) {
-	const node = stepForRoute(kind, placement)
+	const node = stepForRoute(kind, placement, mcp)
+	if (node === undefined) {
+		return undefined
+	}
 	const id = nextWorkflowStepId(graph, node.type)
 	if (id === undefined) {
 		return undefined
