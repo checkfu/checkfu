@@ -1,6 +1,6 @@
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { MAX_MESSAGE_TEXT_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -75,6 +75,9 @@ const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
 const Composer = Html.ref("SessionDetail.composer", "textarea")
 const ArchiveTrigger = Html.ref("SessionDetail.archiveTrigger", "button")
 const archiveConfirmationId = "session-archive-confirmation"
+const RenameTrigger = Html.ref("SessionDetail.renameTrigger", "button")
+const RenameInput = Html.ref("SessionDetail.renameInput", "input")
+const renameFormId = "session-rename"
 
 const requestBeforeHistory = (
 	events: ReturnType<typeof transcriptEvents>,
@@ -100,6 +103,16 @@ const styles = stylex.create({
 		},
 	},
 	panel: { minWidth: 0 },
+	renameForm: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.md,
+		maxWidth: "28rem",
+		padding: space.lg,
+		borderRadius: radius.lg,
+		backgroundColor: color.muted,
+	},
+	renameActions: { display: "flex", flexWrap: "wrap", gap: space.sm },
 	inspector: {
 		minWidth: 0,
 		overflowWrap: "anywhere",
@@ -175,6 +188,10 @@ const Message = UiSchema.TaggedEnum({
 	SetDraft: { text: Schema.String },
 	Send: {},
 	Interrupt: {},
+	OpenRename: {},
+	EditTitle: { title: Schema.String },
+	CancelRename: {},
+	SaveTitle: {},
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
@@ -211,6 +228,13 @@ const Model = Schema.Struct({
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
 	archive: Schema.Literals(["idle", "review", "pending"]),
+	rename: Schema.NullOr(
+		Schema.Struct({
+			title: Schema.String,
+			pending: Schema.Boolean,
+			error: Schema.NullOr(Schema.String),
+		}),
+	),
 	sendKey: Schema.NullOr(Submission),
 	interruptKey: Schema.NullOr(Submission),
 	answers: Schema.Record(Schema.String, Answer),
@@ -285,6 +309,7 @@ export const SessionDetail = Html.component({
 			sending: false,
 			interrupting: false,
 			archive: "idle" as const,
+			rename: null,
 			sendKey: null,
 			interruptKey: null,
 			answers: {},
@@ -339,7 +364,10 @@ export const SessionDetail = Html.component({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
 			})
-			const hasDraft = () => model.draft.trim() !== "" || draftedAnswer(model.answers) !== undefined
+			const hasDraft = () =>
+				model.rename !== null ||
+				model.draft.trim() !== "" ||
+				draftedAnswer(model.answers) !== undefined
 			const requestSignIn = () =>
 				model.signInRequired
 					? model
@@ -377,8 +405,12 @@ export const SessionDetail = Html.component({
 					if (!$.queries.session.waiting && errorOf($.queries.session)?.signedOut === true) {
 						return requestSignIn()
 					}
-					if (session !== undefined && session.archived_at !== null && model.archive !== "idle") {
-						return $.evolve({ archive: "idle", archiveError: null })
+					if (
+						session !== undefined &&
+						session.archived_at !== null &&
+						(model.archive !== "idle" || model.rename !== null)
+					) {
+						return $.evolve({ archive: "idle", archiveError: null, rename: null })
 					}
 					return (seekEarlierTurn || (open && unseen.length > 0)) &&
 						history?.more._tag === "Available"
@@ -407,7 +439,11 @@ export const SessionDetail = Html.component({
 				case "Authenticated": {
 					const restoredAnswer = draftedAnswer(model.answers) ?? null
 					return $.evolve({ signInRequired: false, restoredAnswer }).run(
-						...(restoredAnswer === null ? [HtmlCommand.focus(Composer, () => Component.noop)] : []),
+						...(model.rename !== null
+							? [HtmlCommand.focus(RenameInput, () => Component.noop)]
+							: restoredAnswer === null
+								? [HtmlCommand.focus(Composer, () => Component.noop)]
+								: []),
 						refresh,
 						RestartSessionHistory.make({ sessionId }),
 						RefreshSessionOutputs.make(),
@@ -516,8 +552,41 @@ export const SessionDetail = Html.component({
 						write(SessionWrite.Interrupt({ key: interruptKey.key })),
 					)
 				}
+				case "OpenRename":
+					return session === undefined ||
+						session.archived_at !== null ||
+						model.archive !== "idle" ||
+						model.rename !== null
+						? model
+						: $.evolve({
+								rename: { title: sessionTitle(session) ?? "", pending: false, error: null },
+							}).run(HtmlCommand.focus(RenameInput, () => Component.noop))
+				case "EditTitle":
+					return model.rename === null || model.rename.pending
+						? model
+						: $.evolve({ rename: { title: message.title, pending: false, error: null } })
+				case "CancelRename":
+					return model.rename === null || model.rename.pending
+						? model
+						: $.evolve({ rename: null }).run(HtmlCommand.focus(RenameTrigger, () => Component.noop))
+				case "SaveTitle": {
+					const title = model.rename?.title.trim() ?? ""
+					return session === undefined ||
+						session.archived_at !== null ||
+						model.rename === null ||
+						model.rename.pending ||
+						title === (sessionTitle(session) ?? "") ||
+						lengthError(title, MAX_TITLE_LENGTH) !== undefined
+						? model
+						: $.evolve({ rename: { ...model.rename, pending: true, error: null } }).run(
+								write(SessionWrite.Rename({ title: title === "" ? null : title })),
+							)
+				}
 				case "ReviewArchive":
-					return session === undefined || session.archived_at !== null || model.archive !== "idle"
+					return session === undefined ||
+						session.archived_at !== null ||
+						model.archive !== "idle" ||
+						model.rename !== null
 						? model
 						: $.evolve({ archive: "review", archiveError: null })
 				case "CancelArchive":
@@ -610,6 +679,18 @@ export const SessionDetail = Html.component({
 								interruptError: error,
 								interruptKey: refused ? model.interruptKey : null,
 							})
+						case "Rename":
+							if (model.rename === null) {
+								return model
+							}
+							return refused
+								? $.evolve({
+										signInRequired,
+										rename: { ...model.rename, pending: false, error },
+									}).run(HtmlCommand.focus(RenameInput, () => Component.noop))
+								: $.evolve({ rename: null }).run(
+										HtmlCommand.focus(RenameTrigger, () => Component.noop),
+									)
 						case "Archive":
 							return $.evolve({
 								signInRequired,
@@ -683,6 +764,10 @@ export const SessionDetail = Html.component({
 			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
 			const { fold, waiting, unseen } = sessionCallsOf(events)
 			const archived = session.archived_at !== null
+			const rename = archived ? null : model.rename
+			const title = sessionTitle(session) ?? ""
+			const titleError =
+				rename === null ? undefined : lengthError(rename.title.trim(), MAX_TITLE_LENGTH)
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 			const open = !archived && session.status !== "terminated"
 			const historyError = errorOf(h.queries.history)
@@ -775,7 +860,7 @@ export const SessionDetail = Html.component({
 			}
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
-					title: sessionTitle(session) ?? "Untitled session",
+					title: title || "Untitled session",
 					id: session.id,
 					breadcrumb: [historyLink()],
 					accessory: [
@@ -788,17 +873,70 @@ export const SessionDetail = Html.component({
 						),
 						archived
 							? null
+							: Button(h, { variant: "outline", size: "sm" })
+									.ref(RenameTrigger)
+									.attrs({
+										"aria-expanded": String(rename !== null),
+										"aria-controls": rename === null ? undefined : renameFormId,
+									})
+									.disabled(reviewingArchive || rename !== null)
+									.on("click", Message.OpenRename())
+									.children("Rename"),
+						archived
+							? null
 							: Button(h, { variant: "ghost", size: "sm" })
 									.ref(ArchiveTrigger)
 									.attrs({
 										"aria-expanded": String(reviewingArchive),
 										"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
 									})
-									.disabled(model.archive !== "idle")
+									.disabled(reviewingArchive || rename !== null)
 									.on("click", Message.ReviewArchive())
 									.children("Archive"),
 					],
 				}),
+				rename === null
+					? null
+					: h.form
+							.attrs({ id: renameFormId, "aria-label": "Rename session", ...sx(styles.renameForm) })
+							.on("submit", Message.SaveTitle())
+							.on("keydown", ({ key, composing }) =>
+								key === "Escape" && !composing ? Message.CancelRename() : undefined,
+							)
+							.children(
+								Field(
+									h,
+									{
+										id: "session-title",
+										label: "Session title",
+										description: "Leave blank to show Untitled session.",
+										...(titleError === undefined ? {} : { error: titleError }),
+									},
+									(attrs) => [
+										Input(h)
+											.ref(RenameInput)
+											.attrs({
+												...attrs,
+												maxlength: String(MAX_TITLE_LENGTH),
+												readonly: rename.pending ? "" : undefined,
+											})
+											.value(rename.title)
+											.on("input", ({ value }) => Message.EditTitle({ title: value })),
+									],
+								),
+								rename.error === null ? null : Callout(h, "error", [rename.error]),
+								h.div.attrs(sx(styles.renameActions)).children(
+									Button(h, { type: "submit", size: "sm" })
+										.disabled(
+											rename.pending || rename.title.trim() === title || titleError !== undefined,
+										)
+										.children(rename.pending ? "Saving…" : "Save title"),
+									Button(h, { variant: "ghost", size: "sm" })
+										.disabled(rename.pending)
+										.on("click", Message.CancelRename())
+										.children("Cancel"),
+								),
+							),
 				!archived && reviewingArchive
 					? ArchiveConfirmation(h, {
 							props: {

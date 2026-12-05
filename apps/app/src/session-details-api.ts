@@ -44,6 +44,8 @@ const probeSession = async (session_id: string, signal: AbortSignal) => {
 
 export const sessionDetails = {
 	probe: probeSession,
+	rename: (session_id: string, title: string | null) =>
+		request("sessions.update", { path: { session_id }, body: { title } }),
 	archive: (session_id: string) => request("sessions.archive", { path: { session_id } }),
 	send: (session_id: string, body: SendSessionEventsBody, idempotencyKey: string) =>
 		request("sessions.events.send", { path: { session_id }, body, idempotencyKey }),
