@@ -426,6 +426,7 @@ const readmeAgent = {
 	description: null,
 	mcp_servers: [],
 	tools: [],
+	skills: [],
 	metadata: {},
 	created_at: "2026-11-28T00:00:00Z",
 	updated_at: "2026-11-28T00:00:00Z",

@@ -777,6 +777,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom).",
 						},
+						skills: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									type: {
+										type: "string",
+										enum: ["skill"],
+									},
+									artifact_id: {
+										type: "string",
+										minLength: 1,
+										maxLength: 256,
+										description:
+											"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+									},
+									version: {
+										type: "integer",
+										minimum: 1,
+										maximum: 9007199254740991,
+										description: "Version to use (default: the current version)",
+									},
+								},
+								required: ["type", "artifact_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+						},
 					},
 					required: ["name", "model"],
 					additionalProperties: false,
@@ -1697,6 +1725,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							maxItems: 104,
 							description: "Replacement list of the agent's tool declarations",
+						},
+						skills: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									type: {
+										type: "string",
+										enum: ["skill"],
+									},
+									artifact_id: {
+										type: "string",
+										minLength: 1,
+										maxLength: 256,
+										description:
+											"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+									},
+									version: {
+										type: "integer",
+										minimum: 1,
+										maximum: 9007199254740991,
+										description: "Version to use (default: the current version)",
+									},
+								},
+								required: ["type", "artifact_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
 						},
 					},
 					additionalProperties: false,

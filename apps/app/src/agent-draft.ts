@@ -66,6 +66,7 @@ export interface AgentDraft {
 	readonly servers: ReadonlyArray<ServerDraft>
 	readonly customTools: ReadonlyArray<CustomToolDraft>
 	readonly apis?: ReadonlyArray<OpenApiTool>
+	readonly skills?: CreateAgentBody["skills"]
 	readonly toolOrder: ReadonlyArray<string>
 	readonly savedName?: string | undefined
 	readonly savedModel?: string | undefined
@@ -164,6 +165,7 @@ export const draftOf = ({
 			}
 		}),
 		apis: (agent.tools ?? []).filter((tool) => tool.type === "openapi_toolset"),
+		...(agent.skills === undefined ? {} : { skills: agent.skills }),
 		customTools: (agent.tools ?? []).flatMap((tool) =>
 			tool.type === "custom"
 				? [

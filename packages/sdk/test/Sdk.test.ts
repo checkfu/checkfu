@@ -565,6 +565,7 @@ const sampleAgent = (overrides?: {
 	harness: "pi" as const,
 	mcp_servers: [],
 	tools: [],
+	skills: [],
 	version: 1,
 	name: "Assistant",
 	model: { id: "gpt-6.2-sol" },

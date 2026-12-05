@@ -46,6 +46,14 @@ import {
 	encodeMcpServers,
 } from "@checkfu/domain/Mcp/McpServers"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp/McpServers"
+import {
+	MAX_AGENT_SKILLS_TEXT_LENGTH,
+	decodeAgentSkills,
+	encodeAgentSkills,
+} from "@checkfu/domain/Agent/AgentSkills"
+import type { AgentSkills, StoredAgentSkill } from "@checkfu/domain/Agent/AgentSkills"
+import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -217,6 +225,47 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				Effect.provideService(OpenApiDocumentFetch, documentFetch),
 			)
 		const list = yield* makeLister
+		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
+		const declaredSkills = Effect.fnUntraced(function* (skills: AgentSkills) {
+			const names = new Map<string, string>()
+			const stored: Array<StoredAgentSkill> = []
+			for (const skill of skills) {
+				const pinned = yield* artifactVersion({
+					...skill,
+					artifact_id: ArtifactId.make(skill.artifact_id),
+				})
+				const reading = yield* inspectSkill(pinned)
+				if (!reading.ok) {
+					return yield* reject(
+						400,
+						`Artifact ${pinned.artifact_id} is not a skill: ${reading.message}.`,
+					)
+				}
+				const other = names.get(reading.name)
+				if (other !== undefined) {
+					return yield* reject(
+						400,
+						`Artifacts ${other} and ${pinned.artifact_id} both hold the skill "${reading.name}".`,
+					)
+				}
+				names.set(reading.name, pinned.artifact_id)
+				stored.push({
+					artifact_id: pinned.artifact_id,
+					version: pinned.version,
+					manifest: pinned.manifest,
+					name: reading.name,
+					description: reading.description,
+				})
+			}
+			const text = encodeAgentSkills(stored)
+			if (text === undefined) {
+				return yield* reject(
+					400,
+					`The agent's skills are more than ${MAX_AGENT_SKILLS_TEXT_LENGTH} characters of JSON.`,
+				)
+			}
+			return text
+		})
 		const automationViews = yield* AutomationView
 		const guardedArchive = yield* ArchiveAgentIfCurrentDecision
 
@@ -261,6 +310,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: snapshot.description,
 					mcp_servers: snapshot.mcp_servers,
 					tools: snapshot.tools,
+					skills: snapshot.skills,
 					...resourceMetadataFields(snapshot.metadata),
 					updated_at: snapshot.created_at,
 				}
@@ -348,6 +398,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: state.has_description ? state.description : null,
 					mcp_servers: decodeMcpServers(state.mcp_servers),
 					tools: decodeAgentTools(state.tools),
+					skills: decodeAgentSkills(state.skills),
 					metadata: state.metadata,
 					created_at: recordedAt(state.created_at),
 					updated_at: recordedAt(state.updated_at),
@@ -405,6 +456,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: minted.description,
 					mcp_servers: minted.mcp_servers,
 					tools: minted.tools,
+					skills: minted.skills,
 					...resourceMetadataFields(minted.metadata),
 					created_at: head.created_at,
 					updated_at: minted.created_at,
@@ -460,6 +512,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						metadata,
 						mcp_servers,
 						tools: toolInput,
+						skills,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -476,6 +529,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							description,
 							mcp_servers: mcpServers.servers,
 							tools: toolInput ?? [],
+							...(skills === undefined ? {} : { skills }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -487,8 +541,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					)
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
 					let toolsText: string
+					let skillsText: string
 					if (existing !== undefined && existing.status !== "") {
 						toolsText = existing.tools
+						skillsText = existing.skills
 					} else {
 						yield* validateExecution(harness, model, idempotencyKey !== undefined)
 						const declared = yield* declaredTools(
@@ -497,6 +553,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						)
 						yield* validateManagedModelTool(harness, model, declared.tools)
 						toolsText = declared.text
+						skillsText = yield* declaredSkills(skills ?? [])
 					}
 					const sendOptions = identity.options
 					const receipt = yield* createAgent
@@ -512,6 +569,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								description,
 								mcp_servers: mcpServers.text,
 								tools: toolsText,
+								skills: skillsText,
 								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
 							}),
 							sendOptions,
@@ -571,6 +629,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						model: modelInput,
 						mcp_servers: servers,
 						tools: toolsInput,
+						skills: skillsInput,
 						metadata: metadataPatch,
 						...named
 					} = payload
@@ -651,6 +710,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								: named.description,
 						mcp_servers: declared?.text ?? head.mcp_servers,
 						tools: tools?.text ?? head.tools,
+						skills: skillsInput === undefined ? head.skills : yield* declaredSkills(skillsInput),
 						metadata:
 							metadataPatch === undefined
 								? head.metadata

@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
+import { NO_AGENT_SKILLS, pinnedAgentSkills } from "../Agent/AgentSkills.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { admissionRefusal } from "../Session/AdmissionRefusal.ts"
 import { SessionAlreadyExists, SessionCreated } from "../Session/CreateSession.command.ts"
@@ -34,6 +35,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 		if (refused !== undefined) {
 			return refused
 		}
+		const skills = pinnedAgentSkills(agent.state, pinnedVersion)
 		return [
 			session.record(
 				new SessionCreated({
@@ -41,6 +43,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 					agent_id: agent.id,
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
+					...(skills === NO_AGENT_SKILLS ? {} : { agent_skills: skills }),
 					...(creation.automation_id === undefined
 						? {}
 						: { unattended: { custom_tools: "refuse" as const } }),

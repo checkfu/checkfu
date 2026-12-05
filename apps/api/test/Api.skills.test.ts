@@ -47,7 +47,8 @@ const json = <A>(response: Response) => Effect.promise(() => response.json() as 
 const skillFile = (name: string, description: string, body = "# Steps\n1. Do the thing.\n") =>
 	`---\nname: ${name}\ndescription: ${description}\n---\n${body}`
 
-const PDF_SKILL = skillFile("pdf-forms", "Fill in PDF forms. Use when the user has a PDF form.")
+const PDF_DESCRIPTION = "Fill in PDF forms. Use when the user has a PDF form."
+const PDF_SKILL = skillFile("pdf-forms", PDF_DESCRIPTION)
 
 const withSessions = async (
 	run: (
@@ -333,6 +334,97 @@ describe("Skills in a session", () => {
 					{ name: "résumé", mount_path: "/mnt/skills/résumé" },
 					{ name: "receipts", description: longDescription },
 				])
+			}),
+		))
+})
+
+describe("Skills on an agent", () => {
+	it("mounts the agent's skills into its sessions, and a session's own entry wins", () =>
+		withSessions((apiFetch, { systems, createArtifact }) =>
+			Effect.gen(function* () {
+				const pdf = yield* createArtifact("Pdf", [{ path: "SKILL.md", content: PDF_SKILL }])
+				const review = yield* createArtifact("Review", [
+					{ path: "SKILL.md", content: skillFile("code-review", "Review a change.") },
+				])
+				const readme = yield* createArtifact("Readme", [{ path: "README.md", content: "# Hi" }])
+				const skill = (artifact: { readonly id: string }, version?: number) => ({
+					type: "skill",
+					artifact_id: artifact.id,
+					...(version === undefined ? {} : { version }),
+				})
+				const newAgent = (skills: ReadonlyArray<unknown>) =>
+					request(apiFetch, "POST", "/v1/agents", { name: "Writer", model: "gpt-4o-mini", skills })
+				const notSkill = yield* newAgent([skill(readme)])
+				const refusal = yield* json<{ error: { message: string } }>(notSkill)
+				expect([notSkill.status, refusal.error.message]).toEqual([
+					400,
+					`Artifact ${readme.id} is not a skill: it has no SKILL.md at its root.`,
+				])
+				expect((yield* newAgent([skill(pdf), skill(pdf)])).status).toBe(400)
+
+				const created = yield* newAgent([skill(pdf)])
+				expect(created.status).toBe(201)
+				const agent = yield* json<{ id: string; skills: ReadonlyArray<unknown> }>(created)
+				expect(agent.skills).toEqual([skill(pdf, 1)])
+				const environment = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/environments", { name: "Skills" }),
+				)
+				const open = (agentRef: unknown, resources: ReadonlyArray<unknown> = []) =>
+					Effect.gen(function* () {
+						const res = yield* request(apiFetch, "POST", "/v1/sessions", {
+							agent: agentRef,
+							environment_id: environment.id,
+							resources,
+						})
+						expect(res.status).toBe(201)
+						return yield* json<SessionBody>(res)
+					})
+
+				const first = yield* open(agent.id)
+				expect(first.resources).toMatchObject([
+					{ type: "skill", artifact_id: pdf.id, version: 1, mount_path: "/mnt/skills/pdf-forms" },
+				])
+				yield* sendAndSettle(apiFetch, first.id, ["Fill this form."], 1)
+				expect(systems.at(-1)).toContain("/mnt/skills/pdf-forms/SKILL.md")
+
+				yield* request(apiFetch, "POST", `/v1/artifacts/${pdf.id}/versions`, {
+					version: 1,
+					files: [{ path: "SKILL.md", content: skillFile("pdf-forms", "Changed.") }],
+				})
+				expect((yield* open(agent.id)).resources).toMatchObject([
+					{ artifact_id: pdf.id, version: 1, description: PDF_DESCRIPTION },
+				])
+				const pinned = yield* open(agent.id, [skill(pdf, 2), skill(review)])
+				expect(pinned.resources).toMatchObject([
+					{ artifact_id: pdf.id, version: 2, description: "Changed." },
+					{ artifact_id: review.id, mount_path: "/mnt/skills/code-review" },
+				])
+
+				const update = (version: number, skills: ReadonlyArray<unknown>) =>
+					Effect.gen(function* () {
+						const res = yield* request(apiFetch, "POST", `/v1/agents/${agent.id}`, {
+							version,
+							skills,
+						})
+						expect(res.status).toBe(200)
+						return yield* json<{ version: number; skills: unknown }>(res)
+					})
+				expect(yield* update(1, [skill(pdf)])).toMatchObject({
+					version: 2,
+					skills: [skill(pdf, 2)],
+				})
+				expect((yield* open(agent.id)).resources).toMatchObject([
+					{ artifact_id: pdf.id, version: 2, description: "Changed." },
+				])
+				expect(yield* update(2, [])).toMatchObject({ version: 3, skills: [] })
+				expect((yield* open(agent.id)).resources).toEqual([])
+				expect((yield* open({ type: "agent", id: agent.id, version: 1 })).resources).toMatchObject([
+					{ artifact_id: pdf.id },
+				])
+				const kept = yield* json<SessionBody>(
+					yield* request(apiFetch, "GET", `/v1/sessions/${first.id}`),
+				)
+				expect(kept.resources).toMatchObject([{ artifact_id: pdf.id, version: 1 }])
 			}),
 		))
 })

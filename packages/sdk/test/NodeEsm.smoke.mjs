@@ -41,6 +41,7 @@ const client = new Checkfu({
 				harness: "pi",
 				mcp_servers: [],
 				tools: [],
+				skills: [],
 				metadata: {},
 				version: 1,
 				name: "Node Smoke",

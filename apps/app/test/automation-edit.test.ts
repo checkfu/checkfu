@@ -275,6 +275,7 @@ const editor = async ({
 					system: null,
 					description: null,
 					mcp_servers: [],
+					skills: [],
 					tools: [],
 					created_at: automation.created_at,
 					updated_at: automation.updated_at,
@@ -407,6 +408,7 @@ it("preserves the local clock when choosing a repeat preset during creation", as
 		archived_at: null,
 		model: { id: "model" },
 		mcp_servers: [],
+		skills: [],
 		tools: [],
 	}
 	const environment = { id: "env_1", name: "Cloud", version: 1, archived_at: null }
@@ -595,6 +597,7 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 					system: null,
 					description: null,
 					mcp_servers: [],
+					skills: [],
 					tools: [],
 					created_at: automation.created_at,
 					updated_at: automation.updated_at,

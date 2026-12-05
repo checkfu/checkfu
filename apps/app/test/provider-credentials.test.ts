@@ -37,6 +37,7 @@ const useSavedCredential = async ({
 		system: null,
 		description: null,
 		mcp_servers: [],
+		skills: [],
 		tools: [],
 		created_at: date,
 		updated_at: date,

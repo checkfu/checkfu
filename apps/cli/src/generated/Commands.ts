@@ -142,6 +142,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "skills",
+			flagName: "skills",
+			wireName: "skills",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -206,6 +214,11 @@ const agentsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom). (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		skills: FlagString("skills").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field skills (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -449,6 +462,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "skills",
+			flagName: "skills",
+			wireName: "skills",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -512,6 +533,11 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithDescription(
 				"Replacement list of the agent's tool declarations (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		skills: FlagString("skills").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field skills (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 	},

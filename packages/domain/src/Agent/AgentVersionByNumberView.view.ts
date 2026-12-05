@@ -11,6 +11,7 @@ import {
 } from "./AgentTypes.ts"
 import { AgentTools, McpServers, decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
 import { Agent } from "./Agent.aggregate.ts"
+import { AgentSkills, decodeAgentSkills } from "./AgentSkills.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
 
@@ -35,13 +36,14 @@ export const AgentVersionSnapshot = Schema.Struct({
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
 	tools: AgentTools,
+	skills: AgentSkills,
 	metadata: AgentMetadata,
 	created_at: Schema.DateTimeUtc,
 })
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
 
 export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberView", {
-	version: 13,
+	version: 14,
 	from: [Agent],
 	key: AgentVersionLookupId,
 	keyOf: {
@@ -66,6 +68,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				description: e.description,
 				mcp_servers: decodeMcpServers(e.mcp_servers),
 				tools: decodeAgentTools(e.tools),
+				skills: decodeAgentSkills(e.skills),
 				metadata: e.metadata,
 				created_at: ctx.at,
 			},
@@ -83,6 +86,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				description: e.description,
 				mcp_servers: decodeMcpServers(e.mcp_servers),
 				tools: decodeAgentTools(e.tools),
+				skills: decodeAgentSkills(e.skills),
 				metadata: e.metadata,
 				created_at: ctx.at,
 			},

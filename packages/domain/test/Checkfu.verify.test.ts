@@ -1,3 +1,8 @@
+import {
+	pinnedAgentSkills,
+	appendSkillHistory,
+	decodeAgentSkills,
+} from "../src/Agent/AgentSkills.ts"
 import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
@@ -47,6 +52,7 @@ import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { ArchiveAutomation } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AdmitAutomation } from "../src/Automation/AdmitAutomation.command.ts"
 import { AdmitAutomationDecision } from "../src/Automation/AdmitAutomation.decision.ts"
+import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import { UpdateAutomationDecision } from "../src/Automation/UpdateAutomation.decision.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
 import {
@@ -370,6 +376,7 @@ const STANDING = {
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
 	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
+	"CreateAgent.NewAgentKeepsItsDeclaredSkills": "proved",
 	"MemoryStore.StatusIsKnown": "proved",
 	"MemoryStore.NamedExactlyWhenCreated": "proved",
 	"MemoryStore.HoldsNoMoreThanItsLimit": "proved",
@@ -726,7 +733,10 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 25_000,
-				decisionPathLimits: new Map([[UpdateAutomationDecision, 16_384]]),
+				decisionPathLimits: new Map<Domain.Decision.Any, number>([
+					[UpdateAutomationDecision, 16_384],
+					[OpenAutomationSessionDecision, 16_384],
+				]),
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
@@ -742,6 +752,9 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					decodeMcpServerCredentials,
 					decodeMachineCredentials,
 					decodeAgentTools,
+					decodeAgentSkills,
+					appendSkillHistory,
+					pinnedAgentSkills,
 					addToolUseId,
 					removeToolUseId,
 					decodeSystemMessage,

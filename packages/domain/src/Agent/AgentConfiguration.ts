@@ -9,6 +9,7 @@ import {
 	NonEmptyString,
 } from "./AgentTypes.ts"
 import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
+import { AgentSkillsText } from "./AgentSkills.ts"
 
 export const agentConfigurationFields = {
 	name: AgentName,
@@ -19,6 +20,7 @@ export const agentConfigurationFields = {
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServersText,
 	tools: AgentToolsText,
+	skills: AgentSkillsText,
 	metadata: AgentMetadata,
 }
 

@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { withAgentSkillMounts } from "../Agent/AgentSkills.ts"
 import * as Schema from "effect/Schema"
 import { SessionStatusTerminated } from "./ArchiveSession.command.ts"
 import { TurnAbandoned } from "./AbandonTurn.command.ts"
@@ -44,7 +45,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 	state.turn_system_context ?? undefined
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 15,
+	version: 16,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -58,7 +59,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 		SessionStatusTerminated,
 	],
 	evolve: {
-		"session.created": (state, e) =>
+		"session.created": (state, e, ctx) =>
 			state !== null
 				? state
 				: {
@@ -66,7 +67,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
 						...(e.unattended === undefined ? {} : { unattended: e.unattended }),
-						resources: e.resources,
+						resources: withAgentSkillMounts(ctx.key.id, e.resources, e.agent_skills),
 						turn: 0,
 						input: [],
 						turn_system_context: null,

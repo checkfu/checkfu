@@ -1,3 +1,8 @@
+import {
+	pinnedAgentSkills,
+	appendSkillHistory,
+	decodeAgentSkills,
+} from "../src/Agent/AgentSkills.ts"
 import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import * as Domain from "@alchemy.run/domain"
 import {
@@ -122,6 +127,9 @@ describe("Automations Z3 formal verification", () => {
 						decodeMcpServers,
 						decodeMcpServerCredentials,
 						decodeAgentTools,
+						decodeAgentSkills,
+						appendSkillHistory,
+						pinnedAgentSkills,
 					],
 					opaqueWitnesses: [onceWitness],
 					lock: "./Automations.verify.lock.json",

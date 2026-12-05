@@ -1,5 +1,6 @@
 import { SystemMessage } from "./SendSystemMessage.command.ts"
 import * as Domain from "@alchemy.run/domain"
+import { withAgentSkillMounts } from "../Agent/AgentSkills.ts"
 import { SessionSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { SessionErrorEvent } from "./AbandonTurn.command.ts"
@@ -75,7 +76,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 15,
+	version: 16,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -126,7 +127,7 @@ export class SessionView extends Domain.View("SessionView", {
 						...(e.automation_run === undefined ? {} : { automation_run: e.automation_run }),
 						title: e.title,
 						...sessionModelSpendLimitOf(e),
-						resources: e.resources,
+						resources: withAgentSkillMounts(ctx.key.id, e.resources, e.agent_skills),
 						turn: 0,
 						usage: {
 							input_tokens: 0,
