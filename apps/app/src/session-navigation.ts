@@ -28,11 +28,13 @@ export const sessionPath = (
 	{
 		details,
 		from,
+		request,
 		review,
 		turn,
 	}: {
 		details?: boolean | undefined
 		from?: string | undefined
+		request?: number | undefined
 		review?: string | undefined
 		turn?: number | undefined
 	},
@@ -42,14 +44,22 @@ export const sessionPath = (
 		from,
 		review,
 		turn,
+		request: turn === undefined ? undefined : request,
 	})
-	return turn === undefined ? href : `${href}#session-turn-${turn}`
+	if (turn === undefined) {
+		return href
+	}
+	return request === undefined
+		? `${href}#session-turn-${turn}`
+		: `${href}#${sessionRequestAnchor(request)}`
 }
 
-export const readSessionTurn = (raw: string | undefined): number | undefined => {
-	const turn = Number(raw)
-	return raw !== undefined && /^[1-9][0-9]*$/u.test(raw) && Number.isSafeInteger(turn)
-		? turn
+export const sessionRequestAnchor = (seq: number) => `session-request-${seq}`
+
+export const readSessionPosition = (raw: string | undefined): number | undefined => {
+	const position = Number(raw)
+	return raw !== undefined && /^[1-9][0-9]*$/u.test(raw) && Number.isSafeInteger(position)
+		? position
 		: undefined
 }
 

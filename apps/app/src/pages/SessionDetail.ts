@@ -11,7 +11,7 @@ import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
-import { readSessionTurn, sessionOrigin, sessionPath } from "../session-navigation.ts"
+import { readSessionPosition, sessionOrigin, sessionPath } from "../session-navigation.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-title.ts"
@@ -71,6 +71,14 @@ const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
 const Composer = Html.ref("SessionDetail.composer", "textarea")
 const ArchiveTrigger = Html.ref("SessionDetail.archiveTrigger", "button")
 const archiveConfirmationId = "session-archive-confirmation"
+
+const requestBeforeHistory = (
+	events: ReturnType<typeof transcriptEvents>,
+	turn: number,
+	request: number,
+) =>
+	(events[0]?.seq ?? Infinity) > request &&
+	!events.some((event) => event.type === "session.status_idle" && event.turn < turn)
 
 const SessionUsage = Component.lazy("SessionUsage", () =>
 	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
@@ -211,6 +219,7 @@ export const SessionDetail = Html.component({
 		...SessionKey,
 		details: Schema.optionalKey(Schema.Boolean),
 		from: Schema.optionalKey(Schema.String),
+		request: Schema.optionalKey(Schema.String),
 		review: Schema.optionalKey(Schema.String),
 		turn: Schema.optionalKey(Schema.String),
 	}),
@@ -296,9 +305,10 @@ export const SessionDetail = Html.component({
 			}
 			const {
 				model,
-				props: { sessionId, details, from, review, turn: turnSearch },
+				props: { sessionId, details, from, review, turn: turnSearch, request: requestSearch },
 			} = $
-			const turn = readSessionTurn(turnSearch)
+			const turn = readSessionPosition(turnSearch)
+			const request = readSessionPosition(requestSearch)
 			const session = valueOf($.queries.session)
 			const history = valueOf($.queries.history)
 			const stored = history?.items.toReversed() ?? []
@@ -317,7 +327,7 @@ export const SessionDetail = Html.component({
 					Message.Written({ receipt }),
 				)
 			const origin = sessionOrigin(from)?.href
-			const path = sessionPath(sessionId, { details, from: origin, review, turn })
+			const path = sessionPath(sessionId, { details, from: origin, request, review, turn })
 			const redirect = Navigate.make({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
@@ -339,7 +349,9 @@ export const SessionDetail = Html.component({
 				turn !== undefined &&
 				session !== undefined &&
 				turn <= session.turn &&
-				!events.some((event) => event.type === "session.status_idle" && event.turn <= turn)
+				model.inspectedTurn === undefined &&
+				(!events.some((event) => event.type === "session.status_idle" && event.turn <= turn) ||
+					(request !== undefined && requestBeforeHistory(events, turn, request)))
 			switch (message._tag) {
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
@@ -665,7 +677,15 @@ export const SessionDetail = Html.component({
 			const blocked = history !== undefined && historyBlocked(history.pages)
 			const hasEarlier = more !== undefined && more._tag !== "End"
 			const review = h.props.review
-			const turn = readSessionTurn(h.props.turn)
+			const turn = readSessionPosition(h.props.turn)
+			const request =
+				model.inspectedTurn === undefined ? readSessionPosition(h.props.request) : undefined
+			const locatingRequest =
+				turn !== undefined &&
+				request !== undefined &&
+				!blocked &&
+				(more?._tag === "Loading" || more?._tag === "Available") &&
+				requestBeforeHistory(events, turn, request)
 			const missingTurn =
 				turn !== undefined &&
 				!events.some((event) => event.type === "session.status_idle" && event.turn === turn)
@@ -861,8 +881,11 @@ export const SessionDetail = Html.component({
 										savedFiles,
 										matches[index],
 										{
+											sessionId: session.id,
 											selected:
 												model.inspectedTurn === undefined ? (turn ?? null) : model.inspectedTurn,
+											request,
+											locatingRequest,
 											focusSelection: model.inspectedTurn === undefined,
 											focusTool: model.restoredAnswer ?? review,
 											select: (turn) => Message.InspectTurn({ turn }),

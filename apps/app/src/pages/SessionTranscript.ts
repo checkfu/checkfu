@@ -296,7 +296,10 @@ export function SessionTranscript<M>(
 	savedFiles: { readonly turn: number; readonly open: M } | null,
 	match?: TranscriptMatch,
 	inspection?: {
+		readonly sessionId: string
 		readonly selected: number | null
+		readonly request?: number | undefined
+		readonly locatingRequest: boolean
 		readonly focusSelection: boolean
 		readonly focusTool?: string | undefined
 		readonly select: (turn: number) => M
@@ -360,8 +363,11 @@ export function SessionTranscript<M>(
 					selected
 						? SessionTurnInspector(h, {
 								props: {
+									sessionId: inspection.sessionId,
 									turn: event.turn,
 									endSeq: event.seq,
+									...(inspection.request === undefined ? {} : { request: inspection.request }),
+									locatingRequest: inspection.locatingRequest,
 									events,
 									hasEarlier: inspection.hasEarlier,
 									canLoadEarlier: inspection.canLoadEarlier,

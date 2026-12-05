@@ -10,6 +10,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { LiveEvent } from "../effect-ui/SessionData.ts"
+import { sessionPath, sessionRequestAnchor } from "../session-navigation.ts"
 import { modelRequestsOf } from "../session-timing.ts"
 
 const styles = stylex.create({
@@ -27,6 +28,20 @@ const styles = stylex.create({
 	},
 	list: { display: "grid", gap: space.sm },
 	request: { display: "grid", gap: space.xs },
+	linkedRequest: {
+		outlineColor: color.focus,
+		outlineOffset: space.xs,
+		outlineStyle: "solid",
+		outlineWidth: 1,
+		scrollMarginBlock: space.xl,
+	},
+	requestHeading: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		flexWrap: "wrap",
+		gap: space.sm,
+	},
 	output: {
 		display: "grid",
 		gap: space.sm,
@@ -148,8 +163,11 @@ const showSavedOutput = (h: Html.H<typeof Event.Type>, output: ReadonlyArray<Sav
 export const SessionTurnInspector = Html.component({
 	name: "SessionTurnInspector",
 	props: Schema.Struct({
+		sessionId: Schema.String,
 		turn: Schema.Int,
 		endSeq: Schema.Int,
+		request: Schema.optionalKey(Schema.Int),
+		locatingRequest: Schema.Boolean,
 		events: Schema.Array(LiveEvent),
 		hasEarlier: Schema.Boolean,
 		canLoadEarlier: Schema.Boolean,
@@ -164,7 +182,18 @@ export const SessionTurnInspector = Html.component({
 	init: () => null,
 	update: { Earlier: ($) => $.emit(Event.Earlier()) },
 	view: (h) => {
-		const { turn, endSeq, events, hasEarlier, canLoadEarlier, loadingEarlier, focus } = h.props
+		const {
+			sessionId,
+			turn,
+			endSeq,
+			request: linkedSeq,
+			locatingRequest,
+			events,
+			hasEarlier,
+			canLoadEarlier,
+			loadingEarlier,
+			focus,
+		} = h.props
 		const activity = activityOf(events, turn, endSeq, hasEarlier)
 		const { complete } = activity
 		const requests = modelRequestsOf(activity.events)
@@ -176,9 +205,18 @@ export const SessionTurnInspector = Html.component({
 				"aria-label": `Turn ${turn} activity`,
 				...sx(styles.panel),
 			})
-			.onMount(FocusOnMount({ enabled: focus }))
+			.onMount(FocusOnMount({ enabled: focus && linkedSeq === undefined }))
 			.children(
 				h.h3.attrs(sx(ui.label)).children(`Turn ${turn} activity`),
+				linkedSeq === undefined || requests.some(({ start }) => start.seq === linkedSeq)
+					? null
+					: h.p
+							.attrs({ role: "status", ...sx(ui.hint) })
+							.children(
+								locatingRequest
+									? "Finding model request…"
+									: "This model request is unavailable in this turn.",
+							),
 				complete
 					? null
 					: h.p
@@ -205,6 +243,7 @@ export const SessionTurnInspector = Html.component({
 					: h.ol.attrs(sx(styles.list)).children(
 							requests.map((request, index) => {
 								const label = `Model request ${index + 1}`
+								const selected = linkedSeq === request.start.seq
 								const usage = request.end?.model_usage
 								const output = savedOutputs.get(request.id)
 								const record = JSON.stringify({ start: request.start, end: request.end }, null, 2)
@@ -217,9 +256,25 @@ export const SessionTurnInspector = Html.component({
 											: "Outcome unavailable"
 								return h.li
 									.key(request.id)
-									.attrs({ "aria-label": label, ...sx(styles.request) })
+									.attrs({
+										id: sessionRequestAnchor(request.start.seq),
+										"aria-label": label,
+										"aria-current": selected ? "location" : undefined,
+										tabindex: selected ? "-1" : undefined,
+										...sx(styles.request, selected && styles.linkedRequest),
+									})
+									.onMount(FocusOnMount({ enabled: selected && focus }))
 									.children(
-										h.p.attrs(sx(ui.label)).children(label),
+										h.div.attrs(sx(styles.requestHeading)).children(
+											h.p.attrs(sx(ui.label)).children(label),
+											CopyButton(h, {
+												props: {
+													value: sessionPath(sessionId, { turn, request: request.start.seq }),
+													label: `Copy link to model request ${index + 1}`,
+													link: true,
+												},
+											}),
+										),
 										h.p
 											.attrs(sx(ui.hint))
 											.children(
@@ -236,7 +291,7 @@ export const SessionTurnInspector = Html.component({
 														`${usage.input_tokens.toLocaleString()} input · ${usage.output_tokens.toLocaleString()} output tokens`,
 													),
 										output === undefined ? null : showSavedOutput(h, output),
-										h.details.children(
+										h.details.attr("open", selected ? "" : undefined).children(
 											h.summary.attrs(sx(ui.hint, styles.disclosure)).children("Recorded events"),
 											h.div.attrs(sx(styles.recordActions)).children(
 												CopyButton(h, {
