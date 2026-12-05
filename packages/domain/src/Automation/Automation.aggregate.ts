@@ -4,7 +4,6 @@ import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
-import * as Struct from "effect/Struct"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import {
 	EMPTY_RESOURCE_TIMESTAMPS,
@@ -665,24 +664,27 @@ export class Automation extends Domain.Aggregate("Automation", {
 						updated_at: millisOf(envelope),
 					}
 				: state,
-		"automation.updated": (state, e, envelope) =>
-			[state.status === "active", state.status === "paused"].some((live) => live)
-				? {
-						...Struct.omit(state, ["polling"]),
-						updated_at: millisOf(envelope),
-						...(e.rescheduled ? { schedule_retry_at: 0 } : {}),
-						...(e.polling === undefined ? {} : { polling: e.polling }),
-						...(e.polling === state.polling
-							? {}
-							: { poll_cursor: null, poll_requested_at: 0, poll_settled_at: 0 }),
-						revision: e.revision,
-						activation: e.activation,
-						agent_id: e.agent_id,
-						agent_version: e.agent_version,
-						environment_id: e.environment_id,
-						...automationScheduleFields(e.schedule),
-					}
-				: state,
+		"automation.updated": (state, e, envelope) => {
+			if (![state.status === "active", state.status === "paused"].some((live) => live)) {
+				return state
+			}
+			const { polling, ...current } = state
+			return {
+				...current,
+				updated_at: millisOf(envelope),
+				...(e.rescheduled ? { schedule_retry_at: 0 } : {}),
+				...(e.polling === undefined ? {} : { polling: e.polling }),
+				...(e.polling === polling
+					? {}
+					: { poll_cursor: null, poll_requested_at: 0, poll_settled_at: 0 }),
+				revision: e.revision,
+				activation: e.activation,
+				agent_id: e.agent_id,
+				agent_version: e.agent_version,
+				environment_id: e.environment_id,
+				...automationScheduleFields(e.schedule),
+			}
+		},
 		"automation.archived": (state, _e, envelope) =>
 			[state.status === "active", state.status === "paused"].some((live) => live)
 				? {
