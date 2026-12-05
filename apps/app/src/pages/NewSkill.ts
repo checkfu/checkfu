@@ -2,7 +2,7 @@ import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -18,6 +18,7 @@ const SignIn = Component.lazy("SkillAuthoringSignIn", () =>
 const styles = stylex.create({
 	page: { display: "flex", flexDirection: "column", gap: space.xl },
 	form: { display: "flex", flexDirection: "column", gap: space.lg, maxWidth: "42rem" },
+	instructions: { fieldSizing: "fixed", minHeight: "14rem", fontFamily: font.mono },
 	submit: { alignSelf: "flex-start" },
 })
 
@@ -211,8 +212,11 @@ export const NewSkill = Html.component({
 								...(instructionsError === undefined ? {} : { error: instructionsError }),
 							},
 							(attrs) => [
-								Textarea(h, { invalid: instructionsError !== undefined })
-									.attrs({ ...attrs, required: "", rows: "12" })
+								Textarea(h, {
+									invalid: instructionsError !== undefined,
+									style: styles.instructions,
+								})
+									.attrs({ ...attrs, required: "", rows: "9" })
 									.disabled(saving)
 									.value(draft.instructions)
 									.on("input", edited("instructions")),

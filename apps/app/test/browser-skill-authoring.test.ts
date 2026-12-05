@@ -72,6 +72,17 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await click("New skill", "a")
 								await text("Create skill")
+								const visibleLines = await until(
+									() =>
+										evaluate<number | undefined>(`(() => {
+										const field = document.querySelector('#skill-instructions');
+										if (!field) return;
+										const style = getComputedStyle(field);
+										return (field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight);
+									})()`),
+									"the rendered instruction editor",
+								)
+								expect(visibleLines).toBeGreaterThanOrEqual(8)
 								await fill("#skill-name", "Bad name--")
 								await fill("#skill-description", description)
 								await fill("#skill-instructions", instructions)
