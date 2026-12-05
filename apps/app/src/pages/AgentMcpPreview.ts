@@ -4,8 +4,8 @@ import { Button, ButtonLink, Field, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Component, UiSchema } from "@effect/ui"
-import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html, HtmlSubscription } from "effect/ui/html"
 import { Schema } from "effect"
 import { ReloadAgentConnection, ResolveAgentConnection } from "../agent-connection.ts"
 import { AgentTestAccount, agentTestAccountLabel } from "../agent-test-setup.ts"
@@ -196,7 +196,7 @@ export const AgentMcpPreview = Html.component({
 			return h.div.attrs(sx(styles.stack)).children(
 				Button(h, { size: "sm", variant: "outline" })
 					.attrs(sx(styles.previewToggle))
-					.attr("aria-expanded", String(model.open))
+					.attr("aria-expanded", model.open ? "true" : "false")
 					.on("click", Message.Toggle())
 					.children("Preview connected tools"),
 				testAccount !== undefined &&

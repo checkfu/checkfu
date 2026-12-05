@@ -6,7 +6,7 @@ import {
 	MAX_AUTOMATION_SCORE_LEVELS,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationNode } from "@checkfu/sdk/Schemas"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { mapTargets } from "./AutomationWorkflowMap.ts"
 

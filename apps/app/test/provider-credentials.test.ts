@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { JsonAgent } from "@checkfu/sdk/client"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"

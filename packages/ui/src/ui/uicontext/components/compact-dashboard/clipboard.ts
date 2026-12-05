@@ -1,5 +1,5 @@
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Redacted, Schema } from "effect"
 import { Button } from "./controls.ts"
 import { copyStyles } from "./copy-styles.ts"

@@ -12,9 +12,9 @@ import { Button, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import * as stylex from "@stylexjs/stylex"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import {
 	CriterionInput,

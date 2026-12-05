@@ -1,6 +1,6 @@
 import { OpenApiPreview } from "@checkfu/api/OpenApi/Preview"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 
 export const OpenApiSourceKind = Schema.Literals(["json", "url"])

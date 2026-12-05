@@ -1,4 +1,4 @@
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import {
 	AutomationRunIncoming,

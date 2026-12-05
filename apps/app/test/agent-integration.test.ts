@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { JsonEnvironment } from "@checkfu/sdk/client"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { AgentExamples } from "../src/pages/AgentExamples.ts"

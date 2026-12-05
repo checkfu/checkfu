@@ -1,5 +1,5 @@
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest, checkfu } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"

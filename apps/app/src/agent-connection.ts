@@ -1,7 +1,7 @@
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
 import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { MAX_MCP_SERVER_URL_LENGTH, MAX_MCP_SERVERS } from "@checkfu/sdk/Schemas"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { newServer } from "./agent-draft.ts"
 import type { AgentDraft } from "./agent-draft.ts"

@@ -4,8 +4,8 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { newIdempotencyKey } from "../api.ts"
@@ -860,7 +860,7 @@ export const AutomationForm = Html.component({
 															variant: model.trigger === trigger ? "default" : "outline",
 														})
 															.key(trigger)
-															.attr("aria-pressed", String(model.trigger === trigger))
+															.attr("aria-pressed", model.trigger === trigger ? "true" : "false")
 															.on("click", Message.SetTrigger({ trigger }))
 															.children(label),
 													),

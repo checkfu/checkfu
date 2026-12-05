@@ -7,8 +7,8 @@ import { Button } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 
 const Editor = Component.lazy("AutomationTriggerEditor", () =>

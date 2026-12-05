@@ -1,5 +1,5 @@
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Effect } from "effect"
 import { ApiError, checkfu } from "../api.ts"
 import type { CheckWorkspaceCredentials, Credential } from "./WorkspaceCredentials.ts"

@@ -25,7 +25,6 @@
 		"test": "vitest run --pool=threads --no-allowOnly --passWithNoTests"
 	},
 	"dependencies": {
-		"@effect/ui": "catalog:",
 		"@stylexjs/stylex": "0.19.2",
 		"effect": "catalog:"
 	},

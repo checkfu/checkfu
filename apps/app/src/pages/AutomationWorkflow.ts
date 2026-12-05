@@ -24,8 +24,8 @@ import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/con
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
@@ -2316,7 +2316,7 @@ const AutomationWorkflow = Html.component({
 								.ref(RemoveStepButton.at(id))
 								.attrs({
 									"aria-label": `Remove ${id}`,
-									"aria-expanded": String(removal?.id === id),
+									"aria-expanded": removal?.id === id ? "true" : "false",
 								}),
 				)
 			const removalPanel =
@@ -2916,7 +2916,7 @@ const AutomationWorkflow = Html.component({
 												: "Save workflow",
 								),
 							Button(h, { size: "sm", variant: "outline" })
-								.attr("aria-expanded", String(model.confirmDiscard))
+								.attr("aria-expanded", model.confirmDiscard ? "true" : "false")
 								.disabled(model.busy)
 								.on("click", Message.Close())
 								.children("Cancel"),

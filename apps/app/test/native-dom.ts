@@ -1,5 +1,5 @@
-import { Router } from "@effect/ui"
-import { BrowserHost } from "@effect/ui/html"
+import { Router } from "effect/ui"
+import { BrowserHost } from "effect/ui/html"
 import { within } from "@testing-library/dom"
 import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, vi } from "vitest"

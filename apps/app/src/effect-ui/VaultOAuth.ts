@@ -2,8 +2,8 @@ import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -323,7 +323,10 @@ export const VaultOAuth = Html.component({
 						? h.span.attrs(sx(ui.caption)).children(oauthStatusLabels.get(status))
 						: null,
 					Button(h, { variant: "ghost", size: "sm" })
-						.attrs({ "aria-expanded": String(open), "aria-controls": open ? id : undefined })
+						.attrs({
+							"aria-expanded": open ? "true" : "false",
+							"aria-controls": open ? id : undefined,
+						})
 						.disabled(connecting)
 						.on("click", Message.Toggled())
 						.children(credentialId === undefined ? "Connect an MCP server" : label),

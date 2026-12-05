@@ -1,7 +1,7 @@
 import type { JsonAgent, JsonSession, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { ErrorCode } from "@checkfu/sdk/ErrorCodes"
-import { HtmlServer } from "@effect/ui/html"
+import { HtmlServer } from "effect/ui/html"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Navigate } from "../src/effect-ui/Navigation.ts"

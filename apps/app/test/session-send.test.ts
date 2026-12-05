@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { MAX_DENY_MESSAGE_LENGTH, MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
-import { Router } from "@effect/ui"
-import { BrowserHost } from "@effect/ui/html"
+import { Router } from "effect/ui"
+import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"

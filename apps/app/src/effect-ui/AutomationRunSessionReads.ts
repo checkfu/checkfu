@@ -1,6 +1,6 @@
 import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { captureTurnOf } from "../session-capture.ts"

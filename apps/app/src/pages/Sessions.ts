@@ -5,8 +5,8 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -405,7 +405,7 @@ const Sessions = Html.component({
 							Button(h, { size: "sm", variant: "outline" })
 								.ref(OpenById)
 								.attrs({
-									"aria-expanded": String(model.idLookupOpen),
+									"aria-expanded": model.idLookupOpen ? "true" : "false",
 									"aria-controls": model.idLookupOpen ? "session-id-lookup" : undefined,
 								})
 								.on("click", SessionsMessage.ToggleIdLookup())
@@ -486,7 +486,7 @@ const Sessions = Html.component({
 							? null
 							: Button(h, { variant: "outline" })
 									.ref(AgentFilterTrigger)
-									.attr("aria-expanded", String(model.agentFilterOpen))
+									.attr("aria-expanded", model.agentFilterOpen ? "true" : "false")
 									.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
 									.on("click", SessionsMessage.ToggleAgentFilter())
 									.children("Filter by agent"),

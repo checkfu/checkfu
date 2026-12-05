@@ -7,8 +7,8 @@ import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
@@ -391,7 +391,7 @@ const EventRows = Html.component({
 						const selected = event.id === selectedId
 						return h.li.key(event.id).children(
 							Button(h, { size: "sm", variant: selected ? "outline" : "ghost" })
-								.attr("aria-expanded", String(selected))
+								.attr("aria-expanded", selected ? "true" : "false")
 								.on("click", EventMessage.Select({ id: event.id }))
 								.children(`#${event.seq} ${event.type}`),
 							selected

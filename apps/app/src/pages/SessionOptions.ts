@@ -1,8 +1,8 @@
 import { Field, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { screen, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 

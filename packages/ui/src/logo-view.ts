@@ -1,4 +1,4 @@
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { mark, markOutline, wordmark } from "./logo-paths.ts"
 import { sx } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"

@@ -3,9 +3,9 @@ import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Component } from "@effect/ui"
-import type { View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { captureTurnOf } from "../session-capture.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
@@ -393,7 +393,7 @@ export function SessionTranscript<M>(
 					h.div.attrs(sx(styles.turnFooter)).children(
 						row,
 						Button(h, { variant: "ghost", size: "sm" })
-							.attr("aria-expanded", String(selected))
+							.attr("aria-expanded", selected ? "true" : "false")
 							.attr("aria-controls", selected ? `session-turn-${event.turn}` : undefined)
 							.attr("aria-label", `${selected ? "Hide" : "Inspect"} ${turn}`)
 							.on("click", inspection.select(event.turn))

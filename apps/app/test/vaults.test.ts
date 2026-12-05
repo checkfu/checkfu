@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import type { JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { afterEach, describe, expect, it, vi } from "vitest"

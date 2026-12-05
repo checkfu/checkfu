@@ -1,5 +1,5 @@
 import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"

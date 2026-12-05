@@ -1,5 +1,5 @@
-import type { Html } from "@effect/ui/html"
-import type { View } from "@effect/ui"
+import type { Html } from "effect/ui/html"
+import type { View } from "effect/ui"
 import { buttonSizes, buttonVariants, controlStyles } from "./control-styles.ts"
 import type { ButtonSize, ButtonVariant } from "./control-styles.ts"
 import { ui } from "./layout-styles.ts"

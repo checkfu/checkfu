@@ -4,8 +4,8 @@ import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { errorMessage } from "../api.ts"
@@ -541,7 +541,7 @@ export const Integrations = Html.component({
 						automation === ""
 							? null
 							: Button(h, { size: "sm", variant: scoped ? "default" : "outline" })
-									.attr("aria-pressed", String(scoped))
+									.attr("aria-pressed", scoped ? "true" : "false")
 									.on("click", Message.ToggleEndpointScope())
 									.children("This automation only"),
 					),

@@ -1,9 +1,9 @@
 import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Component } from "@effect/ui"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { newServer, withServer, withoutServer } from "../agent-draft.ts"
 import type { AgentDraft, DraftProblems } from "../agent-draft.ts"
 import type { AgentTestAccount, AgentTestAccounts } from "../agent-test-setup.ts"
@@ -127,7 +127,7 @@ export function AgentToolFields<M>(
 			? null
 			: toolSection(h, "OpenAPI toolsets", "Select operations from an OpenAPI document.", [
 					Button(h, { type: "button", variant: "outline", size: "sm" })
-						.attr("aria-expanded", String(openApi.visible))
+						.attr("aria-expanded", openApi.visible ? "true" : "false")
 						.on("click", openApi.toggle)
 						.children(openApi.visible ? "Hide OpenAPI editor" : "Edit OpenAPI toolsets"),
 					openApi.visible

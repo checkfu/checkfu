@@ -1,5 +1,5 @@
-import { Command, Router } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Router } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
 export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {

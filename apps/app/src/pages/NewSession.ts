@@ -6,8 +6,8 @@ import { Button, Callout, Field, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Query, Subscription, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
@@ -1349,7 +1349,7 @@ const SessionForm = Html.component({
 										remove: (key) => Message.RemovedResource({ key }),
 										retry: Message.RetryMounts(),
 										openMemory: Message.OpenMemory(),
-									}),
+									}).key("workspace-resources"),
 									WorkspaceFileUpload(h, {
 										props: { mode: "attachment", attachmentRecovery: model.attachmentRecovery },
 										onEmit: {
@@ -1359,7 +1359,7 @@ const SessionForm = Html.component({
 										},
 									}),
 									Button(h, { size: "sm", variant: "outline" })
-										.attr("aria-expanded", String(model.choosingFile))
+										.attr("aria-expanded", model.choosingFile ? "true" : "false")
 										.on("click", Message.ToggleFiles())
 										.children(model.choosingFile ? "Close saved Files" : "Choose a saved File"),
 									model.choosingFile

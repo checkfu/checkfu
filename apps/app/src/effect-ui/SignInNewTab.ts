@@ -1,5 +1,5 @@
 import { ButtonLink } from "@checkfu/ui/controls"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 
 export const SignInNewTab = <M>(h: Html.H<M>) =>
 	ButtonLink(h, "/sign-in", { size: "sm", variant: "outline" })

@@ -20,12 +20,15 @@ const styleCompiler: Plugin = { ...compiler, name: compiler.name }
 const browserRuntime = (id: string) => {
 	const path = id.replaceAll("\\", "/")
 	return (
-		(/node_modules\/(?:@effect\/ui|effect|@stylexjs\/stylex)\//u.test(path) &&
+		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
 			!/node_modules\/effect\/dist\/http-api\//u.test(path)) ||
-		/\/(?:src\/(?:api|return-to|effect-ui\/(?:Navigation|Dashboard|CoreDashboard|routes|Logo))|src\/(?:Boundary|CredentialRepresentation|ErrorCodes|Fetch|Limits|PathSegment)|generated\/OperationBindings)\.[tj]s$/u.test(
+		/\/src\/(?:agent-create-draft|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
-		/\/compact-dashboard\/(?:controls|control-styles|layout-styles|shell-styles|tokens\.stylex|sx)\.ts$/u.test(
+		/\/(?:src\/(?:Boundary|CredentialRepresentation|CredentialTargetUrl|ErrorCodes|Fetch|IdempotencyKey|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
+			path,
+		) ||
+		/\/compact-dashboard\/(?:controls|control-styles|header-styles|layout-styles|page-header|shell-styles|tokens\.stylex|sx)\.ts$/u.test(
 			path,
 		)
 	)
@@ -36,6 +39,8 @@ export default defineConfig({
 	environments: {
 		client: {
 			build: {
+				minify: "terser",
+				terserOptions: { compress: { passes: 2 } },
 				modulePreload: { polyfill: false },
 				rolldownOptions: {
 					// Inline shared browser constants before measuring the production chunks.
@@ -49,6 +54,18 @@ export default defineConfig({
 									// The creation and edit routes share the form and the Session seed helpers.
 									name: "automation-form",
 									test: /[/\\](?:AutomationForm|NewAutomation|SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
+									// The Automation and Run views share these read and presentation helpers.
+									name: "automation-reads",
+									test: /[/\\](?:AutomationReads|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
+									// Both Session and Automation views fetch the available Agents and workspace resources.
+									name: "workspace-reads",
+									test: /[/\\]effect-ui[/\\](?:AgentReads|WorkspaceData)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

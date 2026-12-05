@@ -5,8 +5,8 @@ import { Button, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Router, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Router, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
@@ -237,12 +237,12 @@ export const IntegrationCatalog = Html.component({
 						Filter.literals.map((filter) =>
 							Button(h, { size: "sm", variant: filter === kind ? "default" : "ghost" })
 								.key(filter)
-								.attrs({ "aria-pressed": String(filter === kind) })
+								.attrs({ "aria-pressed": filter === kind ? "true" : "false" })
 								.on("click", Message.SelectedFilter({ kind: filter }))
 								.children(filterNames[filter]),
 						),
 						Button(h, { size: "sm", variant: availableOnly ? "default" : "outline" })
-							.attrs({ "aria-pressed": String(availableOnly) })
+							.attrs({ "aria-pressed": availableOnly ? "true" : "false" })
 							.on("click", Message.ToggleAvailable())
 							.children("Setup available"),
 					),

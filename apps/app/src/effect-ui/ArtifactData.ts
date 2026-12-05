@@ -1,4 +1,4 @@
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { artifactDetails, describeArtifactDatabase } from "../artifact-details-api.ts"
 import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"

@@ -7,8 +7,8 @@ import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Head, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
@@ -30,7 +30,10 @@ import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
 import { agentSessionsPath } from "../session-navigation.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
-import { AgentVersionHistory } from "./AgentVersionHistory.ts"
+
+const AgentVersionHistory = Component.lazy("AgentVersionHistory", () =>
+	import("./AgentVersionHistory.ts").then(({ AgentVersionHistory }) => AgentVersionHistory),
+)
 
 const AgentEditor = Component.lazy("AgentEditor", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
@@ -463,7 +466,7 @@ const AgentDetail = Html.component({
 								Button(h, { size: "sm", variant: "ghost" })
 									.ref(ArchiveTrigger)
 									.attrs({
-										"aria-expanded": String(archiveReview !== null),
+										"aria-expanded": archiveReview !== null ? "true" : "false",
 										"aria-controls": archiveReview === null ? undefined : archiveConfirmationId,
 									})
 									.disabled(archiving || archiveReview !== null)
@@ -677,24 +680,28 @@ function configuration(
 					),
 			)
 	return h.div.attrs(sx(sourceStyles.stack)).children(
-		h.div
-			.attrs(sx(styles.row))
-			.children(
-				supported
-					? ModeControl(h, "Details", showYaml, false, false, (open) =>
-							Message.ToggleYaml({ open }),
-						)
-					: null,
-				agent.version > 1 || readOnly
-					? Button(h, { variant: "outline", size: "sm" })
-							.attr("aria-expanded", String(state.history))
-							.on("click", Message.ToggleHistory())
-							.children("Version history")
-					: null,
-			),
+		h.div.attrs(sx(styles.row)).children(
+			supported
+				? ModeControl(h, "Details", showYaml, false, false, (open) => Message.ToggleYaml({ open }))
+				: null,
+			agent.version > 1 || readOnly
+				? Button(h, { variant: "outline", size: "sm" })
+						.attr("aria-expanded", state.history ? "true" : "false")
+						.on("click", Message.ToggleHistory())
+						.children("Version history")
+				: null,
+		),
 		state.history
 			? AgentVersionHistory(h, {
 					props: { id: agent.id, version: agent.version, current: !readOnly },
+					fallback: (state) =>
+						h.p
+							.attr("role", "status")
+							.children(
+								state._tag === "Failure"
+									? "Could not open version history. Reload to try again."
+									: "Loading versions…",
+							),
 				})
 			: null,
 		agent.archived_at !== null
@@ -703,7 +710,7 @@ function configuration(
 					h.div.attrs(sx(styles.row)).children(
 						Button(h, { size: "sm", variant: "outline" })
 							.attrs({
-								"aria-expanded": String(examples),
+								"aria-expanded": examples ? "true" : "false",
 								"aria-controls": examples ? codeExamplesId : undefined,
 							})
 							.on("click", Message.ToggleExamples())

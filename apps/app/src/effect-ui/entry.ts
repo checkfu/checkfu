@@ -1,5 +1,5 @@
-import { Router } from "@effect/ui"
-import { BrowserHost, BrowserRouter } from "@effect/ui/html"
+import { Router } from "effect/ui"
+import { BrowserHost, BrowserRouter } from "effect/ui/html"
 import { Effect, Layer, Option } from "effect"
 import { Dashboard } from "./Dashboard.ts"
 import { Navigate } from "./Navigation.ts"

@@ -5,8 +5,8 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Head, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -578,7 +578,7 @@ export const EnvironmentPage = Html.component({
 									Button(h, { size: "sm", variant: "ghost" })
 										.ref(ArchiveTrigger)
 										.attrs({
-											"aria-expanded": String(archiveOpen),
+											"aria-expanded": archiveOpen ? "true" : "false",
 											"aria-controls": archiveOpen ? archiveConfirmationId : undefined,
 										})
 										.disabled(blocked || archiveOpen)
@@ -699,7 +699,10 @@ function reviewView(
 ) {
 	const choose = (choice: "saved" | "draft") =>
 		Button(h, { size: "sm", variant: edit.hosts === choice ? "default" : "outline" })
-			.attr("aria-pressed", review.setup.length === 0 ? undefined : String(edit.hosts === choice))
+			.attr(
+				"aria-pressed",
+				review.setup.length === 0 ? undefined : edit.hosts === choice ? "true" : "false",
+			)
 			.disabled(blocked)
 			.on("click", Message.ChooseHosts({ choice }))
 			.children(`Keep ${choice} allowlist`)
@@ -746,7 +749,7 @@ function reviewView(
 													size: "sm",
 													variant: edit.setup[key] === choice ? "default" : "outline",
 												})
-													.attr("aria-pressed", String(edit.setup[key] === choice))
+													.attr("aria-pressed", edit.setup[key] === choice ? "true" : "false")
 													.disabled(blocked)
 													.on("click", Message.ChooseSetup({ field: key, choice }))
 													.children(`Keep ${choice} ${label.toLowerCase()}`),

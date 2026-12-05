@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { CopyButton } from "@checkfu/ui/clipboard"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { fireEvent } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { flush, mountView } from "./native-dom.ts"

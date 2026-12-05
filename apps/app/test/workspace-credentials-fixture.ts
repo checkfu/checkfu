@@ -1,5 +1,5 @@
 import type { JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
-import { HtmlServer } from "@effect/ui/html"
+import { HtmlServer } from "effect/ui/html"
 import { Effect } from "effect"
 import { uncheckedCredentials } from "../src/effect-ui/WorkspaceCredentials.ts"
 import type { Server, VaultOptions } from "../src/effect-ui/WorkspaceCredentials.ts"

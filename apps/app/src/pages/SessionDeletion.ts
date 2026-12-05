@@ -1,8 +1,8 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
@@ -98,7 +98,7 @@ export const SessionDeletion = Html.component({
 				Button(h, { size: "sm", variant: "outline" })
 					.ref(Trigger)
 					.attrs({
-						"aria-expanded": String(phase !== "idle"),
+						"aria-expanded": phase !== "idle" ? "true" : "false",
 						"aria-controls": phase === "idle" ? undefined : confirmationId,
 					})
 					.disabled(phase !== "idle")

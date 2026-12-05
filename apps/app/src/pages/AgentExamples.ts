@@ -3,8 +3,8 @@ import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Option, Schema } from "effect"
 import { integrationStyles as styles } from "../agent-styles.ts"
 import { checkfu } from "../api.ts"
@@ -317,7 +317,7 @@ export const AgentExamples = Html.component({
 											variant: option === language ? "outline" : "ghost",
 										})
 											.key(option)
-											.attr("aria-pressed", String(option === language))
+											.attr("aria-pressed", option === language ? "true" : "false")
 											.on("click", Message.ChangedLanguage({ language: option }))
 											.children(option),
 									),

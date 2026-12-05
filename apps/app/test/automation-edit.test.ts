@@ -13,7 +13,7 @@ import {
 } from "../session-scope.ts"
 import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { Automation } from "../src/pages/Automation.ts"
 import { readCatalogPage } from "../src/effect-ui/catalog-queries.ts"
 import { NewAutomation } from "../src/pages/NewAutomation.ts"
