@@ -7,9 +7,12 @@ import {
 	SettleModelUsageDecision,
 } from "@checkfu/domain/Usage/RecordModelUsage.decision"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
+import { ModelUsageCalls } from "@checkfu/harnesses/usage"
 import { Checkfu } from "@checkfu/sdk/client"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
+import { ApiCalls } from "../src/Api.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -18,6 +21,32 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+
+it("validates Checkfu Session IDs where portable model receipts enter the API", () => {
+	const begin = {
+		session_id: "team/session",
+		turn: 1,
+		request_id: "request-1",
+		provider: "openai",
+		model: "gpt-4o-mini",
+		pricing_json: '{"type":"unknown"}',
+	}
+	const settle = {
+		session_id: begin.session_id,
+		request_id: begin.request_id,
+		usage_known: false,
+		cost: { type: "unknown", micro_usd: null } as const,
+		...emptyTokenCounts,
+	}
+	expect(Schema.is(ModelUsageCalls.beginModelUsage.args)([begin])).toBe(true)
+	expect(Schema.is(ModelUsageCalls.settleModelUsage.args)([settle])).toBe(true)
+	expect(Schema.is(ApiCalls.beginModelUsage.args)([begin])).toBe(false)
+	expect(Schema.is(ApiCalls.settleModelUsage.args)([settle])).toBe(false)
+	expect(Schema.is(ApiCalls.beginModelUsage.args)([{ ...begin, session_id: "sess_z" }])).toBe(true)
+	expect(Schema.is(ApiCalls.settleModelUsage.args)([{ ...settle, session_id: "sess_z" }])).toBe(
+		true,
+	)
+})
 
 it(
 	"reads recorded receipts through HTTP and SDK without repricing history or hiding unknown requests",
