@@ -1,9 +1,9 @@
 import * as Domain from "@alchemy.run/domain"
-import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
+import * as Struct from "effect/Struct"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import {
 	EMPTY_RESOURCE_TIMESTAMPS,
@@ -116,10 +116,36 @@ export type AutomationState = typeof AutomationState.Type
 
 export const AUTOMATION_STATE_SCHEMA_VERSION = 2 as const
 
-export const AutomationStateSnapshot = versionedSnapshot({
-	current: AUTOMATION_STATE_SCHEMA_VERSION,
-	schema: AutomationState,
-})
+const AutomationStateV1 = AutomationState.mapFields((fields) => ({
+	...Struct.omit(fields, ["firing_window_start", "firing_window_count"]),
+	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
+}))
+
+export const AutomationStateSnapshot = Schema.Union([
+	Schema.Struct({
+		schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
+		state: AutomationState,
+	}),
+	Schema.Struct({ schema_version: Schema.Literal(1), state: AutomationStateV1 }),
+]).pipe(
+	Schema.decodeTo(
+		Schema.toType(AutomationState),
+		SchemaTransformation.transform({
+			decode: (snapshot) => {
+				if (snapshot.schema_version === AUTOMATION_STATE_SCHEMA_VERSION) {
+					return snapshot.state
+				}
+				const { recent_firings = [], ...state } = snapshot.state
+				return {
+					...state,
+					firing_window_start: recent_firings[0] ?? 0,
+					firing_window_count: recent_firings.length,
+				}
+			},
+			encode: (state) => ({ schema_version: AUTOMATION_STATE_SCHEMA_VERSION, state }),
+		}),
+	),
+)
 
 type FiringDetails = Pick<
 	AutomationFired,
