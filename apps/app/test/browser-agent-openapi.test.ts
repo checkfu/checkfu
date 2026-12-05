@@ -526,10 +526,7 @@ it.skipIf(!required && !chrome)(
 								await page.choose("workspace-environment", environment.id)
 								await page.click("Inventory Vault", "label")
 								await page.choose("workspace-server-inventory", credential.id)
-								await page.fill(
-									'textarea[placeholder="Describe what you want the agent to do"]',
-									prompt,
-								)
+								await page.fill("#session-task", prompt)
 								await page.click("Start session")
 								return locationId("sessions")
 							}

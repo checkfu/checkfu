@@ -228,10 +228,7 @@ it.skipIf(!required && !chrome)(
 						await click("Start session", "a").catch(async (error: unknown) => {
 							throw await failure(error)
 						})
-						await fill(
-							'textarea[placeholder="Describe what you want the agent to do"]',
-							"first-connection",
-						)
+						await fill("#session-task", "first-connection")
 						await choose("Environment", environment.id)
 						await until(
 							() =>

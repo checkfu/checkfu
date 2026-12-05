@@ -154,10 +154,7 @@ it.skipIf(!required && !chrome).for(presets)(
 								{ server: id, vault_id: vault.id, credential_id: credential.id },
 							])
 							await page.choose("workspace-environment", environment.id)
-							await page.fill(
-								'textarea[placeholder="Describe what you want the agent to do"]',
-								`Read the ${name} test record`,
-							)
+							await page.fill("#session-task", `Read the ${name} test record`)
 							await page.click("Start session")
 							const session = await until(
 								() =>
