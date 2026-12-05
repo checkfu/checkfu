@@ -883,7 +883,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"follows a live Automation Session and keeps its original reply after later turns",
+	"follows a live Automation Session and keeps its original task and reply after edits and later turns",
 	{ timeout: 420_000, tags: ["acceptance", "browser-automation-run-session-status"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
@@ -918,6 +918,7 @@ it.skipIf(!required && !chrome)(
 			let replyReadUnavailable = false
 			const statusStreams: Array<URLSearchParams> = []
 			const replyReads: Array<URLSearchParams> = []
+			const taskReads: Array<URLSearchParams> = []
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search, searchParams } = new URL(request.url)
@@ -926,8 +927,14 @@ it.skipIf(!required && !chrome)(
 				}
 				if (pathname === `/v1/sessions/${session}/events` && searchParams.get("limit") === "1") {
 					const types = searchParams.getAll("types")
-					if (types.includes("session.status_running")) {
+					if (types.includes("session.status_running") && searchParams.get("order") === "desc") {
 						statusReads += 1
+					}
+					if (
+						types.length === 1 &&
+						(types[0] === "session.status_running" || types[0] === "user.message")
+					) {
+						taskReads.push(searchParams)
 					}
 					if (types.includes("agent.message")) {
 						replyReads.push(searchParams)
@@ -989,6 +996,27 @@ it.skipIf(!required && !chrome)(
 								25_000,
 							)
 						const taskReply = '[aria-label="Task reply"]'
+						const originalTask = '[aria-label="Original task"]'
+						const showTask = async () => {
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const panel = document.querySelector(${JSON.stringify(originalTask)});
+										if (!panel) return false;
+										if (!panel.open) panel.querySelector('summary').click();
+										return true;
+									})()`),
+								"the Original task disclosure on the Run",
+							)
+							const text = await until(
+								() =>
+									evaluate<string>(
+										`document.querySelector(${JSON.stringify(originalTask)} + ' [tabindex="0"]')?.textContent`,
+									),
+								"the exact original task text",
+							)
+							expect(text).toBe(task)
+						}
 						const seeReply = () =>
 							until(
 								() =>
@@ -1003,6 +1031,8 @@ it.skipIf(!required && !chrome)(
 						await evaluate("document.querySelector('button[type=submit]').click()")
 						await seeStatus("Running")
 						await seeResult("Running")
+						expect(taskReads).toHaveLength(0)
+						await showTask()
 						expect(resultReads).toBeGreaterThanOrEqual(2)
 						expect(repeatedStarts).toBe(0)
 						firstRunResponse = await fetch(`${fixture.baseUrl}/v1${path}`, {
@@ -1090,6 +1120,17 @@ it.skipIf(!required && !chrome)(
 								`document.querySelector('[aria-label="Latest turn issue"]')?.textContent.trim() ?? null`,
 							)
 						expect(await issue()).toBeNull()
+						const editedTask = "Use the updated catalog instructions for future runs."
+						const latest = await owner.automations.retrieve(automation.id)
+						const edited = await owner.waitForPending(
+							await owner.automations.update(automation.id, {
+								revision: latest.revision,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: editedTask }] },
+								],
+							}),
+						)
+						expect(edited.initial_events[0]?.content[0]?.text).toBe(editedTask)
 						await owner.sessions.events.send(session, {
 							events: [{ type: "user.message", content: [{ type: "text", text: unavailable }] }],
 						})
@@ -1119,6 +1160,14 @@ it.skipIf(!required && !chrome)(
 							(event) => event.type === "session.status_running" && event.turn === 1,
 						)
 						assert.ok(firstStart)
+						expect(events.find(({ seq }) => seq === firstStart.seq - 1)).toMatchObject({
+							type: "user.message",
+							content: [{ text: task }],
+						})
+						expect(taskReads.map(replyRequest)).toEqual([
+							{ page: null, order: "asc", limit: "1", types: ["session.status_running"] },
+							{ page: String(firstStart.seq), order: "desc", limit: "1", types: ["user.message"] },
+						])
 						expect(statusStreams.map((query) => [...query])).toEqual([
 							[["after", String(firstStart.seq)]],
 						])
@@ -1237,6 +1286,7 @@ it.skipIf(!required && !chrome)(
 							"the reply read can be retried from the Run page",
 						)
 						await seeReply()
+						await showTask()
 						expect(
 							await evaluate<boolean>(`
 							document.querySelector(${JSON.stringify(taskReply)})?.innerText.includes(${JSON.stringify(toolPauseExample.setupReply)}) === false

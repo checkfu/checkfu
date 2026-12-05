@@ -2,7 +2,7 @@ import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/coll
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -37,6 +37,9 @@ const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 const AutomationRunReply = Component.lazy("AutomationRunReply", () =>
 	import("./AutomationRunReply.ts").then(({ AutomationRunReply }) => AutomationRunReply),
 )
+const AutomationRunTask = Component.lazy("AutomationRunTask", () =>
+	import("./AutomationRunTask.ts").then(({ AutomationRunTask }) => AutomationRunTask),
+)
 
 const RunDelivery = Component.lazy("AutomationRunDelivery", () =>
 	import("./AutomationRunDelivery.ts").then(({ AutomationRunDelivery }) => AutomationRunDelivery),
@@ -46,16 +49,21 @@ const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
 	issue: { flexBasis: "100%" },
+	disclosure: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
+	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
+	disclosureBody: { paddingTop: space.lg },
 })
-const RunPath = Component.lazy("AutomationRunPath", () =>
-	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
+const RunPath = Component.lazy("AutomationRunPathDetails", () =>
+	import("./AutomationRunPath.ts").then(({ AutomationRunPathDetails }) => AutomationRunPathDetails),
 )
 const RunKey = { id: Schema.String, run: Schema.Finite }
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: RunSessionActivity })
+const Model = Schema.Struct({ taskOpen: Schema.Boolean, live: Schema.NullOr(SessionUpdate) })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshStatus: {},
+	ToggleTask: { open: Schema.Boolean },
 	SessionUpdated: { update: SessionUpdate },
 })
 const statusBadge = {
@@ -119,7 +127,7 @@ export const AutomationRun = Html.component({
 		runs: Schema.optionalKey(Schema.String),
 		page: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.NullOr(SessionUpdate),
+	model: Model,
 	message: Message,
 	restore: false,
 	queries: {
@@ -170,7 +178,7 @@ export const AutomationRun = Html.component({
 				? []
 				: [Head.title(`${automation.name} · Run #${run.run} · Checkfu`)]
 		},
-		init: () => null,
+		init: () => ({ taskOpen: false, live: null }),
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
 			const snapshot = valueOf(queries.sessionStatus)
@@ -190,14 +198,15 @@ export const AutomationRun = Html.component({
 			]
 		},
 		update: {
+			ToggleTask: ($, { open }) => $.evolve({ taskOpen: open }),
 			SessionUpdated: ($, { update }) => {
 				const run = valueOf($.queries.run)
 				if (run?.session_id !== update.sessionId) {
 					return $.model
 				}
 				return firstTurnNeedsUpdate(run) && update.activity.seq > (run.first_turn?.event_seq ?? 0)
-					? $.set(update).run(ReloadRun.make({ id: $.props.id, run: run.run }))
-					: update
+					? $.evolve({ live: update }).run(ReloadRun.make({ id: $.props.id, run: run.run }))
+					: $.evolve({ live: update })
 			},
 			RefreshStatus: ($) => {
 				const run = valueOf($.queries.run)
@@ -217,20 +226,13 @@ export const AutomationRun = Html.component({
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
 		},
-		view: (h, live) => {
+		view: (h, { taskOpen, live }) => {
 			const { id, runs, page } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
 			const automation = valueOf(h.queries.automation)
 			const run = valueOf(h.queries.run)
 			const agent = valueOf(h.queries.agent)
-			const stepSessions = new Map<string, string>()
-			for (const step of run?.steps ?? []) {
-				if (step.session_id !== undefined && step.session_id !== run?.session_id) {
-					const label = step.visit === undefined ? step.node : `${step.node} · visit ${step.visit}`
-					stepSessions.set(step.session_id, label)
-				}
-			}
 			const activity = latestActivity(run?.session_id, valueOf(h.queries.sessionStatus), live)
 			const issue = activity?.issue
 			const status = activity?.status
@@ -347,6 +349,34 @@ export const AutomationRun = Html.component({
 													),
 										})
 									: null,
+								run.session_id === null
+									? null
+									: h.details
+											.attrs({
+												"aria-label": "Original task",
+												open: taskOpen ? "" : undefined,
+												...sx(styles.disclosure),
+											})
+											.on("toggle", ({ open }) => Message.ToggleTask({ open }))
+											.children(
+												h.summary.attrs(sx(styles.summary)).children("Original task"),
+												taskOpen
+													? h.div.attrs(sx(styles.disclosureBody)).children(
+															AutomationRunTask(h, {
+																key: run.session_id,
+																props: { sessionId: run.session_id },
+																fallback: (result) =>
+																	h.p
+																		.attr("role", "status")
+																		.children(
+																			AsyncResult.isFailure(result)
+																				? "The original task could not be displayed. Open the Session to read it."
+																				: "Loading original task…",
+																		),
+															}),
+														)
+													: null,
+											),
 								DescriptionList(h, [
 									...Description(
 										h,
@@ -432,12 +462,15 @@ export const AutomationRun = Html.component({
 										}),
 								run.steps === undefined || run.steps.length === 0
 									? null
-									: h.section.attr("aria-label", "Workflow path").children(
-											RunPath(h, {
-												props: { automation: id, run: run.id, steps: run.steps },
-												fallback: () => h.p.attr("role", "status").children("Loading run path…"),
-											}),
-										),
+									: RunPath(h, {
+											props: {
+												automation: id,
+												run: run.id,
+												sessionId: run.session_id,
+												steps: run.steps,
+											},
+											fallback: () => h.p.attr("role", "status").children("Loading run path…"),
+										}),
 								run.status !== "started" || run.session_id === null
 									? null
 									: AutomationRunFiles(h, {
@@ -448,9 +481,6 @@ export const AutomationRun = Html.component({
 											},
 											fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
 										}),
-								...Array.from(stepSessions, ([sessionId, step]) =>
-									AutomationRunFiles(h, { key: sessionId, props: { sessionId, step } }),
-								),
 							),
 			)
 		},
