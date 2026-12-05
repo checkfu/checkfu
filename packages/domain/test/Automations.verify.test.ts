@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ArmAutomation, EnsureAutomationAlarm } from "../src/Automation/ArmAutomation.policy.ts"
 import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
-import { onceTime, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { Automations } from "../src/Automations.model.ts"
 
 class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
@@ -78,32 +78,6 @@ const STANDING = {
 	"Automations.AnAutomationIsArchived": "reached",
 } as const
 
-const lastUtcInstant = Date.parse("9999-12-31T23:59:59.999Z")
-
-const onceWitness = {
-	call: onceTime,
-	integerRange: [0, lastUtcInstant],
-	candidates: (observations: ReadonlyArray<number | bigint | boolean | string>) => {
-		const instant = observations.find(
-			(value) =>
-				typeof value === "number" &&
-				Number.isSafeInteger(value) &&
-				value >= 0 &&
-				value <= lastUtcInstant,
-		)
-		if (typeof instant !== "number") {
-			return ["", "1970-01-01T00:00:00.001Z", "2030-01-01T00:00:00Z"]
-		}
-		if (instant === 0) {
-			return ["", "1970-01-01T00:00:00Z"]
-		}
-		const canonical = new Date(instant).toISOString()
-		const fraction = canonical.slice(20, 23).replace(/0+$/u, "")
-		const shortest = canonical.slice(0, 19) + (fraction === "" ? "" : "." + fraction) + "Z"
-		return shortest === canonical ? [canonical] : [canonical, shortest]
-	},
-} as const
-
 const PROVED = Object.entries(STANDING)
 	.filter(([, standing]) => standing === "proved")
 	.map(([name]) => name)
@@ -122,7 +96,6 @@ describe("Automations Z3 formal verification", () => {
 					opaque: [
 						removeRunFromPendingEntries,
 						sessionIdOfNextRun,
-						onceTime,
 						upcomingOccurrences,
 						decodeMcpServers,
 						decodeMcpServerCredentials,
@@ -131,7 +104,6 @@ describe("Automations Z3 formal verification", () => {
 						appendSkillHistory,
 						pinnedAgentSkills,
 					],
-					opaqueWitnesses: [onceWitness],
 					lock: "./Automations.verify.lock.json",
 					require: { proved: PROVED },
 				})

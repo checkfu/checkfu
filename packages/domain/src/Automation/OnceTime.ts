@@ -8,3 +8,5 @@ export const onceTime = (at: string): number => {
 		? ms
 		: 0
 }
+
+export const onceText = (at: number): string => (at > 0 ? new Date(at).toISOString() : "")

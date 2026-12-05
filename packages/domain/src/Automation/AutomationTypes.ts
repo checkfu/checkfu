@@ -1,7 +1,13 @@
-import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import {
+	AutomationCronSchedule,
+	AutomationSessionInputs,
+	NonNegativeInt,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import { onceText, onceTime } from "./OnceTime.ts"
 
 export { AutomationSessionInputs }
 
@@ -9,7 +15,6 @@ export {
 	AutomationDescription,
 	AutomationName,
 	AutomationRunError,
-	AutomationSchedule,
 	AutomationTrigger,
 	CronExpression,
 	MAX_AUTOMATION_ID_LENGTH,
@@ -20,6 +25,22 @@ export {
 	PositiveInt,
 	Timezone,
 } from "@checkfu/sdk/Schemas"
+
+export const LAST_INSTANT = 8_640_000_000_000_000
+
+// Zero is a once time that does not name a real instant; decisions refuse it.
+export const OnceInstant = Schema.String.pipe(
+	Schema.decodeTo(
+		NonNegativeInt.check(Schema.isLessThanOrEqualTo(LAST_INSTANT)),
+		SchemaTransformation.transform({ decode: onceTime, encode: onceText }),
+	),
+)
+
+export const AutomationSchedule = Schema.Union([
+	AutomationCronSchedule,
+	Schema.Struct({ type: Schema.Literal("once"), at: OnceInstant }),
+])
+export type AutomationSchedule = typeof AutomationSchedule.Type
 
 export const NO_SESSION_INPUTS: AutomationSessionInputs = {
 	resources: [],

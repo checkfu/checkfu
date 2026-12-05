@@ -2,10 +2,13 @@ import * as Boolean from "effect/Boolean"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
-import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
-import { onceTime } from "./OnceTime.ts"
+import * as Schema from "effect/Schema"
+import { AutomationSchedule } from "./AutomationTypes.ts"
 
-export { onceTime } from "./OnceTime.ts"
+const OptionalSchedule = Schema.NullOr(AutomationSchedule)
+
+export const scheduleFromPublic = Schema.decodeSync(OptionalSchedule)
+export const publicSchedule = Schema.encodeSync(OptionalSchedule)
 
 export const UPCOMING_FIRINGS = 5
 
@@ -82,7 +85,7 @@ const parseInZone = (
 export const automationScheduleFields = (schedule: AutomationSchedule | null) => ({
 	schedule_expression: schedule?.type === "cron" ? schedule.expression : "",
 	schedule_timezone: schedule?.type === "cron" ? schedule.timezone : "",
-	schedule_once_at: schedule?.type === "once" ? onceTime(schedule.at) : 0,
+	schedule_once_at: schedule?.type === "once" ? schedule.at : 0,
 })
 
 export const sameSchedule = (a: AutomationSchedule | null, b: AutomationSchedule | null): boolean =>
@@ -110,7 +113,7 @@ export const isUsableSchedule = (expression: string, timezone: string): boolean 
 export const isUsableAutomationSchedule = (schedule: AutomationSchedule | null): boolean =>
 	schedule === null ||
 	(schedule.type === "once"
-		? onceTime(schedule.at) > 0
+		? schedule.at > 0
 		: isUsableSchedule(schedule.expression, schedule.timezone))
 
 export const upcomingOccurrences = (
