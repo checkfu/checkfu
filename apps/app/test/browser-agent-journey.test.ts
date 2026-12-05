@@ -279,18 +279,18 @@ it.skipIf(!required && !chrome)(
 							})()`),
 											"a new Session draft from the saved Agent revision",
 										)
-									const chooseAccount = (suffix: string, id: string) =>
+									const chooseOption = (selector: string, value: string) =>
 										until(
 											() =>
 												evaluate<boolean>(`(() => {
-											const select = document.querySelector(${JSON.stringify(`select[id$="${suffix}"]`)});
-											const id = ${JSON.stringify(id)};
+											const select = document.querySelector(${JSON.stringify(selector)});
+											const id = ${JSON.stringify(value)};
 											if (!select || ![...select.options].some(option => option.value === id && !option.disabled)) return false;
 											select.value = id;
 											select.dispatchEvent(new Event('change', { bubbles: true }));
 											return true;
 										})()`),
-											`the account choice ${suffix}`,
+											`the choice ${value} in ${selector}`,
 										)
 									await send("Page.navigate", { url: origin + "/agents/new" })
 									await enterDashboardKey(browser, TEST_API_KEY)
@@ -298,6 +298,7 @@ it.skipIf(!required && !chrome)(
 									await fill("#agent-name", name)
 									await fill("#agent-model", model)
 									await fill("#agent-system", instructions)
+									await chooseOption("#agent-model-effort", "medium")
 									const leaveAndReturn = async () => {
 										await openDashboardLink(evaluate, "/environments")
 										await until(
@@ -316,23 +317,24 @@ it.skipIf(!required && !chrome)(
 									}
 									const draftFields = () =>
 										evaluate<Array<string>>(
-											`["#agent-name", "#agent-model", "#agent-system"].map(selector => document.querySelector(selector).value)`,
+											`["#agent-name", "#agent-model", "#agent-system", "#agent-model-effort"].map(selector => document.querySelector(selector).value)`,
 										)
 									await leaveAndReturn()
-									expect(await draftFields()).toEqual([name, model, instructions])
+									expect(await draftFields()).toEqual([name, model, instructions, "medium"])
 									await click("Discard draft")
 									await leaveAndReturn()
-									expect(await draftFields()).toEqual(["", "", ""])
+									expect(await draftFields()).toEqual(["", "", "", ""])
 									expect((await owner.agents.list()).data).toEqual([])
 									await fill("#agent-name", name)
 									await fill("#agent-model", model)
 									await fill("#agent-system", instructions)
+									await chooseOption("#agent-model-effort", "medium")
 									await click("Add server")
 									await fill('input[id^="agent-server-"][id$="-name"]', "catalog")
 									await fill('input[id^="agent-server-"][id$="-url"]', server)
 									await click("Preview connected tools")
-									await chooseAccount("-preview-vault", vault.id)
-									await chooseAccount("-preview-credential", account.id)
+									await chooseOption('select[id$="-preview-vault"]', vault.id)
+									await chooseOption('select[id$="-preview-credential"]', account.id)
 									await click("Use for test session")
 									await until(
 										() =>
@@ -350,6 +352,7 @@ it.skipIf(!required && !chrome)(
 										id,
 										name,
 										system: instructions,
+										model: { id: model, effort: "medium" },
 										replies_only: true,
 										mcp_servers: [{ name: "catalog", url: server }],
 									})
@@ -357,14 +360,44 @@ it.skipIf(!required && !chrome)(
 
 									await send("Page.navigate", { url: `${origin}/agents/${id}` })
 									await click("Edit")
+									await click("YAML")
+									const savedSource = await until(
+										() =>
+											evaluate<string | null>(
+												"document.querySelector('#agent-definition')?.value ?? null",
+											),
+										"the saved Agent definition",
+									)
+									expect(savedSource).toContain("effort: medium")
+									await fill(
+										"#agent-definition",
+										savedSource.replace("effort: medium", "effort: high"),
+									)
+									await click("Form")
+									expect(
+										await until(
+											() =>
+												evaluate<string | null>(
+													"document.querySelector('#agent-model-effort')?.value ?? null",
+												),
+											"the reasoning effort from the edited YAML",
+										),
+									).toBe("high")
 									await fill("#agent-system", revised)
 									await click("Save and test")
 									expect(await setup()).toEqual({ id, version: "2", accounts: false })
+									expect((await owner.agents.retrieve(id, { version: 2 })).model).toMatchObject({
+										id: model,
+										effort: "high",
+									})
 									await owner.agents.update(id, {
 										version: 2,
+										model: { id: model, effort: null },
 										system: "The latest version checks publication dates.",
 									})
-									expect((await owner.agents.retrieve(id)).version).toBe(3)
+									const latest = await owner.agents.retrieve(id)
+									expect(latest.version).toBe(3)
+									expect(latest.model.effort).toBeUndefined()
 									expect((await owner.sessions.list()).data).toEqual([])
 
 									await fill("#session-task", task)
@@ -394,7 +427,9 @@ it.skipIf(!required && !chrome)(
 										() =>
 											revision.evaluate<boolean>(`document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(name)}
 												&& document.querySelector('main')?.innerText.includes(${JSON.stringify(revised)})
-												&& window.opener === null`),
+												&& document.querySelector('[aria-label="Runtime"]')?.innerText.includes('Reasoning effort')
+								&& document.querySelector('[aria-label="Runtime"]')?.innerText.includes('High')
+								&& window.opener === null`),
 										"the exact saved instructions in a separate tab",
 									)
 									expect(
@@ -424,7 +459,12 @@ it.skipIf(!required && !chrome)(
 									])
 									expect(await owner.sessions.retrieve(sessionId)).toMatchObject({
 										environment_id: environment.id,
-										agent: { id, version: 2, system: revised },
+										agent: {
+											id,
+											version: 2,
+											system: revised,
+											model: { id: model, effort: "high" },
+										},
 									})
 									const reply = await until(async () => {
 										const { data } = await owner.sessions.events.list(sessionId)

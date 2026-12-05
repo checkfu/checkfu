@@ -1,5 +1,5 @@
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { AgentEffort, AgentHarness } from "@checkfu/sdk/Schemas"
 
 export const harnessLabels = {
 	pi: "Pi",
@@ -14,3 +14,11 @@ export const harnessLabels = {
 
 export const harnessLabel = (harness: string) =>
 	isAgentHarness(harness) ? harnessLabels[harness] : harness
+
+export const agentEffortLabels = {
+	low: "Low",
+	medium: "Medium",
+	high: "High",
+	xhigh: "Extra high",
+	max: "Maximum",
+} satisfies Record<AgentEffort, string>

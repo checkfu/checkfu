@@ -11,7 +11,7 @@ import { Schema } from "effect"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
 
 const styles = stylex.create({
 	frame: {
@@ -44,6 +44,10 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 	["System prompt", ({ system }) => system],
 	["Harness", harness],
 	["Model", ({ model }) => model.id],
+	[
+		"Reasoning effort",
+		({ model }) => (model.effort ? agentEffortLabels[model.effort] : "Harness default"),
+	],
 	["Provider credential", ({ model }) => model.provider_credential_id ?? null],
 	["Replies only", ({ replies_only }) => (replies_only === true ? "Yes" : "No")],
 	[

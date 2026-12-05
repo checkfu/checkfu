@@ -40,7 +40,15 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 }
 
 const modelOf = (draft: AgentDraft, id: string) =>
-	draft.modelCredential === undefined ? id : { id, provider_credential_id: draft.modelCredential }
+	draft.modelCredential === undefined && draft.modelEffort === undefined
+		? id
+		: {
+				id,
+				...(draft.modelCredential === undefined
+					? {}
+					: { provider_credential_id: draft.modelCredential }),
+				...(draft.modelEffort === undefined ? {} : { effort: draft.modelEffort }),
+			}
 
 export const bodyOf = (draft: AgentDraft) => ({
 	name: draft.name.trim(),
@@ -100,6 +108,7 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 		...(body.harness === from.harness ? {} : { harness: body.harness }),
 		...(repliesOnly === (from.replies_only === true) ? {} : { replies_only: repliesOnly }),
 		...(body.model.id === from.model.id &&
+		(body.model.effort === undefined || body.model.effort === (from.model.effort ?? null)) &&
 		(body.model.provider_credential_id ?? null) === (from.model.provider_credential_id ?? null)
 			? {}
 			: {

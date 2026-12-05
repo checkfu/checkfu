@@ -24,7 +24,7 @@ import {
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate, readRouteNumber } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
 import { signInSearch } from "../return-to.ts"
 import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
@@ -667,6 +667,9 @@ function configuration(
 								isAgentHarness(harness) ? harnessLabels[harness] : harness,
 							]),
 							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+							...(agent.model.effort
+								? Description(h, "Reasoning effort", [agentEffortLabels[agent.model.effort]])
+								: []),
 							...Description(h, "Version", [`v${agent.version}`]),
 							...Description(h, "Created", [timeAgo(agent.created_at)]),
 							...Description(h, "Updated", [timeAgo(agent.updated_at)]),

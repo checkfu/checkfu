@@ -14,12 +14,21 @@ import {
 } from "./agent-draft.ts"
 import type { AgentDraft, CustomToolDraft, ServerDraft } from "./agent-draft.ts"
 
-const FIELDS = ["name", "harness", "model", "system", "description", "repliesOnly"] as const
+const FIELDS = [
+	"name",
+	"harness",
+	"model",
+	"modelEffort",
+	"system",
+	"description",
+	"repliesOnly",
+] as const
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	name: "name",
 	harness: "harness",
 	model: "model",
+	modelEffort: "reasoning effort",
 	system: "system prompt",
 	description: "description",
 	repliesOnly: "replies-only mode",
@@ -176,6 +185,8 @@ const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number])
 				exactOrTrimmed(a.model, a.savedModel) === exactOrTrimmed(b.model, b.savedModel) &&
 				(a.modelCredential ?? null) === (b.modelCredential ?? null)
 			)
+		case "modelEffort":
+			return (a.modelEffort ?? null) === (b.modelEffort ?? null)
 		default:
 			return a[field] === b[field]
 	}
@@ -463,6 +474,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			repliesOnly: changedDraft("repliesOnly").repliesOnly,
 			savedName: changedDraft("name").savedName,
 			model: changedDraft("model").model,
+			modelEffort: changedDraft("modelEffort").modelEffort,
 			modelCredential: changedDraft("model").modelCredential,
 			savedModel: changedDraft("model").savedModel,
 			system: changedDraft("system").system,
