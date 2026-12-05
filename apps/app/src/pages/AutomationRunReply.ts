@@ -10,6 +10,7 @@ import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 
 const styles = stylex.create({
 	panel: {
@@ -102,9 +103,12 @@ export const AutomationRunReply = Html.component({
 				),
 				problem !== undefined
 					? Callout(h, "error", [
-							problem.message,
+							problem.signedOut
+								? h.span.children("Sign in again to read the reply. ", SignInNewTab(h))
+								: problem.message,
 							" ",
 							Button(h, { size: "sm", variant: "outline" })
+								.disabled(h.queries.reply.waiting)
 								.on("click", Message.Retry())
 								.children("Retry reply"),
 						])

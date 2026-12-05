@@ -13,22 +13,25 @@ import {
 	TEST_RUNTIME,
 } from "../../api/test/helpers/ApiHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps the file saved by an Automation run after other runs and later Session turns",
+	"recovers an Automation run's original task, reply and file through sign-in",
 	{ timeout: 85_000, tags: ["acceptance", "browser-automation-run-files"] },
 	async () => {
 		assert.ok(chrome)
 		let finish = Promise.withResolvers<void>()
 		let running = Promise.withResolvers<void>()
+		let replyText = "The first reading report is ready."
 		const world = makePiDurableTestLayer(async (model) => {
+			const reply = replyText
 			running.resolve()
 			await finish.promise
-			return makeAssistantReply(model, null, "The report is saved.", 4, 2)
+			return makeAssistantReply(model, null, reply, 4, 2)
 		})
 		try {
 			await Effect.runPromise(
@@ -101,9 +104,19 @@ it.skipIf(!required && !chrome)(
 								return file
 							}
 							const outputsRead: Array<URL> = []
+							let rejectReply = false
 							const browserFetch: typeof fetch = (input, init) => {
 								const request = new Request(input, init)
 								const url = new URL(request.url)
+								if (
+									rejectReply &&
+									request.method === "GET" &&
+									url.pathname === `/v1/sessions/${first.session_id}/events` &&
+									url.searchParams.getAll("types").includes("agent.message") &&
+									url.searchParams.get("limit") === "1"
+								) {
+									return Promise.resolve(new Response(null, { status: 401 }))
+								}
 								if (request.method === "GET" && /\/outputs(?:\/history)?$/.test(url.pathname)) {
 									outputsRead.push(url)
 								}
@@ -175,6 +188,7 @@ it.skipIf(!required && !chrome)(
 
 										finish = Promise.withResolvers<void>()
 										running = Promise.withResolvers<void>()
+										replyText = "The follow-up changes are ready."
 										await owner.sessions.events.send(first.session_id, {
 											events: [
 												{
@@ -196,8 +210,21 @@ it.skipIf(!required && !chrome)(
 											[2, revision.id],
 										])
 
+										const latest = await owner.automations.retrieve(automation.id)
+										await owner.waitForPending(
+											await owner.automations.update(automation.id, {
+												revision: latest.revision,
+												initial_events: [
+													{
+														type: "user.message",
+														content: [{ type: "text", text: "Write the afternoon report." }],
+													},
+												],
+											}),
+										)
 										finish = Promise.withResolvers<void>()
 										running = Promise.withResolvers<void>()
+										replyText = "The afternoon report is ready."
 										const second = await owner.automations.run(automation.id, {
 											idempotencyKey: "write-second-report",
 										})
@@ -211,10 +238,99 @@ it.skipIf(!required && !chrome)(
 										await click(`main a[href="${runPath(second.run)}"]`)
 										await click(`${panel}:not([open]) summary`)
 										await preview(secondFile.id, secondText)
+										rejectReply = true
 										await click(`main a[href="/automations/${automation.id}"]`)
 										await click(`main a[href="${firstPath}"]`)
+										const reply = '[aria-label="Task reply"]'
+										const task = 'details[aria-label="Original task"]'
+										const error = (section: string) =>
+											until(
+												() =>
+													evaluate<boolean>(
+														`document.querySelector('${section} [role="alert"]') !== null`,
+													),
+												"the protected read error in " + section,
+											)
+										await error(reply)
+										const reopenedAt = await evaluate<number>("performance.timeOrigin")
+										expect(
+											await evaluate<number>(
+												'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
+											),
+										).toBe(204)
+										await click(`${task}:not([open]) summary`)
 										await click(`${panel}:not([open]) summary`)
+										await error(task)
+										await error(panel)
+										const recoveryLink = (section: string) =>
+											`${section} [role="alert"] a[href="/sign-in"]`
+										for (const section of [reply, task, panel]) {
+											await until(
+												() =>
+													evaluate<boolean>(
+														`document.querySelector('${recoveryLink(section)}[target="_blank"][rel="noopener"]') !== null`,
+													),
+												"sign-in in a new tab from " + section,
+											)
+										}
+										expect(
+											await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+										).toBe(true)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const link = document.querySelector(${JSON.stringify(recoveryLink(panel))})
+													if (!link) return false
+													link.focus()
+													return document.activeElement === link
+												})()`),
+											"focus on the saved files sign-in link",
+										)
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											key: "Enter",
+											code: "Enter",
+											windowsVirtualKeyCode: 13,
+											text: "\r",
+										})
+										await send("Input.dispatchKeyEvent", {
+											type: "keyUp",
+											key: "Enter",
+											code: "Enter",
+											windowsVirtualKeyCode: 13,
+										})
+										const login = await browser.waitForTab(origin + "/sign-in")
+										await enterDashboardKey(login, TEST_API_KEY)
+										await connectionControls(login).click("Sign in")
+										await until(
+											() => login.evaluate<boolean>('location.pathname === "/sessions"'),
+											"sign-in has completed",
+										)
+										rejectReply = false
+										await send("Page.bringToFront")
+										const retry = (section: string, label: string) =>
+											evaluate<boolean>(`[...document.querySelectorAll('${section} button')].some(button => {
+												if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+												button.click()
+												return true
+											})`)
+										await retry(reply, "Retry reply")
+										await retry(task, "Retry original task")
+										await retry(panel, "Retry files")
+										await until(
+											() =>
+												evaluate<boolean>(`document.querySelector('${task}[open]')?.innerText.includes("Write the reading report.") &&
+													document.querySelector('${reply}')?.innerText.includes("The first reading report is ready.")`),
+											"the first run's exact original task and reply",
+										)
 										await preview(firstFile.id, firstText)
+										expect(await evaluate<number>("performance.timeOrigin")).toBe(reopenedAt)
+										expect(await evaluate<string>("location.pathname")).toBe(firstPath)
+										expect(
+											(await owner.automations.runs.list(automation.id)).data
+												.map(({ run }) => run)
+												.toSorted((left, right) => left - right),
+										).toEqual([first.run, second.run])
 										expect(new Set(outputsRead.map(({ pathname }) => pathname))).toEqual(
 											new Set([
 												`/v1/sessions/${first.session_id}/outputs/history`,

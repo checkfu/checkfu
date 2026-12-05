@@ -876,11 +876,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-automation-run-files",
 		group: "browser",
 		file: suite.automationRunFilesBrowser,
-		promise: "Inspect the exact saved files on the Automation run that created them",
+		promise: "Recover the original Automation task, reply and saved file through renewed sign-in",
 		surfaces: ["ui"],
 		boundary:
-			"At phone width, Chrome opens the first active run and sees its file arrive without a reload. A later turn in the same Session and a separate run each save the same filename with different bytes. Revisiting each Run shows its own original preview and reuse link, independently checked against SDK file IDs, source turns, and bytes. Closed file panels make no output reads.",
-		notApplicable: "This is the dashboard view of files the original Automation task saved",
+			"At phone width, Chrome sees the first active run's file arrive without a reload. A follow-up turn and a separate run save the same filename with different bytes. After their reads are rejected, the original task, reply and files offer sign-in in a second tab. Keyboard activation opens sign-in and the original document recovers the exact first task, reply, file preview and reuse link. SDK reads verify the file origins and bytes and the two original runs. Closed file panels make no output reads.",
+		notApplicable: "The dashboard owns recovery and display of the original Automation result",
 	},
 	{
 		id: "browser-automation-archive",
