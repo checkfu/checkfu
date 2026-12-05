@@ -40,7 +40,11 @@ import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { EnvironmentUpdated } from "../Environment/UpdateEnvironment.command.ts"
-import { SessionArchived, SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
+import {
+	SessionArchived,
+	SessionDeleted,
+	SessionStatusTerminated,
+} from "../Session/ArchiveSession.command.ts"
 import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
 import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
 import { memoryStoresOf } from "../Session/SessionResource.ts"
@@ -87,6 +91,7 @@ export class Listing extends Domain.Projection(
 			EnvironmentDeleted,
 			SessionCreated,
 			SessionArchived,
+			SessionDeleted,
 			SessionStatusRunning,
 			SessionStatusIdle,
 			SessionStatusTerminated,
@@ -120,7 +125,7 @@ const changeOf = ({
 	key: id,
 	event,
 	envelope,
-}: Projection.InputOf<typeof Listing>): ListingChange => {
+}: Pick<Projection.InputOf<typeof Listing>, "key" | "event" | "envelope">): ListingChange => {
 	const created_at = DateTime.toEpochMillis(envelope.at)
 	switch (event._tag) {
 		case "agent.created":
@@ -189,6 +194,15 @@ const changeOf = ({
 			}
 		case "session.archived":
 			return { kind: "session", id, created_at, agent_id: null, status: ARCHIVED }
+		case "session.deleted":
+			return {
+				kind: "session",
+				id,
+				created_at,
+				agent_id: null,
+				status: DELETED,
+				session_title_search: "",
+			}
 		case "automation.created":
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
 		case "automation.updated":
@@ -278,7 +292,9 @@ export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {
 		const store = yield* ListingStore
 		const automations = yield* AutomationView
-		return Effect.fnUntraced(function* (batch: ReadonlyArray<Projection.InputOf<typeof Listing>>) {
+		const write = Effect.fnUntraced(function* (
+			batch: ReadonlyArray<Projection.InputOf<typeof Listing>>,
+		) {
 			const rows = batch.map(changeOf)
 			const opening = batch.find(
 				({ event }) =>
@@ -308,6 +324,18 @@ export const ListingLive = Listing.toLayer(
 			const resource_created_at = DateTime.toEpochMillis(firing.envelope.at)
 			yield* store.record(rows.map((row) => ({ ...row, resource_created_at })))
 		})
+		return {
+			write,
+			// Only a deleted Session's tombstone survives a rewrite; its row is marked deleted.
+			rewrite: Effect.fnUntraced(function* (batch) {
+				const deleted = batch.flatMap(({ key, after, envelope }) =>
+					after?._tag === "session.deleted" ? [changeOf({ key, event: after, envelope })] : [],
+				)
+				if (deleted.length > 0) {
+					yield* store.record(deleted)
+				}
+			}),
+		}
 	}),
 	{ batch: { size: 100 }, version: LISTING_VERSION },
 )

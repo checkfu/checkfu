@@ -25,6 +25,7 @@ export default SessionHostWorker.make(
 			closeUnsubmittedTurn: unavailable,
 			runTurn: unavailable,
 			abortTurn: unavailable,
+			eraseConversation: unavailable,
 			listOutputs: unavailable,
 			readOutputs: unavailable,
 			pauseUsage: unavailable,

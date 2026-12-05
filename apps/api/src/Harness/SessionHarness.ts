@@ -894,6 +894,22 @@ export const SessionHarnessLive = boundedHarness(
 					Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
 				)
 			},
+			eraseSession: ({ session_id, generation }) =>
+				Effect.forEach(
+					[
+						conversationName(session_id),
+						...Array.from({ length: generation }, (_, index) =>
+							conversationName(session_id, index + 1),
+						),
+					],
+					(conversation) => withRetry(executor.eraseConversation(conversation)),
+					{ concurrency: 4, discard: true },
+				).pipe(
+					Effect.tapError((error) =>
+						Effect.logError("Session runtime not erased", session_id, error.cause),
+					),
+					Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
+				),
 			discardWorkspace: (args) =>
 				withRetry(workspaces.discardWorkspace(args.session_id)).pipe(
 					Effect.tap(() => Effect.logInfo("Workspace discarded", args.session_id)),

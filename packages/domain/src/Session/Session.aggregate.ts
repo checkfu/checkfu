@@ -7,6 +7,7 @@ import {
 	FenceSessionAdmission,
 	SessionAdmissionFenced,
 	SessionArchived,
+	SessionDeleted,
 	SessionStatusTerminated,
 } from "./ArchiveSession.command.ts"
 import {
@@ -100,6 +101,7 @@ const { archived_at: _archived_at, ...liveTimestampFields } = resourceTimestampF
 
 const Uninitialized = Schema.TaggedStruct("Uninitialized", {})
 const AdmissionFenced = Schema.TaggedStruct("AdmissionFenced", {})
+const Deleted = Schema.TaggedStruct("Deleted", {})
 const Idle = Schema.TaggedStruct("Idle", {
 	turn: NonNegativeInt,
 	initial_messages_remaining: Schema.optionalKey(NonNegativeInt),
@@ -133,11 +135,12 @@ export const SessionState = Schema.Union([
 	Idle,
 	Running,
 	Terminated,
+	Deleted,
 ])
 export type SessionState = typeof SessionState.Type
 
 export const sessionWasAdmitted = (state: SessionState) =>
-	state._tag !== "Uninitialized" && state._tag !== "AdmissionFenced"
+	state._tag !== "Uninitialized" && state._tag !== "AdmissionFenced" && state._tag !== "Deleted"
 
 export const SessionStateSnapshot = versionedSnapshot({
 	current: SESSION_STATE_SCHEMA_VERSION,
@@ -295,6 +298,7 @@ export class Session extends Domain.Aggregate("Session", {
 		UserCustomToolResult,
 		PendingToolAnswersChanged,
 		SystemMessage,
+		SessionDeleted,
 	],
 	keyOf: (cmd) => cmd.session_id,
 	invariants: {
@@ -1198,6 +1202,7 @@ export class Session extends Domain.Aggregate("Session", {
 					}
 				: state,
 		"idempotency_key.claimed": (state) => state,
+		"session.deleted": () => ({ _tag: "Deleted" as const }),
 	},
 	reply: {
 		SendUserMessage: (state) => ({

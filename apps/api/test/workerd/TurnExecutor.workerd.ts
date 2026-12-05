@@ -331,6 +331,7 @@ const executor: TurnExecutorService = {
 		),
 	abortTurn: (conversation, operation, harness) =>
 		Effect.asVoid(execute({ kind: "abort", conversation, operation, harness }, decodeAborted)),
+	eraseConversation: () => Effect.die(new Error("This suite does not erase conversations")),
 	pauseUsage: (conversation, operation, pause, harness, segment) =>
 		execute(
 			{

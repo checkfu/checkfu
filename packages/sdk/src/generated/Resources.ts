@@ -695,6 +695,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "create">,
 		EndpointJsonBody<"sessions", "create">
 	>
+	readonly "sessions.delete": OperationShape<
+		EndpointParams<"sessions", "delete">,
+		EndpointQuery<"sessions", "delete">,
+		RequestBody<"sessions", "delete">,
+		EndpointSuccess<"sessions", "delete">,
+		EndpointJsonSuccess<"sessions", "delete">,
+		EndpointJsonBody<"sessions", "delete">
+	>
 	readonly "sessions.list": OperationShape<
 		EndpointParams<"sessions", "list">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
@@ -5686,6 +5694,45 @@ export class EffectSessionsResource {
 		)
 	}
 
+	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API. */
+	delete(
+		sessionId: PathParam<"sessions", "delete", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "delete">>, CheckfuSdkError>
+	delete(
+		sessionId: PathParam<"sessions", "delete", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "delete">, CheckfuSdkError>
+	delete(
+		sessionId: PathParam<"sessions", "delete", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"sessions", "delete"> | WithResponse<EndpointSuccess<"sessions", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "delete", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "list">> | undefined,
@@ -8848,6 +8895,19 @@ export class SessionsResource {
 	): APIPromise<EndpointJsonResult<"sessions", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API. */
+	delete(
+		sessionId: PathParam<"sessions", "delete", "session_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "delete">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).delete(sessionId, {
 				...effectOpts,
 				withResponse: true,
 			}),

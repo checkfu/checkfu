@@ -95,6 +95,7 @@ export const makeTestServer = Effect.gen(function* () {
 				}),
 			interrupt: () => Effect.void,
 			discardWorkspace: () => Effect.void,
+			eraseSession: () => Effect.void,
 			storeRepositoryToken: () => Effect.void,
 		}),
 	)

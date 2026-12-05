@@ -41,6 +41,7 @@ import {
 	EraseAutomationDecisionLabels,
 } from "./Automation/AutomationDecisionFeedback.aggregate.ts"
 import { EraseAutomationDelivery } from "./Automation/EraseAutomationDelivery.rewrite.ts"
+import { DeleteSession } from "./Session/DeleteSession.rewrite.ts"
 import {
 	SignalAutomationAgent,
 	SignalAutomationAgentLive,
@@ -213,7 +214,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 	],
 	sagas: [RunTurn, ExecuteAutomationRun],
 	projections: [Listing],
-	rewrites: [EraseAutomationDelivery, EraseAutomationDecisionLabels],
+	rewrites: [EraseAutomationDelivery, EraseAutomationDecisionLabels, DeleteSession],
 	queries: [ListResources],
 	invariants: {
 		EverySessionReferencesExistingAgentVersion: (m) =>

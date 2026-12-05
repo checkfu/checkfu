@@ -8,6 +8,8 @@ import { PositiveInt, ToolUseIdsText } from "./SessionTypes.ts"
 
 export class SessionArchived extends Domain.Event("session.archived") {}
 
+export class SessionDeleted extends Domain.Event("session.deleted") {}
+
 export class SessionStatusTerminated extends Domain.Event("session.status_terminated", {
 	running_turn: Schema.NullOr(PositiveInt),
 	runtime: Schema.optionalKey(SessionRuntime),

@@ -23,5 +23,6 @@ export const alternateHarnessRoutes = Effect.gen(function* () {
 			Effect.orDie(sessions(session).answerCall(toolUseId, answer)),
 		closeUnsubmittedTurn: (session, operation) =>
 			Effect.orDie(sessions(session).closeUnsubmittedTurn(operation)),
+		eraseConversation: (session) => Effect.orDie(sessions(session).eraseConversation()),
 	})
 })

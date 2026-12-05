@@ -98,6 +98,13 @@ export class Harness extends Domain.ExternalSystem("Harness", {
 			session_id: SessionId,
 		},
 	},
+	eraseSession: {
+		args: {
+			session_id: SessionId,
+			generation: NonNegativeInt,
+		},
+		error: HarnessUnavailable,
+	},
 }) {}
 
 const clampText = (value: string, maxLength: number, fallback: string): string => {
@@ -180,6 +187,10 @@ export const boundedHarness = <R = never>(
 				readonly replace: boolean
 			}) => Effect.Effect<void, HarnessUnavailable>
 			readonly discardWorkspace: (args: { readonly session_id: SessionId }) => Effect.Effect<void>
+			readonly eraseSession: (args: {
+				readonly session_id: SessionId
+				readonly generation: number
+			}) => Effect.Effect<void, HarnessUnavailable>
 		},
 		never,
 		R
@@ -208,5 +219,6 @@ export const boundedHarness = <R = never>(
 			interrupt: adapter.interrupt,
 			storeRepositoryToken: adapter.storeRepositoryToken,
 			discardWorkspace: adapter.discardWorkspace,
+			eraseSession: adapter.eraseSession,
 		})),
 	)

@@ -79,6 +79,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
 			abortTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).abortTurn(operationId)),
+			eraseConversation: (conversation) =>
+				Effect.orDie(piSession(conversation).eraseConversation()),
 			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
 			runHarnessWorkspaceTool: (session, call, token, taskId) =>
 				Effect.orDie(workspace(session).runTool(call, token, taskId)),

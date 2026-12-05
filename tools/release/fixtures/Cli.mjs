@@ -378,6 +378,12 @@ assert.deepEqual(await run(["sessions:usage:requests", "list", ...sessionId, "--
 	next_page: null,
 })
 await fails(["sessions:usage:requests", "list", ...sessionId, "--limit", "11"], 2, /limit/)
+assert.deepEqual(await run(["sessions", "delete", ...sessionId]), {
+	id: session.id,
+	type: "session_deleted",
+})
+await fails(["sessions", "retrieve", ...sessionId], 4, /404/)
+await fails(["sessions:events", "list", ...sessionId], 4, /404/)
 
 const automation = await run(["automations", "create"], {
 	name: "CLI report",

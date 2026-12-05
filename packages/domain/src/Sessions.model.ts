@@ -10,6 +10,7 @@ import { PublishMcpToolResultDecision } from "./Session/PublishMcpToolResult.dec
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
+import { DeleteSession } from "./Session/DeleteSession.rewrite.ts"
 import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
@@ -37,6 +38,7 @@ export class Sessions extends Domain.Model("Sessions", {
 	views: [SessionView, SessionTurnCompletion, TurnInput],
 	policies: [StartTurn, EnsureTurnStopped, SaveSessionOutputs],
 	sagas: [RunTurn],
+	rewrites: [DeleteSession],
 	invariants: {
 		TurnCompletionMatchesTerminalEvents: (m) =>
 			m.Session.every((session) =>

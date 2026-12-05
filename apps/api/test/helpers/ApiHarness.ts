@@ -499,6 +499,7 @@ export const makePiDurableTestLayer = (
 	}
 
 	const unreachable = new Set<string>()
+	const erasedConversations: Array<string> = []
 	const pausing: PauseHook = {}
 	const actionDelivery: ActionDeliveryHooks = {}
 	interface AnswerHook {
@@ -798,6 +799,15 @@ export const makePiDurableTestLayer = (
 								return answering.override?.(deliver) ?? deliver
 							})(),
 				),
+			eraseConversation: (conversation) =>
+				Effect.suspend(() =>
+					unreachable.has(conversation)
+						? Effect.fail(new HarnessCallFailed({ cause: "unreachable in test" }))
+						: Effect.promise(async () => {
+								erasedConversations.push(conversation)
+								await forgetPiState(conversation)
+							}),
+				),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
@@ -1072,6 +1082,7 @@ export const makePiDurableTestLayer = (
 		requests,
 		forgetPiState,
 		unreachable,
+		erasedConversations,
 		pausing,
 		actionDelivery,
 		answering,

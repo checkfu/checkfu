@@ -435,6 +435,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/archive",
 			},
 			{ group: "sessions", name: "create", httpMethod: "POST", path: "/v1/sessions" },
+			{
+				group: "sessions",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/sessions/{session_id}",
+			},
 			{ group: "sessions", name: "list", httpMethod: "GET", path: "/v1/sessions" },
 			{ group: "sessions", name: "retrieve", httpMethod: "GET", path: "/v1/sessions/{session_id}" },
 			{

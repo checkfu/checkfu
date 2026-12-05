@@ -43,6 +43,7 @@ export interface TurnExecutorService {
 		operationId: string,
 		harness: AgentHarness | null,
 	) => Effect.Effect<void, HarnessCallFailed>
+	readonly eraseConversation: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
 	readonly pauseUsage: (
 		conversation: string,
 		operationId: string,
@@ -154,6 +155,12 @@ export const makeTurnExecutor = (
 					: abort(owner(harness)).pipe(Effect.asVoid)
 			return work.pipe(Effect.withSpan("TurnExecutor.abortTurn"))
 		},
+		eraseConversation: (conversation) =>
+			Effect.forEach(
+				[pi, alternate],
+				(worker) => harnessCall(Effect.suspend(() => worker.eraseConversation(conversation))),
+				{ concurrency: "unbounded", discard: true },
+			).pipe(Effect.withSpan("TurnExecutor.eraseConversation")),
 		pauseUsage: (conversation, operationId, pause, route, segment) =>
 			harnessCall(
 				Effect.suspend(() => owner(route).pauseUsage(conversation, operationId, pause, segment)),
