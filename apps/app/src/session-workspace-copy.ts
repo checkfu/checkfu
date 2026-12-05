@@ -2,7 +2,7 @@ import { checkfu } from "./api.ts"
 import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
 import { sessionResourceInput } from "./session-resources.ts"
-import { sessionTitle } from "./session-title.ts"
+import { sessionTitle } from "./session-summary.ts"
 import { editModelSpendLimit } from "./session-usage-format.ts"
 
 export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
@@ -27,6 +27,7 @@ export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 		credentialReview:
 			session.machine_credentials.length > 0 ||
 			session.mcp_server_credentials.some(({ vault_id }) => vault_id === undefined),
+		customizedAgent: Object.keys(session.overrides ?? {}).length > 0,
 		switchedRuntime:
 			runtime !== undefined &&
 			(runtime.harness !== session.agent.harness || runtime.model.id !== session.agent.model.id),

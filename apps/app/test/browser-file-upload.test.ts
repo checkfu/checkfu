@@ -26,15 +26,9 @@ const focusAttachmentSignIn = async (
 	evaluate: Parameters<typeof enterDashboardKey>[0]["evaluate"],
 ) => {
 	await until(
-		() =>
-			evaluate<boolean>(
-				'!!document.querySelector(\'#attachment-upload-sign-in-key, main a[href="/sign-in"][target="_blank"]\')',
-			),
+		() => evaluate<boolean>('!!document.getElementById("attachment-upload-sign-in-key")'),
 		"the attachment sign-in prompt",
 	)
-	expect(
-		await evaluate<boolean>('!!document.getElementById("attachment-upload-sign-in-key")'),
-	).toBe(true)
 	await until(
 		() => evaluate<boolean>('document.activeElement?.id === "attachment-upload-sign-in-key"'),
 		"focus on the attachment sign-in field",

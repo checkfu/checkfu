@@ -1,4 +1,6 @@
 import { Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
@@ -67,4 +69,22 @@ export const AutomationPauseGuidance = Html.component({
 	init: () => ({}),
 	update: {},
 	view: (h) => Callout(h, "info", [pauseGuidance(h.props.reason)]),
+})
+
+export const AutomationExportReady = Html.component({
+	name: "AutomationExportReady",
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) =>
+		h.p
+			.attrs({ role: "status", ...sx(ui.hint) })
+			.children(
+				"Unzip the project and preview changes with ",
+				h.code.attrs(sx(ui.code)).children("checkfu apply . --dry-run"),
+				".",
+			),
 })

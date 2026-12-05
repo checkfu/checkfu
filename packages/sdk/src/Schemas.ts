@@ -55,7 +55,6 @@ export { truncateText } from "./TextBounds.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
-export const MAX_AGENT_SYSTEM_LENGTH = 100_000
 
 export const MAX_ENVIRONMENT_NAME_LENGTH = 256
 export const MAX_ENVIRONMENT_DESCRIPTION_LENGTH = 1024
@@ -1580,6 +1579,7 @@ export type AutomationSnapshot = typeof AutomationSnapshot.Type
 
 import {
 	MAX_QUERY_INTEGER,
+	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
 	MAX_ARTIFACT_FILES,
 	MAX_ARTIFACT_NAME_LENGTH,
@@ -1594,6 +1594,7 @@ import {
 } from "./Limits.ts"
 
 export {
+	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
 	MAX_ARTIFACT_FILES,
 	MAX_ARTIFACT_FILE_BYTES,

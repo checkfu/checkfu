@@ -133,15 +133,15 @@ const RunRecovery = Component.lazy("AutomationRunRecovery", () =>
 const RunInput = Component.lazy("AutomationRunInput", () =>
 	import("./AutomationRunInput.ts").then(({ AutomationRunInput }) => AutomationRunInput),
 )
+const loadLifecycleNotices = () => import("./AutomationLifecycleNotices.ts")
 const PauseGuidance = Component.lazy("AutomationPauseGuidance", () =>
-	import("./AutomationLifecycleNotices.ts").then(
-		({ AutomationPauseGuidance }) => AutomationPauseGuidance,
-	),
+	loadLifecycleNotices().then(({ AutomationPauseGuidance }) => AutomationPauseGuidance),
 )
 const ArchiveConfirmation = Component.lazy("AutomationArchiveConfirmation", () =>
-	import("./AutomationLifecycleNotices.ts").then(
-		({ AutomationArchiveConfirmation }) => AutomationArchiveConfirmation,
-	),
+	loadLifecycleNotices().then(({ AutomationArchiveConfirmation }) => AutomationArchiveConfirmation),
+)
+const ExportReady = Component.lazy("AutomationExportReady", () =>
+	loadLifecycleNotices().then(({ AutomationExportReady }) => AutomationExportReady),
 )
 const TriggerSettings = Component.lazy("AutomationTriggerSettings", () =>
 	import("./AutomationTriggerSettings.ts").then(
@@ -1392,15 +1392,7 @@ export const Automation = Html.component({
 														fallback: () =>
 															h.p.attr("role", "status").children("Loading archive confirmation…"),
 													}),
-											archived || model.exportState !== "ready"
-												? null
-												: h.p
-														.attrs({ role: "status", ...sx(ui.hint) })
-														.children(
-															"Unzip the project and preview changes with ",
-															h.code.attrs(sx(ui.code)).children("checkfu apply . --dry-run"),
-															".",
-														),
+											archived || model.exportState !== "ready" ? null : ExportReady(h, {}),
 										),
 								),
 								model.editTriggers || eventTriggers.length > 0 || automation.last_poll !== undefined

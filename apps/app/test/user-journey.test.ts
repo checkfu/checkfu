@@ -886,7 +886,7 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}, "/sessions/new")
 	try {
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe("New session"))
-		await click(page.getByText("Title and spend limit"))
+		await click(page.getByText("Session options"))
 		await type(await waitFor(() => field(page.container, "Title")), "Shared report")
 		const firstMessage = "  Read the mounted input and summarize it.\nKeep the original values. "
 		await type(field(page.container, "Task"), firstMessage)
@@ -1623,7 +1623,7 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await type(field(page.container, "File mount path"), "../outside")
 			expect(button(page.container, "Start session").disabled).toBe(true)
 			await type(field(page.container, "File mount path"), "reference/source.bin")
-			await click(page.getByText("Title and spend limit"))
+			await click(page.getByText("Session options"))
 			await type(await waitFor(() => field(page.container, "Title")), "Uses saved File")
 			await clickAndNavigate(page, button(page.container, "Start session"))
 			await waitFor(() => {

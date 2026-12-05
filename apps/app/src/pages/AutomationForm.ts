@@ -681,13 +681,14 @@ export const AutomationForm = Html.component({
 					? undefined
 					: state.agent
 			const retryPin = retry?.submitted.agentPin
-			const runtimeDiffers =
+			const runtimeReview =
 				sourceRuntime !== undefined &&
 				reviewedAgent !== undefined &&
 				(retryPin === undefined ||
 					(retryPin.id === reviewedAgent.id && retryPin.version === reviewedAgent.version)) &&
 				(sourceRuntime.harness !== reviewedAgent.harness ||
-					sourceRuntime.model !== reviewedAgent.model.id)
+					sourceRuntime.model !== reviewedAgent.model.id ||
+					sourceRuntime.customizedAgent === true)
 			const blocked = model.pending || model.recovery !== null
 			const creating = model.base === null
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
@@ -949,7 +950,7 @@ export const AutomationForm = Html.component({
 												: h.p
 														.attrs(sx(ui.hint))
 														.children(`Runs use agent v${reviewedAgent.version}.`),
-									runtimeDiffers
+									runtimeReview
 										? AutomationRuntimeNotice(h, {
 												props: {
 													source: sourceRuntime,

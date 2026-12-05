@@ -9,10 +9,6 @@ import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInput
 import * as Domain from "@alchemy.run/domain"
 import * as DurableObjects from "@alchemy.run/domain/DurableObjects"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/harnesses/providers"
-import {
-	recoverPiDurableTurn,
-	runPiDurableTurn,
-} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
@@ -129,7 +125,11 @@ import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts
 import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
-import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
+import {
+	createInMemoryPiDurableBackend,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
 import {
 	fullAsciiInitialMessages,

@@ -18,10 +18,6 @@ import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import {
-	recoverPiDurableTurn,
-	runPiDurableTurn,
-} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
 import {
 	DEFAULT_REFUSAL_TEXT,
@@ -48,7 +44,11 @@ import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts
 import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
-import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
+import {
+	createInMemoryPiDurableBackend,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
 
 describe("Provider refusals and OpenAI Responses codec", () => {

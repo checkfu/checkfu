@@ -24,7 +24,8 @@ import {
 	SessionKey,
 	SessionSnapshot,
 } from "../effect-ui/SessionData.ts"
-import { harnessLabel, harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels, harnessLabel, harnessLabels } from "../harness-labels.ts"
+import { sessionModelId } from "../session-summary.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
@@ -53,6 +54,7 @@ const styles = stylex.create({
 	events: { border: `1px solid ${color.border}`, borderRadius: radius.md },
 	eventSummary: { cursor: "pointer", padding: space.lg, fontWeight: 500 },
 	eventPanel: { borderTop: `1px solid ${color.border}`, padding: space.lg },
+	instructions: { overflowWrap: "anywhere" },
 	eventRows: { display: "grid", gap: space.half },
 	eventPayload: {
 		maxHeight: "20rem",
@@ -576,7 +578,8 @@ export const SessionDiagnostics = Html.component({
 			const usage = session.usage
 			const runtime = session.runtime ?? session.agent
 			const harness = runtime.harness
-			const model = runtime.model.id
+			const model = sessionModelId(session)
+			const { effort, system } = session.overrides ?? {}
 			return h.section.attrs({ "aria-label": "Session details", ...sx(styles.section) }).children(
 				h.div.attrs(sx(styles.toolbar)).children(
 					h.h2.attrs(sx(ui.label)).children("Session details"),
@@ -594,6 +597,10 @@ export const SessionDiagnostics = Html.component({
 				DescriptionList(h, [
 					...Description(h, "Harness", [harnessLabel(harness)]),
 					...Description(h, "Model", [model]),
+					...(effort === undefined
+						? []
+						: Description(h, "Session reasoning effort", [agentEffortLabels[effort]])),
+					...(system === null ? Description(h, "Session instructions", ["None"]) : []),
 					...Description(h, "Agent version", [String(session.agent.version)]),
 					...Description(h, "Input tokens", [usage.input_tokens.toLocaleString()]),
 					...Description(h, "Output tokens", [usage.output_tokens.toLocaleString()]),
@@ -604,6 +611,16 @@ export const SessionDiagnostics = Html.component({
 						(usage.cache_creation_input_tokens ?? 0).toLocaleString(),
 					]),
 				]),
+				system === undefined || system === null
+					? null
+					: h.details
+							.attrs(sx(styles.events))
+							.children(
+								h.summary.attrs(sx(styles.eventSummary)).children("Session instructions"),
+								h.p
+									.attrs(sx(styles.eventPanel, ui.body, ui.preserveLines, styles.instructions))
+									.children(system),
+							),
 				session.archived_at !== null || session.status === "terminated" || !isAgentHarness(harness)
 					? null
 					: RuntimeSettings(h, {
