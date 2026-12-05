@@ -1388,7 +1388,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await click(button(page.container, "Memory store"))
 		await choose(page.container, "Store", "Review notes")
 		const instructions = "  Keep exact code indentation.\n\n"
-		await type(field(page.container, "Instructions"), "Temporary instructions")
+		await type(field(page.container, "Memory instructions"), "Temporary instructions")
 		await waitFor(() => expect(page.container.querySelector('input[type="file"]')).not.toBeNull())
 		const input = page.container.querySelector<HTMLInputElement>('input[type="file"]')
 		if (input === null) {
@@ -1401,7 +1401,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		})
 		await waitFor(() => expect(uploading).toBe(true))
 		expect(button(page.container, "Create automation").disabled).toBe(true)
-		await type(field(page.container, "Instructions"), instructions)
+		await type(field(page.container, "Memory instructions"), instructions)
 		uploadGate.resolve()
 		await waitFor(() => expect(page.container.textContent).toContain("total.ts · read-only"))
 		await type(field(page.container, "File mount path"), "input/total.ts")
