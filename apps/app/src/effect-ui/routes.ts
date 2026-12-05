@@ -55,6 +55,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			details: optionalTextKey,
 			from: optionalTextKey,
+			request: optionalTextKey,
 			review: optionalTextKey,
 			turn: optionalTextKey,
 		},

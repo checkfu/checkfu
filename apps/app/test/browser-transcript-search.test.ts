@@ -474,6 +474,55 @@ it.skipIf(!required && !chrome)(
 								})()`),
 								"the same saved reply focused from the archived Conversation header",
 							)
+
+							await evaluate("delete window.clipboardText")
+							await click("Copy link to model request 1")
+							const copiedLink = await until(
+								() => evaluate<string | null>("window.clipboardText ?? null"),
+								"the model request link on the clipboard",
+							)
+							const requestUrl = new URL(copiedLink)
+							const requestAnchor = `session-request-${firstRequest.start.seq}`
+							expect(requestUrl.origin).toBe(origin)
+							expect(requestUrl.pathname).toBe(`/sessions/${session.id}`)
+							expect(Object.fromEntries(requestUrl.searchParams)).toEqual({
+								turn: "1",
+								request: String(firstRequest.start.seq),
+							})
+							expect(requestUrl.hash).toBe(`#${requestAnchor}`)
+							const archivedEvents = await owner.sessions.events.list(session.id, { limit: 100 })
+							const recent = archivedEvents.data.filter(({ seq }) => seq > firstRequest.start.seq)
+							expect(recent).toContainEqual(
+								expect.objectContaining({ type: "session.status_idle", turn: 1 }),
+							)
+							latestPageLimit = recent.length
+							const priorPages = olderCursors.length
+							await send("Page.navigate", { url: copiedLink })
+							const opened = await until(
+								() =>
+									evaluate<{ id: string; raw: unknown } | null>(`(() => {
+										const item = document.querySelector('[aria-label="Turn 1 activity"] [aria-current="location"]')
+										const record = item?.querySelector('details[open] pre')
+										if (!record || document.activeElement !== item) return null
+										return { id: item.id, raw: JSON.parse(record.textContent) }
+									})()`),
+								"the exact linked request focused after loading its earlier page",
+							)
+							expect(olderCursors.length).toBeGreaterThan(priorPages)
+							expect(opened).toEqual({ id: requestAnchor, raw: firstRequest })
+
+							requestUrl.searchParams.set("request", String(secondRequest.start.seq))
+							requestUrl.hash = `session-request-${secondRequest.start.seq}`
+							await send("Page.navigate", { url: requestUrl.href })
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const activity = document.querySelector('[aria-label="Turn 1 activity"]')
+										return activity?.innerText.includes('This model request is unavailable in this turn.') &&
+											document.querySelector('[aria-current="location"]') === null
+									})()`),
+								"a request from a different turn reported as unavailable",
+							)
 						}),
 					)
 				})

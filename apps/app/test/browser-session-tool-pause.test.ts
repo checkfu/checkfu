@@ -379,6 +379,33 @@ it.skipIf(!required && !chrome)(
 								),
 							"the empty waiting list after the turn completed",
 						)
+						await send("Page.navigate", {
+							url: `${origin}/sessions/${session.id}?turn=1&request=${replyRequest.start.seq}#session-request-${replyRequest.start.seq}`,
+						})
+						const linkedRequest = await until(
+							() =>
+								evaluate<{
+									label: string
+									recorded: unknown
+									selectedCount: number
+								} | null>(`(() => {
+									const items = [...document.querySelectorAll('[aria-label="Turn 1 activity"] [aria-current="location"]')]
+									const item = items[0]
+									const record = item?.querySelector('details[open] pre')
+									if (!record || document.activeElement !== item) return null
+									return {
+										label: item.getAttribute('aria-label'),
+										recorded: JSON.parse(record.textContent),
+										selectedCount: items.length,
+									}
+								})()`),
+							"the resumed request selected independently of the earlier request in the same turn",
+						)
+						expect(linkedRequest).toEqual({
+							label: "Model request 2",
+							recorded: replyRequest,
+							selectedCount: 1,
+						})
 					}),
 				TEST_API_KEY,
 			)

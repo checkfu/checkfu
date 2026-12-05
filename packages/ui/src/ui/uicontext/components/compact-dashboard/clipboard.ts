@@ -14,13 +14,13 @@ const ClipboardMessage = UiSchema.TaggedEnum({
 })
 
 class WriteClipboard extends Command.Service<WriteClipboard>()("ui/WriteClipboard", {
-	args: { value: Schema.String, attempt: Schema.Finite },
+	args: { value: Schema.String, link: Schema.Boolean, attempt: Schema.Finite },
 	success: ClipboardMessage,
 	mode: "switch",
 }) {
-	static readonly layer = this.toLayer(({ value, attempt }) =>
+	static readonly layer = this.toLayer(({ value, link, attempt }) =>
 		Effect.tryPromise({
-			try: () => navigator.clipboard.writeText(value),
+			try: () => navigator.clipboard.writeText(link ? new URL(value, location.href).href : value),
 			catch: () => "ClipboardUnavailable" as const,
 		}).pipe(
 			Effect.match({
@@ -43,7 +43,11 @@ const WaitForFeedback = Command.make(
 
 export const CopyButton = Html.component({
 	name: "CopyButton",
-	props: Schema.Struct({ value: Schema.String, label: Schema.String }),
+	props: Schema.Struct({
+		value: Schema.String,
+		label: Schema.String,
+		link: Schema.optionalKey(Schema.Boolean),
+	}),
 	model: Schema.Struct({
 		attempt: Schema.Finite,
 		feedback: Schema.Literals(["idle", "copied", "failed"]),
@@ -57,7 +61,7 @@ export const CopyButton = Html.component({
 			ClickedCopy: ($) => {
 				const attempt = $.model.attempt + 1
 				return $.evolve({ attempt, feedback: "idle" }).run(
-					WriteClipboard.make({ value: $.props.value, attempt }),
+					WriteClipboard.make({ value: $.props.value, link: $.props.link ?? false, attempt }),
 				)
 			},
 			SucceededCopy: ($, { attempt }) =>
@@ -69,27 +73,31 @@ export const CopyButton = Html.component({
 		},
 		view: (h, { feedback }) =>
 			h.span.attrs(sx(copyStyles.host)).children(
-				Button(h, { size: "icon-xs", variant: "ghost", style: ui.muted })
+				Button(h, { size: h.props.link ? "sm" : "icon-xs", variant: "ghost", style: ui.muted })
 					.attr("aria-label", feedback === "copied" ? "Copied" : h.props.label)
 					.on("click", ClipboardMessage.ClickedCopy())
 					.children(
-						h.svg
-							.attrs({
-								viewBox: "0 0 24 24",
-								fill: "none",
-								stroke: "currentColor",
-								"stroke-width": "2",
-								"stroke-linejoin": "round",
-								"stroke-linecap": "round",
-								"aria-hidden": "true",
-								...sx(ui.icon, ui.compactIcon),
-							})
-							.children(
-								h.path.attr(
-									"d",
-									feedback === "copied" ? "m5 12 4 4L19 6" : "M8 8h12v12H8zM16 4H4v12",
-								),
-							),
+						h.props.link
+							? feedback === "copied"
+								? "Copied"
+								: "Copy link"
+							: h.svg
+									.attrs({
+										viewBox: "0 0 24 24",
+										fill: "none",
+										stroke: "currentColor",
+										"stroke-width": "2",
+										"stroke-linejoin": "round",
+										"stroke-linecap": "round",
+										"aria-hidden": "true",
+										...sx(ui.icon, ui.compactIcon),
+									})
+									.children(
+										h.path.attr(
+											"d",
+											feedback === "copied" ? "m5 12 4 4L19 6" : "M8 8h12v12H8zM16 4H4v12",
+										),
+									),
 					),
 				h.span
 					.attrs({
@@ -98,7 +106,9 @@ export const CopyButton = Html.component({
 					})
 					.children(
 						feedback === "failed"
-							? "Could not copy. Select and copy the text manually."
+							? h.props.link
+								? "Could not copy the link."
+								: "Could not copy. Select and copy the text manually."
 							: feedback === "copied"
 								? "Copied"
 								: "",

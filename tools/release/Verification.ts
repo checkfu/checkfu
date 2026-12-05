@@ -1607,10 +1607,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-turn-inspection",
 		group: "browser",
 		file: suite.browserTranscript,
-		promise: "Inspect and copy the recorded events for one model request from the transcript",
+		promise: "Inspect, copy, and share the recorded events for an exact model request",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact rendered and copied model events and recorded usage in each selection.",
+			"Chrome inspects two turns and reopens a copied request link when the selected turn is visible but the linked request is still on an earlier page. Independent SDK reads verify the exact events and usage. A request from another turn shows an unavailable state.",
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
