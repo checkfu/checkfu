@@ -22,7 +22,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"edits pinned Agent tasks and their outcomes on a branching Workflow map",
+	"edits pinned Agent steps and follows the recorded Workflow path to a Session and back",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -397,6 +397,90 @@ it.skipIf(!required && !chrome)(
 								"Acknowledge an exchange for intake.",
 								"Index this response: Reviewed: Acknowledge an exchange for intake.",
 							])
+							const firstStepSession = continued.steps[1]?.session_id
+							const secondStepSession = continued.steps[2]?.session_id
+							assert.ok(firstStepSession && secondStepSession)
+							expect(secondStepSession).not.toBe(firstStepSession)
+							const runHref = `/automations/${automation.id}/runs/${continued.run}?runs=completed`
+							await withDashboard(
+								apiFetch,
+								(origin) =>
+									withChrome(chrome, async (browser) => {
+										const { evaluate, send } = browser
+										const { click } = connectionControls(browser)
+										const press = async (name: "Enter" | "Tab") => {
+											const key = {
+												key: name,
+												code: name,
+												windowsVirtualKeyCode: name === "Enter" ? 13 : 9,
+											}
+											await send("Input.dispatchKeyEvent", {
+												type: "keyDown",
+												...key,
+												text: name === "Enter" ? "\r" : "",
+											})
+											await send("Input.dispatchKeyEvent", { type: "keyUp", ...key })
+										}
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await send("Page.navigate", { url: origin + runHref })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await click("Sign in")
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const step = document.querySelector('[aria-label="Workflow path"] [aria-label="Workflow map"] button[title="agent_1"]')
+												step?.focus()
+												return step != null && document.activeElement === step
+											})()`),
+											"the keyboard-accessible second Agent step in the run map",
+											5000,
+										)
+										await press("Enter")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('[aria-label="Workflow map"] button[title="agent_1"]')?.getAttribute('aria-pressed') === 'true'`,
+												),
+											"the second Agent step selected on the map",
+											5000,
+										)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const row = document.activeElement?.closest('li')
+												const link = row?.querySelector('a[href^="/sessions/"]')
+												return row?.querySelector('strong')?.textContent.trim() === 'agent_1' &&
+													new URL(link?.href ?? location.href).pathname === ${JSON.stringify(`/sessions/${secondStepSession}`)} &&
+													new URL(link.href).searchParams.get('from') === ${JSON.stringify(runHref)}
+											})()`),
+											"focus on the exact run step with a Session link back to this run",
+											5000,
+										)
+										await press("Tab")
+										await press("Tab")
+										await press("Enter")
+										await until(
+											() =>
+												evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${secondStepSession}`)} &&
+												document.querySelector('[aria-label="Session transcript"]')?.textContent.includes('Index this response: Reviewed: Acknowledge an exchange for intake.') === true`),
+											"the recorded second Agent Session and its original task",
+										)
+										await click(`Run #${continued.run}`, "a")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`location.pathname + location.search === ${JSON.stringify(runHref)} && document.querySelector('[aria-label="Workflow path"]') !== null`,
+												),
+											"returning to the originating run with its history filter",
+										)
+									}),
+								TEST_API_KEY,
+							)
 						} finally {
 							await client.close()
 						}
