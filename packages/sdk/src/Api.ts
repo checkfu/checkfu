@@ -44,6 +44,7 @@ import {
 } from "./Limits.ts"
 import {
 	AgentDescription,
+	AgentEffort,
 	AgentId,
 	AgentHarness,
 	AgentModel,
@@ -992,9 +993,40 @@ const automationSessionFields = {
 	}),
 }
 
-const SessionAgentReference = AgentReference.annotate({
+const SessionAgentReference = Schema.Union([
+	ResourceId,
+	Schema.Struct({
+		type: Schema.Literal("agent"),
+		id: ResourceId,
+		version: Schema.optionalKey(PositiveInt),
+		overrides: Schema.optionalKey(
+			Schema.Struct({
+				model: Schema.optionalKey(
+					Schema.Union([NonEmptyString, AgentModel]).annotate({
+						description:
+							"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+					}),
+				),
+				effort: Schema.optionalKey(
+					AgentEffort.annotate({
+						description: "Reasoning effort to use instead of the Agent version's.",
+					}),
+				),
+				system: Schema.optionalKey(
+					Schema.NullOr(AgentSystem).annotate({
+						description:
+							"System prompt to use instead of the Agent version's. Null runs without one.",
+					}),
+				),
+			}).annotate({
+				description:
+					"Settings for this session only. The Agent and its versions stay unchanged. Tools and MCP servers cannot be overridden.",
+			}),
+		),
+	}),
+]).annotate({
 	description:
-		'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+		'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort or system prompt for this session.',
 })
 
 const AutomationAgentReference = AgentReference.annotate({

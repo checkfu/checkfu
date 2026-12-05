@@ -1199,6 +1199,13 @@ export const SessionRuntime = Schema.Struct({
 })
 export type SessionRuntime = typeof SessionRuntime.Type
 
+export const SessionAgentOverrides = Schema.Struct({
+	model: Schema.optionalKey(AgentModel),
+	effort: Schema.optionalKey(AgentEffort),
+	system: Schema.optionalKey(Schema.NullOr(AgentSystem)),
+})
+export type SessionAgentOverrides = typeof SessionAgentOverrides.Type
+
 export const WorkflowSessionLink = Schema.Struct({
 	run_id: ResourceId,
 	automation_id: AutomationId,
@@ -1223,6 +1230,12 @@ export const SessionSnapshot = Schema.Struct({
 	agent_id: Schema.String,
 	agent_version: PositiveInt,
 	runtime: Schema.optionalKey(SessionRuntime),
+	overrides: Schema.optionalKey(
+		SessionAgentOverrides.annotate({
+			description:
+				"Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model.",
+		}),
+	),
 	environment_id: Schema.String,
 	automation_run: Schema.optionalKey(WorkflowSessionLink),
 	title: Schema.NullOr(Schema.String),

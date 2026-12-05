@@ -12752,13 +12752,60 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											minimum: 1,
 											maximum: 9007199254740991,
 										},
+										overrides: {
+											type: "object",
+											properties: {
+												model: {
+													anyOf: [
+														{
+															type: "string",
+															minLength: 1,
+														},
+														{
+															type: "object",
+															properties: {
+																id: {
+																	type: "string",
+																	minLength: 1,
+																},
+															},
+															required: ["id"],
+															additionalProperties: false,
+														},
+													],
+													description:
+														"Model to run instead of the Agent version's, on the Agent version's harness. It must use the Agent's provider credential when the Agent has one.",
+												},
+												effort: {
+													type: "string",
+													enum: ["low", "medium", "high", "xhigh", "max"],
+													description: "Reasoning effort to use instead of the Agent version's.",
+												},
+												system: {
+													anyOf: [
+														{
+															type: "string",
+															maxLength: 100000,
+														},
+														{
+															type: "null",
+														},
+													],
+													description:
+														"System prompt to use instead of the Agent version's. Null runs without one.",
+												},
+											},
+											additionalProperties: false,
+											description:
+												"Settings for this session only. The Agent and its versions stay unchanged. Tools and MCP servers cannot be overridden.",
+										},
 									},
 									required: ["type", "id"],
 									additionalProperties: false,
 								},
 							],
 							description:
-								'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+								'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort or system prompt for this session.',
 						},
 						model_spend_limit_micro_usd: {
 							type: "integer",

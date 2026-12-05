@@ -372,6 +372,131 @@ it(
 	},
 )
 
+type SessionBody = { readonly overrides?: object; readonly runtime?: object }
+
+describe("Session agent overrides", () => {
+	it("runs the model, effort and system prompt chosen at create and reports them", async () => {
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const json = (res: Response) => Effect.promise(() => res.json())
+					const post = (path: string, body: unknown) =>
+						sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+					const agent = (yield* json(
+						yield* post("/v1/agents", {
+							name: "Agent",
+							model: { id: "gpt-4o-mini", effort: "high" },
+							system: "Agent system.",
+						}),
+					)) as { readonly id: string }
+					const environment = (yield* json(yield* post("/v1/environments", { name: "Env" }))) as {
+						readonly id: string
+					}
+					const create = (overrides: unknown, initial: boolean) =>
+						post("/v1/sessions", {
+							agent: { type: "agent", id: agent.id, overrides },
+							environment_id: environment.id,
+							...(initial
+								? { initial_events: [{ type: "user.message", content: messageContent("Go") }] }
+								: {}),
+						})
+
+					const started = yield* create(
+						{ model: "claude-sonnet-5-5", effort: "low", system: "Session system." },
+						true,
+					)
+					expect(started.status).toBe(201)
+					const startedBody = (yield* json(started)) as { readonly id: string }
+					yield* waitForSession(
+						apiFetch,
+						startedBody.id,
+						(session) => session.status === "idle" && session.turn === 1,
+					)
+					expect(requests.at(-1)).toMatchObject({
+						modelId: "claude-sonnet-5-5",
+						effort: "low",
+						system: "Session system.",
+					})
+					const read = yield* json(
+						yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${startedBody.id}`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					expect((read as SessionBody).runtime).toBeUndefined()
+					expect(read).toMatchObject({
+						overrides: {
+							model: { id: "claude-sonnet-5-5" },
+							effort: "low",
+							system: "Session system.",
+						},
+						agent: { system: "Agent system.", model: { id: "gpt-4o-mini", effort: "high" } },
+					})
+
+					expect(
+						(yield* post(`/v1/sessions/${startedBody.id}/runtime`, {
+							harness: "pi",
+							model: "gpt-4o-mini",
+						})).status,
+					).toBe(200)
+					expect(
+						(yield* post(`/v1/sessions/${startedBody.id}/events`, {
+							events: [{ type: "user.message", content: messageContent("Again") }],
+						})).ok,
+					).toBe(true)
+					yield* waitForSession(
+						apiFetch,
+						startedBody.id,
+						(session) => session.status === "idle" && session.turn === 2,
+					)
+					expect(requests.at(-1)).toMatchObject({
+						modelId: "gpt-4o-mini",
+						effort: "low",
+						system: "Session system.",
+					})
+
+					const idle = yield* create({ system: null }, false)
+					expect(idle.status).toBe(201)
+					const idleBody = (yield* json(idle)) as SessionBody & { readonly id: string }
+					expect(idleBody.overrides).toEqual({ system: null })
+					expect(idleBody.runtime).toBeUndefined()
+					expect(
+						(yield* post(`/v1/sessions/${idleBody.id}/events`, {
+							events: [{ type: "user.message", content: messageContent("Hi") }],
+						})).ok,
+					).toBe(true)
+					yield* waitForSession(
+						apiFetch,
+						idleBody.id,
+						(session) => session.status === "idle" && session.turn === 1,
+					)
+					expect(requests.at(-1)).toMatchObject({
+						modelId: "gpt-4o-mini",
+						effort: "high",
+						system: null,
+					})
+
+					const unsupported = yield* create({ model: "not-a-model" }, false)
+					expect(unsupported.status).toBe(400)
+
+					const plain = (yield* json(
+						yield* post("/v1/sessions", { agent: agent.id, environment_id: environment.id }),
+					)) as SessionBody
+					expect(plain.overrides).toBeUndefined()
+					expect(plain.runtime).toBeUndefined()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
+
 describe("Session admission fences", () => {
 	it("keeps a never-admitted reservation out of reads, archives, and listing pages", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>

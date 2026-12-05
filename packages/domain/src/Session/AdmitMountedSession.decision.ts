@@ -19,10 +19,16 @@ import { MemoryStoreNotFound } from "../Memory/MemoryStoreNotFound.rejection.ts"
 import { admissionFields, admissionRejections } from "./AdmitSession.command.ts"
 import { artifactMounts, mountedKeys, mountedRefusal } from "./AdmissionMounts.ts"
 import { admissionRefusal } from "./AdmissionRefusal.ts"
-import { SessionAlreadyExists, SessionCreated, sessionTagsOf } from "./CreateSession.command.ts"
+import {
+	SessionAlreadyExists,
+	SessionCreated,
+	sessionOverridesOf,
+	sessionTagsOf,
+} from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
 import { SessionStatusRunning, UserMessage, UserMessageContent } from "./SendUserMessage.command.ts"
 import { Session } from "./Session.aggregate.ts"
+import { SessionOverridesText } from "./SessionRuntime.ts"
 import { SessionResources, filesOf, memoryStoresOf } from "./SessionResource.ts"
 
 export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
@@ -31,6 +37,7 @@ export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
 		automation_id: Schema.optionalKey(AutomationId),
 		automation_run: Schema.optionalKey(WorkflowSessionLink),
 		custom_tools: Schema.optionalKey(Schema.Literal("wait")),
+		overrides: Schema.optionalKey(SessionOverridesText),
 		resources: SessionResources,
 		initial: Schema.Union([
 			Schema.Struct({ type: Schema.Literal("idle") }),
@@ -96,6 +103,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 				title: cmd.title,
 				...sessionModelSpendLimitOf(cmd),
 				...sessionTagsOf(cmd),
+				...sessionOverridesOf(cmd),
 				mcp_server_credentials: cmd.mcp_server_credentials,
 				...(cmd.machine_credentials === undefined
 					? {}
