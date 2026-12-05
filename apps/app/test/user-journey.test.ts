@@ -285,6 +285,7 @@ const interruptedCreateJourney = async (
 		expect((await page.fetchDashboard("/auth/sign-out", { method: "POST" })).status).toBe(204)
 	}
 	const page = await openCreate()
+	const usesInlineSignIn = kind === "agents" || kind === "environments"
 	const name = "Reading room"
 	const submittedName = edit ? "Reading room annex" : name
 	try {
@@ -307,7 +308,7 @@ const interruptedCreateJourney = async (
 		expect((await list()).data.map(({ id }) => id)).toEqual([originalId])
 		await expire(page)
 		await click(button(page.container, action))
-		if (kind === "agents") {
+		if (usesInlineSignIn) {
 			await waitFor(() => expect(field(page.container, "API key")).toBeDefined())
 		} else {
 			const signIn = await waitFor(() => link(page.container, "Sign in (new tab)"))
@@ -318,7 +319,7 @@ const interruptedCreateJourney = async (
 		await refreshFromVisibility()
 		await waitFor(() => expect(rejectedSessions).toEqual([401]))
 		expect(page.address().href).toBe(new URL(route, ORIGIN).href)
-		if (kind === "agents") {
+		if (usesInlineSignIn) {
 			await type(field(page.container, "API key"), TEST_API_KEY)
 			await click(button(page.container, "Sign in"))
 		} else {
@@ -346,16 +347,29 @@ const interruptedCreateJourney = async (
 			expect(page.address().href).toBe(new URL(route, ORIGIN).href)
 			expect(page.container.textContent).toContain(`Change accepted for ${acceptedId}`)
 			expect(receiptReads).toBe(1)
-			await page.renewSignIn()
-			await click(button(page.container, "Check change"))
+			if (kind === "environments") {
+				await click(button(page.container, "Check change"))
+				await waitFor(() => expect(field(page.container, "API key")).toBeDefined())
+				expect(receiptReads).toBe(2)
+				await type(field(page.container, "API key"), TEST_API_KEY)
+				await click(button(page.container, "Sign in"))
+			} else {
+				await page.renewSignIn()
+				await click(button(page.container, "Check change"))
+			}
 			await waitFor(() => expect(receiptReads).toBeGreaterThanOrEqual(2))
 			expect(writes).toHaveLength(3)
 			if (kind !== "agents") {
 				const saved = await waitFor(() =>
 					link(page.container, kind === "environments" ? "Open environment" : "Open resource"),
 				)
-				expect(receiptReads).toBe(2)
-				await page.navigate(saved.pathname + saved.search + saved.hash)
+				if (kind === "environments") {
+					expect(receiptReads).toBe(3)
+					await clickAndNavigate(page, saved)
+				} else {
+					expect(receiptReads).toBe(2)
+					await page.navigate(saved.pathname + saved.search + saved.hash)
+				}
 			}
 		}
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe(submittedName))
@@ -387,8 +401,17 @@ const interruptedCreateJourney = async (
 			await type(field(fresh.container, "Name"), name)
 			await expire(fresh)
 			await click(button(fresh.container, action))
-			await waitFor(() => expect(fresh.address().pathname).toBe("/sign-in"))
-			expect(fresh.address().searchParams.get("redirect")).toBe(route)
+			if (kind === "environments") {
+				await waitFor(() => expect(field(fresh.container, "API key")).toBeDefined())
+				await refreshFromVisibility()
+				expect(fresh.address().pathname).toBe(route)
+				await type(field(fresh.container, "API key"), TEST_API_KEY)
+				await click(button(fresh.container, "Sign in"))
+				await waitFor(() => expect(field(fresh.container, "Name").value).toBe(name))
+			} else {
+				await waitFor(() => expect(fresh.address().pathname).toBe("/sign-in"))
+				expect(fresh.address().searchParams.get("redirect")).toBe(route)
+			}
 			expect(writes).toHaveLength(4)
 			expect(writes[3]?.key).not.toBe(writes[0]?.key)
 			expect((await list()).data.map(({ id }) => id)).toEqual([originalId])
@@ -785,13 +808,20 @@ const integrationJourney = async (
 				expect(field(empty.container, "Example task").value).toBe(task)
 				expect(field(empty.container, "Name").value).toBe("Workspace from code examples")
 				await submit(environmentName.closest("form"))
-				await observe(() => expect(empty.container.textContent).toContain("Change accepted"))
-				expect(button(empty.container, "Create environment")).toHaveProperty("disabled", true)
-				expect(button(empty.container, "Cancel environment setup")).toHaveProperty("disabled", true)
-				expect(link(empty.container, "Sign in (new tab)").target).toBe("_blank")
+				await observe(() =>
+					expect(empty.container.textContent).toContain("Your Environment was accepted."),
+				)
+				expect(
+					[...empty.container.querySelectorAll("button")].some(
+						(item) =>
+							!item.disabled &&
+							["Create environment", "Cancel environment setup"].includes(item.textContent ?? ""),
+					),
+				).toBe(false)
 				expect(empty.container.querySelector("pre code")).toBeNull()
 				environmentState = "archived"
-				await click(button(empty.container, "Check change"))
+				await type(field(empty.container, "API key"), TEST_API_KEY)
+				await click(button(empty.container, "Sign in"))
 				await observe(() =>
 					expect(empty.container.textContent).toContain("This environment is archived."),
 				)
