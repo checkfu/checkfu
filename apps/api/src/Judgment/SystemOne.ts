@@ -15,9 +15,11 @@ import * as Schedule from "effect/Schedule"
 import { optionalSecret } from "../Secrets.ts"
 import {
 	ProviderCredentialRegistry,
+	StoredJudgmentDispatch,
 	SYSTEM_ONE_ATTEMPT_TIMEOUT_MS,
 	SYSTEM_ONE_URL,
 } from "../Connection/ProviderCredentialRegistry.ts"
+import type { StoredJudgmentScope } from "../Connection/ProviderCredentialRegistry.ts"
 import { harnessCall } from "../HarnessCall.ts"
 import {
 	CLOUDFLARE_DECISION_MESSAGE,
@@ -159,6 +161,10 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 		const key = yield* Effect.orDie(optionalSecret(SYSTEM_ONE_KEY_ENV))
 		const network = yield* SystemOneNetwork
 		const registry = yield* ProviderCredentialRegistry
+		const storedDispatch = yield* StoredJudgmentDispatch
+		const dispatchStored: typeof StoredJudgmentDispatch.Service =
+			storedDispatch ??
+			(registry === null ? null : (id, body) => registry.dispatchJudgment(id, body))
 		const cloudflare = yield* CloudflareDecisionGateway
 		const post = (url: string, headers: HeadersInit, body: string) =>
 			Effect.tryPromise({
@@ -182,6 +188,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			model: string,
 			input: CloudflareDecisionInput,
 			id: ProviderCredentialId | undefined,
+			scope: StoredJudgmentScope,
 		): Effect.Effect<
 			{ readonly status: number; readonly text: string },
 			JudgmentRefused | typeof RETRYABLE
@@ -218,7 +225,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 							body,
 						)
 			}
-			if (registry === null) {
+			if (dispatchStored === null) {
 				return Effect.fail(
 					refused(
 						JUDGMENT_UNAVAILABLE,
@@ -227,7 +234,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 					),
 				)
 			}
-			return harnessCall(Effect.suspend(() => registry.dispatchJudgment(id, body))).pipe(
+			return harnessCall(Effect.suspend(() => dispatchStored(id, body, scope))).pipe(
 				Effect.mapError((): typeof RETRYABLE => RETRYABLE),
 			)
 		}
@@ -236,6 +243,8 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			state,
 			questions,
 			provider_credential_id,
+			automation_id,
+			run,
 		}) {
 			const gateway = cloudflareDecisionModel(model) !== undefined
 			const input = {
@@ -244,7 +253,10 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 					Object.entries(questions).map(([name, question]) => [name, criteriaOf(question)]),
 				),
 			}
-			const text = yield* send(model, input, provider_credential_id).pipe(
+			const text = yield* send(model, input, provider_credential_id, {
+				...(automation_id === undefined ? {} : { automation_id }),
+				...(run === undefined ? {} : { run }),
+			}).pipe(
 				Effect.flatMap((response): Effect.Effect<string, JudgmentRefused | typeof RETRYABLE> => {
 					if (
 						provider_credential_id !== undefined &&
