@@ -35,14 +35,17 @@ const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 const AutomationRunReply = Component.lazy("AutomationRunReply", () =>
 	import("./AutomationRunReply.ts").then(({ AutomationRunReply }) => AutomationRunReply),
 )
+const AutomationRunTask = Component.lazy("AutomationRunTask", () =>
+	import("./AutomationRunTask.ts").then(({ AutomationRunTask }) => AutomationRunTask),
+)
 
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
 	issue: { flexBasis: "100%" },
-	files: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
+	disclosure: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
 	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
-	fileBody: { paddingTop: space.lg },
+	disclosureBody: { paddingTop: space.lg },
 })
 const SessionKey = { sessionId: Schema.String }
 const RunKey = { id: Schema.String, run: Schema.Finite }
@@ -61,11 +64,16 @@ const SessionActivity = Schema.Struct({
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: SessionActivity })
-const Model = Schema.Struct({ filesOpen: Schema.Boolean, live: Schema.NullOr(SessionUpdate) })
+const Model = Schema.Struct({
+	taskOpen: Schema.Boolean,
+	filesOpen: Schema.Boolean,
+	live: Schema.NullOr(SessionUpdate),
+})
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshStatus: {},
+	ToggleTask: { open: Schema.Boolean },
 	ToggleFiles: { open: Schema.Boolean },
 	SessionUpdated: { update: SessionUpdate },
 })
@@ -298,7 +306,7 @@ export const AutomationRun = Html.component({
 				? []
 				: [Head.title(`${automation.name} · Run #${run.run} · Checkfu`)]
 		},
-		init: () => ({ filesOpen: false, live: null }),
+		init: () => ({ taskOpen: false, filesOpen: false, live: null }),
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
 			const snapshot = valueOf(queries.sessionStatus)
@@ -318,6 +326,7 @@ export const AutomationRun = Html.component({
 			]
 		},
 		update: {
+			ToggleTask: ($, { open }) => $.evolve({ taskOpen: open }),
 			ToggleFiles: ($, { open }) => $.evolve({ filesOpen: open }),
 			SessionUpdated: ($, { update }) => {
 				const run = valueOf($.queries.run)
@@ -350,7 +359,7 @@ export const AutomationRun = Html.component({
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
 		},
-		view: (h, { filesOpen, live }) => {
+		view: (h, { taskOpen, filesOpen, live }) => {
 			const { id, runs, page } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
@@ -458,6 +467,34 @@ export const AutomationRun = Html.component({
 													),
 										})
 									: null,
+								run.session_id === null
+									? null
+									: h.details
+											.attrs({
+												"aria-label": "Original task",
+												open: taskOpen ? "" : undefined,
+												...sx(styles.disclosure),
+											})
+											.on("toggle", ({ open }) => Message.ToggleTask({ open }))
+											.children(
+												h.summary.attrs(sx(styles.summary)).children("Original task"),
+												taskOpen
+													? h.div.attrs(sx(styles.disclosureBody)).children(
+															AutomationRunTask(h, {
+																key: run.session_id,
+																props: { sessionId: run.session_id },
+																fallback: (result) =>
+																	h.p
+																		.attr("role", "status")
+																		.children(
+																			AsyncResult.isFailure(result)
+																				? "The original task could not be displayed. Open the Session to read it."
+																				: "Loading original task…",
+																		),
+															}),
+														)
+													: null,
+											),
 								DescriptionList(h, [
 									...Description(
 										h,
@@ -527,14 +564,14 @@ export const AutomationRun = Html.component({
 											.attrs({
 												"aria-label": "Saved run files",
 												open: filesOpen ? "" : undefined,
-												...sx(styles.files),
+												...sx(styles.disclosure),
 											})
 											.on("toggle", ({ open }) => Message.ToggleFiles({ open }))
 											.children(
 												h.summary.attrs(sx(styles.summary)).children("Saved files"),
 												!filesOpen
 													? null
-													: h.div.attrs(sx(styles.fileBody)).children(
+													: h.div.attrs(sx(styles.disclosureBody)).children(
 															AutomationRunFiles(h, {
 																key: run.session_id,
 																props: {
