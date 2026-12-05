@@ -1,6 +1,5 @@
 import {
 	AutomationCronSchedule,
-	AutomationOnceSchedule,
 	AutomationSessionInputs,
 	NonNegativeInt,
 } from "@checkfu/sdk/Schemas"
@@ -27,10 +26,12 @@ export {
 	Timezone,
 } from "@checkfu/sdk/Schemas"
 
+export const LAST_INSTANT = 8_640_000_000_000_000
+
 // Zero is a once time that does not name a real instant; decisions refuse it.
-export const OnceInstant = AutomationOnceSchedule.fields.at.pipe(
+export const OnceInstant = Schema.String.pipe(
 	Schema.decodeTo(
-		NonNegativeInt,
+		NonNegativeInt.check(Schema.isLessThanOrEqualTo(LAST_INSTANT)),
 		SchemaTransformation.transform({ decode: onceTime, encode: onceText }),
 	),
 )

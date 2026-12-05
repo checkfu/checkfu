@@ -9,10 +9,4 @@ export const onceTime = (at: string): number => {
 		: 0
 }
 
-export const onceText = (at: number): string => {
-	if (at <= 0) {
-		return ""
-	}
-	const text = new Date(at).toISOString()
-	return text.endsWith(".000Z") ? `${text.slice(0, 19)}Z` : text
-}
+export const onceText = (at: number): string => (at > 0 ? new Date(at).toISOString() : "")
