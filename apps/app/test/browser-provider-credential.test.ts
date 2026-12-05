@@ -147,7 +147,28 @@ it.skipIf(!required && !chrome)(
 							"focus returned to Add provider key",
 						)
 						expect(creates).toEqual([])
+						await evaluate(`(() => {
+							const observer = new MutationObserver(() => {
+								const key = document.querySelector("#provider-credential-key");
+								if (!key) return;
+								observer.disconnect();
+								key.focus();
+								const initialFocus = document.activeElement?.id;
+								requestAnimationFrame(() => requestAnimationFrame(() => {
+									window.reopenedCredentialFocus = [initialFocus, document.activeElement?.id];
+								}));
+							});
+							observer.observe(document.querySelector("main"), { childList: true, subtree: true });
+						})()`)
 						await click("button", "Add provider key")
+						await until(
+							() => evaluate<boolean>("Array.isArray(window.reopenedCredentialFocus)"),
+							"the credential form's initial focus work to finish",
+						)
+						expect(await evaluate("window.reopenedCredentialFocus")).toEqual([
+							"provider-credential-key",
+							"provider-credential-key",
+						])
 						await until(
 							() => evaluate<boolean>(`(${control("Credential name")})?.value === ""`),
 							"a fresh credential form after cancellation",
