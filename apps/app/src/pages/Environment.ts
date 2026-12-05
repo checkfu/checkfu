@@ -193,6 +193,11 @@ const Message = UiSchema.TaggedEnum({
 	CheckReceipt: {},
 	ReceiptChecked: { visible: Schema.Boolean, signedOut: Schema.Boolean },
 })
+
+const Events = UiSchema.TaggedEnum({
+	ChangedEdit: { pending: Schema.Boolean },
+	RenewedSession: {},
+})
 type Message = typeof Message.Type
 
 class RefreshEnvironment extends Command.Service<RefreshEnvironment>()(
@@ -332,6 +337,7 @@ export const EnvironmentPage = Html.component({
 		recovery: Recovery,
 	}),
 	message: Message,
+	events: Events,
 	restore: false,
 	queries: {
 		environment: {
@@ -392,8 +398,12 @@ export const EnvironmentPage = Html.component({
 			},
 			Authenticated: ($) =>
 				$.model.receipt === null
-					? $.evolve({ recovery: "checking" }).run(RefreshEnvironment.make($.props))
-					: $.evolve({ recovery: null }).run(CheckReceipt.make($.model.receipt)),
+					? $.evolve({ recovery: "checking" })
+							.emit(Events.RenewedSession())
+							.run(RefreshEnvironment.make($.props))
+					: $.evolve({ recovery: null })
+							.emit(Events.RenewedSession())
+							.run(CheckReceipt.make($.model.receipt)),
 			Edit: ($) => {
 				const current = valueOf($.queries.environment)
 				return current === undefined ||
@@ -401,9 +411,12 @@ export const EnvironmentPage = Html.component({
 					$.model.receipt !== null ||
 					$.model.archiveReview !== null
 					? $.model
-					: $.evolve({ edit: newEdit(current), error: null })
+					: $.evolve({ edit: newEdit(current), error: null }).emit(
+							Events.ChangedEdit({ pending: true }),
+						)
 			},
-			Cancel: ($) => $.evolve({ edit: null, error: null }),
+			Cancel: ($) =>
+				$.evolve({ edit: null, error: null }).emit(Events.ChangedEdit({ pending: false })),
 			ChangeDraft: ($, { draft }) =>
 				$.model.edit === null ? $.model : $.evolve({ edit: { ...$.model.edit, draft } }),
 			ChooseHosts: ($, { choice }) => {
@@ -488,15 +501,17 @@ export const EnvironmentPage = Html.component({
 							WriteEnvironment.make({ base: edit.base, draft: edit.draft }),
 						)
 			},
-			Succeeded: ($) =>
-				$.evolve({
+			Succeeded: ($) => {
+				const saved = $.evolve({
 					edit: null,
 					archiveReview: null,
 					receipt: null,
 					error: null,
 					writing: false,
 					recovery: null,
-				}).run(RefreshEnvironment.make($.props)),
+				}).run(RefreshEnvironment.make($.props))
+				return $.model.edit === null ? saved : saved.emit(Events.ChangedEdit({ pending: false }))
+			},
 			Accepted: ($, { receipt, signedOut }) =>
 				$.evolve({
 					archiveReview: null,
@@ -530,18 +545,21 @@ export const EnvironmentPage = Html.component({
 			},
 			CheckReceipt: ($) =>
 				$.model.receipt === null ? $.model : $.run(CheckReceipt.make($.model.receipt)),
-			ReceiptChecked: ($, { visible, signedOut }) =>
-				visible
-					? $.evolve({
-							edit: null,
-							receipt: null,
-							error: null,
-							writing: false,
-							recovery: null,
-						}).run(RefreshEnvironment.make($.props))
-					: signedOut && $.model.receipt !== null
-						? $.evolve({ recovery: "sign-in" })
-						: $.model,
+			ReceiptChecked: ($, { visible, signedOut }) => {
+				if (visible) {
+					const checked = $.evolve({
+						edit: null,
+						receipt: null,
+						error: null,
+						writing: false,
+						recovery: null,
+					}).run(RefreshEnvironment.make($.props))
+					return $.model.edit === null
+						? checked
+						: checked.emit(Events.ChangedEdit({ pending: false }))
+				}
+				return signedOut && $.model.receipt !== null ? $.evolve({ recovery: "sign-in" }) : $.model
+			},
 		},
 		view: (h, model) => {
 			const current = valueOf(h.queries.environment)

@@ -121,6 +121,29 @@ it.skipIf(!required && !chrome)(
 								await fill("environment-edit-script", script)
 								const documentTime = await evaluate<number>("performance.timeOrigin")
 								await signOut()
+								await evaluate(`(() => {
+									for (const value of ["hidden", "visible"]) {
+										Object.defineProperty(document, "visibilityState", { configurable: true, value })
+										document.dispatchEvent(new Event("visibilitychange"))
+									}
+									Reflect.deleteProperty(document, "visibilityState")
+								})()`)
+								await until(
+									() =>
+										evaluate<boolean>('document.activeElement?.id === "environment-sign-in-key"'),
+									"sign-in for the expired session on return to the editor",
+								)
+								expect(writes).toEqual([])
+								expect(await evaluate<string>("location.pathname")).toBe(path)
+								await signIn(TEST_API_KEY)
+								await until(
+									() =>
+										evaluate<boolean>(
+											'document.activeElement?.getAttribute("aria-label") === "Environment editor"',
+										),
+									"focus back in the untouched Environment edit",
+								)
+								await signOut()
 								await click("Save changes")
 								await until(
 									() =>
