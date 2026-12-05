@@ -234,12 +234,16 @@ it.skipIf(!required && !chrome)(
 										const secondFile = await save(second.session_id, secondText)
 										expect(secondFile.id).not.toBe(firstFile.id)
 
-										await click(`main a[href="/automations/${automation.id}"]`)
+										await click(
+											`main a[href="/automations/${automation.id}#run-history-${first.run}"]`,
+										)
 										await click(`main a[href="${runPath(second.run)}"]`)
 										await click(`${panel}:not([open]) summary`)
 										await preview(secondFile.id, secondText)
 										rejectReply = true
-										await click(`main a[href="/automations/${automation.id}"]`)
+										await click(
+											`main a[href="/automations/${automation.id}#run-history-${second.run}"]`,
+										)
 										await click(`main a[href="${firstPath}"]`)
 										const reply = '[aria-label="Task reply"]'
 										const task = 'details[aria-label="Original task"]'

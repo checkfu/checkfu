@@ -39,6 +39,11 @@ export const hrefWith = (
 	return query === "" ? path : `${path}?${query}`
 }
 
+export const withAnchor = (href: string, id: string) => {
+	const [path = href] = href.split("#", 1)
+	return `${path}#${encodeURIComponent(id)}`
+}
+
 export const artifactPath = (id: string, version?: number, path?: string) =>
 	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path })
 

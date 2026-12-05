@@ -20,12 +20,13 @@ import {
 	Plus,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { FocusHistoryRow } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
 import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
-import { agentSessionsPath, sessionPath } from "../session-navigation.ts"
+import { agentSessionsPath, sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
 import { sessionTitle } from "../session-title.ts"
 
 const styles = stylex.create({
@@ -333,8 +334,10 @@ const Sessions = Html.component({
 				from: listPath === "/sessions" ? undefined : listPath,
 			})
 			const label = sessionTitle(session) ?? shortId(session.id)
+			const anchor = sessionHistoryAnchor(session.id)
 			return routeLink(h, href, link(href))
-				.attrs({ title: label, ...sx(ui.link, styles.rowLink) })
+				.attrs({ id: anchor, title: label, ...sx(ui.link, styles.rowLink) })
+				.onMount(FocusHistoryRow({ anchor }))
 				.children(h.span.attrs(sx(styles.rowLabel)).children(label))
 		}
 		const statusBadge = (session: SessionRow) => {

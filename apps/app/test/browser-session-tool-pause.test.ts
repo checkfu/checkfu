@@ -364,7 +364,7 @@ it.skipIf(!required && !chrome)(
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
-									const link = document.querySelector('main a[href="${filteredHistory}"]');
+									const link = document.querySelector('main a[href="${filteredHistory}#session-history-${session.id}"]');
 									if (!link) return false;
 									link.click();
 									return true;
