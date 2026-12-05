@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import * as Schema from "effect/Schema"
 import {
 	EMPTY_RESOURCE_TIMESTAMPS,
@@ -232,7 +233,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					text: cmd.text,
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
-					...(cmd.metadata === undefined ? {} : { metadata: cmd.metadata }),
+					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
 				}),
 			]
 		},
