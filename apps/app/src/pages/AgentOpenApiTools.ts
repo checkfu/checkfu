@@ -1,30 +1,24 @@
 import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
-import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import { MAX_OPENAPI_TOOLSETS, McpServerName } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Component, Query, UiSchema } from "@effect/ui"
+import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema } from "effect"
-import { OpenApiPreview } from "@checkfu/api/OpenApi/Preview"
+import { Schema } from "effect"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { OpenApiInput } from "../effect-ui/AgentData.ts"
 import { OpenApiToolset } from "../effect-ui/AgentReads.ts"
+import {
+	OpenApiSourceFields as SourceFields,
+	OpenApiSourceKind as Source,
+	PreviewOpenApi as Preview,
+} from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
-const Source = Schema.Literals(["json", "url"])
 const Permission = Schema.Literals(["excluded", "always_ask", "always_allow"])
 const Selection = Schema.Struct({ name: Schema.String, policy: Permission })
 const Selections = Schema.Array(Selection)
-const SourceFields = Schema.Struct({
-	name: Schema.String,
-	source: Source,
-	address: Schema.String,
-	json: Schema.String,
-	base: Schema.String,
-	operationIds: Schema.String,
-})
 const initialSource: typeof SourceFields.Type = {
 	name: "",
 	source: "json",
@@ -33,73 +27,7 @@ const initialSource: typeof SourceFields.Type = {
 	base: "",
 	operationIds: "",
 }
-const systemError = "Operations could not be previewed. Try again."
 const validName = Schema.is(McpServerName)
-const decode = Schema.decodeUnknownSync(OpenApiPreview)
-const readDocument = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
-
-const loadPreview = async (
-	{ name, source, address, json, base, operationIds }: typeof SourceFields.Type,
-	signal: AbortSignal,
-) => {
-	if (source === "json" && new TextEncoder().encode(json).byteLength > MAX_OPENAPI_DOCUMENT_BYTES) {
-		throw new Error("Use an OpenAPI document no larger than 4 MiB.")
-	}
-	const operations = operationIds
-		.split(",")
-		.map((id) => id.trim())
-		.filter(Boolean)
-	const document = source === "json" ? readDocument(json) : undefined
-	if (document?._tag === "None") {
-		throw new Error("Enter a JSON OpenAPI document.")
-	}
-	const body = JSON.stringify({
-		type: "openapi_toolset",
-		name: name.trim(),
-		...(document?._tag === "Some"
-			? { document: document.value }
-			: { document_url: address.trim() }),
-		...(base.trim() === "" ? {} : { base_url: base.trim() }),
-		...(operations.length === 0 ? {} : { include: { operations } }),
-	})
-	if (new TextEncoder().encode(body).byteLength > MAX_OPENAPI_DOCUMENT_BYTES + 16 * 1024) {
-		throw new Error("Use an OpenAPI document no larger than 4 MiB.")
-	}
-	const response = await fetch("/dashboard/openapi-preview", {
-		method: "POST",
-		body,
-		headers: { "content-type": "application/json" },
-		credentials: "same-origin",
-		redirect: "error",
-		signal,
-	})
-	if (response.status === 401) {
-		throw new Error("Sign in again to preview operations.")
-	}
-	if (response.status === 413) {
-		throw new Error("Use an OpenAPI document no larger than 4 MiB.")
-	}
-	const value: unknown = await response.json().catch(() => null)
-	if (value === null) {
-		throw new Error(systemError)
-	}
-	return decode(value)
-}
-
-class Preview extends Query.Service<Preview>()("dashboard/PreviewOpenApi", {
-	args: Schema.Struct({ ...SourceFields.fields, attempt: Schema.Int }),
-	success: OpenApiPreview,
-	error: Schema.String,
-	staleTime: 0,
-}) {
-	static readonly layer = this.toLayer((fields) =>
-		Effect.tryPromise({
-			try: (signal) => loadPreview(fields, signal),
-			catch: (error) =>
-				error instanceof Error && error.name === "Error" ? error.message : systemError,
-		}),
-	)
-}
 
 const Inputs = Schema.Array(OpenApiInput)
 const Events = UiSchema.TaggedEnum({ Changed: { apis: Inputs } })

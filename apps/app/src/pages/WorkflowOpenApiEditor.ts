@@ -1,0 +1,284 @@
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { AutomationToolNode, OpenApiBaseUrl, OpenApiOperation } from "@checkfu/sdk/Schemas"
+import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { space } from "@checkfu/ui/tokens.stylex"
+import { Component, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { OpenApiSourceKind, PreviewOpenApi } from "../effect-ui/OpenApiPreview.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+
+const Target = Schema.Struct({
+	type: Schema.Literal("openapi"),
+	url: OpenApiBaseUrl,
+	operation: Schema.toEncoded(OpenApiOperation),
+})
+type Target = typeof Target.Type
+type ToolNode = typeof AutomationToolNode.Encoded
+export type OpenApiNode = Omit<ToolNode, "target"> & { readonly target: Target }
+
+export const OpenApiDraft = Schema.Struct({
+	target: Schema.NullOr(Target),
+	credential: Schema.NullOr(
+		Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
+	),
+	arguments: Schema.String,
+})
+type OpenApiDraft = typeof OpenApiDraft.Type
+export const emptyOpenApiDraft: OpenApiDraft = { target: null, credential: null, arguments: "{}" }
+
+export const openApiDraftOf = (node: OpenApiNode): OpenApiDraft => ({
+	target: node.target,
+	credential: { vault_id: node.vault_id, credential_id: node.credential_id },
+	arguments: JSON.stringify(node.arguments, null, 2),
+})
+
+const readArguments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const validNode = Schema.is(Schema.toEncoded(AutomationToolNode))
+
+export function openApiNodeOf(draft: OpenApiDraft): OpenApiNode | undefined {
+	const { target, credential } = draft
+	const args = readArguments(draft.arguments)
+	if (target === null || credential === null || args._tag === "None") {
+		return undefined
+	}
+	const node = {
+		type: "tool",
+		target,
+		...credential,
+		arguments: args.value,
+		then: { out: null, error: null },
+	} as const
+	return validNode(node) ? node : undefined
+}
+
+const styles = stylex.create({
+	stack: { display: "grid", minWidth: 0, gap: space.sm },
+	schema: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+	action: { justifySelf: "start" },
+})
+const Fields = Schema.Struct({
+	source: OpenApiSourceKind,
+	address: Schema.String,
+	json: Schema.String,
+	base: Schema.String,
+})
+const Message = UiSchema.TaggedEnum({
+	Field: { field: Schema.Literals(["address", "json", "base"]), value: Schema.String },
+	Source: { source: OpenApiSourceKind },
+	Read: {},
+	Select: { target: Target },
+})
+const Events = UiSchema.TaggedEnum({ Selected: { target: Target } })
+
+const WorkflowOpenApiPicker = Html.component({
+	name: "WorkflowOpenApiPicker",
+	props: Schema.Struct({
+		field: Schema.String,
+		target: Schema.NullOr(Target),
+		busy: Schema.Boolean,
+	}),
+	model: Schema.Struct({ fields: Fields, requested: Schema.Boolean, attempt: Schema.Int }),
+	message: Message,
+	events: Events,
+	restore: false,
+	queries: {
+		preview: {
+			query: PreviewOpenApi,
+			args: ({ model }) =>
+				model.requested
+					? { ...model.fields, name: "workflow", operationIds: "", attempt: model.attempt }
+					: undefined,
+			dropPrevious: true,
+		},
+	},
+})
+	.make({
+		init: () => ({
+			fields: { source: "json", address: "", json: "", base: "" },
+			requested: false,
+			attempt: 0,
+		}),
+		update: {
+			Field: ($, { field, value }) =>
+				$.evolve({ fields: { ...$.model.fields, [field]: value }, requested: false }),
+			Source: ($, { source }) =>
+				$.evolve({ fields: { ...$.model.fields, source }, requested: false }),
+			Read: ($) => $.evolve({ requested: true, attempt: $.model.attempt + 1 }),
+			Select: ($, { target }) => $.emit(Events.Selected({ target })),
+		},
+		view: (h, { fields, requested }) => {
+			const { field, target, busy } = h.props
+			const preview = h.queries.preview
+			const waiting = requested && preview.waiting
+			const result = requested && !waiting ? valueOf(preview) : undefined
+			const issue = !requested
+				? undefined
+				: (errorOf(preview) ?? (result?.ok === false ? result.message : undefined))
+			const api = result?.ok === true ? result.toolset : undefined
+			const prior =
+				target === null || api === undefined || target.url !== api.base_url
+					? undefined
+					: api.operations.find(({ name }) => name === target.operation.name)
+			const selected =
+				target !== null &&
+				prior !== undefined &&
+				canonicalJson(prior) === canonicalJson(target.operation)
+					? prior.name
+					: ""
+			const canRead = (fields.source === "json" ? fields.json : fields.address).trim() !== ""
+			const input = (key: "address" | "base", label: string) =>
+				Field(h, { id: `${field}-${key}`, label }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, inputmode: "url", spellcheck: "false" })
+						.value(fields[key])
+						.disabled(busy)
+						.on("input", ({ value }) => Message.Field({ field: key, value })),
+				])
+			return h.div.attrs(sx(styles.stack)).children(
+				target === null
+					? null
+					: h.p
+							.attrs(sx(ui.body))
+							.children(
+								h.code
+									.attrs(sx(ui.code, ui.breakAnywhere))
+									.children(`${target.operation.method.toUpperCase()} ${target.operation.path}`),
+							),
+				h.details.attrs(sx(ui.body)).children(
+					h.summary
+						.attrs(sx(ui.label))
+						.children(
+							target === null ? "Import an OpenAPI document" : "Choose a different operation",
+						),
+					h.div.attrs(sx(styles.stack)).children(
+						Field(h, { id: `${field}-source`, label: "Document source" }, (attrs) => [
+							Select(h)
+								.attrs(attrs)
+								.value(fields.source)
+								.disabled(busy)
+								.on("change", ({ value }) =>
+									Message.Source({ source: value === "url" ? "url" : "json" }),
+								)
+								.children(
+									h.option.attr("value", "json").children("Paste JSON"),
+									h.option.attr("value", "url").children("Public HTTPS URL"),
+								),
+						]),
+						fields.source === "url"
+							? input("address", "Document URL")
+							: Field(h, { id: `${field}-json`, label: "OpenAPI JSON" }, (attrs) => [
+									Textarea(h, { style: ui.code })
+										.attrs({ ...attrs, rows: "5", spellcheck: "false" })
+										.value(fields.json)
+										.disabled(busy)
+										.on("input", ({ value }) => Message.Field({ field: "json", value })),
+								]),
+						input("base", "API base URL (optional)"),
+						Button(h, { size: "sm", variant: "outline", style: styles.action })
+							.disabled(busy || waiting || !canRead)
+							.on("click", Message.Read())
+							.children(waiting ? "Reading document…" : "List operations"),
+						issue === undefined ? null : Callout(h, "error", [issue]),
+						api === undefined
+							? null
+							: Field(h, { id: `${field}-operation`, label: "Operation" }, (attrs) => [
+									Select(h)
+										.attrs(attrs)
+										.value(selected)
+										.disabled(busy)
+										.on("change", ({ value }) => {
+											const operation = api.operations.find(({ name }) => name === value)
+											return operation === undefined
+												? undefined
+												: Message.Select({
+														target: { type: "openapi", url: api.base_url, operation },
+													})
+										})
+										.children(
+											h.option
+												.attr("value", "")
+												.attr("disabled", "")
+												.children("Select an operation"),
+											api.operations.map(({ name, method, path }) =>
+												h.option
+													.key(name)
+													.attr("value", name)
+													.children(`${method.toUpperCase()} ${path} · ${name}`),
+											),
+										),
+								]),
+					),
+				),
+			)
+		},
+	})
+	.pipe(Component.provide([PreviewOpenApi.layer]))
+
+export function workflowOpenApiFields<M>(
+	h: Html.H<M>,
+	field: string,
+	draft: OpenApiDraft,
+	busy: boolean,
+	edit: (draft: OpenApiDraft) => M,
+) {
+	const { target, credential } = draft
+	const badArguments = readArguments(draft.arguments)._tag === "None"
+	return [
+		WorkflowOpenApiPicker(h, {
+			key: field,
+			props: { field, target, busy },
+			onEmit: {
+				Selected: ({ target: next }) =>
+					edit({
+						...draft,
+						target: next,
+						credential: target?.url === next.url ? credential : null,
+					}),
+			},
+		}),
+		target === null
+			? null
+			: WorkflowCredentialPicker(h, {
+					key: field,
+					props: {
+						field,
+						url: target.url.replace(/\/+$/u, "") + target.operation.path,
+						parameterized: target.operation.parameters.some(
+							({ in: location }) => location !== "header",
+						),
+						busy,
+						...(credential === null ? {} : { credential }),
+					},
+					onEmit: { Changed: ({ credential }) => edit({ ...draft, credential }) },
+				}),
+		target === null
+			? null
+			: h.details.children(
+					h.summary.children("Input schema"),
+					h.pre
+						.attrs(sx(styles.schema))
+						.children(JSON.stringify(target.operation.input_schema, null, 2)),
+				),
+		Field(
+			h,
+			{
+				id: `${field}-arguments`,
+				label: "Operation arguments",
+				description: "A JSON object. Use templates inside string values to pass data from the run.",
+				...(badArguments ? { error: "Enter a JSON object for the operation arguments." } : {}),
+			},
+			(attrs) => [
+				Textarea(h, { invalid: badArguments, style: ui.code })
+					.attrs({ ...attrs, rows: "4", spellcheck: "false" })
+					.value(draft.arguments)
+					.disabled(busy)
+					.on("input", ({ value }) => edit({ ...draft, arguments: value })),
+			],
+		),
+	]
+}
