@@ -23,7 +23,7 @@ import {
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { storedWrites } from "./helpers/InMemoryPiBackend.ts"
+import { storedWrites } from "@checkfu/harnesses/testing/pi"
 import { STORAGE_ROW_BYTES } from "@checkfu/harnesses/internal/Pi/PiResultBounds"
 
 const lookup: Extension = {

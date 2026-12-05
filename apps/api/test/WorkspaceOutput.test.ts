@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest"
 import { getCurrentTools } from "@earendil-works/pi-ai"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
-import { runPiDurableTurn } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import {
 	MAX_INLINE_IMAGE_BYTES,
@@ -19,7 +18,7 @@ import {
 	makeAssistantReply,
 	makeScriptedPiModels,
 } from "./helpers/ApiHarness.ts"
-import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
+import { createInMemoryPiDurableBackend, runPiDurableTurn } from "@checkfu/harnesses/testing/pi"
 
 const unused = () => Promise.reject(new Error("not used by read"))
 

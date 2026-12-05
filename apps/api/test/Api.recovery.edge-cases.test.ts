@@ -22,10 +22,6 @@ import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.externa
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
-	recoverPiDurableTurn,
-	runPiDurableTurn,
-} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import {
 	AgentVersionLookupTimeout,
 	HarnessTurnDeadlineMargin,
 	HarnessTurnTimeout,
@@ -46,7 +42,11 @@ import {
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
+import {
+	createInMemoryPiDurableBackend,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
 import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts"
 import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"

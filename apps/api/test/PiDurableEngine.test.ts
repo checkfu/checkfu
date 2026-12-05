@@ -43,8 +43,6 @@ import {
 	RestoredHistoryLimit,
 	abortPiDurableTurn,
 	closeUnsubmittedPiDurableTurn,
-	recoverPiDurableTurn,
-	runPiDurableTurn,
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import type { PiDurableBackend } from "@checkfu/harnesses/pi"
 import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
@@ -91,8 +89,13 @@ import {
 	providerError,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
-import type { InMemoryPiDurableBackend, InMemoryStorage } from "./helpers/InMemoryPiBackend.ts"
+import {
+	createInMemoryPiDurableBackend,
+	storedWrites,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
+import type { InMemoryPiDurableBackend, InMemoryStorage } from "@checkfu/harnesses/testing/pi"
 
 it("rejects invalid token counts on the harness reply wire", () => {
 	const reply = {
