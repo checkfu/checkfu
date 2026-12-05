@@ -5,12 +5,13 @@ import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Router, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { byteSize, downloadUrl, fileView, previewable } from "../artifact-view.ts"
 import { styles } from "../artifact-styles.ts"
 import {
 	Artifact,
 	ArtifactFile,
+	ArtifactFileKey,
 	ArtifactVersionKey,
 	GetArtifactFile,
 	GetArtifactVersion,
@@ -91,7 +92,14 @@ const ArtifactVersionEditor = Component.lazy("ArtifactVersionEditor", () =>
 	import("./ArtifactVersionEditor.ts").then((module) => module.ArtifactVersionEditor),
 )
 const PreviewMessage = UiSchema.TaggedEnum({ CheckedSession: { signedOut: Schema.Boolean } })
-const PreviewEvents = UiSchema.TaggedEnum({ Unauthorized: {} })
+const PreviewEvents = UiSchema.TaggedEnum({ Unauthorized: ArtifactFileKey.fields })
+
+class RefreshPreview extends Command.Service<RefreshPreview>()("dashboard/RefreshArtifactPreview", {
+	args: ArtifactFileKey,
+	invalidates: (args) => [GetArtifactFile.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 const Preview = Html.component({
 	name: "ArtifactFilePreview",
@@ -107,15 +115,21 @@ const Preview = Html.component({
 				previewable(file) ? { id, version, path: file.path } : undefined,
 			dropPrevious: true,
 			onChange: (result) =>
-				PreviewMessage.CheckedSession({ signedOut: errorOf(result)?.signedOut === true }),
+				PreviewMessage.CheckedSession({
+					signedOut: !result.waiting && errorOf(result)?.signedOut === true,
+				}),
 		},
 	},
 })
 	.make({
 		init: () => null,
 		update: {
-			CheckedSession: ($, { signedOut }) =>
-				signedOut ? $.emit(PreviewEvents.Unauthorized()) : $.model,
+			CheckedSession: ($, { signedOut }) => {
+				const { id, version, file } = $.props
+				return signedOut
+					? $.emit(PreviewEvents.Unauthorized({ id, version, path: file.path }))
+					: $.model
+			},
 		},
 		view: (h) => {
 			const { id, version, file } = h.props
@@ -173,12 +187,15 @@ const Message = UiSchema.TaggedEnum({
 	ReloadLatest: {},
 	SavedVersion: { version: Schema.Finite, path: Schema.String },
 	CheckedSession: { signedOut: Schema.Boolean },
+	PreviewUnauthorized: ArtifactFileKey.fields,
+	PreviewAuthenticated: {},
 })
 type Message = typeof Message.Type
 
 const VersionDraft = Schema.Struct({ base: Schema.NullOr(Schema.Finite), value: Schema.String })
 const VersionInput = Html.ref("ArtifactFiles.version", "input")
 const NewVersionButton = Html.ref("ArtifactFiles.newVersion", "button")
+const SelectedFile = Html.ref("ArtifactFiles.selectedFile", "a")
 const versionInput = (
 	{ artifact, version }: typeof ArtifactFilesProps.Type,
 	draft: typeof VersionDraft.Type | null,
@@ -192,6 +209,7 @@ export const ArtifactFiles = Html.component({
 		draft: Schema.NullOr(VersionDraft),
 		search: Schema.String,
 		editing: Schema.Boolean,
+		previewSignIn: Schema.NullOr(ArtifactFileKey),
 	}),
 	message: Message,
 	events: FilesEvents,
@@ -210,7 +228,7 @@ export const ArtifactFiles = Html.component({
 	},
 })
 	.make({
-		init: () => ({ draft: null, search: "", editing: false }),
+		init: () => ({ draft: null, search: "", editing: false, previewSignIn: null }),
 		update: {
 			ChangedVersion: ($, { value }) =>
 				$.evolve({ draft: { base: $.props.version ?? null, value } }),
@@ -235,13 +253,15 @@ export const ArtifactFiles = Html.component({
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
 			NewVersion: ($) => $.evolve({ editing: true }),
 			ClosedVersion: ($) =>
-				$.evolve({ editing: false }).run(HtmlCommand.focus(NewVersionButton, () => Component.noop)),
+				$.evolve({ editing: false, previewSignIn: null }).run(
+					HtmlCommand.focus(NewVersionButton, () => Component.noop),
+				),
 			ReloadLatest: ($) =>
-				$.evolve({ editing: false, draft: null }).run(
+				$.evolve({ editing: false, draft: null, previewSignIn: null }).run(
 					patchArtifactSearch($.props.artifact.id, undefined, $.props.path),
 				),
 			SavedVersion: ($, { version, path }) =>
-				$.evolve({ editing: false, draft: null, search: "" }).run(
+				$.evolve({ editing: false, draft: null, search: "", previewSignIn: null }).run(
 					patchArtifactSearch($.props.artifact.id, version, path),
 				),
 			CheckedSession: ($, { signedOut }) =>
@@ -252,8 +272,25 @@ export const ArtifactFiles = Html.component({
 							}),
 						)
 					: $.model,
+			PreviewUnauthorized: ($, { id, version, path }) => {
+				const current = $.props.version ?? $.props.artifact.version
+				if (id !== $.props.artifact.id || version !== current || path !== $.props.path) {
+					return $.model
+				}
+				return $.model.editing
+					? $.evolve({ previewSignIn: { id, version, path } })
+					: $.emit(FilesEvents.Unauthorized({ returnTo: artifactPath(id, $.props.version, path) }))
+			},
+			PreviewAuthenticated: ($) => {
+				const { previewSignIn } = $.model
+				return previewSignIn === null
+					? $.model
+					: $.evolve({ previewSignIn: null })
+							.run(RefreshPreview.make(previewSignIn))
+							.run(HtmlCommand.focus(SelectedFile, () => Component.noop))
+			},
 		},
-		view: (h, { draft, search, editing }) => {
+		view: (h, { draft, search, editing, previewSignIn }) => {
 			const { artifact, path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
 			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
@@ -340,12 +377,14 @@ export const ArtifactFiles = Html.component({
 					? ArtifactVersionEditor(h, {
 							props: {
 								artifact,
+								previewSignIn: previewSignIn !== null,
 								...(selected === undefined ? {} : { path: selected.path }),
 							},
 							onEmit: {
 								Closed: () => Message.ClosedVersion(),
 								Reloaded: () => Message.ReloadLatest(),
 								Saved: Message.SavedVersion,
+								PreviewAuthenticated: () => Message.PreviewAuthenticated(),
 							},
 						})
 					: null,
@@ -377,26 +416,26 @@ export const ArtifactFiles = Html.component({
 													? h.li
 															.attrs({ role: "status", ...sx(ui.controlHint, filesStyles.empty) })
 															.children("No files match this path.")
-													: matching.map((file) =>
-															h.li
+													: matching.map((file) => {
+															const active = file.path === path
+															const link = routeLink<Message>(
+																h,
+																artifactPath(artifact.id, pinned, file.path),
+																Message.ClickedFile({ path: file.path }),
+															)
+															return h.li
 																.key(file.path)
-																.attrs(
-																	sx(filesStyles.entry, file.path === path && filesStyles.active),
-																)
+																.attrs(sx(filesStyles.entry, active && filesStyles.active))
 																.children(
-																	routeLink<Message>(
-																		h,
-																		artifactPath(artifact.id, pinned, file.path),
-																		Message.ClickedFile({ path: file.path }),
-																	)
+																	(active ? link.ref(SelectedFile) : link)
 																		.attrs({
-																			"aria-current": file.path === path ? "true" : undefined,
+																			"aria-current": active ? "true" : undefined,
 																			...sx(filesStyles.link, filesStyles.path),
 																		})
 																		.children(file.path),
 																	h.span.attrs(sx(ui.muted)).children(byteSize(file.size)),
-																),
-														),
+																)
+														}),
 											),
 							),
 							h.section.attrs({ "aria-label": "File preview", ...sx(filesStyles.pane) }).children(
@@ -404,7 +443,7 @@ export const ArtifactFiles = Html.component({
 									? Preview(h, {
 											key: JSON.stringify([version, selected.path]),
 											props: { id: artifact.id, version, file: selected },
-											onEmit: { Unauthorized: () => Message.CheckedSession({ signedOut: true }) },
+											onEmit: { Unauthorized: Message.PreviewUnauthorized },
 										})
 									: path !== undefined
 										? Callout(h, "info", [
@@ -420,4 +459,6 @@ export const ArtifactFiles = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([GetArtifactVersion.layer, Router.PatchSearch.layer]))
+	.pipe(
+		Component.provide([GetArtifactVersion.layer, RefreshPreview.layer, Router.PatchSearch.layer]),
+	)

@@ -1,0 +1,182 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"renews sign-in for an Artifact preview without losing a staged version",
+	{ timeout: 80_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const guide = "Bring the reading list to the meeting."
+						const appendix = "Next month's books are in the appendix."
+						const destination = "reports/appendix.txt"
+						const artifact = await owner.waitForPending(
+							await owner.artifacts.create({
+								name: "Reading group",
+								files: [
+									{ path: "notes.txt", content: "Meet on Thursday." },
+									{ path: "guide.txt", content: guide },
+								],
+							}),
+						)
+						const bytes = new TextEncoder().encode(appendix)
+						const upload = await apiFetch("https://api.test/v1/files?filename=appendix.txt", {
+							method: "POST",
+							headers: {
+								authorization: `Bearer ${TEST_API_KEY}`,
+								"content-type": "text/plain",
+								"content-length": String(bytes.byteLength),
+							},
+							body: bytes,
+						})
+						expect(upload.status).toBe(201)
+						const file = (await upload.json()) as { readonly id: string }
+						const detail = `/artifacts/${artifact.id}`
+						const versions = `/v1${detail}/versions`
+						const previews: Array<number> = []
+						let writes = 0
+						const proxy: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const { pathname, searchParams } = new URL(request.url)
+							if (request.method === "POST" && pathname === versions) {
+								writes++
+							}
+							if (
+								request.method === "GET" &&
+								pathname === `${versions}/1/file` &&
+								searchParams.get("file") === "guide.txt"
+							) {
+								if (previews.length === 0) {
+									previews.push(401)
+									return new Response(null, { status: 401 })
+								}
+								const response = await apiFetch(request)
+								previews.push(response.status)
+								return response
+							}
+							return apiFetch(request)
+						}
+
+						await withDashboard(proxy, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const click = (selector: string, label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some(element => {
+												if (element.disabled || element.closest("[inert]") || element.textContent.trim() !== ${JSON.stringify(label)}) return false
+												element.click()
+												return true
+											})`),
+										label,
+									)
+								const contains = (value: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector("main")?.innerText.includes(${JSON.stringify(value)})`,
+											),
+										value,
+									)
+								await send("Page.navigate", { url: origin + detail + "?path=notes.txt" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("main button", "Sign in")
+								await contains("Meet on Thursday.")
+								const documentStartedAt = await evaluate<number>("performance.timeOrigin")
+								await click("main button", "New version")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const picker = document.getElementById("workspace-saved-file")
+											if (!picker || ![...picker.options].some(option => option.value === ${JSON.stringify(file.id)})) return false
+											picker.value = ${JSON.stringify(file.id)}
+											picker.dispatchEvent(new Event("change", { bubbles: true }))
+											return true
+										})()`),
+									"the exact saved File",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const field = document.getElementById("artifact-draft-file-path")
+											if (!field) return false
+											field.focus()
+											field.select()
+											return document.activeElement === field
+										})()`),
+									"the draft path field",
+								)
+								await send("Input.insertText", { text: destination })
+								await click("main button", "Add to draft")
+								await click('[aria-label="Artifact file paths"] a', "guide.txt")
+								await until(
+									() =>
+										evaluate<boolean>(
+											'location.pathname === "/sign-in" || document.activeElement?.id === "artifact-version-sign-in-key"',
+										),
+									"the renewed sign-in form",
+								)
+								expect(await evaluate<string>("location.pathname + location.search")).toBe(
+									detail + "?path=guide.txt",
+								)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
+								expect(await evaluate<string>("document.activeElement?.id")).toBe(
+									"artifact-version-sign-in-key",
+								)
+								expect(previews).toEqual([401])
+								expect(writes).toBe(0)
+
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("main button", "Sign in")
+								await contains(guide)
+								await contains(destination)
+								await until(
+									() =>
+										evaluate<boolean>(
+											'document.activeElement?.matches(\'[aria-label="Artifact file paths"] a[aria-current="true"]\')',
+										),
+									"focus returned to the selected saved file",
+								)
+								expect(previews).toEqual([401, 200])
+								expect(writes).toBe(0)
+								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(1)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
+
+								await click("main button", "Save v2")
+								await contains("Viewing v2")
+								expect(writes).toBe(1)
+								expect(
+									(await owner.artifacts.versions.file(artifact.id, 2, { file: destination }))
+										.content,
+								).toBe(appendix)
+								expect(
+									(await owner.artifacts.versions.file(artifact.id, 2, { file: "guide.txt" }))
+										.content,
+								).toBe(guide)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

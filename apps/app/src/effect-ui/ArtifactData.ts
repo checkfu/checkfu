@@ -19,7 +19,7 @@ const ArtifactCapabilities = Schema.Struct({
 })
 const Id = Schema.Struct({ id: Schema.String })
 export const ArtifactVersionKey = Schema.Struct({ ...Id.fields, version: Schema.Finite })
-const FileKey = Schema.Struct({ ...ArtifactVersionKey.fields, path: Schema.String })
+export const ArtifactFileKey = Schema.Struct({ ...ArtifactVersionKey.fields, path: Schema.String })
 export const ArtifactFile = Schema.Struct({
 	path: Schema.String,
 	sha256: Schema.String,
@@ -126,7 +126,7 @@ export class GetArtifactVersion extends Query.Service<GetArtifactVersion>()(
 }
 
 export class GetArtifactFile extends Query.Service<GetArtifactFile>()("dashboard/GetArtifactFile", {
-	args: FileKey,
+	args: ArtifactFileKey,
 	success: Schema.Struct({
 		...ArtifactFile.fields,
 		encoding: Schema.Literals(["utf8", "base64"]),
