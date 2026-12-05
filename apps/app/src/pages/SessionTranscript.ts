@@ -17,6 +17,9 @@ const SessionToolCall = Component.lazy("SessionToolCall", () =>
 const SessionTurnInspector = Component.lazy("SessionTurnInspector", () =>
 	import("./SessionTurnInspector.ts").then(({ SessionTurnInspector }) => SessionTurnInspector),
 )
+const CopyReply = Component.lazy("CopyReply", () =>
+	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
+)
 
 const styles = stylex.create({
 	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
@@ -121,20 +124,28 @@ function bubble<M>(
 	speaker: "You" | "Agent",
 	content: View.Children<M, never>,
 	truncated = false,
+	reply?: string,
 ) {
-	return h.div
-		.attrs(sx(styles.stack, speaker === "You" && styles.panel))
-		.children(
-			h.p.attrs(sx(ui.eyebrow)).children(speaker),
-			h.div
-				.attrs(sx(styles.body))
-				.children(
-					content,
-					truncated
-						? h.span.attrs(sx(styles.description)).children("This reply is incomplete.")
-						: null,
+	const label = h.p.attrs(sx(ui.eyebrow)).children(speaker)
+	return h.div.attrs(sx(styles.stack, speaker === "You" && styles.panel)).children(
+		reply === undefined || reply.trim() === ""
+			? label
+			: h.div.attrs(sx(styles.turnFooter)).children(
+					label,
+					CopyReply(h, {
+						props: { value: reply, label: truncated ? "Copy partial reply" : "Copy reply" },
+						fallback: () => h.span.children(),
+					}),
 				),
-		)
+		h.div
+			.attrs(sx(styles.body))
+			.children(
+				content,
+				truncated
+					? h.span.attrs(sx(styles.description)).children("This reply is incomplete.")
+					: null,
+			),
+	)
 }
 
 function entry<M>(
@@ -154,13 +165,10 @@ function entry<M>(
 			return h.p.attrs(sx(ui.controlHint, ui.preserveLines)).children(textOf(event.content, "\n"))
 		case "user.message":
 			return bubble(h, "You", matchedText(h, textOf(event.content, "\n"), match))
-		case "agent.message":
-			return bubble(
-				h,
-				"Agent",
-				matchedText(h, textOf(event.content), match),
-				event.truncated === true,
-			)
+		case "agent.message": {
+			const text = textOf(event.content)
+			return bubble(h, "Agent", matchedText(h, text, match), event.truncated === true, text)
+		}
 		case "agent.thinking":
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
 		case "user.interrupt":

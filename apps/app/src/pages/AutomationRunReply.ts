@@ -1,3 +1,4 @@
+import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -18,6 +19,12 @@ const styles = stylex.create({
 		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
 		borderRadius: radius.lg,
 		padding: space.xl,
+	},
+	heading: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.sm,
 	},
 	reply: {
 		maxInlineSize: "76ch",
@@ -79,29 +86,39 @@ export const AutomationRunReply = Html.component({
 		view: (h) => {
 			const reply = valueOf(h.queries.reply)
 			const problem = errorOf(h.queries.reply)
-			return h.section
-				.attrs({ "aria-label": "Task reply", ...sx(styles.panel) })
-				.children(
+			const canCopy =
+				problem === undefined && reply !== undefined && reply !== null && reply.text.trim() !== ""
+			return h.section.attrs({ "aria-label": "Task reply", ...sx(styles.panel) }).children(
+				h.div.attrs(sx(styles.heading)).children(
 					h.h2.attrs(sx(ui.medium)).children("Task reply"),
-					problem !== undefined
-						? Callout(h, "error", [
-								problem.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Retry())
-									.children("Retry reply"),
-							])
-						: reply === undefined
-							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading reply…")
-							: reply === null
-								? h.p.attrs(sx(ui.hint)).children("No reply is available for this task.")
-								: h.p
-										.attrs({ tabindex: "0", ...sx(styles.reply, ui.body, ui.preserveLines) })
-										.children(reply.text),
-					reply?.truncated === true
-						? h.p.attrs(sx(ui.hint)).children("The reply reached the output limit.")
+					canCopy
+						? CopyButton(h, {
+								props: {
+									value: reply.text,
+									label: reply.truncated ? "Copy partial task reply" : "Copy task reply",
+								},
+							})
 						: null,
-				)
+				),
+				problem !== undefined
+					? Callout(h, "error", [
+							problem.message,
+							" ",
+							Button(h, { size: "sm", variant: "outline" })
+								.on("click", Message.Retry())
+								.children("Retry reply"),
+						])
+					: reply === undefined
+						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading reply…")
+						: reply === null
+							? h.p.attrs(sx(ui.hint)).children("No reply is available for this task.")
+							: h.p
+									.attrs({ tabindex: "0", ...sx(styles.reply, ui.body, ui.preserveLines) })
+									.children(reply.text),
+				reply?.truncated === true
+					? h.p.attrs(sx(ui.hint)).children("The reply reached the output limit.")
+					: null,
+			)
 		},
 	})
 	.pipe(Component.provide([ReadReply.layer, ReloadReply.layer]))
