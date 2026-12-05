@@ -97,6 +97,12 @@ const stopIssue = {
 	requires_action: null,
 } satisfies Record<IdleStopReason["type"], string | null>
 
+const recoveryNotes = new Map([
+	["agent_unavailable", "Review the selected Agent before running again."],
+	["environment_unavailable", "Review the selected Environment before running again."],
+	["resource_unavailable", "Review the mounted resources before running again."],
+])
+
 const firstTurnNeedsUpdate = (
 	status: NonNullable<JsonAutomationRun["first_turn"]>["status"] | undefined,
 ) => status === undefined || status === "running" || status === "requires_action"
@@ -391,6 +397,7 @@ export const AutomationRun = Html.component({
 			const statusError = errorOf(h.queries.sessionStatus)
 			const problem = errorOf(h.queries.run)
 			const toolOutcomeError = errorOf(h.queries.toolOutcome)
+			const history = automationPath(id, filter, page)
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
@@ -405,6 +412,13 @@ export const AutomationRun = Html.component({
 			const result = run === undefined ? undefined : runResult(run)
 			const failedTurn = run?.first_turn?.status === "failed" ? run.first_turn.stop_reason : null
 			const failure = failedTurn === null ? null : stopIssue[failedTurn]
+			const recovery =
+				run?.status === "failed" &&
+				run.error !== null &&
+				automation !== undefined &&
+				automation.status !== "archived"
+					? recoveryNotes.get(run.error.type)
+					: undefined
 			const issueTurn =
 				issue !== undefined &&
 				(failure === null || issue.turn !== 1) &&
@@ -424,7 +438,7 @@ export const AutomationRun = Html.component({
 					breadcrumb: [
 						link("/automations", "Automations"),
 						h.span.attr("aria-hidden", "true").children(" / "),
-						link(automationPath(id, filter, page), automation?.name ?? "Run history"),
+						link(history, automation?.name ?? "Run history"),
 					],
 					...(result === undefined
 						? {}
@@ -468,7 +482,21 @@ export const AutomationRun = Html.component({
 													.children("Try again"),
 								])
 						: h.section.attrs({ "aria-label": "Run details", ...sx(styles.stack) }).children(
-								run.error === null ? null : Callout(h, "error", [run.error.message]),
+								run.error === null
+									? null
+									: Callout(h, "error", [
+											h.p.children(run.error.message),
+											recovery === undefined
+												? null
+												: h.div
+														.attrs(sx(styles.status))
+														.children(
+															h.span.children(recovery),
+															actionLink(h, history, go(history), "outline").children(
+																"Review automation",
+															),
+														),
+										]),
 								valueOf(h.queries.toolOutcome) === true
 									? Callout(h, "info", [
 											"A tool outcome is unconfirmed. Check the provider before rerunning.",
