@@ -14,6 +14,7 @@ import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
+export { truncateText } from "./TextBounds.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048

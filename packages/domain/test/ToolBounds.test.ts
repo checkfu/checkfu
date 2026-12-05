@@ -23,7 +23,7 @@ import {
 	removeToolUseId,
 } from "../src/Session/SessionTypes.ts"
 import type { ToolEvent } from "../src/Session/SessionTypes.ts"
-import { truncateText } from "@checkfu/harnesses/session-protocol"
+import { truncateText } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 
 const use = (

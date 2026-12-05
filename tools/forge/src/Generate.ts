@@ -76,9 +76,9 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	}
 	if (
 		harnessProtocol("TextBounds") !==
-		readFileSync(join(REPO_ROOT, "packages/domain/src/Session/TextBounds.ts"), "utf8")
+		readFileSync(join(REPO_ROOT, "packages/sdk/src/TextBounds.ts"), "utf8")
 	) {
-		throw new Error("The installed harness package text bounds must match the Checkfu domain.")
+		throw new Error("The installed harness package text bounds must match the Checkfu SDK.")
 	}
 	const openApiJson = exportDeterministicOpenApiJson()
 	const forge = parse(openApiJson)
@@ -103,10 +103,6 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		{
 			relativePath: "packages/sdk/src/CustomHarness.ts",
 			content: harnessProtocol("CustomHarness"),
-		},
-		{
-			relativePath: "packages/sdk/src/WebhookUrl.ts",
-			content: harnessProtocol("Network"),
 		},
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
