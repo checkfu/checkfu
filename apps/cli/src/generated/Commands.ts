@@ -3224,6 +3224,14 @@ const automationsRunsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "outcome",
+			flagName: "outcome",
+			wireName: "outcome",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -3269,6 +3277,23 @@ const automationsRunsListCommand = CommandMake(
 			"cancelled",
 			"waiting",
 		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
+		outcome: FlagLiterals("outcome", [
+			"queued",
+			"session_opened",
+			"running",
+			"waiting",
+			"completed",
+			"failed",
+			"skipped",
+			"cancelled",
+			"interrupted",
+			"terminated",
+		]).pipe(
+			FlagWithDescription(
+				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
+			),
+			FlagOptional,
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
 			FlagOptional,
@@ -3286,7 +3311,7 @@ const automationsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the runs of an automation, newest first by default. Use the status filter to select specific run states.",
+		"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
 	),
 )
 

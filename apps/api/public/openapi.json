@@ -44388,6 +44388,27 @@
 						"required": false
 					},
 					{
+						"name": "outcome",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"queued",
+								"session_opened",
+								"running",
+								"waiting",
+								"completed",
+								"failed",
+								"skipped",
+								"cancelled",
+								"interrupted",
+								"terminated"
+							],
+							"description": "Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks."
+						},
+						"required": false
+					},
+					{
 						"name": "page",
 						"in": "query",
 						"schema": {
@@ -45070,7 +45091,7 @@
 						}
 					}
 				},
-				"description": "List the runs of an automation, newest first by default. Use the status filter to select specific run states.",
+				"description": "List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
 				"summary": "List automation runs",
 				"x-forge-group-name": "automations.runs",
 				"x-forge-method-name": "list",

@@ -142,7 +142,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"GET",
 		"/v1/automations/{automation_id}/runs",
 		0,
-		["status", "page", "limit", "order"],
+		["status", "outcome", "page", "limit", "order"],
 	],
 	["automations.runs.retrieve", "GET", "/v1/automations/{automation_id}/runs/{run}", 0],
 	["environments.archive", "POST", "/v1/environments/{environment_id}/archive", 0, ["version"]],

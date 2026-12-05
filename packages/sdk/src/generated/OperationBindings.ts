@@ -644,7 +644,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/automations/{automation_id}/runs",
 		pathParams: ["automation_id"],
-		queryParams: ["status", "page", "limit", "order"],
+		queryParams: ["status", "outcome", "page", "limit", "order"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		supportsIdempotencyKey: false,

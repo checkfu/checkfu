@@ -24,6 +24,8 @@ export {
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	AutomationNodeId,
 	AutomationRunStep,
+	AutomationRunFirstTurnStatus,
+	AutomationRunOutcome,
 	AutomationRunStatus,
 	defaultAutomationReplayNode,
 	DEFAULT_AUTOMATION_GRAPH,

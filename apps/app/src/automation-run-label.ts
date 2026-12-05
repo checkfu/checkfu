@@ -1,29 +1,22 @@
+import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { JsonAutomationRun } from "./api.ts"
 import { sources } from "./incoming-setup-paths.ts"
 
 type FirstTurnStatus = NonNullable<JsonAutomationRun["first_turn"]>["status"]
 
-const firstTurnBadges = {
-	running: ["Running", "blue"],
-	requires_action: ["Needs input", "yellow"],
-	completed: ["Completed", "green"],
-	failed: ["Failed", "red"],
-	interrupted: ["Interrupted", "yellow"],
-	terminated: ["Terminated", "red"],
-} as const satisfies Record<FirstTurnStatus, readonly [string, string]>
-
-const workflowBadges = {
+const runBadges = {
 	queued: ["Queued", "gray"],
+	session_opened: ["Session opened", "blue"],
 	running: ["Running", "blue"],
 	waiting: ["Waiting", "yellow"],
-	succeeded: ["Succeeded", "green"],
+	completed: ["Completed", "green"],
 	skipped: ["Skipped", "gray"],
 	cancelled: ["Cancelled", "gray"],
 	failed: ["Failed", "red"],
-} as const satisfies Record<
-	Exclude<JsonAutomationRun["status"], "started">,
-	readonly [string, string]
->
+	interrupted: ["Interrupted", "yellow"],
+	terminated: ["Terminated", "red"],
+} as const satisfies Record<AutomationRunOutcome, readonly [string, string]>
 
 export const runResult = ({
 	status,
@@ -32,10 +25,8 @@ export const runResult = ({
 }: Pick<JsonAutomationRun, "status" | "error"> & {
 	readonly first_turn?: { readonly status: FirstTurnStatus }
 }) => {
-	if (status === "started") {
-		return first_turn === undefined
-			? (["Starting", "blue"] as const)
-			: firstTurnBadges[first_turn.status]
+	if (status === "started" && first_turn?.status === "requires_action") {
+		return ["Needs input", "yellow"] as const
 	}
 	if (
 		status === "failed" &&
@@ -43,7 +34,7 @@ export const runResult = ({
 	) {
 		return ["Failed to start", "red"] as const
 	}
-	return workflowBadges[status]
+	return runBadges[automationRunOutcome({ status, first_turn })]
 }
 
 const runTriggerLabels = {

@@ -2,6 +2,7 @@ import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import {
 	AutomationRunIncoming,
+	AutomationRunFirstTurnStatus,
 	AutomationRunStatus,
 	AutomationRunStep,
 	DEFAULT_AUTOMATION_GRAPH,
@@ -12,7 +13,7 @@ import {
 	AutomationPollingShape,
 } from "@checkfu/sdk/AutomationTriggers"
 import { ApiError, apiRequest, checkfu } from "../api.ts"
-import { RunHistoryFilter } from "../automation-run-filter.ts"
+import { RunHistoryFilter, runHistoryFilterQuery } from "../automation-run-filter.ts"
 import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
 import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
@@ -42,14 +43,7 @@ const RunHistory = Schema.Struct({
 })
 const FirstTurn = Schema.Struct({
 	event_seq: Schema.Int,
-	status: Schema.Literals([
-		"running",
-		"requires_action",
-		"completed",
-		"failed",
-		"interrupted",
-		"terminated",
-	]),
+	status: AutomationRunFirstTurnStatus,
 	stop_reason: Schema.NullOr(
 		Schema.Literals([
 			"end_turn",
@@ -182,7 +176,7 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 						order: "desc",
 						limit: 20,
 						...(page === undefined ? {} : { page }),
-						...(filter === "all" ? {} : { status: filter }),
+						...runHistoryFilterQuery(filter),
 					},
 					signal,
 				})

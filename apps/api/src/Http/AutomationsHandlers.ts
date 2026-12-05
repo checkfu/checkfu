@@ -1,3 +1,5 @@
+import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAutomationIfCurrent,
@@ -992,16 +994,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return listPage(results, more ? String(candidates.at(-1)) : null)
 		})
 
-		const parallelRunPage = Effect.fnUntraced(function* (
+		const runHistoryPage = Effect.fnUntraced(function* (
 			id: AutomationId,
 			state: AutomationState,
 			after: number | undefined,
 			order: "asc" | "desc",
 			limit: number,
 			status: AutomationRun["status"] | undefined,
+			outcome?: AutomationRunOutcome,
 		) {
 			if (status === "waiting" || status === "running" || status === "queued") {
-				return yield* activeRunPage(id, state, after, order, limit, status)
+				return outcome === undefined || status === outcome
+					? yield* activeRunPage(id, state, after, order, limit, status)
+					: listPage([], null)
 			}
 			const ref = Automation.ref(id)
 			const compare = order === "asc" ? "gt" : "lt"
@@ -1039,7 +1044,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const byRun = new Map([...active, ...recorded].map((run) => [run.run, run]))
 				for (const run of issued) {
 					const record = byRun.get(run)
-					if (record === undefined) {
+					if (
+						record === undefined ||
+						(outcome !== undefined && automationRunOutcome(record) !== outcome)
+					) {
 						continue
 					}
 					if (results.length === limit) {
@@ -2036,14 +2044,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const after = query.page === undefined ? undefined : Number(query.page)
 					const order = query.order ?? "desc"
 					const limit = query.limit ?? 50
-					const status = query.status
+					const outcome = query.outcome
+					const status =
+						query.status ??
+						(outcome === "queued" || outcome === "skipped" || outcome === "cancelled"
+							? outcome
+							: undefined)
 					if (
+						(outcome !== undefined && outcome !== status) ||
 						state.pending_runs !== undefined ||
 						state.runs > state.reported ||
 						status === "queued" ||
 						status === "running"
 					) {
-						return yield* parallelRunPage(id, state, after, order, limit, query.status)
+						return yield* runHistoryPage(id, state, after, order, limit, status, outcome)
 					}
 					if (status === "waiting") {
 						return listPage([], null)

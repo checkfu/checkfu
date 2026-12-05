@@ -42,6 +42,7 @@ const requestedRunMessage = ({ run, status, error, waitMessage }: typeof Request
 		case "running":
 			return `${label} is running.`
 		case "succeeded":
+			return `${label} completed.`
 		case "skipped":
 		case "cancelled":
 			return `${label} ${status}.`

@@ -13,6 +13,191 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"filters completed Automation runs across revisions without hiding older matching runs",
+	{ timeout: 80_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.agents.create({
+							name: "Reading reviewer",
+							model: "gpt-4o-mini",
+						})
+						const workspace = await owner.environments.create({ name: "Reading workspace" })
+						const automation = await owner.automations.create({
+							name: "Review incoming requests",
+							agent: agent.id,
+							environment_id: workspace.id,
+							initial_events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Review the reading list." }],
+								},
+							],
+						})
+						const first = await owner.automations.run(automation.id)
+						await until(async () => {
+							const saved = await owner.automationRuns.retrieve(first.id)
+							return saved.status === "started" && saved.first_turn?.status === "completed"
+						}, "the original task to finish")
+						await owner.automations.update(automation.id, {
+							revision: automation.revision,
+							start: "check",
+							nodes: {
+								check: {
+									type: "if",
+									cases: [
+										{
+											when: { all: [{ value: "{{trigger.body.review}}", op: "equals", to: true }] },
+											then: "review",
+										},
+									],
+									else: "finish",
+								},
+								review: {
+									type: "approve",
+									message: "Review the request",
+									then: { approved: "finish", declined: null, timed_out: null },
+								},
+								finish: { type: "end", result: "{{trigger.body.name}}" },
+							},
+						})
+						const held = await owner.automations.runWithInput(automation.id, {
+							input: { name: "Held request", review: true },
+						})
+						await until(async () => {
+							const saved = await owner.automationRuns.retrieve(held.id)
+							return saved.status === "waiting" && saved.wait?.kind === "approval"
+						}, "the middle run to wait for approval")
+						const newest = await owner.automations.runWithInput(automation.id, {
+							input: { name: "Finished request", review: false },
+						})
+						await until(async () => {
+							const saved = await owner.automationRuns.retrieve(newest.id)
+							return saved.status === "succeeded" && saved.result === "Finished request"
+						}, "the Workflow run to finish")
+						const path = "/automations/" + automation.id
+						const queries: Array<URLSearchParams> = []
+						await withDashboard(
+							(input, init) => {
+								const request = new Request(input, init)
+								const url = new URL(request.url)
+								if (request.method === "GET" && url.pathname === "/v1" + path + "/runs") {
+									queries.push(new URLSearchParams(url.searchParams))
+									url.searchParams.set("limit", "1")
+									return apiFetch(new Request(url, request))
+								}
+								return apiFetch(request)
+							},
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('main button')].some(button => {
+									if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+									button.click()
+									return true
+								})`),
+											label,
+										)
+									const choose = (outcome: string, label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+									const select = document.querySelector('[aria-label="Run status"]')
+									const option = [...(select?.options ?? [])].find(item => item.value === ${JSON.stringify(outcome)})
+									if (option?.textContent.trim() !== ${JSON.stringify(label)}) return false
+									select.value = option.value
+									select.dispatchEvent(new Event("change", { bubbles: true }))
+									return true
+								})()`),
+											"the " + label + " filter",
+											5000,
+										)
+									const expectRows = (
+										numbers: ReadonlyArray<number>,
+										labels: ReadonlyArray<string>,
+									) =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+									const rows = [...document.querySelectorAll('[aria-label="Runs"] tbody tr')].filter(row => row.cells.length > 2)
+									return JSON.stringify(rows.map(row => [row.cells[0].textContent.trim(), row.cells[2].textContent.trim()]))
+										=== ${JSON.stringify(JSON.stringify(numbers.map((number, index) => ["#" + number, labels[index]])))}
+								})()`),
+											"the exact runs and visible statuses",
+										)
+									await send("Page.navigate", { url: origin + path })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await until(
+										() =>
+											evaluate<boolean>(
+												"document.querySelector('[aria-label=\"Runs\"] tbody tr')?.cells.length > 2",
+											),
+										"run history",
+									)
+									await choose("completed", "Completed")
+									await expectRows([newest.run], ["Completed"])
+									await click("Older runs")
+									await expectRows([newest.run, first.run], ["Completed", "Completed"])
+									expect(
+										queries.some(
+											(query) => query.get("outcome") === "completed" && query.has("page"),
+										),
+									).toBe(true)
+									await choose("waiting", "Waiting")
+									await expectRows([held.run], ["Waiting"])
+								}),
+						)
+						// Check the SDK surface independently of Chrome's request log and selected rows.
+						const completed = await owner.automations.runs.list(automation.id, {
+							outcome: "completed",
+							limit: 1,
+						})
+						expect(completed.data.map((run) => [run.id, run.status])).toEqual([
+							[newest.id, "succeeded"],
+						])
+						expect((await completed.getNextPage()).data.map((run) => [run.id, run.status])).toEqual(
+							[[first.id, "started"]],
+						)
+						expect(
+							(
+								await owner.automations.runs.list(automation.id, {
+									outcome: "completed",
+									order: "asc",
+								})
+							).data.map(({ id }) => id),
+						).toEqual([first.id, newest.id])
+
+						expect(
+							(
+								await owner.automations.runs.list(automation.id, {
+									status: "started",
+									outcome: "completed",
+								})
+							).data.map((run) => run.id),
+						).toEqual([first.id])
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"recovers the first manual Automation request and follows the original result on its overview",
 	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ signal }) => {
@@ -186,6 +371,9 @@ it.skipIf(!required && !chrome)(
 								: undefined
 						}, "the API's exact outstanding tool request")
 						expect(pause.event_ids).toEqual([call.tool_use_id])
+						expect(
+							(await owner.automations.runs.list(automation.id, { outcome: "waiting" })).data,
+						).toMatchObject([{ id: run.id, first_turn: { status: "requires_action" } }])
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
@@ -648,7 +836,7 @@ it.skipIf(!required && !chrome)(
 								await evaluate("history.back()")
 								await seeFilter("failed", historyPath + runSearch("failed"))
 								await seeRuns(failed.run)
-								await choose("started")
+								await send("Page.navigate", { url: origin + historyPath + runSearch("started") })
 								await seeRuns(newest.run)
 								await click("Older runs")
 								expect(

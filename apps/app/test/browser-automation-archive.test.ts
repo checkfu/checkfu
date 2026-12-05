@@ -209,7 +209,7 @@ it.skipIf(!required && !chrome).each(["Agent", "Workflow"] as const)(
 											),
 										"the exact Run with its original history filter",
 									)
-									await see(workflow ? "Succeeded" : "Completed")
+									await see("Completed")
 									if (workflow) {
 										await see(result)
 									}

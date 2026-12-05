@@ -94,6 +94,44 @@ export const AutomationRunStatus = Schema.Literals([
 ])
 export type AutomationRunStatus = typeof AutomationRunStatus.Type
 
+export const AutomationRunFirstTurnStatus = Schema.Literals([
+	"running",
+	"requires_action",
+	"completed",
+	"failed",
+	"interrupted",
+	"terminated",
+])
+
+export const AutomationRunOutcome = Schema.Literals([
+	"queued",
+	"session_opened",
+	"running",
+	"waiting",
+	"completed",
+	"failed",
+	"skipped",
+	"cancelled",
+	"interrupted",
+	"terminated",
+])
+export type AutomationRunOutcome = typeof AutomationRunOutcome.Type
+
+export const automationRunOutcome = ({
+	status,
+	first_turn,
+}: {
+	readonly status: AutomationRunStatus
+	readonly first_turn?: { readonly status: typeof AutomationRunFirstTurnStatus.Type } | undefined
+}): AutomationRunOutcome => {
+	if (status === "started") {
+		return first_turn?.status === "requires_action"
+			? "waiting"
+			: (first_turn?.status ?? "session_opened")
+	}
+	return status === "succeeded" ? "completed" : status
+}
+
 export const defaultAutomationReplayNode = (
 	nodes: Readonly<Record<string, Pick<AutomationNode, "type">>>,
 ): string | undefined => {

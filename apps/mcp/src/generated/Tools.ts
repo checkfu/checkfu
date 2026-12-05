@@ -5562,7 +5562,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_listRuns",
 		title: "List automation runs",
 		description:
-			"List the runs of an automation, newest first by default. Use the status filter to select specific run states.",
+			"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/runs",
 		readOnly: true,
@@ -5600,6 +5600,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								"cancelled",
 								"waiting",
 							],
+						},
+						outcome: {
+							type: "string",
+							enum: [
+								"queued",
+								"session_opened",
+								"running",
+								"waiting",
+								"completed",
+								"failed",
+								"skipped",
+								"cancelled",
+								"interrupted",
+								"terminated",
+							],
+							description:
+								"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
 						},
 						page: {
 							type: "string",
