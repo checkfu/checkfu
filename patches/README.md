@@ -8,7 +8,9 @@ Workflows use the Cloudflare harness host to validate tool replies, build OpenAP
 
 The frozen dependency install applies this patch to the pinned build of `@alchemy.run/domain`. It enables the existing solver feasibility check at the start of aggregate and model exploration, as used by `Prove`. The solver can discard branches it proves unreachable and retains branches whose feasibility is unknown. The verification assertions, exploration bounds and fault obligations are unchanged.
 
-The patch also models the shared path-segment check as a nonempty string that excludes slash, backslash, and the two dot segments. Other patterns remain explicitly unread in the proof report. The runtime codec is unchanged.
+The verifier models the shared path-segment check and the anchored lowercase ASCII grammar used by Workflow node names. The runtime codecs still validate every replayed input.
+
+Replay can construct an empty dictionary when the codec accepts it for an indexed schema. Only fully modeled inputs can establish facts about opaque calls in the solver. A sampled input can be used to compare the symbolic prediction with the real handler after its opaque conditions have been checked.
 
 The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
 
