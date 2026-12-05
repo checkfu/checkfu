@@ -1,4 +1,5 @@
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
+import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
 
 export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/harnesses/mcp"
@@ -19,7 +20,9 @@ export type CredentialResolver = (
 ) => Promise<CredentialResolution>
 
 export const staticCredential = (
-	custody: Pick<SecretCustody, "read" | "ended">,
+	custody: Pick<SecretCustody, "read" | "ended"> & {
+		readonly locked?: (credentialId: string) => boolean
+	},
 	credentialId: string,
 	url: string,
 ): CredentialResolution => {
@@ -28,7 +31,9 @@ export const staticCredential = (
 		return {
 			refused: custody.ended(credentialId)
 				? "The credential or its vault is no longer available."
-				: "The credential holds no token. Update it with a token before trying again.",
+				: custody.locked?.(credentialId) === true
+					? CREDENTIAL_LOCKED_MESSAGE
+					: "The credential holds no token. Update it with a token before trying again.",
 		}
 	}
 	if (!matchesBinding(credentialBinding(held.auth), url)) {

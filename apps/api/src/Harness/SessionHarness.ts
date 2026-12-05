@@ -17,7 +17,11 @@ import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
 import { bindMcpServers, encodeAgentTools, openApiServers } from "@checkfu/domain/Mcp/McpServers"
-import { DEFAULT_TURN_TIMEOUT_MS, boundedHarness } from "@checkfu/domain/Session/Harness.external"
+import {
+	DEFAULT_TURN_TIMEOUT_MS,
+	TURN_TIMEOUT,
+	boundedHarness,
+} from "@checkfu/domain/Session/Harness.external"
 import type {
 	HarnessReply,
 	HarnessUnavailable,
@@ -51,9 +55,11 @@ import type {
 	SessionResource,
 	SkillMount,
 } from "@checkfu/domain/Session/SessionResource"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Result from "effect/Result"
@@ -127,6 +133,13 @@ export const HarnessTurnTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/HarnessTurnTimeout",
 	{ defaultValue: () => Duration.millis(DEFAULT_TURN_TIMEOUT_MS) },
 )
+
+export const HarnessTurnDeadlineMargin = Context.Reference<Duration.Input>(
+	"@checkfu/api/HarnessTurnDeadlineMargin",
+	{ defaultValue: () => "30 seconds" },
+)
+
+const TURN_TIME_LIMIT_MESSAGE = "The turn reached its time limit before finishing."
 
 const settleTimeout = Effect.gen(function* () {
 	const { settleMargin } = yield* HarnessLimits
@@ -489,6 +502,15 @@ export const SessionHarnessLive = boundedHarness(
 			runTurn: (args) => {
 				const conversation = conversationName(args.session_id, args.runtime?.generation)
 				const settle = Effect.gen(function* () {
+					const startedAt = yield* Clock.currentTimeMillis
+					const turnTimeoutMs = Duration.toMillis(
+						Duration.fromInputUnsafe(yield* HarnessTurnTimeout),
+					)
+					const deadlineMarginMs = Duration.toMillis(
+						Duration.fromInputUnsafe(yield* HarnessTurnDeadlineMargin),
+					)
+					const gracefulBudgetMs =
+						turnTimeoutMs > deadlineMarginMs ? turnTimeoutMs - deadlineMarginMs : null
 					const operationId = turnOperationId(args.turn)
 
 					const pinned = yield* Effect.result(
@@ -695,12 +717,12 @@ export const SessionHarnessLive = boundedHarness(
 						),
 						...(args.published === undefined ? {} : { published: args.published }),
 					}
-					const { attempts, baseDelay } = yield* HarnessLimits
+					const { attempts, baseDelay, interruptTimeout } = yield* HarnessLimits
 					const submitted =
 						attempts > 0
 							? withRetry(executor.runTurn(conversation, request))
 							: Effect.fail(new HarnessCallFailed({ cause: "No submission attempts are allowed" }))
-					const outcome = yield* submitted.pipe(
+					const submittedOutcome = submitted.pipe(
 						Effect.catchTag("HarnessCallFailed", (failed) =>
 							executor.recoverTurn(conversation, operationId, harness, args.segment).pipe(
 								Effect.delay(baseDelay),
@@ -716,7 +738,74 @@ export const SessionHarnessLive = boundedHarness(
 						Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
 					)
 
-					return yield* settled(turnArgs, outcome, again)
+					if (gracefulBudgetMs === null) {
+						const outcome = yield* submittedOutcome
+						return yield* settled(turnArgs, outcome, again)
+					}
+
+					const elapsedBeforeSubmit = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
+					const remainingGracefulMs = Math.max(0, gracefulBudgetMs - elapsedBeforeSubmit)
+					const { outcome, timedOut } = yield* Effect.scoped(
+						Effect.gen(function* () {
+							const submission = yield* Effect.forkScoped(Effect.result(submittedOutcome))
+							const raced = yield* Effect.raceFirst(
+								Effect.map(Fiber.join(submission), (result) => ({
+									_tag: "settled" as const,
+									result,
+								})),
+								Effect.as(Effect.sleep(Duration.millis(remainingGracefulMs)), {
+									_tag: "deadline" as const,
+								}),
+							)
+							if (raced._tag === "settled") {
+								return {
+									outcome: yield* Effect.fromResult(raced.result),
+									timedOut: false,
+								}
+							}
+							const durationMs = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
+							yield* Effect.logWarning("Turn reached its time limit").pipe(
+								Effect.annotateLogs({
+									session_id: args.session_id,
+									turn: args.turn,
+									segment: args.segment,
+									conversation,
+									duration_ms: durationMs,
+								}),
+							)
+							yield* Effect.all(
+								[
+									Effect.result(withRetry(executor.abortTurn(conversation, operationId, harness))),
+									Effect.result(
+										withRetry(workspaces.interruptWorkspace(args.session_id, { turn: args.turn })),
+									),
+								],
+								{ concurrency: "unbounded" },
+							).pipe(Effect.timeoutOption(interruptTimeout))
+							const afterAbort = yield* Fiber.join(submission)
+							return {
+								outcome: yield* Effect.fromResult(afterAbort),
+								timedOut: true,
+							}
+						}),
+					)
+
+					if (!timedOut || outcome.ok === true || outcome.ok === "paused") {
+						return yield* settled(turnArgs, outcome, again)
+					}
+					yield* record(turnArgs, outcome.tool_events ?? [])
+					if (outcome.error._tag === "TurnFailed" && outcome.error.terminal) {
+						return yield* Effect.fail(outcome.error)
+					}
+					return yield* Effect.fail<TurnFailed>({
+						_tag: "TurnFailed",
+						error_type: TURN_TIMEOUT,
+						message: TURN_TIME_LIMIT_MESSAGE,
+						terminal: false,
+						...(outcome.error.model_usage === undefined
+							? {}
+							: { model_usage: outcome.error.model_usage }),
+					})
 				})
 				return Effect.flatMap(settleTimeout, (duration) =>
 					Effect.timeoutOrElse(settle, {

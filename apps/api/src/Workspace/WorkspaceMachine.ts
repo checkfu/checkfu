@@ -236,15 +236,52 @@ ${SAVE}`
 
 const MACHINE = "machine"
 const SETUP = "machine-setup"
+const SAVE_STATE = "machine-save"
 
 interface StoredSetup {
 	readonly incarnation: string
 	readonly outcome: SetupOutcome | null
 	readonly shown: boolean
 }
+
+interface StoredSaveState {
+	readonly lastSavedAt: number | null
+	readonly failedCount: number
+	readonly noticePending: boolean
+	readonly lastFailure: string | null
+}
+
+export interface WorkspaceMachineEvent {
+	readonly level: "info" | "warning"
+	readonly event:
+		| "workspace.machine.started"
+		| "workspace.machine.restored"
+		| "workspace.machine.replaced"
+		| "workspace.save.succeeded"
+		| "workspace.save.failed"
+	readonly fields: Readonly<Record<string, string | number | boolean | null>>
+}
+
+async function* counted(
+	chunks: AsyncIterable<Uint8Array>,
+	add: (bytes: number) => void,
+): AsyncGenerator<Uint8Array> {
+	for await (const chunk of chunks) {
+		add(chunk.byteLength)
+		yield chunk
+	}
+}
+
+const errorMessage = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error)
+
 const decodeMachine = Schema.decodeUnknownSync(MachineLifecycle)
 const REPLACEMENT_NOTICE =
 	"The session's machine was replaced. The workspace and outputs were restored from the last save, or from before the first command. Later changes, running processes and other files are gone. Check the files before continuing."
+const UNSAVED_REPLACEMENT_NOTICE =
+	"The session's machine was replaced after its last save failed. The workspace and outputs were restored from an earlier save, or from before the first command, so recent changes, running processes and other files were lost. Check the files before continuing."
+const SAVE_FAILED_NOTICE =
+	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const KILLED_EXIT_CODE = 137
@@ -277,8 +314,15 @@ export const makeWorkspaceMachine = (options: {
 	readonly setup?: () => EnvironmentSetup | null
 	readonly now?: () => number
 	readonly environment?: () => Readonly<Record<string, string>>
+	readonly onEvent?: (event: WorkspaceMachineEvent) => void
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
+	const clock = options.now ?? Date.now
+	const emit = (event: WorkspaceMachineEvent): void => {
+		options.onEvent?.(event)
+	}
+	const storedSave = (): StoredSaveState | undefined =>
+		options.store.get<StoredSaveState>(SAVE_STATE)
 	const record = (): MachineLifecycle => {
 		const stored = options.store.get<unknown>(MACHINE)
 		return stored === undefined ? initialMachine : decodeMachine(stored)
@@ -324,6 +368,8 @@ export const makeWorkspaceMachine = (options: {
 			if (fresh) {
 				previousLost = before.incarnation !== ""
 				starting()
+				const startedAt = clock()
+				let bytes = 0
 				const saved = options.disk.read()
 				if (saved === undefined) {
 					await options.settled()
@@ -331,13 +377,72 @@ export const makeWorkspaceMachine = (options: {
 						sandbox,
 						options.directory,
 						{
-							chunks: packDirectories(options.stored, [options.directory, ...extraDirectories]),
+							chunks: counted(
+								packDirectories(options.stored, [options.directory, ...extraDirectories]),
+								(n) => {
+									bytes += n
+								},
+							),
 							compressed: false,
 						},
 						extraDirectories,
 					)
 				} else {
-					await unpackInto(sandbox, options.directory, saved, extraDirectories)
+					await unpackInto(
+						sandbox,
+						options.directory,
+						{
+							chunks: counted(saved.chunks, (n) => {
+								bytes += n
+							}),
+							compressed: saved.compressed,
+						},
+						extraDirectories,
+					)
+				}
+				const finishedAt = clock()
+				const durationMs = Math.max(0, finishedAt - startedAt)
+				if (previousLost) {
+					const save = storedSave()
+					emit({
+						level: "warning",
+						event: "workspace.machine.replaced",
+						fields: {
+							session_id: options.key,
+							incarnation: sandbox.incarnation,
+							previous_incarnation: before.incarnation,
+							ms_since_last_save:
+								save?.lastSavedAt === null || save?.lastSavedAt === undefined
+									? null
+									: Math.max(0, finishedAt - save.lastSavedAt),
+							previous_save_failed: (save?.failedCount ?? 0) > 0,
+							failed_save_count: save?.failedCount ?? 0,
+						},
+					})
+				}
+				if (saved === undefined) {
+					emit({
+						level: "info",
+						event: "workspace.machine.started",
+						fields: {
+							session_id: options.key,
+							incarnation: sandbox.incarnation,
+							bytes,
+							duration_ms: durationMs,
+						},
+					})
+				} else {
+					emit({
+						level: "info",
+						event: "workspace.machine.restored",
+						fields: {
+							session_id: options.key,
+							incarnation: sandbox.incarnation,
+							bytes,
+							duration_ms: durationMs,
+							previous_incarnation: before.incarnation === "" ? null : before.incarnation,
+						},
+					})
 				}
 			}
 			write(machineStarted(pending, sandbox.incarnation))
@@ -355,10 +460,56 @@ export const makeWorkspaceMachine = (options: {
 		await Promise.allSettled(calls)
 		const { sandbox, fresh } = await settle()
 		if (!fresh) {
-			await options.disk.replace({
-				chunks: archiveOf(sandbox, options.directory, extraDirectories, mode),
-				compressed: true,
-			})
+			const startedAt = clock()
+			let bytes = 0
+			try {
+				await options.disk.replace({
+					chunks: counted(archiveOf(sandbox, options.directory, extraDirectories, mode), (n) => {
+						bytes += n
+					}),
+					compressed: true,
+				})
+				const finishedAt = clock()
+				options.store.put(SAVE_STATE, {
+					lastSavedAt: finishedAt,
+					failedCount: 0,
+					noticePending: false,
+					lastFailure: null,
+				} satisfies StoredSaveState)
+				emit({
+					level: "info",
+					event: "workspace.save.succeeded",
+					fields: {
+						session_id: options.key,
+						mode,
+						bytes,
+						duration_ms: Math.max(0, finishedAt - startedAt),
+					},
+				})
+			} catch (error) {
+				const finishedAt = clock()
+				const previous = storedSave()
+				const failedCount = (previous?.failedCount ?? 0) + 1
+				const cause = errorMessage(error)
+				options.store.put(SAVE_STATE, {
+					lastSavedAt: previous?.lastSavedAt ?? null,
+					failedCount,
+					noticePending: true,
+					lastFailure: cause,
+				} satisfies StoredSaveState)
+				emit({
+					level: "warning",
+					event: "workspace.save.failed",
+					fields: {
+						session_id: options.key,
+						mode,
+						attempt: failedCount,
+						duration_ms: Math.max(0, finishedAt - startedAt),
+						cause,
+					},
+				})
+				throw error
+			}
 		}
 	}
 
@@ -391,6 +542,16 @@ export const makeWorkspaceMachine = (options: {
 		const now = record()
 		if (now.notice) {
 			write(machineNoticeRead(now))
+			const save = storedSave()
+			if (save !== undefined && save.failedCount > 0) {
+				options.store.put(SAVE_STATE, {
+					lastSavedAt: save.lastSavedAt,
+					failedCount: 0,
+					noticePending: false,
+					lastFailure: null,
+				} satisfies StoredSaveState)
+				throw new Error(UNSAVED_REPLACEMENT_NOTICE)
+			}
 			throw new Error(REPLACEMENT_NOTICE)
 		}
 		return sandbox
@@ -430,7 +591,6 @@ export const makeWorkspaceMachine = (options: {
 
 	const storedSetup = (): StoredSetup | undefined => options.store.get<StoredSetup>(SETUP)
 	let setupTurn: Promise<unknown> = Promise.resolve()
-	const clock = options.now ?? Date.now
 	const setUp = (signal?: AbortSignal): Promise<void> => {
 		const read = options.setup
 		if (read === undefined || signal?.aborted === true) {
@@ -486,6 +646,14 @@ export const makeWorkspaceMachine = (options: {
 		}
 		options.store.put(SETUP, { ...setup, shown: true } satisfies StoredSetup)
 		return [setupNotice(setup.outcome)]
+	}
+	const takeSaveFailedNotice = (): ReadonlyArray<string> => {
+		const save = storedSave()
+		if (save === undefined || !save.noticePending) {
+			return []
+		}
+		options.store.put(SAVE_STATE, { ...save, noticePending: false } satisfies StoredSaveState)
+		return [SAVE_FAILED_NOTICE]
 	}
 
 	return {
@@ -547,7 +715,10 @@ export const makeWorkspaceMachine = (options: {
 							? []
 							: [`[Exit code ${exitCode}.]`]),
 			].join("\n")
-			const notice = settings.internal === true || interrupted() ? [] : takeSetupNotice()
+			const notice =
+				settings.internal === true || interrupted()
+					? []
+					: [...takeSaveFailedNotice(), ...takeSetupNotice()]
 			return {
 				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),

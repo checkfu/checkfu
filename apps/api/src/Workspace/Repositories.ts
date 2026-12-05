@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as PubSub from "effect/PubSub"
+import { CREDENTIAL_LOCKED_MESSAGE } from "../Connection/CustodyCipher.ts"
 import type { RepositoryMount } from "./WorkspaceShapes.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { localDevBaseUrl } from "../Pi/PiModels.ts"
@@ -57,7 +58,7 @@ const isGitRead = (request: Request): boolean => {
 
 export interface RepositoryCredentials {
 	readonly repositories: () => ReadonlyArray<Mounted>
-	readonly token: (resourceId: string) => string | undefined
+	readonly token: (resourceId: string) => string | undefined | { readonly locked: true }
 	readonly baseUrl: string | null
 	readonly fetch: (request: Request) => Promise<Response>
 }
@@ -86,6 +87,9 @@ export const withRepositoryCredentials =
 		}
 		const headers = new Headers(request.headers)
 		const token = options.token(repository.id)
+		if (typeof token === "object") {
+			return Promise.resolve(new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 }))
+		}
 		if (token === undefined) {
 			headers.delete("authorization")
 		} else {

@@ -1,4 +1,5 @@
 import type { Connection } from "../Connection/Connection.do.ts"
+import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -50,6 +51,14 @@ export type SessionHostShape = {
 			token: TurnToken,
 			taskId: number,
 		) => Effect.Effect<boolean>
+		readonly rewrapVaultSecrets: (
+			vaultId: string,
+			direction: CustodyRewrapDirection,
+		) => Effect.Effect<CustodyRewrapResult>
+		readonly rewrapWorkspaceTokens: (
+			sessionId: string,
+			direction: CustodyRewrapDirection,
+		) => Effect.Effect<CustodyRewrapResult>
 	}
 
 export class SessionHostWorker extends Cloudflare.Worker<

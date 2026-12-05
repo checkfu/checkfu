@@ -27,6 +27,7 @@ import {
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import {
 	AgentVersionLookupTimeout,
+	HarnessTurnDeadlineMargin,
 	HarnessTurnTimeout,
 	SessionHarnessLive,
 } from "../src/Harness/SessionHarness.ts"
@@ -784,6 +785,299 @@ describe("interrupted turns and turn recovery", () => {
 					return yield* TestClock.withLive(Effect.timeout(Fiber.join(turn), "2 seconds"))
 				}).pipe(Effect.provide(TestClock.layer()))
 				expect(outcome).toEqual({ _tag: "HarnessUnavailable" })
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	})
+
+	it("stops a turn at the graceful deadline while preserving completed tool calls and real model usage", async () => {
+		const aborted = Deferred.makeUnsafe<void>()
+		let workspaceInterrupted = 0
+		let turnCount = 0
+		const executorLayer = makeTurnExecutorLayer(
+			{
+				recoverTurn: () => Effect.succeed(null),
+				runTurn: (_conversation, request) => {
+					turnCount += 1
+					if (request.turn === 1) {
+						return Effect.andThen(
+							Deferred.await(aborted),
+							Effect.succeed({
+								ok: false as const,
+								tool_events: [
+									{
+										type: "tool_use" as const,
+										tool_use_id: "toolu_saved_1",
+										name: "bash",
+										input: { command: "echo hi" },
+									},
+									{
+										type: "tool_result" as const,
+										tool_use_id: "toolu_saved_1",
+										content: [{ type: "text" as const, text: "hi" }],
+										is_error: false,
+									},
+								],
+								error: {
+									_tag: "TurnInterrupted" as const,
+									model_usage: { input_tokens: 1200, output_tokens: 340 },
+								},
+							}),
+						)
+					}
+					return Effect.succeed({
+						ok: true as const,
+						reply: {
+							thinking: null,
+							text: "Turn 2 completed cleanly",
+							input_tokens: 50,
+							output_tokens: 20,
+							stop_reason: { type: "end_turn" as const },
+						},
+					})
+				},
+				abortTurn: () => Deferred.succeed(aborted, undefined).pipe(Effect.asVoid),
+			},
+			{
+				prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
+					Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
+				storeRepositoryToken: () => Effect.void,
+				interruptWorkspace: () =>
+					Effect.sync(() => {
+						workspaceInterrupted += 1
+					}),
+				checkpointWorkspace: () => Effect.void,
+				listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
+				readOutputs: () => Effect.succeed([]),
+				discardWorkspace: () => Effect.void,
+			},
+		)
+		const CheckfuLive = Checkfu.layer(
+			CheckfuHandlersLive.pipe(
+				Layer.provide(ArtifactBytesKept),
+				Layer.provide(FileBytesKept),
+				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
+				Layer.provide(ListingStore.memory),
+				Layer.provide(WebhookEventsNoop),
+				Layer.provide(SessionHarnessLive),
+			),
+		).pipe(Layer.provide(executorLayer))
+		const PiProviderLive = SessionHarnessLive.pipe(
+			Layer.provide(executorLayer),
+			Layer.provide(CheckfuLive),
+		)
+		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+			Layer.provideMerge(makeArtifactStoreMemory().layer),
+			Layer.provideMerge(makeFileStoreMemory().layer),
+			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
+			Layer.provideMerge(ArtifactLinksTest),
+			Layer.provideMerge(
+				Layer.succeed(HarnessLimits, {
+					attempts: 1,
+					baseDelay: "1 millis",
+					interruptTimeout: "100 millis",
+					settleMargin: "500 millis",
+				}),
+			),
+			Layer.provideMerge(Layer.succeed(HarnessTurnTimeout, "300 millis")),
+			Layer.provideMerge(Layer.succeed(HarnessTurnDeadlineMargin, "100 millis")),
+			Layer.provideMerge(VaultsTestLive),
+			Layer.provide(Domain.InMemory),
+			Layer.provideMerge(Digest.layerWebCrypto),
+			Layer.provideMerge(TestRuntimeContext),
+			Layer.provideMerge(SecureRandom.layerWebCrypto),
+			Layer.provideMerge(
+				ConfigProvider.layer(
+					ConfigProvider.fromUnknown({
+						CHECKFU_API_KEY: TEST_API_KEY,
+						OPENAI_API_KEY: "sk-openai-test",
+					}),
+				),
+			),
+		)
+
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(apiFetch)
+				const sent = yield* sendRequest(apiFetch, {
+					method: "POST",
+					path: `/v1/sessions/${session.id}/events`,
+					headers: AUTH_HEADERS,
+					body: {
+						events: [{ type: "user.message", content: [{ type: "text", text: "long work" }] }],
+					},
+				})
+				expect(sent.status).toBe(200)
+
+				// Poll until turn 1 settles via the graceful deadline (at ~200ms).
+				let status = ""
+				for (let i = 0; i < 60; i += 1) {
+					const got = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}`,
+						headers: AUTH_HEADERS,
+					})
+					const body = (yield* Effect.promise(() => got.json())) as {
+						status: string
+						turn: number
+					}
+					status = body.status
+					if (body.status === "idle" && body.turn === 1) {
+						break
+					}
+					yield* Effect.sleep("25 millis")
+				}
+				expect(status).toBe("idle")
+				expect(workspaceInterrupted).toBe(1)
+
+				const eventsRes = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: `/v1/sessions/${session.id}/events`,
+					headers: AUTH_HEADERS,
+				})
+				const events = (
+					(yield* Effect.promise(() => eventsRes.json())) as {
+						data: ReadonlyArray<{
+							type: string
+							tool_use_id?: string
+							model_usage?: { input_tokens: number; output_tokens: number }
+							error?: { type: string; message: string }
+						}>
+					}
+				).data
+				expect(events.map((event) => event.type)).toEqual([
+					"user.message",
+					"session.status_running",
+					"span.model_request_start",
+					"agent.tool_use",
+					"agent.tool_result",
+					"span.model_request_end",
+					"session.error",
+					"session.status_idle",
+				])
+				expect(events[3]?.tool_use_id).toContain("toolu_saved_1")
+				expect(events[4]?.tool_use_id).toBe(events[3]?.tool_use_id)
+				expect(events[5]?.model_usage).toMatchObject({
+					input_tokens: 1200,
+					output_tokens: 340,
+				})
+				expect(events[6]?.error).toMatchObject({
+					type: "model_request_timeout",
+					message: "The turn reached its time limit before finishing.",
+				})
+
+				// Next turn continues cleanly in the same session.
+				yield* sendAndSettle(apiFetch, session.id, ["continue"], 2)
+				expect(turnCount).toBe(2)
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	})
+
+	it("preserves a finished reply that settles right as the graceful deadline fires", async () => {
+		const aborted = Deferred.makeUnsafe<void>()
+		const executorLayer = makeTurnExecutorLayer({
+			recoverTurn: () => Effect.succeed(null),
+			runTurn: () =>
+				Effect.andThen(
+					Deferred.await(aborted),
+					Effect.succeed({
+						ok: true as const,
+						reply: {
+							thinking: null,
+							text: "Finished just in time",
+							input_tokens: 400,
+							output_tokens: 150,
+							stop_reason: { type: "end_turn" as const },
+						},
+					}),
+				),
+			abortTurn: () => Deferred.succeed(aborted, undefined).pipe(Effect.asVoid),
+		})
+		const CheckfuLive = Checkfu.layer(
+			CheckfuHandlersLive.pipe(
+				Layer.provide(ArtifactBytesKept),
+				Layer.provide(FileBytesKept),
+				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
+				Layer.provide(ListingStore.memory),
+				Layer.provide(WebhookEventsNoop),
+				Layer.provide(SessionHarnessLive),
+			),
+		).pipe(Layer.provide(executorLayer))
+		const PiProviderLive = SessionHarnessLive.pipe(
+			Layer.provide(executorLayer),
+			Layer.provide(CheckfuLive),
+		)
+		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+			Layer.provideMerge(makeArtifactStoreMemory().layer),
+			Layer.provideMerge(makeFileStoreMemory().layer),
+			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
+			Layer.provideMerge(ArtifactLinksTest),
+			Layer.provideMerge(
+				Layer.succeed(HarnessLimits, {
+					attempts: 1,
+					baseDelay: "1 millis",
+					interruptTimeout: "100 millis",
+					settleMargin: "500 millis",
+				}),
+			),
+			Layer.provideMerge(Layer.succeed(HarnessTurnTimeout, "1 second")),
+			Layer.provideMerge(Layer.succeed(HarnessTurnDeadlineMargin, "250 millis")),
+			Layer.provideMerge(VaultsTestLive),
+			Layer.provide(Domain.InMemory),
+			Layer.provideMerge(Digest.layerWebCrypto),
+			Layer.provideMerge(TestRuntimeContext),
+			Layer.provideMerge(SecureRandom.layerWebCrypto),
+			Layer.provideMerge(
+				ConfigProvider.layer(
+					ConfigProvider.fromUnknown({
+						CHECKFU_API_KEY: TEST_API_KEY,
+						OPENAI_API_KEY: "sk-openai-test",
+					}),
+				),
+			),
+		)
+
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler
+				const provider = yield* Harness
+				const agentRes = yield* sendRequest(apiFetch, {
+					method: "POST",
+					path: "/v1/agents",
+					headers: AUTH_HEADERS,
+					body: { name: "Race Agent", model: "gpt-4o-mini" },
+				})
+				const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
+				const envRes = yield* sendRequest(apiFetch, {
+					method: "POST",
+					path: "/v1/environments",
+					headers: AUTH_HEADERS,
+					body: { name: "Race Env" },
+				})
+				const env = (yield* Effect.promise(() => envRes.json())) as { id: string }
+
+				const reply = yield* Effect.gen(function* () {
+					const turn = yield* Effect.forkChild(
+						provider.runTurn({
+							last_reply_turn: 0,
+							segment: 1,
+							session_id: SessionId.make("sesn_graceful_race"),
+							agent_id: agent.id,
+							agent_version: 1,
+							environment_id: env.id,
+							resources: [],
+							turn: 1,
+							input: ["finish in time"],
+						}),
+					)
+					yield* TestClock.adjust("750 millis")
+					return yield* TestClock.withLive(Effect.timeout(Fiber.join(turn), "2 seconds"))
+				}).pipe(Effect.provide(TestClock.layer()))
+				expect(reply.text).toBe("Finished just in time")
+				expect(reply.input_tokens).toBe(400)
+				expect(reply.output_tokens).toBe(150)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	})

@@ -1,6 +1,12 @@
 import { OAuthEpoch } from "@checkfu/domain/Vault/OAuthLifecycle"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { defaultCustodyEncryption, rewrapCustodyValue } from "./CustodyCipher.ts"
+import type {
+	CustodyEncryption,
+	CustodyRewrapDirection,
+	CustodyRewrapResult,
+} from "./CustodyCipher.ts"
 import type { PreparedOAuthAuthorization } from "./OAuthAuthorization.ts"
 import type { makeOAuthGrantStore, OAuthTokenPair } from "./OAuthGrantStore.ts"
 import type { CustodySql } from "./SecretCustody.ts"
@@ -24,7 +30,11 @@ export const OAuthAuthorizationAttempt = Schema.Struct({
 })
 type Attempt = typeof OAuthAuthorizationAttempt.Type
 const json = Schema.fromJsonString(OAuthAuthorizationAttempt)
-const decode = Schema.decodeUnknownOption(Schema.Struct({ record: json }))
+const decodeRawRow = Schema.decodeUnknownOption(Schema.Struct({ record: Schema.String }))
+const decodeRawIdRow = Schema.decodeUnknownOption(
+	Schema.Struct({ id: Schema.String, record: Schema.String }),
+)
+const decodeAttempt = Schema.decodeUnknownOption(json)
 const encode = Schema.encodeOption(json)
 export const OAUTH_AUTHORIZATIONS_TABLE =
 	"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)"
@@ -33,11 +43,22 @@ export const makeOAuthAuthorizations = (
 	sql: CustodySql,
 	grants: ReturnType<typeof makeOAuthGrantStore>,
 	now: () => number,
+	encryption: CustodyEncryption = defaultCustodyEncryption,
 ) => {
 	sql.exec(OAUTH_AUTHORIZATIONS_TABLE)
+	const { cipher, scope } = encryption
+	const aad = (id: string) => `oauth_attempt:${scope}:${id}`
 	const read = (id: string): Attempt | null => {
 		for (const row of sql.exec("SELECT record FROM oauth_authorizations_v1 WHERE id = ?", id)) {
-			return Option.getOrNull(decode(row))?.record ?? null
+			const raw = Option.getOrNull(decodeRawRow(row))
+			if (raw === null) {
+				return null
+			}
+			const opened = cipher.open(raw.record, aad(id))
+			if (!opened.ok) {
+				return null
+			}
+			return Option.getOrNull(decodeAttempt(opened.value))
 		}
 		return null
 	}
@@ -51,7 +72,7 @@ export const makeOAuthAuthorizations = (
 			id,
 			attempt.credential,
 			attempt.expires,
-			encoded.value,
+			cipher.seal(encoded.value, aad(id)),
 		)
 	}
 	const pending = (attempt: Attempt) => {
@@ -304,5 +325,31 @@ export const makeOAuthAuthorizations = (
 		sealed: (): void => {
 			sql.exec("DELETE FROM oauth_authorizations_v1")
 		},
+		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
+			sql.transaction(() => {
+				let updated = 0
+				let skipped = 0
+				let lockedCount = 0
+				for (const row of sql.exec("SELECT id, record FROM oauth_authorizations_v1")) {
+					const parsed = Option.getOrNull(decodeRawIdRow(row))
+					if (parsed === null) {
+						continue
+					}
+					const next = rewrapCustodyValue(cipher, parsed.record, aad(parsed.id), direction)
+					if (next.status === "updated") {
+						sql.exec(
+							"UPDATE oauth_authorizations_v1 SET record = ? WHERE id = ?",
+							next.value,
+							parsed.id,
+						)
+						updated += 1
+					} else if (next.status === "locked") {
+						lockedCount += 1
+					} else {
+						skipped += 1
+					}
+				}
+				return { updated, skipped, locked: lockedCount }
+			}),
 	}
 }

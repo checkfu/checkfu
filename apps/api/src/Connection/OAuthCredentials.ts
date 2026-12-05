@@ -1,5 +1,6 @@
 import type { CredentialResolution, CredentialResolver } from "./CredentialResolver.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED, staticCredential } from "./CredentialResolver.ts"
+import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { grantAuthorization } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { refreshOAuthTokens } from "./OAuthHttp.ts"
@@ -32,7 +33,9 @@ const waiting = <A>(promise: Promise<A>, signal?: AbortSignal): Promise<A> => {
 }
 
 export const makeOAuthCredentials = (
-	custody: Pick<SecretCustody, "read" | "ended">,
+	custody: Pick<SecretCustody, "read" | "ended"> & {
+		readonly locked?: (credentialId: string) => boolean
+	},
 	grants: ReturnType<typeof makeOAuthGrantStore>,
 	options: {
 		readonly fetch: typeof fetch
@@ -130,6 +133,9 @@ export const makeOAuthCredentials = (
 					return base
 				}
 				const current = grants.read(credentialId)
+				if (current.type === "locked") {
+					return { refused: CREDENTIAL_LOCKED_MESSAGE }
+				}
 				if (
 					expectedAuthorization !== undefined &&
 					grantAuthorization(current) !== expectedAuthorization
@@ -236,7 +242,7 @@ export const makeOAuthCredentials = (
 		status: (credentialId: string): OAuthStatus => {
 			const current = grants.read(credentialId)
 			const empty = { expires_at: null, issuer: null, server_url: null }
-			if (current.type === "unavailable") {
+			if (current.type === "unavailable" || current.type === "locked") {
 				return { ...empty, state: "unavailable" }
 			}
 			if (current.type === "invalid") {

@@ -2,6 +2,7 @@ import type * as Schema from "effect/Schema"
 import { credentialBinding, sendHeaders, sentSecrets } from "@checkfu/sdk/CredentialTarget"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
@@ -38,7 +39,9 @@ interface CredentialedResponse {
 
 export const makeCredentialedFetch =
 	(
-		custody: Pick<SecretCustody, "read" | "ended">,
+		custody: Pick<SecretCustody, "read" | "ended"> & {
+			readonly locked?: (credentialId: string) => boolean
+		},
 		fetchFn: typeof fetch = fetch,
 		resolve?: CredentialResolver,
 	) =>
@@ -63,7 +66,9 @@ export const makeCredentialedFetch =
 			return {
 				refused: custody.ended(credentialId)
 					? `The credential ${credentialId} can't be used right now: it or its vault was archived or deleted.`
-					: `The credential ${credentialId} can't be used right now: it holds no token. Send its token again with an update to the credential.`,
+					: custody.locked?.(credentialId) === true
+						? CREDENTIAL_LOCKED_MESSAGE
+						: `The credential ${credentialId} can't be used right now: it holds no token. Send its token again with an update to the credential.`,
 				status: 403,
 			}
 		}
@@ -133,7 +138,9 @@ export const makeCredentialedFetch =
 	}
 
 export const makeMachineFetch = (
-	custody: Pick<SecretCustody, "read" | "ended">,
+	custody: Pick<SecretCustody, "read" | "ended"> & {
+		readonly locked?: (credentialId: string) => boolean
+	},
 	fetchFn: typeof fetch = fetch,
 	resolve?: CredentialResolver,
 ) => {
