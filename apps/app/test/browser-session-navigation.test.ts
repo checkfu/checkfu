@@ -1013,6 +1013,17 @@ it.skipIf(!required && !chrome)(
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
+													const options = document.querySelector("#session-options")
+													const summary = options?.querySelector("summary")
+													if (options?.open !== false || !summary?.textContent.includes("Limit $0.026115")) return false
+													summary.click()
+													return true
+												})()`),
+											"the inherited spend limit in the collapsed Session options",
+										)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
 												const title = document.querySelector('#session-title');
 												title?.focus();
 												return document.activeElement === title;
