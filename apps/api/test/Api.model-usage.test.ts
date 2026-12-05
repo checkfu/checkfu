@@ -55,7 +55,7 @@ it(
 					const session = yield* createIdleSession(fetch)
 					const session_id = SessionId.make(session.id)
 					const sdk = new Checkfu({
-						baseUrl: "http://localhost",
+						baseURL: "http://localhost",
 						apiKey: AUTH_HEADERS.authorization.slice(7),
 						fetch: client,
 					})

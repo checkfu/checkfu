@@ -62,10 +62,10 @@ let refused: Error | undefined
 let statusUnavailable = false
 const sends: Array<ToolResult> = []
 const saved = new Map<string, ApplicationToolRecord>()
-const deployment = (baseUrl: string, apiKey = "ck_test_key") => new Checkfu({ baseUrl, apiKey }).baseUrl
+const deployment = (baseUrl: string, apiKey = "ck_test_key") => new Checkfu({ baseURL: baseUrl, apiKey }).baseURL
 const primary = deployment("https://primary.example.test")
 const client = {
-	baseUrl: primary,
+	baseURL: primary,
 	sessions: {
 		retrieve: async (id: string) => {
 			assert.equal(statusUnavailable, false, "A definitive refusal needs no status read")
@@ -104,7 +104,7 @@ const client = {
 		},
 	},
 }
-const owner = (baseUrl = primary) => processor({ ...client, baseUrl } as unknown as Client, async () => {
+const owner = (baseUrl = primary) => processor({ ...client, baseURL: baseUrl } as unknown as Client, async () => {
 	lookups += 1
 	return toolOutput
 }, saved)
@@ -289,7 +289,7 @@ const checkBatch = async (size: number, scenario = "stable") => {
 	}
 	const sdk = new Checkfu({
 		apiKey: "ck_test_key",
-		baseUrl: primary,
+		baseURL: primary,
 		maxRetries: 0,
 		fetch: async (input, init) => {
 			const request = new Request(input, init)
@@ -323,7 +323,7 @@ const checkBatch = async (size: number, scenario = "stable") => {
 		},
 	})
 	const process = processor({
-		baseUrl: sdk.baseUrl,
+		baseURL: sdk.baseURL,
 		sessions: {
 			retrieve: async (id: string) => {
 				reading.metadata += 1
@@ -390,7 +390,7 @@ const idleCancelled = Promise.withResolvers<void>()
 const cursors: Array<string | null> = []
 const sdk = new Checkfu({
 	apiKey: "ck_test_key",
-	baseUrl: "http://localhost:1337",
+	baseURL: "http://localhost:1337",
 	fetch: async (input, init) => {
 		const request = new Request(input, init)
 		const cursor = request.headers.get("last-event-id") ?? new URL(request.url).searchParams.get("after")

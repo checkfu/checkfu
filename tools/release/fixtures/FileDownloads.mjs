@@ -4,7 +4,7 @@ import Checkfu, { CheckfuClient } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 
 const [baseUrl, apiKey] = process.argv.slice(2)
-const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
+const client = new Checkfu({ baseURL: baseUrl, apiKey, maxRetries: 0 })
 /**
  * @template A, E
  * @param {(sdk: typeof CheckfuClient.Service) => Effect.Effect<A, E>} use
@@ -12,7 +12,7 @@ const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
 const effect = (use) =>
 	Effect.runPromise(
 		Effect.flatMap(CheckfuClient, use).pipe(
-			Effect.provide(CheckfuClient.layerFetch({ baseUrl, apiKey, maxRetries: 0 })),
+			Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, maxRetries: 0 })),
 		),
 	)
 

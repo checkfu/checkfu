@@ -44,7 +44,7 @@ describe("errors for a non-2xx response", () => {
 		const envelope = { type: "error", error, request_id: "req_1" }
 		const client = new Checkfu({
 			apiKey: "ck_test",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			maxRetries: 0,
 			fetch: async () => Response.json(envelope, { status: 409 }),
 		})
@@ -65,7 +65,7 @@ describe("errors for a non-2xx response", () => {
 		expect(Schema.encodeUnknownResult(ERRORS[400])(envelope)._tag).toBe("Failure")
 		const client = new Checkfu({
 			apiKey: "ck_test",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			maxRetries: 0,
 			fetch: async () => Response.json(envelope, { status: 400 }),
 		})
@@ -103,7 +103,7 @@ describe("errors for a non-2xx response", () => {
 		for (const entry of cases) {
 			const client = new Checkfu({
 				apiKey: "ck_test",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				maxRetries: 0,
 				fetch: async () => entry.response(),
 			})

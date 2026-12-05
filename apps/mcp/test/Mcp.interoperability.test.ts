@@ -54,7 +54,7 @@ it.live(
 			yield* Effect.promise(async () => {
 				const baseUrl = "https://api.test"
 				const headers = { authorization: `Bearer ${TEST_API_KEY}` }
-				const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY, fetch: apiFetch })
+				const owner = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY, fetch: apiFetch })
 				const client = await connected(fetchWeb)
 				try {
 					const path = "notes/reading queue #1.bin"
@@ -123,7 +123,7 @@ it.live(
 			const { fetchWeb, apiFetch } = yield* makeRuntimeSelectionTestServer
 			yield* Effect.promise(async () => {
 				const connection = {
-					baseUrl: "https://api.test",
+					baseURL: "https://api.test",
 					apiKey: TEST_API_KEY,
 					fetch: apiFetch,
 				}
@@ -169,7 +169,7 @@ it.live(
 			const { fetchWeb, apiFetch } = yield* makeTestServer
 			yield* Effect.promise(async () => {
 				const owner = new Checkfu({
-					baseUrl: "https://api.test",
+					baseURL: "https://api.test",
 					apiKey: TEST_API_KEY,
 					fetch: apiFetch,
 				})
@@ -218,7 +218,7 @@ it.live(
 			const { fetchWeb, apiFetch } = yield* makeTestServer
 			yield* Effect.promise(async () => {
 				const owner = new Checkfu({
-					baseUrl: "https://api.test",
+					baseURL: "https://api.test",
 					apiKey: TEST_API_KEY,
 					fetch: apiFetch,
 				})
@@ -353,7 +353,7 @@ describe("independent MCP SDK interoperability", () => {
 				yield* Effect.promise(async () => {
 					const client = await connected(server.fetchWeb)
 					const sdk = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: server.apiFetch,
 					})
@@ -527,7 +527,7 @@ describe("independent MCP SDK interoperability", () => {
 				yield* Effect.promise(async () => {
 					const client = await connected(server.fetchWeb)
 					const inspector = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: server.apiFetch,
 					})
@@ -722,7 +722,7 @@ describe("independent MCP SDK interoperability", () => {
 				yield* Effect.promise(async () => {
 					const client = await connected(fetchMcp)
 					const inspector = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: server.apiFetch,
 					})

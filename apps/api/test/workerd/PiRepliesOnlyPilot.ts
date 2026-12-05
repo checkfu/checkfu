@@ -95,7 +95,7 @@ try {
 			}
 		}
 		const baseUrl = base.origin
-		const client = new Client({ baseUrl, apiKey: TEST_API_KEY, maxRetries: 0 })
+		const client = new Client({ baseURL: baseUrl, apiKey: TEST_API_KEY, maxRetries: 0 })
 		try {
 			const agent = await client.agents.create({
 				name: "Local Canvas planner",

@@ -61,7 +61,7 @@ export interface ResumeToolCallsResult {
 	readonly calls: ReadonlyArray<ResumedToolCall>
 }
 
-type Client = Pick<Checkfu, "baseUrl" | "sessions">
+type Client = Pick<Checkfu, "baseURL" | "sessions">
 
 const readPause = async (client: Client, sessionId: string, signal: AbortSignal | undefined) => {
 	const session = await client.sessions.retrieve(sessionId, { signal })
@@ -178,7 +178,7 @@ async function resumeCall(
 	stillPending: () => Promise<boolean>,
 	{ handlers, store, signal }: ResumeToolCallsOptions,
 ): Promise<ResumedToolCall> {
-	const invocationId = await stableInvocationId(client.baseUrl, sessionId, call.id)
+	const invocationId = await stableInvocationId(client.baseURL, sessionId, call.id)
 	const common = { invocationId, callId: call.id, name: call.name }
 	if (!(await stillPending())) {
 		return { ...common, status: "stale" }

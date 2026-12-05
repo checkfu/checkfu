@@ -51,6 +51,7 @@ import { accumulateSessionEvent } from "../src/SessionEventPreview.ts"
 import type { StreamSseOptions } from "../src/Sse.ts"
 import {
 	DEFAULT_API_URL,
+	DEFAULT_TIMEOUT_MS,
 	computeRetryDelayMs,
 	makeAuthorizedHttpClient,
 	parseRetryAfterMs,
@@ -157,7 +158,7 @@ describe("stable JSON retry", () => {
 				}
 				return jsonResponse(sampleAgent(), 201)
 			}
-			const config = { apiKey: "ck_test", baseUrl: "http://localhost:1337", fetch, maxRetries: 1 }
+			const config = { apiKey: "ck_test", baseURL: "http://localhost:1337", fetch, maxRetries: 1 }
 			const body = { name: "Stable key", model: "fixture-model" }
 			const check = async (
 				create: (options?: {
@@ -252,7 +253,7 @@ describe("stable JSON retry", () => {
 					201,
 				)
 			}
-			const options = { apiKey: "ck_test", baseUrl: "http://localhost:1337", maxRetries: 1, fetch }
+			const options = { apiKey: "ck_test", baseURL: "http://localhost:1337", maxRetries: 1, fetch }
 			const promise = new Checkfu(options)
 			try {
 				const run =
@@ -285,7 +286,7 @@ describe("stable JSON retry", () => {
 		const sent: Array<{ readonly key: string | null; readonly body: unknown }> = []
 		const client = new Checkfu({
 			apiKey: "ck_test",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			maxRetries: 2,
 			fetch: async (input, init) => {
 				const request = toWebRequest(input, init)
@@ -316,7 +317,7 @@ describe("stable JSON retry", () => {
 		const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []
 		const client = new Checkfu({
 			apiKey: "ck_test",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			maxRetries: 1,
 			fetch: async (input, init) => {
 				const request = toWebRequest(input, init)
@@ -388,7 +389,7 @@ describe("stable JSON retry", () => {
 				Effect.provide(
 					CheckfuClient.layerFetch({
 						apiKey: "ck_test",
-						baseUrl: "http://localhost:1337",
+						baseURL: "http://localhost:1337",
 						maxRetries: 1,
 						fetch,
 					}),
@@ -447,7 +448,7 @@ describe("stable JSON retry", () => {
 				Effect.provide(
 					CheckfuClient.layerFetch({
 						apiKey: "ck_test",
-						baseUrl: "http://localhost:1337",
+						baseURL: "http://localhost:1337",
 						maxRetries: 1,
 						fetch,
 					}),
@@ -495,7 +496,7 @@ describe("stable JSON retry", () => {
 				Effect.provide(
 					CheckfuClient.layerFetch({
 						apiKey: "ck_test",
-						baseUrl: "http://localhost:1337",
+						baseURL: "http://localhost:1337",
 						maxRetries: 1,
 						fetch,
 					}).pipe(Layer.provide(middleware)),
@@ -682,7 +683,7 @@ const makeEffectLayer = (
 	fetchImpl: typeof globalThis.fetch,
 	config?: {
 		readonly apiKey?: string
-		readonly baseUrl?: string
+		readonly baseURL?: string
 		readonly maxRetries?: number
 		readonly timeout?: number | null
 		readonly defaultHeaders?: Readonly<Record<string, string | null | undefined>>
@@ -691,7 +692,7 @@ const makeEffectLayer = (
 ) =>
 	CheckfuClient.layerFetch({
 		apiKey: config?.apiKey ?? "ck_test_key",
-		baseUrl: config?.baseUrl ?? "http://localhost:1337",
+		baseURL: config?.baseURL ?? "http://localhost:1337",
 		...(config?.maxRetries === undefined ? {} : { maxRetries: config.maxRetries }),
 		...(config?.timeout === undefined ? {} : { timeout: config.timeout }),
 		...(config?.defaultHeaders === undefined ? {} : { defaultHeaders: config.defaultHeaders }),
@@ -864,7 +865,7 @@ describe("Resource responses", () => {
 		}
 		const client = new Checkfu({
 			apiKey: "ck_test",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			maxRetries: 0,
 			fetch,
 		})
@@ -945,7 +946,7 @@ describe("@checkfu/sdk", () => {
 		it.effect("resolves layerFromEnv using CHECKFU_API_KEY and CHECKFU_BASE_URL", () =>
 			Effect.gen(function* () {
 				const primary = yield* CheckfuClient
-				expect(primary.baseUrl).toBe("https://base.checkfu.dev")
+				expect(primary.baseURL).toBe("https://base.checkfu.dev")
 			}).pipe(
 				Effect.provide(
 					CheckfuClient.layerFromEnv().pipe(
@@ -969,7 +970,7 @@ describe("@checkfu/sdk", () => {
 		it.effect("uses the default base URL when CHECKFU_BASE_URL is unset", () =>
 			Effect.gen(function* () {
 				const client = yield* CheckfuClient
-				expect(client.baseUrl).toBe(DEFAULT_API_URL)
+				expect(client.baseURL).toBe(DEFAULT_API_URL)
 			}).pipe(
 				Effect.provide(
 					CheckfuClient.layerFromEnv().pipe(
@@ -989,9 +990,9 @@ describe("@checkfu/sdk", () => {
 			),
 		)
 
-		it("validates Checkfu constructor config eagerly and normalizes baseUrl", () => {
+		it("validates Checkfu constructor config eagerly and normalizes baseURL", () => {
 			expect(() => new Checkfu({ apiKey: "   " })).toThrow(CheckfuConfigError)
-			expect(() => new Checkfu({ apiKey: "ck_test", baseUrl: "invalid" })).toThrow(
+			expect(() => new Checkfu({ apiKey: "ck_test", baseURL: "invalid" })).toThrow(
 				CheckfuConfigError,
 			)
 			expect(() => new Checkfu({ apiKey: "ck_test", maxRetries: -1 })).toThrow(CheckfuConfigError)
@@ -999,9 +1000,9 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test",
-				baseUrl: "https://api.checkfu.dev/v1/",
+				baseURL: "https://api.checkfu.dev/v1/",
 			})
-			expect(client.baseUrl).toBe("https://api.checkfu.dev")
+			expect(client.baseURL).toBe("https://api.checkfu.dev")
 			void client.close()
 		})
 	})
@@ -1056,7 +1057,7 @@ describe("@checkfu/sdk", () => {
 				const promised = fixture()
 				const client = new Checkfu({
 					apiKey: "ck_test_key",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					fetch: promised.fetch,
 				})
 				const delivered: Array<number> = []
@@ -1122,7 +1123,7 @@ describe("@checkfu/sdk", () => {
 			const early = fixture()
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: early.fetch,
 			})
 			try {
@@ -1721,7 +1722,7 @@ describe("@checkfu/sdk", () => {
 					}
 					const promise = new Checkfu({
 						apiKey: "ck_test",
-						baseUrl: "http://localhost:1337",
+						baseURL: "http://localhost:1337",
 						maxRetries: 1,
 						fetch,
 					})
@@ -1752,7 +1753,7 @@ describe("@checkfu/sdk", () => {
 				const bodyRead = Promise.withResolvers<void>()
 				const sdk = new Checkfu({
 					apiKey: "ck_test",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					maxRetries: 0,
 					fetch: async () =>
 						new Response(
@@ -1799,7 +1800,7 @@ describe("@checkfu/sdk", () => {
 				let calls = 0
 				const sdk = new Checkfu({
 					apiKey: "ck_test",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					maxRetries: 1,
 					autoIdempotencyKey: false,
 					fetch: async () => {
@@ -1833,7 +1834,7 @@ describe("@checkfu/sdk", () => {
 				let calls = 0
 				const sdk = new Checkfu({
 					apiKey: "ck_test",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					maxRetries: 1,
 					fetch: async () => {
 						calls += 1
@@ -1979,7 +1980,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 				maxRetries: 0,
 			})
@@ -2147,7 +2148,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 				maxRetries: 0,
 			})
@@ -2278,7 +2279,7 @@ describe("@checkfu/sdk", () => {
 			}) as typeof globalThis.fetch
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 
@@ -2382,7 +2383,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 
@@ -2451,7 +2452,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 
@@ -2532,7 +2533,7 @@ describe("@checkfu/sdk", () => {
 			}
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async (input, init) => {
 					const request = toWebRequest(input, init)
 					if (request.url.includes("sess_malformed")) {
@@ -2588,7 +2589,7 @@ describe("@checkfu/sdk", () => {
 		it("sends request options with a Session resource page", async () => {
 			const client = new Checkfu({
 				apiKey: "ck_test",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async (input, init) => {
 					const request = new Request(input, init)
 					expect(new URL(request.url).pathname).toBe("/v1/sessions/sess_1/resources")
@@ -2809,7 +2810,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								fetch: strippedFetch,
 							}),
@@ -2841,7 +2842,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								defaultHeaders: { "Idempotency-Key": null },
 								fetch: overrideFetch,
@@ -2874,7 +2875,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								autoIdempotencyKey: false,
 								fetch: headerKeyFetch,
@@ -2928,7 +2929,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								autoIdempotencyKey: false,
 								fetch: acceptedFetch,
@@ -2964,7 +2965,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								autoIdempotencyKey: false,
 								fetch: unconfirmedFetch,
@@ -3004,7 +3005,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								autoIdempotencyKey: false,
 								fetch: preCommitFetch,
@@ -3015,7 +3016,7 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
-		it.live("revalidates inherited baseUrl when disabling allowInsecureHttp via withOptions", () =>
+		it.live("revalidates inherited baseURL when disabling allowInsecureHttp via withOptions", () =>
 			Effect.gen(function* () {
 				const err = yield* Effect.gen(function* () {
 					const client = yield* CheckfuClient
@@ -3024,7 +3025,7 @@ describe("@checkfu/sdk", () => {
 					Effect.provide(
 						CheckfuClient.layerFetch({
 							apiKey: "ck_test_key",
-							baseUrl: "http://api.example.com",
+							baseURL: "http://api.example.com",
 							allowInsecureHttp: true,
 							fetch: async () => jsonResponse(sampleAgent()),
 						}),
@@ -3046,7 +3047,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 			try {
@@ -3079,7 +3080,7 @@ describe("@checkfu/sdk", () => {
 				const source = ` \n${JSON.stringify(payload, null, 2)}\n`
 				const client = new Checkfu({
 					apiKey: "ck_test_key",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					fetch: async () => {
 						requests += 1
 						return new Response(source, {
@@ -3112,7 +3113,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 			try {
@@ -3151,7 +3152,7 @@ describe("@checkfu/sdk", () => {
 			)
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async () => {
 					requests += 1
 					return new Response(body, { headers: { "content-type": "text/event-stream" } })
@@ -3233,7 +3234,7 @@ describe("@checkfu/sdk", () => {
 			async (action) => {
 				const client = new Checkfu({
 					apiKey: "ck_test_key",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					fetch: async () =>
 						eventStreamResponse(
 							sseFrame(sampleUserMessageEvent(1)) + sseFrame(sampleArchivedEvent(2)),
@@ -3287,7 +3288,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 			try {
@@ -3351,7 +3352,7 @@ describe("@checkfu/sdk", () => {
 							Effect.provide(
 								CheckfuClient.layerFetch({
 									apiKey: "ck_test_key",
-									baseUrl: "http://localhost:1337",
+									baseURL: "http://localhost:1337",
 									maxRetries: 2,
 									autoIdempotencyKey: false,
 									fetch: async () => {
@@ -3375,7 +3376,7 @@ describe("@checkfu/sdk", () => {
 							Effect.provide(
 								CheckfuClient.layerFetch({
 									apiKey: "ck_test_key",
-									baseUrl: "http://localhost:1337",
+									baseURL: "http://localhost:1337",
 									maxRetries: 2,
 									autoIdempotencyKey: false,
 									fetch: async () => {
@@ -3397,7 +3398,7 @@ describe("@checkfu/sdk", () => {
 						Effect.provide(
 							CheckfuClient.layerFetch({
 								apiKey: "ck_test_key",
-								baseUrl: "http://localhost:1337",
+								baseURL: "http://localhost:1337",
 								maxRetries: 2,
 								autoIdempotencyKey: true,
 								fetch: async () => {
@@ -3519,7 +3520,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 			try {
@@ -3535,7 +3536,7 @@ describe("@checkfu/sdk", () => {
 			const managed = ManagedRuntime.make(
 				CheckfuClient.layerFetch({
 					apiKey: "ck_test_key",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					fetch: mockFetch,
 				}),
 			)
@@ -3577,7 +3578,7 @@ describe("@checkfu/sdk", () => {
 			let cancelled = 0
 			const client = new Checkfu({
 				apiKey: "ck_test",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async () => {
 					requests += 1
 					return requests === 1
@@ -3630,7 +3631,7 @@ describe("@checkfu/sdk", () => {
 				const archive = `id: 2\nevent: session.archived\ndata: ${JSON.stringify(terminal)}\n\n`
 				const client = new Checkfu({
 					apiKey: "ck_test",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					fetch: async () =>
 						new Response(messages + archive, {
 							headers: { "content-type": "text/event-stream" },
@@ -3658,7 +3659,7 @@ describe("@checkfu/sdk", () => {
 		it("does not deliver a buffered tee error after disposal starts", async () => {
 			const client = new Checkfu({
 				apiKey: "ck_test",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async () =>
 					new Response("id: 1\nevent: user.message\ndata: invalid\n\n", {
 						headers: { "content-type": "text/event-stream" },
@@ -3679,7 +3680,7 @@ describe("@checkfu/sdk", () => {
 		it("retains the abort outcome of a pending tee read when that branch is returned", async () => {
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async () =>
 					new Response(new ReadableStream(), {
 						headers: { "content-type": "text/event-stream" },
@@ -3704,7 +3705,7 @@ describe("@checkfu/sdk", () => {
 			let requests = 0
 			const client = new Checkfu({
 				apiKey: "ck_test",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async () => {
 					requests += 1
 					return Response.json(
@@ -4180,7 +4181,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 			try {
@@ -4594,7 +4595,7 @@ describe("@checkfu/sdk", () => {
 					_tag: "CheckfuConfigError",
 					message: expect.stringContaining("takes no idempotency key"),
 				}
-				const promise = new Checkfu({ apiKey: "ck_test", baseUrl: "http://localhost:1337", fetch })
+				const promise = new Checkfu({ apiKey: "ck_test", baseURL: "http://localhost:1337", fetch })
 				try {
 					for (const options of [looseKey, keyedHeader]) {
 						const call = promise.webhooks.deliveries.redeliver("whe_test", "wdel_old", options)
@@ -4811,17 +4812,17 @@ describe("@checkfu/sdk", () => {
 					yield* Effect.promise(async () => {
 						const client = new Checkfu({
 							apiKey: "ck_test_key",
-							baseUrl: "https://gateway.example/tenant/v1/v1",
+							baseURL: "https://gateway.example/tenant/v1/v1",
 							fetch: mockFetch,
 						})
 						const cloned = client.withOptions({ maxRetries: 3 })
 						const overridden = cloned.withOptions({
-							baseUrl: "https://gateway.example/other/v1/v1",
+							baseURL: "https://gateway.example/other/v1/v1",
 						})
 						try {
-							expect(client.baseUrl).toBe("https://gateway.example/tenant/v1")
-							expect(cloned.baseUrl).toBe("https://gateway.example/tenant/v1")
-							expect(overridden.baseUrl).toBe("https://gateway.example/other/v1")
+							expect(client.baseURL).toBe("https://gateway.example/tenant/v1")
+							expect(cloned.baseURL).toBe("https://gateway.example/tenant/v1")
+							expect(overridden.baseURL).toBe("https://gateway.example/other/v1")
 
 							await client.agents.retrieve("agent_1")
 							await cloned.agents.retrieve("agent_1")
@@ -4843,14 +4844,14 @@ describe("@checkfu/sdk", () => {
 					yield* Effect.gen(function* () {
 						const effectClient = yield* CheckfuClient
 						const effectClone = yield* effectClient.withOptions({ maxRetries: 3 })
-						expect(effectClient.baseUrl).toBe("https://gateway.example/tenant/v1")
-						expect(effectClone.baseUrl).toBe("https://gateway.example/tenant/v1")
+						expect(effectClient.baseURL).toBe("https://gateway.example/tenant/v1")
+						expect(effectClone.baseURL).toBe("https://gateway.example/tenant/v1")
 						yield* effectClient.agents.retrieve("agent_1")
 						yield* effectClone.agents.retrieve("agent_1")
 					}).pipe(
 						Effect.provide(
 							makeEffectLayer(mockFetch, {
-								baseUrl: "https://gateway.example/tenant/v1/v1",
+								baseURL: "https://gateway.example/tenant/v1/v1",
 							}),
 						),
 					)
@@ -5541,7 +5542,7 @@ describe("@checkfu/sdk", () => {
 			const controller = await first.opened
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "https://api.example.test",
+				baseURL: "https://api.example.test",
 				fetch: async () => eventStreamResponse(first.body),
 			})
 			vi.useFakeTimers()
@@ -5588,7 +5589,7 @@ describe("@checkfu/sdk", () => {
 
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: mockFetch,
 			})
 			try {
@@ -5706,7 +5707,7 @@ describe("@checkfu/sdk", () => {
 			const managed = ManagedRuntime.make(
 				CheckfuClient.layerFetch({
 					apiKey: "ck_test_key",
-					baseUrl: "http://localhost:1337",
+					baseURL: "http://localhost:1337",
 					fetch: mockFetch,
 				}),
 			)
@@ -5835,7 +5836,7 @@ describe("application tool recovery", () => {
 		return {
 			client: new Checkfu({
 				apiKey: "ck_fixture",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: fetchMock,
 				maxRetries: 0,
 			}),
@@ -5964,5 +5965,125 @@ describe("application tool recovery", () => {
 		} finally {
 			await client.close()
 		}
+	})
+})
+
+describe("client conventions", () => {
+	const logger = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() })
+
+	it("sends requests to baseURL with fetchOptions", async () => {
+		const seen: Array<{ readonly url: string; readonly keepalive: boolean | undefined }> = []
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "https://api.example.test/v1",
+			fetchOptions: { keepalive: true },
+			fetch: async (input, init) => {
+				seen.push({ url: toWebRequest(input, init).url, keepalive: init?.keepalive })
+				return jsonResponse(sampleAgent())
+			},
+		})
+		try {
+			expect(client.baseURL).toBe("https://api.example.test")
+			await client.agents.retrieve("agent_1")
+			expect(seen).toEqual([{ url: "https://api.example.test/v1/agents/agent_1", keepalive: true }])
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("retries an idempotent 400 marked x-should-retry and logs the retry at info", async () => {
+		let calls = 0
+		const log = logger()
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			maxRetries: 2,
+			logLevel: "info",
+			logger: log,
+			fetch: async () => {
+				calls += 1
+				return calls === 1
+					? jsonResponse(apiErrorBody("invalid_request_error", "Not ready."), 400, {
+							"x-should-retry": "true",
+							"retry-after-ms": "0",
+						})
+					: jsonResponse(sampleAgent())
+			},
+		})
+		try {
+			await client.agents.retrieve("agent_1")
+			expect(calls).toBe(2)
+			expect(log.info).toHaveBeenCalledTimes(1)
+			expect(String(log.info.mock.calls[0]?.[0])).toContain("retrying")
+			expect(log.debug).not.toHaveBeenCalled()
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("does not retry a 400 marked x-should-retry on an unkeyed create", async () => {
+		let calls = 0
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			maxRetries: 2,
+			autoIdempotencyKey: false,
+			fetch: async () => {
+				calls += 1
+				return jsonResponse(apiErrorBody("invalid_request_error", "Not ready."), 400, {
+					"x-should-retry": "true",
+					"retry-after-ms": "0",
+				})
+			},
+		})
+		try {
+			await expect(
+				client.agents.create({ name: "Once", model: "fixture-model" }),
+			).rejects.toBeInstanceOf(BadRequestError)
+			expect(calls).toBe(1)
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("logs request lines at debug without headers", async () => {
+		const log = logger()
+		const client = new Checkfu({
+			apiKey: "ck_secret_value",
+			logLevel: "debug",
+			logger: log,
+			fetch: async () => jsonResponse(sampleAgent()),
+		})
+		try {
+			await client.agents.retrieve("agent_1")
+			expect(log.debug).toHaveBeenCalledTimes(2)
+			expect(JSON.stringify(log.debug.mock.calls)).not.toContain("ck_secret_value")
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("rejects an unknown logLevel", () => {
+		const options: unknown = JSON.parse('{"apiKey":"ck_test","logLevel":"verbose"}')
+		expect(() => new Checkfu(options as ConstructorParameters<typeof Checkfu>[0])).toThrow(
+			CheckfuConfigError,
+		)
+	})
+
+	it("attaches a non-enumerable _request_id to JSON object results", async () => {
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			fetch: async () => jsonResponse(sampleAgent(), 200, { "request-id": "req_conventions" }),
+		})
+		try {
+			const agent = await client.agents.retrieve("agent_1")
+			expect(agent._request_id).toBe("req_conventions")
+			expect(Object.keys(agent)).not.toContain("_request_id")
+			expect(JSON.stringify(agent)).not.toContain("req_conventions")
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("defaults the request timeout to ten minutes", () => {
+		expect(DEFAULT_TIMEOUT_MS).toBe(600_000)
 	})
 })

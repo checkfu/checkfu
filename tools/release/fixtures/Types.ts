@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
 const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4o-mini" }
-const client = new Checkfu({ apiKey: "type-check", baseUrl: "https://example.com" })
+const client = new Checkfu({ apiKey: "type-check", baseURL: "https://example.com" })
 export const inboundBindings = (binding_id: string) => {
 	const request = createFetchClient()
 	const revoke: Promise<void> = request("inboundBindings.revoke", { path: { binding_id } })
@@ -153,7 +153,7 @@ const transferFile = async (bytes: Uint8Array): Promise<Uint8Array> => {
 			return yield* sdk.files.content(uploaded.id)
 		}).pipe(
 			Effect.provide(
-				CheckfuClient.layerFetch({ apiKey: "type-check", baseUrl: "https://example.com" }),
+				CheckfuClient.layerFetch({ apiKey: "type-check", baseURL: "https://example.com" }),
 			),
 		),
 	)

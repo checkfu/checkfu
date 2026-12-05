@@ -1331,7 +1331,7 @@ it.for(AGENT_HARNESSES)(
 		})
 		const providerGate = Promise.withResolvers<void>()
 		previewRelease = providerGate.promise
-		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		try {
 			const stream = await client.sessions.events.stream(session.id, undefined, {
 				event_deltas: ["agent.message"],
@@ -1362,7 +1362,7 @@ it.for(AGENT_HARNESSES)(
 						const stopOpening = new Error("The second subscriber stopped opening its stream.")
 						const cancelBody = vi.fn()
 						const subscriber = new Checkfu({
-							baseUrl: worker.baseUrl,
+							baseURL: worker.baseUrl,
 							apiKey: TEST_API_KEY,
 							fetch: async (input, init) => {
 								const response = await fetch(input, init)
@@ -1448,7 +1448,7 @@ it(
 		const approvalPreview = Promise.withResolvers<void>()
 		const replyPreview = Promise.withResolvers<void>()
 		previewRelease = approvalPreview.promise
-		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		try {
 			const stream = await client.sessions.events.stream(session.id, undefined, {
 				event_deltas: ["agent.message"],
@@ -3040,7 +3040,7 @@ it(
 		const first = provider.calls.length
 		const release = Promise.withResolvers<void>()
 		usageInterruptRelease = release.promise
-		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		try {
 			const stream = await client.sessions.events.stream(session.id, undefined, {
 				event_deltas: ["agent.message"],
@@ -3222,7 +3222,7 @@ it.for(AGENT_HARNESSES)(
 			.toMatchObject([{ turn: 1, stop_reason: { type: "end_turn" } }])
 		const after = (await idleEvents()).at(-1)?.seq
 		assert.ok(after !== undefined)
-		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		const streamRefusal = () =>
 			client.sessions.events.stream(
 				session.id,

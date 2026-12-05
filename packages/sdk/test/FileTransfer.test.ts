@@ -23,7 +23,7 @@ const upload = async (
 	params: UploadFileParams,
 	options = { idempotencyKey: "same-upload" },
 ) => {
-	const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch, maxRetries: 1 }
+	const config = { apiKey: "ck_test_key", baseURL: "http://localhost:1337", fetch, maxRetries: 1 }
 	if (facade === "promise") {
 		const client = new Checkfu(config)
 		try {
@@ -51,7 +51,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 		}> = []
 		const client = new Checkfu({
 			apiKey: "ck_test_key",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			fetch: async (input, init) => {
 				const request = new Request(input, init)
 				seen.push({
@@ -85,7 +85,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 		const sizes: Array<number> = []
 		const client = new Checkfu({
 			apiKey: "ck_test_key",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			fetch: async (input, init) => {
 				sizes.push((await new Request(input, init).arrayBuffer()).byteLength)
 				return Response.json(file, { status: 201 })
@@ -103,7 +103,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 			let requests = 0
 			const client = new Checkfu({
 				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
+				baseURL: "http://localhost:1337",
 				fetch: async (input, init) => {
 					requests += 1
 					expect(new URL(new Request(input, init).url).pathname).toBe(
@@ -143,7 +143,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 	it("keeps the generated file methods", () => {
 		const client = new Checkfu({
 			apiKey: "ck_test_key",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			fetch: async () => new Response(null),
 		})
 		expect(typeof client.files.list).toBe("function")

@@ -62,7 +62,7 @@ try {
 		})
 		try {
 			const client = new Checkfu({
-				baseUrl: worker.baseUrl,
+				baseURL: worker.baseUrl,
 				apiKey: TEST_API_KEY,
 				allowInsecureHttp: true,
 			})

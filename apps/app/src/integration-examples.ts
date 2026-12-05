@@ -38,7 +38,7 @@ export const integrationExamples = ({
 
 // Set CHECKFU_API_KEY in your shell before running this file.
 const client = new Checkfu({
-  baseUrl: ${JSON.stringify(baseUrl)},
+  baseURL: ${JSON.stringify(baseUrl)},
 });
 
 try {

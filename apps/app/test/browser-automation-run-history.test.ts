@@ -18,7 +18,7 @@ it.skipIf(!required && !chrome)(
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)
-		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
+		const owner = new Checkfu({ baseURL: fixture.baseUrl, apiKey: WORKERD_API_KEY })
 		try {
 			const { task, result, reply } = toolPauseExample
 			const automation = await owner.automations.create(
@@ -338,7 +338,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
@@ -996,7 +996,7 @@ it.skipIf(!required && !chrome)(
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)
-		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
+		const owner = new Checkfu({ baseURL: fixture.baseUrl, apiKey: WORKERD_API_KEY })
 		try {
 			const { task, result, reply, unavailable } = toolPauseExample
 			const automation = await owner.automations.create(

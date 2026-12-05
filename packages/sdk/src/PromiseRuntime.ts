@@ -714,6 +714,14 @@ export const executeUnaryPromise = <A, Key extends string = never>(
 		const data = Predicate.isUint8Array(responseData)
 			? bytesAsIsoDateTimes<A>(responseData.slice())
 			: responseData
+		if (Predicate.isObject(data) && !ArrayBuffer.isView(data)) {
+			Object.defineProperty(data, "_request_id", {
+				value: raw.requestId ?? null,
+				enumerable: false,
+				writable: false,
+				configurable: true,
+			})
+		}
 		return {
 			data,
 			status: raw.status,

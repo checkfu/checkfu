@@ -54,7 +54,7 @@ it("documents the resource paths available in both SDK clients", async () => {
 	const documented = documentedResources(guide)
 	expect(documented).toEqual(sdkResources)
 	const fetch = vi.fn<typeof globalThis.fetch>()
-	const config = { apiKey: "ck_docs_fixture", baseUrl: "https://sdk.example.test", fetch }
+	const config = { apiKey: "ck_docs_fixture", baseURL: "https://sdk.example.test", fetch }
 	const promise = new Checkfu(config)
 	try {
 		const effect = await Effect.runPromise(

@@ -24,7 +24,6 @@ import type { CheckfuSdkError } from "./Errors.ts"
 import { NonEmptyString, NonNegativeInt, SessionEventFields, SessionId } from "./Schemas.ts"
 import {
 	CurrentRequestTransportMeta,
-	DEFAULT_TIMEOUT_MS,
 	cancelResponseBody,
 	decodeHttpErrorBody,
 	forbidIdempotencyKey,
@@ -40,7 +39,7 @@ const DEFAULT_MAX_SSE_RECONNECTS = 5
 const DEFAULT_SSE_RECONNECT_DELAY_MS = 250
 const DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS = 2000
 const DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS = 5000
-const DEFAULT_SSE_OPEN_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
+const DEFAULT_SSE_OPEN_TIMEOUT_MS = 60_000
 const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
 const MAX_SSE_NO_PROGRESS_DELAY_MS = 5000
 const MAX_SSE_ID_LINE_LENGTH = 10 * 1024 * 1024

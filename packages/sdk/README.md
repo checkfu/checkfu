@@ -68,7 +68,7 @@ await Effect.runPromise(
 		Effect.provide(
 			CheckfuClient.layerFetchFromEnv(),
 			// Or configure explicitly:
-			// CheckfuClient.layerFetch({ apiKey: "...", baseUrl: "http://localhost:1337" })
+			// CheckfuClient.layerFetch({ apiKey: "...", baseURL: "http://localhost:1337" })
 			// Or inject your own HttpClient + SecureRandom layers via CheckfuClient.layer(...)
 		),
 	),

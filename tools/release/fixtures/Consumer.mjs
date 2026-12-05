@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 
 const [baseUrl, apiKey, cliAgentId, cliSessionId] = process.argv.slice(2)
-const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
-const retryClient = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
+const client = new Checkfu({ baseURL: baseUrl, apiKey, maxRetries: 0 })
+const retryClient = new Checkfu({ baseURL: baseUrl, apiKey, maxRetries: 0 })
 try {
 	assert.equal((await client.agents.retrieve(cliAgentId)).name, "Installed CLI")
 	const piped = await client.sessions.retrieve(cliSessionId)
@@ -65,7 +65,7 @@ try {
 		Effect.gen(function* () {
 			const effectClient = yield* CheckfuClient
 			return (yield* effectClient.agents.retrieve(first.id)).id
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.equal(effectId, first.id)
 
@@ -107,7 +107,7 @@ try {
 		Effect.gen(function* () {
 			const effectClient = yield* CheckfuClient
 			return yield* effectClient.vaults.credentials.retrieve(vault.id, credential.id)
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.deepEqual(effectCredential.auth, scopedAuth)
 	const rawCredential = await fetch(
@@ -165,7 +165,7 @@ try {
 		Effect.gen(function* () {
 			const effectClient = yield* CheckfuClient
 			return yield* effectClient.files.content(uploaded.id, { withResponse: true })
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.equal(downloaded.status, 200)
 	assert.equal(downloaded.headers["content-type"], "application/octet-stream")
@@ -201,7 +201,7 @@ try {
 				{ file: pinnedFile },
 				{ withResponse: true },
 			)
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.equal(pinnedEffect.status, 200)
 	assert.deepEqual(pinnedEffect.data, originalBytes)
@@ -223,7 +223,7 @@ try {
 				harness: "deepseek",
 				model: "deepseek-flash",
 			})
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.deepEqual(repeatedSelection.runtime, selectedRuntime.runtime)
 	await client.sessions.events.send(session.id, {
@@ -262,7 +262,7 @@ try {
 		Effect.gen(function* () {
 			const effectClient = yield* CheckfuClient
 			return yield* effectClient.sessions.outputs.history(session.id, { limit: 1, order: "desc" })
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.deepEqual(effectHistory.data, outputHistory.data)
 	assert.equal(effectHistory.next_page, outputHistory.next_page)
@@ -278,7 +278,7 @@ try {
 		Effect.gen(function* () {
 			const sdk = yield* CheckfuClient
 			return yield* sdk.sessions.usage.retrieve(session.id)
-		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.equal(effectUsage.known_cost_micro_usd, null)
 	assert.equal(effectUsage.requests_started, recorded.requests_started)
@@ -331,7 +331,7 @@ try {
 	}
 	const opened = Promise.withResolvers()
 	const direct = new Checkfu({
-		baseUrl,
+		baseURL: baseUrl,
 		apiKey,
 		maxRetries: 0,
 		fetch: async (input, init) => {

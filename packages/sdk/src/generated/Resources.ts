@@ -44,6 +44,7 @@ import type {
 	EffectSdkRuntime,
 	EndpointBody,
 	EndpointJsonBody,
+	EndpointJsonResult,
 	EndpointJsonSuccess,
 	EndpointParams,
 	EndpointQuery,
@@ -7220,7 +7221,7 @@ export class AgentsResource {
 		agentId: PathParam<"agents", "archive", "agent_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"agents", "archive">> {
+	): APIPromise<EndpointJsonResult<"agents", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).archive(agentId, params, {
 				...effectOpts,
@@ -7233,7 +7234,7 @@ export class AgentsResource {
 	create(
 		params: RequestBody<"agents", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"agents", "create">> {
+	): APIPromise<EndpointJsonResult<"agents", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).create(params, { ...effectOpts, withResponse: true }),
 		)
@@ -7268,7 +7269,7 @@ export class AgentsResource {
 		agentId: PathParam<"agents", "get", "agent_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"agents", "get">> {
+	): APIPromise<EndpointJsonResult<"agents", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).retrieve(agentId, params, {
 				...effectOpts,
@@ -7282,7 +7283,7 @@ export class AgentsResource {
 		agentId: PathParam<"agents", "update", "agent_id">,
 		params: RequestBody<"agents", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"agents", "update">> {
+	): APIPromise<EndpointJsonResult<"agents", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).update(agentId, params, {
 				...effectOpts,
@@ -7305,7 +7306,7 @@ export class ArtifactsDataResource {
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
 		params: RequestBody<"artifact_data", "addDocument">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"artifact_data", "addDocument">> {
+	): APIPromise<EndpointJsonResult<"artifact_data", "addDocument">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsDataResource(effectRuntime).add(artifactId, collection, params, {
 				...effectOpts,
@@ -7320,7 +7321,7 @@ export class ArtifactsDataResource {
 		collection: PathParam<"artifact_data", "deleteDocument", "collection">,
 		documentId: PathParam<"artifact_data", "deleteDocument", "document_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifact_data", "deleteDocument">> {
+	): APIPromise<EndpointJsonResult<"artifact_data", "deleteDocument">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsDataResource(effectRuntime).delete(artifactId, collection, documentId, {
 				...effectOpts,
@@ -7333,7 +7334,7 @@ export class ArtifactsDataResource {
 	describe(
 		artifactId: PathParam<"artifact_data", "getDatabase", "artifact_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifact_data", "getDatabase">> {
+	): APIPromise<EndpointJsonResult<"artifact_data", "getDatabase">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsDataResource(effectRuntime).describe(artifactId, {
 				...effectOpts,
@@ -7377,7 +7378,7 @@ export class ArtifactsDataResource {
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
 		params: RequestBody<"artifact_data", "putDocument">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifact_data", "putDocument">> {
+	): APIPromise<EndpointJsonResult<"artifact_data", "putDocument">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsDataResource(effectRuntime).put(
 				artifactId,
@@ -7395,7 +7396,7 @@ export class ArtifactsDataResource {
 		collection: PathParam<"artifact_data", "getDocument", "collection">,
 		documentId: PathParam<"artifact_data", "getDocument", "document_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifact_data", "getDocument">> {
+	): APIPromise<EndpointJsonResult<"artifact_data", "getDocument">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsDataResource(effectRuntime).retrieve(artifactId, collection, documentId, {
 				...effectOpts,
@@ -7417,7 +7418,7 @@ export class ArtifactsVersionsResource {
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
 		params: RequestBody<"artifacts", "createVersion">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "createVersion">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "createVersion">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsVersionsResource(effectRuntime).create(artifactId, params, {
 				...effectOpts,
@@ -7432,7 +7433,7 @@ export class ArtifactsVersionsResource {
 		version: PathParam<"artifacts", "getFile", "version">,
 		params: RelaxOptionalProps<EndpointQuery<"artifacts", "getFile">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "getFile">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "getFile">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsVersionsResource(effectRuntime).file(artifactId, version, params, {
 				...effectOpts,
@@ -7447,7 +7448,7 @@ export class ArtifactsVersionsResource {
 		version: PathParam<"artifacts", "createLink", "version">,
 		params: RequestBody<"artifacts", "createLink">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "createLink">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "createLink">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsVersionsResource(effectRuntime).link(artifactId, version, params, {
 				...effectOpts,
@@ -7461,7 +7462,7 @@ export class ArtifactsVersionsResource {
 		artifactId: PathParam<"artifacts", "getVersion", "artifact_id">,
 		version: PathParam<"artifacts", "getVersion", "version">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "getVersion">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "getVersion">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsVersionsResource(effectRuntime).retrieve(artifactId, version, {
 				...effectOpts,
@@ -7486,7 +7487,7 @@ export class ArtifactsResource {
 	create(
 		params: RequestBody<"artifacts", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "create">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -7499,7 +7500,7 @@ export class ArtifactsResource {
 	delete(
 		artifactId: PathParam<"artifacts", "delete", "artifact_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "delete">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).delete(artifactId, {
 				...effectOpts,
@@ -7513,7 +7514,7 @@ export class ArtifactsResource {
 		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "inspectSkill">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "inspectSkill">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).inspectSkill(artifactId, params, {
 				...effectOpts,
@@ -7551,7 +7552,7 @@ export class ArtifactsResource {
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
 		params: RequestBody<"artifacts", "publish">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "publish">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "publish">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).publish(artifactId, params, {
 				...effectOpts,
@@ -7564,7 +7565,7 @@ export class ArtifactsResource {
 	retrieve(
 		artifactId: PathParam<"artifacts", "get", "artifact_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "get">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).retrieve(artifactId, {
 				...effectOpts,
@@ -7578,7 +7579,7 @@ export class ArtifactsResource {
 		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"artifacts", "unpublish">> {
+	): APIPromise<EndpointJsonResult<"artifacts", "unpublish">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).unpublish(artifactId, params, {
 				...effectOpts,
@@ -7600,7 +7601,7 @@ export class AutomationRunsResource {
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "cancelRun">> {
+	): APIPromise<EndpointJsonResult<"automations", "cancelRun">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).cancel(automationRunId, params, {
 				...effectOpts,
@@ -7613,7 +7614,7 @@ export class AutomationRunsResource {
 	deleteDelivery(
 		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "deleteRunDelivery">> {
+	): APIPromise<EndpointJsonResult<"automations", "deleteRunDelivery">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).deleteDelivery(automationRunId, {
 				...effectOpts,
@@ -7626,7 +7627,7 @@ export class AutomationRunsResource {
 	delivery(
 		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "getRunDelivery">> {
+	): APIPromise<EndpointJsonResult<"automations", "getRunDelivery">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).delivery(automationRunId, {
 				...effectOpts,
@@ -7641,7 +7642,7 @@ export class AutomationRunsResource {
 		node: PathParam<"automations", "labelDecision", "node">,
 		params: RequestBody<"automations", "labelDecision">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "labelDecision">> {
+	): APIPromise<EndpointJsonResult<"automations", "labelDecision">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).labelDecision(automationRunId, node, params, {
 				...effectOpts,
@@ -7679,7 +7680,7 @@ export class AutomationRunsResource {
 		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"automations", "rerun">> {
+	): APIPromise<EndpointJsonResult<"automations", "rerun">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).rerun(automationRunId, params, {
 				...effectOpts,
@@ -7693,7 +7694,7 @@ export class AutomationRunsResource {
 		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
 		params: RequestBody<"automations", "resolveApproval">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "resolveApproval">> {
+	): APIPromise<EndpointJsonResult<"automations", "resolveApproval">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).resolveApproval(automationRunId, params, {
 				...effectOpts,
@@ -7707,7 +7708,7 @@ export class AutomationRunsResource {
 		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
 		params: RequestBody<"automations", "resumeRun">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "resumeRun">> {
+	): APIPromise<EndpointJsonResult<"automations", "resumeRun">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).resume(automationRunId, params, {
 				...effectOpts,
@@ -7720,7 +7721,7 @@ export class AutomationRunsResource {
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "getRunById">> {
+	): APIPromise<EndpointJsonResult<"automations", "getRunById">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).retrieve(automationRunId, {
 				...effectOpts,
@@ -7733,7 +7734,7 @@ export class AutomationRunsResource {
 	signalToken(
 		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "getSignalToken">> {
+	): APIPromise<EndpointJsonResult<"automations", "getSignalToken">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).signalToken(automationRunId, {
 				...effectOpts,
@@ -7781,7 +7782,7 @@ export class AutomationsRunsResource {
 		automationId: PathParam<"automations", "getRun", "automation_id">,
 		run: PathParam<"automations", "getRun", "run">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "getRun">> {
+	): APIPromise<EndpointJsonResult<"automations", "getRun">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsRunsResource(effectRuntime).retrieve(automationId, run, {
 				...effectOpts,
@@ -7805,7 +7806,7 @@ export class AutomationsResource {
 		automationId: PathParam<"automations", "archive", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "archive">> {
+	): APIPromise<EndpointJsonResult<"automations", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).archive(automationId, params, {
 				...effectOpts,
@@ -7819,7 +7820,7 @@ export class AutomationsResource {
 		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
 		node: PathParam<"automations", "calibrateDecision", "node">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "calibrateDecision">> {
+	): APIPromise<EndpointJsonResult<"automations", "calibrateDecision">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).calibration(automationId, node, {
 				...effectOpts,
@@ -7833,7 +7834,7 @@ export class AutomationsResource {
 		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
 		node: PathParam<"automations", "clearDecisionLabels", "node">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "clearDecisionLabels">> {
+	): APIPromise<EndpointJsonResult<"automations", "clearDecisionLabels">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).clearDecisionLabels(automationId, node, {
 				...effectOpts,
@@ -7846,7 +7847,7 @@ export class AutomationsResource {
 	create(
 		params: RequestBody<"automations", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"automations", "create">> {
+	): APIPromise<EndpointJsonResult<"automations", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -7883,7 +7884,7 @@ export class AutomationsResource {
 	pause(
 		automationId: PathParam<"automations", "pause", "automation_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "pause">> {
+	): APIPromise<EndpointJsonResult<"automations", "pause">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).pause(automationId, {
 				...effectOpts,
@@ -7896,7 +7897,7 @@ export class AutomationsResource {
 	retrieve(
 		automationId: PathParam<"automations", "get", "automation_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "get">> {
+	): APIPromise<EndpointJsonResult<"automations", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).retrieve(automationId, {
 				...effectOpts,
@@ -7909,7 +7910,7 @@ export class AutomationsResource {
 	run(
 		automationId: PathParam<"automations", "run", "automation_id">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"automations", "run">> {
+	): APIPromise<EndpointJsonResult<"automations", "run">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).run(automationId, {
 				...effectOpts,
@@ -7923,7 +7924,7 @@ export class AutomationsResource {
 		automationId: PathParam<"automations", "runWithInput", "automation_id">,
 		params: RequestBody<"automations", "runWithInput">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"automations", "runWithInput">> {
+	): APIPromise<EndpointJsonResult<"automations", "runWithInput">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).runWithInput(automationId, params, {
 				...effectOpts,
@@ -7936,7 +7937,7 @@ export class AutomationsResource {
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "testAutomation">> {
+	): APIPromise<EndpointJsonResult<"automations", "testAutomation">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).test(params, {
 				...effectOpts,
@@ -7949,7 +7950,7 @@ export class AutomationsResource {
 	testTools(
 		params: RequestBody<"automations", "testTools">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "testTools">> {
+	): APIPromise<EndpointJsonResult<"automations", "testTools">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).testTools(params, {
 				...effectOpts,
@@ -7962,7 +7963,7 @@ export class AutomationsResource {
 	unpause(
 		automationId: PathParam<"automations", "unpause", "automation_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "unpause">> {
+	): APIPromise<EndpointJsonResult<"automations", "unpause">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).unpause(automationId, {
 				...effectOpts,
@@ -7976,7 +7977,7 @@ export class AutomationsResource {
 		automationId: PathParam<"automations", "update", "automation_id">,
 		params: RequestBody<"automations", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"automations", "update">> {
+	): APIPromise<EndpointJsonResult<"automations", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).update(automationId, params, {
 				...effectOpts,
@@ -7998,7 +7999,7 @@ export class EnvironmentsResource {
 		environmentId: PathParam<"environments", "archive", "environment_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"environments", "archive">> {
+	): APIPromise<EndpointJsonResult<"environments", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).archive(environmentId, params, {
 				...effectOpts,
@@ -8011,7 +8012,7 @@ export class EnvironmentsResource {
 	create(
 		params: RequestBody<"environments", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"environments", "create">> {
+	): APIPromise<EndpointJsonResult<"environments", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -8024,7 +8025,7 @@ export class EnvironmentsResource {
 	delete(
 		environmentId: PathParam<"environments", "delete", "environment_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"environments", "delete">> {
+	): APIPromise<EndpointJsonResult<"environments", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).delete(environmentId, {
 				...effectOpts,
@@ -8061,7 +8062,7 @@ export class EnvironmentsResource {
 	retrieve(
 		environmentId: PathParam<"environments", "get", "environment_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"environments", "get">> {
+	): APIPromise<EndpointJsonResult<"environments", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).retrieve(environmentId, {
 				...effectOpts,
@@ -8075,7 +8076,7 @@ export class EnvironmentsResource {
 		environmentId: PathParam<"environments", "update", "environment_id">,
 		params: RequestBody<"environments", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"environments", "update">> {
+	): APIPromise<EndpointJsonResult<"environments", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).update(environmentId, params, {
 				...effectOpts,
@@ -8096,7 +8097,7 @@ export class FilesResource {
 	delete(
 		fileId: PathParam<"files", "delete", "file_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"files", "delete">> {
+	): APIPromise<EndpointJsonResult<"files", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectFilesResource(effectRuntime).delete(fileId, { ...effectOpts, withResponse: true }),
 		)
@@ -8130,7 +8131,7 @@ export class FilesResource {
 	retrieve(
 		fileId: PathParam<"files", "get", "file_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"files", "get">> {
+	): APIPromise<EndpointJsonResult<"files", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectFilesResource(effectRuntime).retrieve(fileId, {
 				...effectOpts,
@@ -8152,7 +8153,7 @@ export class InboundBindingsResource {
 		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
 		params: RequestBody<"inbound_bindings", "confirm">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "confirm">> {
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "confirm">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).confirm(bindingId, params, {
 				...effectOpts,
@@ -8165,7 +8166,7 @@ export class InboundBindingsResource {
 	create(
 		params: RequestBody<"inbound_bindings", "create">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "create">> {
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -8202,7 +8203,7 @@ export class InboundBindingsResource {
 	revoke(
 		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "revoke">> {
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "revoke">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).revoke(bindingId, {
 				...effectOpts,
@@ -8216,7 +8217,7 @@ export class InboundBindingsResource {
 		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
 		params: RequestBody<"inbound_bindings", "set_signing_secret">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "set_signing_secret">> {
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "set_signing_secret">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).setSigningSecret(bindingId, params, {
 				...effectOpts,
@@ -8229,7 +8230,7 @@ export class InboundBindingsResource {
 	setup(
 		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "setup">> {
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "setup">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).setup(bindingId, {
 				...effectOpts,
@@ -8251,7 +8252,7 @@ export class MemoryStoresMemoriesResource {
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
 		params: RequestBody<"memory_stores", "createMemory">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "createMemory">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "createMemory">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresMemoriesResource(effectRuntime).create(memoryStoreId, params, {
 				...effectOpts,
@@ -8266,7 +8267,7 @@ export class MemoryStoresMemoriesResource {
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "deleteMemory">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "deleteMemory">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresMemoriesResource(effectRuntime).delete(
 				memoryStoreId,
@@ -8310,19 +8311,19 @@ export class MemoryStoresMemoriesResource {
 			readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id">
 		},
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "getMemory">>
+	): APIPromise<EndpointJsonResult<"memory_stores", "getMemory">>
 	retrieve(
 		memoryStoreId: PathParam<"memory_stores", "getMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "getMemory">>
+	): APIPromise<EndpointJsonResult<"memory_stores", "getMemory">>
 	retrieve(
 		firstId: PathParam<"memory_stores", "getMemory", "memory_id">,
 		ownerOrChild:
 			| PathParam<"memory_stores", "getMemory", "memory_id">
 			| { readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "getMemory">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "getMemory">> {
 		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
 		const memoryStoreId = legacy ? firstId : ownerOrChild.memory_store_id
 		const memoryId = legacy ? ownerOrChild : firstId
@@ -8341,13 +8342,13 @@ export class MemoryStoresMemoriesResource {
 			readonly memory_store_id: PathParam<"memory_stores", "updateMemory", "memory_store_id">
 		} & RequestBody<"memory_stores", "updateMemory">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">>
+	): APIPromise<EndpointJsonResult<"memory_stores", "updateMemory">>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
 		params: RequestBody<"memory_stores", "updateMemory">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">>
+	): APIPromise<EndpointJsonResult<"memory_stores", "updateMemory">>
 	update(
 		...args:
 			| [
@@ -8363,7 +8364,7 @@ export class MemoryStoresMemoriesResource {
 					} & RequestBody<"memory_stores", "updateMemory">,
 					options?: PromiseRequestOptions<never> | undefined,
 			  ]
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "updateMemory">> {
 		const legacy = hasPositionalChild(args)
 		const memoryStoreId = legacy ? args[0] : args[1].memory_store_id
 		const memoryId = legacy ? args[1] : args[0]
@@ -8394,7 +8395,7 @@ export class MemoryStoresResource {
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "archive">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresResource(effectRuntime).archive(memoryStoreId, params, {
 				...effectOpts,
@@ -8407,7 +8408,7 @@ export class MemoryStoresResource {
 	create(
 		params: RequestBody<"memory_stores", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "create">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -8420,7 +8421,7 @@ export class MemoryStoresResource {
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "delete", "memory_store_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "delete">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresResource(effectRuntime).delete(memoryStoreId, {
 				...effectOpts,
@@ -8457,7 +8458,7 @@ export class MemoryStoresResource {
 	retrieve(
 		memoryStoreId: PathParam<"memory_stores", "get", "memory_store_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "get">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresResource(effectRuntime).retrieve(memoryStoreId, {
 				...effectOpts,
@@ -8471,7 +8472,7 @@ export class MemoryStoresResource {
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
 		params: RequestBody<"memory_stores", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"memory_stores", "update">> {
+	): APIPromise<EndpointJsonResult<"memory_stores", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresResource(effectRuntime).update(memoryStoreId, params, {
 				...effectOpts,
@@ -8551,7 +8552,7 @@ export class SessionsEventsResource {
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
 		params: RequestBody<"sessions", "sendEvents">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"sessions", "sendEvents">> {
+	): APIPromise<EndpointJsonResult<"sessions", "sendEvents">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsEventsResource(effectRuntime).send(sessionId, params, {
 				...effectOpts,
@@ -8624,7 +8625,7 @@ export class SessionsOutputsResource {
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "getOutputs">> {
+	): APIPromise<EndpointJsonResult<"sessions", "getOutputs">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsOutputsResource(effectRuntime).retrieve(sessionId, {
 				...effectOpts,
@@ -8672,19 +8673,19 @@ export class SessionsResourcesResource {
 		resourceId: PathParam<"sessions", "getResource", "resource_id">,
 		params: { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "getResource">>
+	): APIPromise<EndpointJsonResult<"sessions", "getResource">>
 	retrieve(
 		sessionId: PathParam<"sessions", "getResource", "session_id">,
 		resourceId: PathParam<"sessions", "getResource", "resource_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "getResource">>
+	): APIPromise<EndpointJsonResult<"sessions", "getResource">>
 	retrieve(
 		firstId: PathParam<"sessions", "getResource", "resource_id">,
 		ownerOrChild:
 			| PathParam<"sessions", "getResource", "resource_id">
 			| { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "getResource">> {
+	): APIPromise<EndpointJsonResult<"sessions", "getResource">> {
 		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
 		const sessionId = legacy ? firstId : ownerOrChild.session_id
 		const resourceId = legacy ? ownerOrChild : firstId
@@ -8703,13 +8704,13 @@ export class SessionsResourcesResource {
 			readonly session_id: PathParam<"sessions", "updateResource", "session_id">
 		} & RequestBody<"sessions", "updateResource">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">>
+	): APIPromise<EndpointJsonResult<"sessions", "updateResource">>
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
 		params: RequestBody<"sessions", "updateResource">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">>
+	): APIPromise<EndpointJsonResult<"sessions", "updateResource">>
 	update(
 		...args:
 			| [
@@ -8725,7 +8726,7 @@ export class SessionsResourcesResource {
 					} & RequestBody<"sessions", "updateResource">,
 					options?: PromiseRequestOptions<never> | undefined,
 			  ]
-	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">> {
+	): APIPromise<EndpointJsonResult<"sessions", "updateResource">> {
 		const legacy = hasPositionalChild(args)
 		const sessionId = legacy ? args[0] : args[1].session_id
 		const resourceId = legacy ? args[1] : args[0]
@@ -8787,7 +8788,7 @@ export class SessionsUsageResource {
 	retrieve(
 		sessionId: PathParam<"sessions", "getUsage", "session_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "getUsage">> {
+	): APIPromise<EndpointJsonResult<"sessions", "getUsage">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsUsageResource(effectRuntime).retrieve(sessionId, {
 				...effectOpts,
@@ -8801,7 +8802,7 @@ export class SessionsUsageResource {
 		sessionId: PathParam<"sessions", "setModelSpendLimit", "session_id">,
 		params: RequestBody<"sessions", "setModelSpendLimit">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "setModelSpendLimit">> {
+	): APIPromise<EndpointJsonResult<"sessions", "setModelSpendLimit">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsUsageResource(effectRuntime).setLimit(sessionId, params, {
 				...effectOpts,
@@ -8830,7 +8831,7 @@ export class SessionsResource {
 	archive(
 		sessionId: PathParam<"sessions", "archive", "session_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "archive">> {
+	): APIPromise<EndpointJsonResult<"sessions", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).archive(sessionId, {
 				...effectOpts,
@@ -8843,7 +8844,7 @@ export class SessionsResource {
 	create(
 		params: RequestBody<"sessions", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"sessions", "create">> {
+	): APIPromise<EndpointJsonResult<"sessions", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -8880,7 +8881,7 @@ export class SessionsResource {
 	retrieve(
 		sessionId: PathParam<"sessions", "get", "session_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "get">> {
+	): APIPromise<EndpointJsonResult<"sessions", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).retrieve(sessionId, {
 				...effectOpts,
@@ -8894,7 +8895,7 @@ export class SessionsResource {
 		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
 		params: RequestBody<"sessions", "selectRuntime">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "selectRuntime">> {
+	): APIPromise<EndpointJsonResult<"sessions", "selectRuntime">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).selectRuntime(sessionId, params, {
 				...effectOpts,
@@ -8908,7 +8909,7 @@ export class SessionsResource {
 		sessionId: PathParam<"sessions", "update", "session_id">,
 		params: RequestBody<"sessions", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "update">> {
+	): APIPromise<EndpointJsonResult<"sessions", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).update(sessionId, params, {
 				...effectOpts,
@@ -8930,19 +8931,19 @@ export class VaultsCredentialsResource {
 		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "archiveCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "archiveCredential">>
 	archive(
 		vaultId: PathParam<"vaults", "archiveCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "archiveCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "archiveCredential">>
 	archive(
 		firstId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		ownerOrChild:
 			| PathParam<"vaults", "archiveCredential", "credential_id">
 			| { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "archiveCredential">> {
+	): APIPromise<EndpointJsonResult<"vaults", "archiveCredential">> {
 		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
 		const vaultId = legacy ? firstId : ownerOrChild.vault_id
 		const credentialId = legacy ? ownerOrChild : firstId
@@ -8959,7 +8960,7 @@ export class VaultsCredentialsResource {
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
 		params: RequestBody<"vaults", "createCredential">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"vaults", "createCredential">> {
+	): APIPromise<EndpointJsonResult<"vaults", "createCredential">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsCredentialsResource(effectRuntime).create(vaultId, params, {
 				...effectOpts,
@@ -8973,19 +8974,19 @@ export class VaultsCredentialsResource {
 		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "deleteCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "deleteCredential">>
 	delete(
 		vaultId: PathParam<"vaults", "deleteCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "deleteCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "deleteCredential">>
 	delete(
 		firstId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		ownerOrChild:
 			| PathParam<"vaults", "deleteCredential", "credential_id">
 			| { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "deleteCredential">> {
+	): APIPromise<EndpointJsonResult<"vaults", "deleteCredential">> {
 		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
 		const vaultId = legacy ? firstId : ownerOrChild.vault_id
 		const credentialId = legacy ? ownerOrChild : firstId
@@ -9028,19 +9029,19 @@ export class VaultsCredentialsResource {
 		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "getCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "getCredential">>
 	retrieve(
 		vaultId: PathParam<"vaults", "getCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "getCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "getCredential">>
 	retrieve(
 		firstId: PathParam<"vaults", "getCredential", "credential_id">,
 		ownerOrChild:
 			| PathParam<"vaults", "getCredential", "credential_id">
 			| { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "getCredential">> {
+	): APIPromise<EndpointJsonResult<"vaults", "getCredential">> {
 		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
 		const vaultId = legacy ? firstId : ownerOrChild.vault_id
 		const credentialId = legacy ? ownerOrChild : firstId
@@ -9059,13 +9060,13 @@ export class VaultsCredentialsResource {
 			readonly vault_id: PathParam<"vaults", "updateCredential", "vault_id">
 		} & RequestBody<"vaults", "updateCredential">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "updateCredential">>
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
 		params: RequestBody<"vaults", "updateCredential">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">>
+	): APIPromise<EndpointJsonResult<"vaults", "updateCredential">>
 	update(
 		...args:
 			| [
@@ -9081,7 +9082,7 @@ export class VaultsCredentialsResource {
 					} & RequestBody<"vaults", "updateCredential">,
 					options?: PromiseRequestOptions<never> | undefined,
 			  ]
-	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">> {
+	): APIPromise<EndpointJsonResult<"vaults", "updateCredential">> {
 		const legacy = hasPositionalChild(args)
 		const vaultId = legacy ? args[0] : args[1].vault_id
 		const credentialId = legacy ? args[1] : args[0]
@@ -9110,7 +9111,7 @@ export class VaultsResource {
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "archive">> {
+	): APIPromise<EndpointJsonResult<"vaults", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).archive(vaultId, params, {
 				...effectOpts,
@@ -9123,7 +9124,7 @@ export class VaultsResource {
 	create(
 		params: RequestBody<"vaults", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"vaults", "create">> {
+	): APIPromise<EndpointJsonResult<"vaults", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).create(params, { ...effectOpts, withResponse: true }),
 		)
@@ -9133,7 +9134,7 @@ export class VaultsResource {
 	delete(
 		vaultId: PathParam<"vaults", "delete", "vault_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "delete">> {
+	): APIPromise<EndpointJsonResult<"vaults", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).delete(vaultId, {
 				...effectOpts,
@@ -9170,7 +9171,7 @@ export class VaultsResource {
 	retrieve(
 		vaultId: PathParam<"vaults", "get", "vault_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "get">> {
+	): APIPromise<EndpointJsonResult<"vaults", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).retrieve(vaultId, {
 				...effectOpts,
@@ -9184,7 +9185,7 @@ export class VaultsResource {
 		vaultId: PathParam<"vaults", "update", "vault_id">,
 		params: RequestBody<"vaults", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"vaults", "update">> {
+	): APIPromise<EndpointJsonResult<"vaults", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).update(vaultId, params, {
 				...effectOpts,
@@ -9232,7 +9233,7 @@ export class WebhooksDeliveriesResource {
 		webhookId: PathParam<"webhooks", "redeliver", "webhook_id">,
 		deliveryId: PathParam<"webhooks", "redeliver", "delivery_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "redeliver">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "redeliver">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksDeliveriesResource(effectRuntime).redeliver(webhookId, deliveryId, {
 				...effectOpts,
@@ -9246,7 +9247,7 @@ export class WebhooksDeliveriesResource {
 		webhookId: PathParam<"webhooks", "getDelivery", "webhook_id">,
 		deliveryId: PathParam<"webhooks", "getDelivery", "delivery_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "getDelivery">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "getDelivery">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksDeliveriesResource(effectRuntime).retrieve(webhookId, deliveryId, {
 				...effectOpts,
@@ -9269,7 +9270,7 @@ export class WebhooksResource {
 	create(
 		params: RequestBody<"webhooks", "create">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "create">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).create(params, {
 				...effectOpts,
@@ -9282,7 +9283,7 @@ export class WebhooksResource {
 	delete(
 		webhookId: PathParam<"webhooks", "delete", "webhook_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "delete">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).delete(webhookId, {
 				...effectOpts,
@@ -9319,7 +9320,7 @@ export class WebhooksResource {
 	pause(
 		webhookId: PathParam<"webhooks", "pause", "webhook_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "pause">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "pause">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).pause(webhookId, {
 				...effectOpts,
@@ -9332,7 +9333,7 @@ export class WebhooksResource {
 	resume(
 		webhookId: PathParam<"webhooks", "resume", "webhook_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "resume">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "resume">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).resume(webhookId, {
 				...effectOpts,
@@ -9345,7 +9346,7 @@ export class WebhooksResource {
 	retrieve(
 		webhookId: PathParam<"webhooks", "get", "webhook_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "get">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).retrieve(webhookId, {
 				...effectOpts,
@@ -9358,7 +9359,7 @@ export class WebhooksResource {
 	rotateSecret(
 		webhookId: PathParam<"webhooks", "rotateSecret", "webhook_id">,
 		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "rotateSecret">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "rotateSecret">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).rotateSecret(webhookId, {
 				...effectOpts,
@@ -9371,7 +9372,7 @@ export class WebhooksResource {
 	test(
 		webhookId: PathParam<"webhooks", "test", "webhook_id">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "test">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "test">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).test(webhookId, {
 				...effectOpts,
@@ -9385,7 +9386,7 @@ export class WebhooksResource {
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
 		params: RequestBody<"webhooks", "update">,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"webhooks", "update">> {
+	): APIPromise<EndpointJsonResult<"webhooks", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectWebhooksResource(effectRuntime).update(webhookId, params, {
 				...effectOpts,

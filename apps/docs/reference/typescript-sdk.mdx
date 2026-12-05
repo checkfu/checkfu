@@ -69,18 +69,21 @@ The SDK exports its Promise client at `@checkfu/sdk` and its Effect client at bo
 
 `new Checkfu(options)` and `CheckfuClient.layerFetchFromEnv(overrides?)` take the same options. `CheckfuClient.layer(config)` and `CheckfuClient.layerFetch(config)` require `apiKey` (which also accepts `Redacted.Redacted<string>` in Effect), and `layer` / `layerFromEnv` omit `fetch` because you provide your own `HttpClient` layer.
 
-| Option               | Default                                          | Description                                                                       |
-| :------------------- | :----------------------------------------------- | :-------------------------------------------------------------------------------- |
-| `apiKey`             | `CHECKFU_API_KEY`                                | Sent as `Authorization: Bearer`.                                                  |
-| `baseUrl`            | `CHECKFU_BASE_URL`, then `http://localhost:1337` | A trailing `/v1` is removed.                                                      |
-| `maxRetries`         | `2`                                              | Retries after the first attempt.                                                  |
-| `timeout`            | 60 seconds                                       | Per attempt. Milliseconds or a duration like `"30 seconds"`. `null` turns it off. |
-| `autoIdempotencyKey` | `true`                                           | Generate `Idempotency-Key` for writes that accept one.                            |
-| `allowInsecureHttp`  | `false`                                          | Allow `http://` to hosts other than `localhost`, `127.0.0.1`, `[::1]`.            |
-| `defaultHeaders`     | none                                             | Headers sent on every request.                                                    |
-| `fetch`              | `globalThis.fetch`                               | Custom `fetch` (Promise client and `layerFetch*` layers).                         |
+| Option               | Default                                          | Description                                                                        |
+| :------------------- | :----------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `apiKey`             | `CHECKFU_API_KEY`                                | Sent as `Authorization: Bearer`.                                                   |
+| `baseURL`            | `CHECKFU_BASE_URL`, then `http://localhost:1337` | A trailing `/v1` is removed.                                                       |
+| `maxRetries`         | `2`                                              | Retries after the first attempt.                                                   |
+| `timeout`            | 10 minutes                                       | Per attempt. Milliseconds or a duration like `"30 seconds"`. `null` turns it off.  |
+| `autoIdempotencyKey` | `true`                                           | Generate `Idempotency-Key` for writes that accept one.                             |
+| `allowInsecureHttp`  | `false`                                          | Allow `http://` to hosts other than `localhost`, `127.0.0.1`, `[::1]`.             |
+| `defaultHeaders`     | none                                             | Headers sent on every request.                                                     |
+| `fetch`              | `globalThis.fetch`                               | Custom `fetch` (Promise client and `layerFetch*` layers).                          |
+| `fetchOptions`       | none                                             | Extra `RequestInit` fields for every request, such as `keepalive` or `dispatcher`. |
+| `logLevel`           | `"warn"`                                         | `"debug"`, `"info"`, `"warn"`, `"error"`, or `"off"`.                              |
+| `logger`             | `console`                                        | An object with `debug`, `info`, `warn`, and `error` methods.                       |
 
-The client never follows redirects. `client.withOptions({ ... })` returns a copy with updated options (wrapped in an `Effect` on the Effect client). Call `client.close()` to dispose of the Promise client's runtime.
+Retries log at `info` and each request and response line logs at `debug`. Logs never include headers. The client never follows redirects. `client.withOptions({ ... })` returns a copy with updated options (wrapped in an `Effect` on the Effect client). Call `client.close()` to dispose of the Promise client's runtime.
 
 | Effect layer                                                            | Use                                                         |
 | :---------------------------------------------------------------------- | :---------------------------------------------------------- |
@@ -138,6 +141,8 @@ const { data, status, headers, requestId } = await client.agents.retrieve(agentI
 const result = yield * client.agents.retrieve(agentId, undefined, { withResponse: true }) // Effect
 ```
 
+A JSON object result also carries the response's request ID as `_request_id`. It is not enumerable, so it stays out of `JSON.stringify` and `Object.keys`.
+
 Unary and paginated methods accept `headers`, `timeout`, `maxRetries`, and (in the Promise client) `signal`. Endpoints that support `Idempotency-Key` also accept `idempotencyKey`; passing `idempotencyKey` to an endpoint that does not support it throws `CheckfuConfigError`.
 
 Use `asResponse()` or `withResponse()` before closing the Promise client, even if you already awaited the call. Keep the returned `Response` if you need to inspect it after `close()`.
@@ -150,7 +155,7 @@ await client.close()
 console.log(page.data.length, response.headers.get("request-id"))
 ```
 
-`sessions.events.stream` takes stream-specific options instead: `headers`, `event_deltas`, `openTimeoutMs`, `idleTimeoutMs`, `maxReconnectAttempts`, `baseReconnectDelayMs`, `onOpen`, and (in the Promise client) `signal`.
+`sessions.events.stream` takes stream-specific options instead: `headers`, `event_deltas`, `openTimeoutMs` (default 60 seconds), `idleTimeoutMs`, `maxReconnectAttempts`, `baseReconnectDelayMs`, `onOpen`, and (in the Promise client) `signal`.
 
 ## Retries
 
@@ -160,6 +165,8 @@ The SDK retries with exponential backoff (500 ms to 8 seconds, with jitter) and 
 | :----------------------------------------------------------------------------------------- | :-------------------------------------------- |
 | Reads, idempotent writes (`DELETE`, `PUT`, `archive`, `pause`, `resume`), and keyed writes | `408`, `429`, `5xx`, timeouts, network errors |
 | Non-idempotent writes without an idempotency key                                           | `429` only                                    |
+
+A response with `x-should-retry: true` is retried on reads, idempotent writes, and keyed writes whatever its status, and `x-should-retry: false` is never retried.
 
 With `autoIdempotencyKey`, each call generates one key and reuses it across retries within that call; to survive a process restart, pass your own key. Resending `automations.create` with the same key and body returns the automation the first call created:
 

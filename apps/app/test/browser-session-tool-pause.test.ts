@@ -22,7 +22,7 @@ it.skipIf(!required && !chrome)(
 		try {
 			const session = await fixture.createSession()
 			const quiet = await fixture.createSession()
-			const client = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
+			const client = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
 			const submissions: Array<{ key: string | null; body: unknown; status: number }> = []
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)

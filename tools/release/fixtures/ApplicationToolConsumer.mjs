@@ -54,7 +54,7 @@ export async function runApplicationToolConsumer(baseUrl, apiKey, input) {
 	await mkdir(effects, { recursive: true, mode: 0o700 })
 	const submitted = []
 	const client = new Checkfu({
-		baseUrl,
+		baseURL: baseUrl,
 		apiKey,
 		maxRetries: 0,
 		fetch: async (info, init) => {

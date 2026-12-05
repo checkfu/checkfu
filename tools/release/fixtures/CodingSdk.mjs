@@ -7,7 +7,7 @@ for await (const chunk of process.stdin) {
 	chunks.push(chunk)
 }
 const input = JSON.parse(Buffer.concat(chunks).toString())
-const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
+const client = new Checkfu({ baseURL: baseUrl, apiKey, maxRetries: 0 })
 const operations = {
 	createAgent: () => client.agents.create(input),
 	upload: () =>

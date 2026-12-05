@@ -1448,7 +1448,7 @@ describe("custom tools", () => {
 					const runWithApi = Effect.runPromiseWith(services)
 					const sdkReplay = yield* Effect.promise(async () => {
 						const sdk = new Checkfu({
-							baseUrl: "http://localhost",
+							baseURL: "http://localhost",
 							apiKey: TEST_API_KEY,
 							maxRetries: 0,
 							fetch: async (input, init) => {

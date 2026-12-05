@@ -66,7 +66,7 @@ const fetch = async (request, init) => {
 	return status === 204 ? new Response(null, { status }) : Response.json(answer, { status })
 }
 
-const client = new Checkfu({ baseUrl, apiKey, fetch, maxRetries: 0 })
+const client = new Checkfu({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })
 try {
 	const bindings = client.inboundBindings
 	const listed = await bindings.list({ page: token })
@@ -101,7 +101,9 @@ await Effect.runPromise(
 			undefined,
 		)
 		assert.equal(yield* bindings.revoke(id), undefined)
-	}).pipe(Effect.provide(CheckfuClient.layerFetch({ baseUrl, apiKey, fetch, maxRetries: 0 }))),
+	}).pipe(
+		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
+	),
 )
 
 const request = createFetchClient({ fetch, headers: { authorization: `Bearer ${apiKey}` } })
@@ -123,7 +125,7 @@ const openingPage = { data: [], next_page: token }
 for (const repeats of [false, true]) {
 	const pages = []
 	const options = {
-		baseUrl,
+		baseURL: baseUrl,
 		apiKey,
 		maxRetries: 0,
 		fetch: async (input, init) => {

@@ -23,7 +23,7 @@ const messages = { types: ["user.message", "agent.message"], order: "asc" } as c
 
 export const runtimeSelectionJourney = async (
 	owner: Checkfu,
-	connection: { baseUrl: string; apiKey: string; fetch?: typeof fetch },
+	connection: { baseURL: string; apiKey: string; fetch?: typeof fetch },
 ) => {
 	expect(new Set([alternateRuntime, ...remainingRuntimes].map(({ harness }) => harness))).toEqual(
 		new Set(AGENT_HARNESSES),
@@ -36,7 +36,7 @@ export const runtimeSelectionJourney = async (
 	const environment = await owner.environments.create({ name: "Reading list workspace" })
 	// The in-process transport has no HTTP socket to attach a body length.
 	const uploaded = await (connection.fetch ?? fetch)(
-		new Request(connection.baseUrl + "/v1/files?filename=reading.txt", {
+		new Request(connection.baseURL + "/v1/files?filename=reading.txt", {
 			method: "POST",
 			headers: {
 				authorization: `Bearer ${connection.apiKey}`,

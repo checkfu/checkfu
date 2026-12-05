@@ -61,7 +61,7 @@ it.skipIf(!required && !chrome)(
 				environmentId: () => "",
 			})
 			await createResource("/v1/environments", { name: "Reading room" })
-			const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY })
+			const owner = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY })
 			try {
 				const forward: typeof fetch = (input, init) => {
 					const request = new Request(input, init)

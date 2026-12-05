@@ -53,7 +53,7 @@ for (const { path, label, target } of downloads) {
 			requests += 1
 			return new Response(requests === 1 ? bytes : streamed)
 		}
-		const config = { baseUrl, apiKey, fetch, maxRetries: 0 }
+		const config = { baseURL: baseUrl, apiKey, fetch, maxRetries: 0 }
 		const client = new Checkfu(config)
 		try {
 			const download = () =>

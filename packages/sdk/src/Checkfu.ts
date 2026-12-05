@@ -74,8 +74,9 @@ import {
 	mergeHeaderMaps,
 	parseNormalizedApiUrl,
 	resolveDefaultHeaders,
+	resolveLogger,
 } from "./Transport.ts"
-import type { HeaderMap } from "./Transport.ts"
+import type { FetchRequestOptions, HeaderMap, LogLevel, Logger } from "./Transport.ts"
 
 export { APIPromise, CursorPage, EventStream, EventStreamPromise, PagePromise }
 export type { IsoDateTimes, PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
@@ -102,7 +103,7 @@ export type EventPagePromise = PagePromise<CursorPage<JsonSessionEvent>, JsonSes
 
 export interface CheckfuOptions {
 	readonly apiKey?: string | undefined
-	readonly baseUrl?: string | undefined
+	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
 	readonly timeout?: Duration.Input | null | undefined
@@ -112,6 +113,9 @@ export interface CheckfuOptions {
 	 */
 	readonly defaultHeaders?: HeaderMap | undefined
 	readonly fetch?: typeof globalThis.fetch | undefined
+	readonly fetchOptions?: FetchRequestOptions | undefined
+	readonly logLevel?: LogLevel | undefined
+	readonly logger?: Logger | undefined
 	readonly autoIdempotencyKey?: boolean | undefined
 }
 
@@ -144,12 +148,15 @@ const readEnvVar = (name: "CHECKFU_API_KEY" | "CHECKFU_BASE_URL"): string | unde
 
 interface ResolvedCheckfuOptions {
 	readonly apiKey: string
-	readonly baseUrl: string
+	readonly baseURL: string
 	readonly allowInsecureHttp: boolean
 	readonly maxRetries: number
 	readonly timeout: Duration.Duration | null
 	readonly defaultHeaders: HeaderMap | undefined
 	readonly fetch: typeof globalThis.fetch | undefined
+	readonly fetchOptions: FetchRequestOptions | undefined
+	readonly logLevel: LogLevel | undefined
+	readonly logger: Logger | undefined
 	readonly autoIdempotencyKey: boolean
 }
 
@@ -160,7 +167,7 @@ const resolveConstructorOptions = (
 	stripApiVersionSuffix: boolean,
 ): ResolvedCheckfuOptions => {
 	const allowInsecureHttp = options?.allowInsecureHttp ?? false
-	const rawBaseUrl = options?.baseUrl ?? readEnvVar("CHECKFU_BASE_URL") ?? DEFAULT_API_URL
+	const rawBaseUrl = options?.baseURL ?? readEnvVar("CHECKFU_BASE_URL") ?? DEFAULT_API_URL
 	const parsedUrl = parseNormalizedApiUrl(rawBaseUrl, {
 		allowInsecureHttp,
 		stripApiVersionSuffix,
@@ -209,14 +216,18 @@ const resolveConstructorOptions = (
 		resolveDefaultHeaders(options?.defaultHeaders),
 		(error) => error,
 	)
+	Result.getOrThrowWith(resolveLogger(options?.logLevel, options?.logger), (error) => error)
 	return {
 		apiKey,
-		baseUrl: parsedUrl.url,
+		baseURL: parsedUrl.url,
 		allowInsecureHttp,
 		maxRetries,
 		timeout,
 		defaultHeaders,
 		fetch: options?.fetch,
+		fetchOptions: options?.fetchOptions,
+		logLevel: options?.logLevel,
+		logger: options?.logger,
 		autoIdempotencyKey: options?.autoIdempotencyKey ?? true,
 	}
 }
@@ -247,7 +258,7 @@ export class Checkfu extends PromiseResources {
 	override readonly artifacts: ArtifactsWithContent
 	/** Generated file methods plus hand-written `upload` and `content` (see FileTransfer.ts). */
 	override readonly files: Files
-	readonly baseUrl: string
+	readonly baseURL: string
 	readonly #config: ResolvedCheckfuOptions
 	readonly #dispose: () => Promise<void>
 
@@ -255,17 +266,20 @@ export class Checkfu extends PromiseResources {
 		const stripApiVersionSuffix = options === undefined || !preNormalizedOptions.has(options)
 		const resolved = resolveConstructorOptions(options, stripApiVersionSuffix)
 		const layerConfig: CheckfuClientConfig & {
-			readonly baseUrl: string
+			readonly baseURL: string
 			readonly fetch?: typeof globalThis.fetch | undefined
 		} = {
 			apiKey: resolved.apiKey,
-			baseUrl: resolved.baseUrl,
+			baseURL: resolved.baseURL,
 			allowInsecureHttp: resolved.allowInsecureHttp,
 			maxRetries: resolved.maxRetries,
 			timeout: resolved.timeout,
 			defaultHeaders: resolved.defaultHeaders,
 			autoIdempotencyKey: resolved.autoIdempotencyKey,
 			fetch: resolved.fetch,
+			fetchOptions: resolved.fetchOptions,
+			logLevel: resolved.logLevel,
+			logger: resolved.logger,
 		}
 		const managed = ManagedRuntime.make(makeNormalizedCheckfuClientLayer(layerConfig))
 		const promiseRuntime = makePromiseSdkRuntime(
@@ -276,7 +290,7 @@ export class Checkfu extends PromiseResources {
 		this.files = new Files(promiseRuntime)
 		this.artifacts = new ArtifactsWithContent(promiseRuntime)
 		this.#config = resolved
-		this.baseUrl = resolved.baseUrl
+		this.baseURL = resolved.baseURL
 		this.#dispose = promiseRuntime.dispose
 	}
 
@@ -284,15 +298,21 @@ export class Checkfu extends PromiseResources {
 		const mergedHeaders = mergeHeaderMaps(this.#config.defaultHeaders, overrides.defaultHeaders)
 		const nextOptions: CheckfuOptions = {
 			apiKey: overrides.apiKey ?? this.#config.apiKey,
-			baseUrl: overrides.baseUrl ?? this.#config.baseUrl,
+			baseURL: overrides.baseURL ?? this.#config.baseURL,
 			allowInsecureHttp: overrides.allowInsecureHttp ?? this.#config.allowInsecureHttp,
 			maxRetries: overrides.maxRetries ?? this.#config.maxRetries,
 			timeout: overrides.timeout === undefined ? this.#config.timeout : overrides.timeout,
 			defaultHeaders: mergedHeaders,
 			fetch: overrides.fetch ?? this.#config.fetch,
+			fetchOptions:
+				overrides.fetchOptions === undefined
+					? this.#config.fetchOptions
+					: { ...this.#config.fetchOptions, ...overrides.fetchOptions },
+			logLevel: overrides.logLevel ?? this.#config.logLevel,
+			logger: overrides.logger ?? this.#config.logger,
 			autoIdempotencyKey: overrides.autoIdempotencyKey ?? this.#config.autoIdempotencyKey,
 		}
-		if (overrides.baseUrl === undefined) {
+		if (overrides.baseURL === undefined) {
 			preNormalizedOptions.add(nextOptions)
 		}
 		return new Checkfu(nextOptions)
