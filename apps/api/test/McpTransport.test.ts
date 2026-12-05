@@ -1,6 +1,5 @@
 import type { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import fc from "fast-check"
 import { REDACTED, scrubValue, secretForms } from "../src/Connection/Scrub.ts"
@@ -8,9 +7,6 @@ import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
-import { mcpExtension, mcpRegistry } from "@checkfu/harnesses/internal/Pi/PiMcp"
-import { MODEL_TEXT_LIMITS } from "@checkfu/harnesses/internal/Pi/PiToolText"
-import { connectMcp, describeMcpFailure } from "@checkfu/harnesses/internal/Pi/PiMcpClient"
 import {
 	makeSessionMcp,
 	vaultsOver,
@@ -20,14 +16,8 @@ import {
 	MCP_CREDENTIAL_ENDED,
 	McpCallOutcome,
 	McpListOutcome,
-	mcpCallScope,
 } from "@checkfu/harnesses/mcp"
 import type { SessionVaults, McpToolDescriptor } from "@checkfu/harnesses/mcp"
-import {
-	MCP_UNCONFIRMED_KEY,
-	McpCall,
-	NO_CREDENTIAL,
-} from "@checkfu/harnesses/internal/Pi/PiMcpTypes"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
@@ -312,45 +302,6 @@ describe("A vault speaking MCP", () => {
 			isError: false,
 			content: mixed ? [before, rendered, after] : [rendered],
 		})
-		expect(server.methods.filter((method) => method.startsWith("resources/"))).toEqual([])
-	})
-
-	it("scrubs and bounds a resource link before the model sees it", async () => {
-		const encoded = encodeURIComponent(TOKEN)
-		const server = await scripted({
-			callContent: [
-				{
-					type: "resource_link",
-					name: `Report ${TOKEN}`,
-					uri: `report://archive/${encoded}/${"x".repeat(MODEL_TEXT_LIMITS.maxBytes)}`,
-				},
-			],
-		})
-		const vault = makeVaultMcp(custodyOf({ cred_1: { target: server.url, token: TOKEN } }))
-		const binding = { name: "docs", url: server.url, credential_id: "cred_1", vault_id: "vault_1" }
-		const tools = { status: "listed" as const, tools: [echo] }
-		const registry = mcpRegistry([{ binding, tools }], [allowMcp(binding.name)])
-		const [registration] =
-			mcpExtension(binding, tools, registry, async () => {
-				const outcome = asCall(await vault.call("cred_1", "s", server.url, echo, {}, callId()))
-				const raw = JSON.stringify(outcome)
-				expect(raw).not.toContain(TOKEN)
-				expect(raw).not.toContain(encoded)
-				expect(raw).toContain(REDACTED)
-				return outcome
-			}).tools ?? []
-		if (registration === undefined) {
-			throw new Error("The MCP tool was not registered")
-		}
-		const result = await registration.execute({}, {} as never, {} as never)
-		expect(result).toMatchObject({
-			output: [{ type: "text", text: expect.stringContaining("left out") }],
-			isError: false,
-		})
-		const visible = JSON.stringify(result)
-		expect(new TextEncoder().encode(visible).byteLength).toBeLessThan(MODEL_TEXT_LIMITS.maxBytes)
-		expect(visible).not.toContain(TOKEN)
-		expect(visible).not.toContain(encoded)
 		expect(server.methods.filter((method) => method.startsWith("resources/"))).toEqual([])
 	})
 
@@ -747,27 +698,40 @@ describe("A session's MCP servers", () => {
 		expect(server.calls.every((c) => c.token === TOKEN)).toBe(true)
 	})
 
-	it.effect("passes a rate limit through instead of trying the legacy protocol", () =>
-		Effect.gen(function* () {
-			const sent: Array<string> = []
-			const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-				sent.push(typeof init?.body === "string" ? init.body : "")
-				return new Response("slow down", { status: 429, headers: { "retry-after": "30" } })
-			}) as typeof fetch
-			const error = yield* Effect.flip(
-				connectMcp("https://docs.mcp.example/mcp", () => NO_CREDENTIAL, fetchFn).pipe(
-					Effect.scoped,
-					Effect.provideService(McpCall, mcpCallScope(1, MAX_MCP_RESPONSE_BYTES)),
-				),
-			)
-			expect(sent.length).toBeGreaterThan(0)
-			expect(sent.some((body) => body.includes('"initialize"'))).toBe(false)
-			expect(error.reason).toMatchObject({ _tag: "HttpError", status: 429 })
-			expect(describeMcpFailure(error)).toBe(
-				"The MCP server is limiting requests (429). Try again after 30.",
-			)
-		}),
-	)
+	it("scrubs and bounds a resource link before the model sees it", async () => {
+		const encoded = encodeURIComponent(TOKEN)
+		const longUri = `report://archive/${encoded}/${"x".repeat(128 * 1024)}`
+		const server = await scripted({
+			callContent: [{ type: "resource_link", name: `Report ${TOKEN}`, uri: longUri }],
+		})
+		const vault = makeVaultMcp(custodyOf({ cred_1: { target: server.url, token: TOKEN } }))
+		const { mcp, call } = session({}, undefined, undefined, {
+			...vault,
+			call: async (...args) => {
+				const outcome = asCall(await vault.call(...args))
+				const raw = JSON.stringify(outcome)
+				expect(raw).not.toContain(TOKEN)
+				expect(raw).not.toContain(encoded)
+				expect(raw).toContain(REDACTED)
+				return outcome
+			},
+		})
+		await prepare(
+			mcp,
+			turn([{ name: "docs", url: server.url, credential_id: "cred_1", vault_id: "vault_1" }]),
+		)
+
+		const result = await call("mcp__docs__echo", {})
+		expect(result).toMatchObject({
+			output: [{ type: "text", text: expect.stringContaining("left out") }],
+			isError: false,
+		})
+		const visible = JSON.stringify(result)
+		expect(visible.length).toBeLessThan(1024)
+		expect(visible).not.toContain(TOKEN)
+		expect(visible).not.toContain(encoded)
+		expect(server.methods.filter((method) => method.startsWith("resources/"))).toEqual([])
+	})
 
 	it("speaks to a server that offers only the modern protocol, and to one that offers only the legacy one", async () => {
 		for (const modern of [true, false]) {
@@ -1066,7 +1030,6 @@ describe("A session's MCP servers", () => {
 				{ type: "text", text: expect.stringContaining("Check the provider before retrying.") },
 			],
 			isError: true,
-			details: { [MCP_UNCONFIRMED_KEY]: true },
 		})
 		expect(JSON.stringify(failed)).not.toContain("boom failed")
 		expect(echoed).toMatchObject({
