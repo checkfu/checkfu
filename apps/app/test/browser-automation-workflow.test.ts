@@ -595,6 +595,23 @@ it.skipIf(!required && !chrome)(
 								"opening the decision run path",
 							)
 							await see("Label decision at gate")
+							const pathLayout = await evaluate<{
+								fullRow: boolean
+								belowSummary: boolean
+							}>(`(() => {
+								const table = document.querySelector('[aria-label="Runs"] table')
+								const summary = [...table.tBodies[0].rows].find(
+									row => row.cells[0]?.textContent.trim() === ${JSON.stringify(`#${queued.run}`)},
+								)
+								const panel = summary?.nextElementSibling?.querySelector(
+									${JSON.stringify(`[aria-label="Path for run #${queued.run}"]`)},
+								)
+								return {
+									fullRow: panel?.closest('td').colSpan === table.tHead.rows[0].cells.length,
+									belowSummary: !!panel && panel.getBoundingClientRect().top >= summary.getBoundingClientRect().bottom,
+								}
+							})()`)
+							expect(pathLayout).toEqual({ fullRow: true, belowSummary: true })
 							for (const width of [1280, 1440, 1536]) {
 								await send("Emulation.setDeviceMetricsOverride", {
 									width,
@@ -612,6 +629,27 @@ it.skipIf(!required && !chrome)(
 									runTableSize.viewport,
 								)
 							}
+							const pathId = JSON.stringify(`automation-run-path-${queued.run}`)
+							await evaluate(`[...document.querySelectorAll("summary")]
+								.find(summary => summary.getAttribute("aria-controls") === ${pathId}).focus()`)
+							const enterPath = async () => {
+								const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+								await send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" })
+								await send("Input.dispatchKeyEvent", { type: "keyUp", ...key })
+							}
+							await enterPath()
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const control = document.activeElement
+									const panel = document.getElementById(${pathId})
+									return control.getAttribute("aria-controls") === ${pathId} &&
+										!control.parentElement.open && panel.closest("tr").hidden
+								})()`),
+								"the keyboard collapses the run path and keeps focus on its disclosure",
+							)
+							await enterPath()
+							await see("Label decision at gate")
 							await send("Emulation.clearDeviceMetricsOverride")
 							await click("Show map")
 							const exits = await until(

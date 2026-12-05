@@ -75,6 +75,9 @@ export const DataTable = <M, Row>(
 		readonly empty: string
 		readonly stackOnSmall?: boolean
 		readonly label?: string
+		readonly rowDetail?: (
+			row: Row,
+		) => { readonly content: View.Input<M>; readonly hidden: boolean } | undefined
 	},
 ) => {
 	const stacked = options.stackOnSmall === true
@@ -124,9 +127,11 @@ export const DataTable = <M, Row>(
 											})
 											.children(options.empty),
 									)
-							: options.rows.map((row) =>
-									h.tr
-										.key(options.rowKey(row))
+							: options.rows.flatMap((row) => {
+									const key = options.rowKey(row)
+									const detail = options.rowDetail?.(row)
+									const summary = h.tr
+										.key(key)
 										.attrs({
 											role: role("row"),
 											...sx(
@@ -145,8 +150,37 @@ export const DataTable = <M, Row>(
 													})
 													.children(cell(row)),
 											),
-										),
-								),
+										)
+									return detail === undefined
+										? [summary]
+										: [
+												summary,
+												h.tr
+													.key(`detail-${key}`)
+													.attrs({
+														role: role("row"),
+														hidden: detail.hidden ? "" : undefined,
+														...sx(
+															tableStyles.row,
+															stacked && tableStyles.stackedRow,
+															detail.hidden && tableStyles.hiddenRow,
+														),
+													})
+													.children(
+														h.td
+															.attrs({
+																role: role("cell"),
+																colspan: String(options.columns.length),
+																...sx(
+																	tableStyles.cell,
+																	tableStyles.detail,
+																	stacked && tableStyles.stackedEmpty,
+																),
+															})
+															.children(detail.content),
+													),
+											]
+								}),
 					),
 			),
 	)

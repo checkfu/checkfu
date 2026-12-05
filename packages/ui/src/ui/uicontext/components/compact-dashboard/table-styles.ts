@@ -37,6 +37,8 @@ export const tableStyles = stylex.create({
 		whiteSpace: "nowrap",
 	},
 	empty: { paddingBlock: 48, textAlign: "center", whiteSpace: "normal", color: color.mutedText },
+	detail: { whiteSpace: "normal" },
+	hiddenRow: { display: "none" },
 	stackedTable: { display: { default: "table", [screen.compact]: "block" } },
 	stackedHead: {
 		position: { default: "static", [screen.compact]: "absolute" },
