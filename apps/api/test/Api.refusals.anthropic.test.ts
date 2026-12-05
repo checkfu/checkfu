@@ -17,10 +17,6 @@ import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import {
-	recoverPiDurableTurn,
-	runPiDurableTurn,
-} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import { SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
@@ -46,7 +42,11 @@ import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts
 import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
-import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
+import {
+	createInMemoryPiDurableBackend,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
 
 describe("Anthropic Messages refusals and stream errors", () => {
