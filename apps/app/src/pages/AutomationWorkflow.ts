@@ -1,6 +1,7 @@
 import { automationWritesFor } from "../resource-writes-api.ts"
 import { MAX_AUTOMATION_NODE_ID_LENGTH } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import type { JsonAutomation } from "@checkfu/sdk/client"
 import {
 	AutomationComparison,
 	AutomationGraph as AutomationGraphCodec,
@@ -32,7 +33,13 @@ import { attemptAutomationWrite, automationScopeChanged } from "../automation-wr
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
-import { simpleChain, successor, WorkflowAgentIdentity } from "../workflow-overview.ts"
+import {
+	describeWorkflow,
+	simpleChain,
+	successor,
+	WorkflowAgentIdentity,
+	WorkflowRevision,
+} from "../workflow-overview.ts"
 import {
 	approvalPaths,
 	automationWorkflowMap,
@@ -213,7 +220,7 @@ const Message = UiSchema.TaggedEnum({
 	ToolsChecked: { result: ToolCheck },
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
-	Saved: {},
+	Saved: { snapshot: Schema.optionalKey(WorkflowRevision) },
 	ReviewSave: { resource: SavedRevision, scope: Schema.String },
 	SaveFailed: {
 		error: Schema.NullOr(Schema.String),
@@ -269,6 +276,16 @@ const stepTimeout = (raw: string, limit: number) => {
 	return /^[0-9]+$/u.test(value) && seconds > 0 && seconds <= limit ? seconds : undefined
 }
 
+const workflowRevisionOf = (automation: JsonAutomation): typeof WorkflowRevision.Type => ({
+	revision: automation.revision,
+	prompt: messageOf(automation),
+	agent: automation.agent,
+	workflow: describeWorkflow({
+		start: automation.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+		nodes: automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+	}),
+})
+
 class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkflow", {
 	args: {
 		action: Action,
@@ -318,7 +335,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 								}),
 					}
 					if (Object.keys(changes).length === 0) {
-						return Message.Saved()
+						return Message.Saved({})
 					}
 					const outcome = await attemptAutomationWrite(
 						saveScope,
@@ -326,8 +343,8 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						async (client) => {
 							const writes = automationWritesFor(client, signal)
 							try {
-								await writes.update(id, { ...changes, revision })
-								return null
+								const updated = await writes.update(id, { ...changes, revision })
+								return { saved: workflowRevisionOf(updated) }
 							} catch (error) {
 								if (
 									!(error instanceof ApiError) ||
@@ -350,25 +367,28 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 										canonicalJson(latest.nodes) === canonicalJson(changes.nodes)) &&
 									(changes.initial_events === undefined || messageOf(latest) === prompt)
 								) {
-									return null
+									return { saved: workflowRevisionOf(latest) }
 								}
 								const { automationGraphYaml } = await import("@checkfu/authoring/document")
 								return {
-									revision: latest.revision,
-									yaml: automationGraphYaml({
-										start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-										nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-									}),
-									prompt: messageOf(latest),
+									conflict: {
+										revision: latest.revision,
+										yaml: automationGraphYaml({
+											start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+											nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+										}),
+										prompt: messageOf(latest),
+									},
 								}
 							}
 						},
 						{ keepScopeAfterSignOut: true },
 					)
 					if (outcome._tag === "Saved") {
-						return outcome.value === null
-							? Message.Saved()
-							: Message.ReviewSave({ resource: outcome.value, scope: outcome.scope })
+						const { saved, conflict } = outcome.value
+						return conflict === undefined
+							? Message.Saved({ snapshot: saved })
+							: Message.ReviewSave({ resource: conflict, scope: outcome.scope })
 					}
 					const recovery = isSignedOut(outcome.error)
 						? "signed-out"
@@ -1334,7 +1354,10 @@ function stepFields(
 	return []
 }
 
-const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { selected: Schema.String } })
+const Events = UiSchema.TaggedEnum({
+	Closed: {},
+	Saved: { selected: Schema.String, snapshot: Schema.optionalKey(WorkflowRevision) },
+})
 const AutomationWorkflow = Html.component({
 	name: "AutomationWorkflow",
 	props: Schema.Struct({
@@ -1891,7 +1914,13 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
-			Saved: ($) => $.emit(Events.Saved({ selected: $.model.selected })),
+			Saved: ($, { snapshot }) =>
+				$.emit(
+					Events.Saved({
+						selected: $.model.selected,
+						...(snapshot === undefined ? {} : { snapshot }),
+					}),
+				),
 			ReviewSave: ($, { resource, scope }) =>
 				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
 			SaveFailed: ($, { error, scope, recovery }) =>
@@ -2529,7 +2558,7 @@ export const AutomationWorkflowEditor = Html.component({
 					props: { ...props, graph: graph.value },
 					onEmit: {
 						Closed: () => Events.Closed(),
-						Saved: ({ selected }) => Events.Saved({ selected }),
+						Saved: ({ _tag, ...receipt }) => Events.Saved(receipt),
 					},
 				})
 			: h.div.children(
