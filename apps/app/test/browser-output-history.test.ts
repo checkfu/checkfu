@@ -4,7 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import { MAX_OUTPUT_HISTORY_PAGE_SIZE } from "@checkfu/sdk/Limits"
+import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -16,7 +18,7 @@ import {
 	TEST_API_KEY,
 	TEST_RUNTIME,
 } from "../../api/test/helpers/ApiHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -25,7 +27,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"pages through saved captures in Chrome, reuses the original, and refreshes after deletion",
-	{ timeout: 75_000, tags: ["acceptance"] },
+	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const world = makePiDurableTestLayer(async (model) =>
@@ -101,6 +103,11 @@ it.skipIf(!required && !chrome)(
 							})
 							let checkingSource = false
 							const transcriptPages: Array<string | null> = []
+							const libraryReads: Array<{
+								session: string | null
+								page: string | null
+								filename: string | null
+							}> = []
 							const browserFetch: typeof fetch = (input, init) => {
 								const request = new Request(input, init)
 								const url = new URL(request.url)
@@ -112,6 +119,18 @@ it.skipIf(!required && !chrome)(
 									transcriptPages.push(url.searchParams.get("page"))
 									url.searchParams.set("limit", "18")
 									return apiFetch(new Request(url, request))
+								}
+								if (request.method === "GET" && url.pathname === "/v1/files") {
+									const session = url.searchParams.get("session_id")
+									libraryReads.push({
+										session,
+										page: url.searchParams.get("page"),
+										filename: url.searchParams.get("filename"),
+									})
+									if (session !== null) {
+										url.searchParams.set("limit", "1")
+										return apiFetch(new Request(url, request))
+									}
 								}
 								return apiFetch(request)
 							}
@@ -200,7 +219,7 @@ it.skipIf(!required && !chrome)(
 													const bounds = heading?.getBoundingClientRect();
 													return { focused: active === files, heading: heading?.textContent,
 														visible: bounds && bounds.bottom > 0 && bounds.top < innerHeight,
-														file: files?.querySelector('a')?.getAttribute('href') };
+														file: files?.querySelector('a[aria-label="Use in new session: result.html"]')?.getAttribute('href') };
 												})()`),
 												{ timeout: 5000 },
 											)
@@ -402,6 +421,121 @@ it.skipIf(!required && !chrome)(
 										expect(Buffer.from(await owner.files.bytes(laterFile.id)).toString()).toBe(
 											replacement,
 										)
+
+										const bytes = new TextEncoder().encode("<p>Independent upload</p>")
+										const uploaded = await apiFetch(
+											"https://api.test/v1/files?filename=result.html",
+											{
+												method: "POST",
+												headers: {
+													authorization: `Bearer ${TEST_API_KEY}`,
+													"content-length": String(bytes.byteLength),
+													"content-type": "text/html",
+												},
+												body: bytes,
+											},
+										)
+										expect(uploaded.ok).toBe(true)
+										const upload = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
+											await uploaded.json(),
+										)
+										const refreshed = "<p>Index refreshed</p>\n"
+										const captureAfterDeletion = await capture(refreshed, lastTurn + 1)
+										const sessionId = SessionId.make(session.id)
+										const expected = await owner.files.list({
+											session_id: sessionId,
+											order: "desc",
+											limit: 1,
+										})
+										expect(expected.data.map(({ id }) => id)).toEqual(
+											captureAfterDeletion.files.map(({ id }) => id),
+										)
+										assert.ok(expected.next_page)
+										const next = await owner.files.list({
+											session_id: sessionId,
+											order: "desc",
+											limit: 1,
+											page: expected.next_page,
+										})
+										expect(next.data.map(({ id }) => id)).toEqual([laterFile.id])
+										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
+										const scopePath = "/files?session_id=" + session.id
+										await contains("Browse session files")
+										await openDashboardLink(evaluate, scopePath)
+										const scopedIds = () =>
+											evaluate<Array<string>>(`[...document.querySelectorAll("table a[href]")]
+											.map(link => new URL(link.href).searchParams.get("file"))
+											.filter(Boolean)`)
+										await expect.poll(scopedIds).toEqual(expected.data.map(({ id }) => id))
+										expect(libraryReads).toContainEqual({
+											session: session.id,
+											page: null,
+											filename: null,
+										})
+										await click("Load more Files")
+										await expect
+											.poll(scopedIds)
+											.toEqual([...expected.data, ...next.data].map(({ id }) => id))
+										expect(libraryReads).toContainEqual({
+											session: session.id,
+											page: expected.next_page,
+											filename: null,
+										})
+										await fill("#file-library-search", "result.html")
+										await click("Search")
+										await until(
+											() =>
+												libraryReads.some(
+													({ session: scope, filename }) =>
+														scope === session.id && filename === "result.html",
+												),
+											"the scope is sent with the filename search",
+										)
+										const [selected] = expected.data
+										assert.ok(selected)
+										await until(
+											async () => (await scopedIds()).includes(selected.id),
+											"the filtered Session file",
+										)
+										expect(await scopedIds()).not.toContain(upload.id)
+										const selectedPath = `/files?filename=result.html&file=${selected.id}&session_id=${session.id}`
+										await openDashboardLink(evaluate, selectedPath)
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(refreshed)}`,
+												),
+											"the original bytes under the scoped URL",
+										)
+										await openDashboardLink(
+											evaluate,
+											`/files?filename=result.html&session_id=${session.id}`,
+										)
+										await expect
+											.poll(() =>
+												evaluate<string | null>(
+													"new URLSearchParams(location.search).get('session_id')",
+												),
+											)
+											.toBe(session.id)
+										await click("Clear")
+										await expect
+											.poll(() => evaluate<string>("location.pathname + location.search"))
+											.toBe(scopePath)
+										expect(
+											await evaluate<number>("document.documentElement.scrollWidth"),
+										).toBeLessThanOrEqual(390)
+										await openDashboardLink(evaluate, "/files")
+										await expect.poll(scopedIds).toContain(upload.id)
+										await send("Page.navigate", {
+											url: origin + `/files?file=${upload.id}&session_id=${session.id}`,
+										})
+										await contains("Choose a file from this session.")
+										expect(
+											await evaluate<boolean>(
+												`Boolean(document.querySelector('[aria-label="File details"] pre, [aria-label="File details"] a[download]'))`,
+											),
+										).toBe(false)
 									}),
 								TEST_API_KEY,
 							)

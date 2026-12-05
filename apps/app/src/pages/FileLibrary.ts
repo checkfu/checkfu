@@ -204,17 +204,27 @@ const FocusDetails = Mount.make("FileLibrary.FocusDetails", {}, (element: HTMLHe
 	}),
 )
 
-const queryOf = (filename: string | undefined) =>
-	filename?.trim().slice(0, MAX_FILE_NAME_LENGTH) ?? ""
-const libraryHref = (filename: string, file?: string) =>
-	hrefWith("/files", { filename: filename || undefined, file })
+const Search = Schema.Struct({
+	filename: Schema.optionalKey(Schema.String),
+	session_id: Schema.optionalKey(Schema.String),
+	file: Schema.optionalKey(Schema.String),
+})
+type Search = typeof Search.Type
+
+const searchArgs = ({ filename, session_id }: Search) => ({
+	filename: filename?.trim().slice(0, MAX_FILE_NAME_LENGTH) ?? "",
+	...(session_id ? { session_id } : {}),
+})
+const libraryHref = (search: Search, file?: string) => {
+	const { filename, session_id } = searchArgs(search)
+	return hrefWith("/files", { filename: filename || undefined, file, session_id })
+}
+const fileIsInSession = (file: typeof FileEntry.Type, session: string | undefined) =>
+	!session || (file.origin.type === "session" && file.origin.session_id === session)
 
 export const FileLibrary = Html.component({
 	name: "FileLibrary",
-	props: Schema.Struct({
-		filename: Schema.optionalKey(Schema.String),
-		file: Schema.optionalKey(Schema.String),
-	}),
+	props: Search,
 	model: Schema.Struct({
 		draft: Schema.NullOr(Schema.String),
 		uploadBlocked: Schema.Boolean,
@@ -227,7 +237,7 @@ export const FileLibrary = Html.component({
 	queries: {
 		files: {
 			query: ListSavedFiles,
-			args: ({ props }) => ({ filename: queryOf(props.filename) }),
+			args: ({ props }) => searchArgs(props),
 			dropPrevious: true,
 		},
 		file: {
@@ -237,9 +247,11 @@ export const FileLibrary = Html.component({
 		},
 		preview: {
 			query: ReadPreview,
-			args: ({ queries }) => {
+			args: ({ props, queries }) => {
 				const file = valueOf(queries.file)
-				return file === undefined || previewKind(file) === undefined
+				return file === undefined ||
+					!fileIsInSession(file, props.session_id) ||
+					previewKind(file) === undefined
 					? undefined
 					: {
 							id: file.id,
@@ -252,11 +264,16 @@ export const FileLibrary = Html.component({
 	},
 })
 	.make({
-		head: ({ queries }) => {
+		head: ({ props, queries }) => {
 			const file = valueOf(queries.file)
-			return file === undefined || errorOf(queries.file)?.signedOut === true
-				? []
-				: [Head.title(`${file.filename} · Checkfu`)]
+			if (
+				file !== undefined &&
+				fileIsInSession(file, props.session_id) &&
+				errorOf(queries.file)?.signedOut !== true
+			) {
+				return [Head.title(`${file.filename} · Checkfu`)]
+			}
+			return props.session_id ? [Head.title("Session files · Checkfu")] : []
 		},
 		init: () => ({ draft: null, uploadBlocked: false, deletion: null, deleted: null }),
 		update: {
@@ -270,7 +287,7 @@ export const FileLibrary = Html.component({
 					draft: null,
 					deletion: $.model.deletion?.pending === true ? $.model.deletion : null,
 				}).run(
-					Command.map(Navigate.make({ href: libraryHref(queryOf($.props.filename)) }), () =>
+					Command.map(Navigate.make({ href: libraryHref($.props) }), () =>
 						Message.FocusFile({ id }),
 					),
 				),
@@ -284,17 +301,22 @@ export const FileLibrary = Html.component({
 			Uploaded: ($, { id }) =>
 				$.evolve({ draft: null, uploadBlocked: false })
 					.emit(Events.ChangedUpload({ pending: false }))
-					.run(Navigate.make({ href: libraryHref("", id) })),
+					.run(Navigate.make({ href: libraryHref({}, id) })),
 			UploadBlocked: ($, { blocked }) =>
 				$.evolve({ uploadBlocked: blocked }).emit(Events.ChangedUpload({ pending: blocked })),
 			Change: ($, { draft }) => $.evolve({ draft }),
 			Search: ($) =>
 				$.evolve({ draft: null }).run(
-					Navigate.make({ href: libraryHref(queryOf($.model.draft ?? $.props.filename)) }),
+					Navigate.make({
+						href: libraryHref({ ...$.props, filename: $.model.draft ?? $.props.filename ?? "" }),
+					}),
 				),
-			Clear: ($) => $.evolve({ draft: null }).run(Navigate.make({ href: libraryHref("") })),
+			Clear: ($) =>
+				$.evolve({ draft: null }).run(
+					Navigate.make({ href: libraryHref({ ...$.props, filename: "" }) }),
+				),
 			More: ($) => $.loadMore("files"),
-			RetryList: ($) => $.run(ReloadSavedFiles.make({ filename: queryOf($.props.filename) })),
+			RetryList: ($) => $.run(ReloadSavedFiles.make(searchArgs($.props))),
 			RetryFile: ($, args) => $.run(RefreshFile.make({ id: args.id })),
 			RetryPreview: ($, args) =>
 				$.run(
@@ -315,10 +337,7 @@ export const FileLibrary = Html.component({
 					),
 				)
 				return deletion.issue?.uncertain === true
-					? next.run(
-							RefreshFile.make({ id }),
-							ReloadSavedFiles.make({ filename: queryOf($.props.filename) }),
-						)
+					? next.run(RefreshFile.make({ id }), ReloadSavedFiles.make(searchArgs($.props)))
 					: next
 			},
 			FocusClose: ($) => $.run(HtmlCommand.focus(CloseDetails, () => Component.noop)),
@@ -340,9 +359,8 @@ export const FileLibrary = Html.component({
 				const next = $.evolve({ deletion: null, deleted: { id, filename } })
 				return $.props.file === id
 					? next.run(
-							Command.map(
-								Navigate.make({ href: libraryHref(queryOf($.props.filename)), replace: true }),
-								() => Message.FocusSearch(),
+							Command.map(Navigate.make({ href: libraryHref($.props), replace: true }), () =>
+								Message.FocusSearch(),
 							),
 						)
 					: next
@@ -362,11 +380,13 @@ export const FileLibrary = Html.component({
 					: $.model,
 		},
 		view: (h, { draft, uploadBlocked, deletion, deleted }) => {
-			const filename = queryOf(h.props.filename)
+			const { filename, session_id: session } = searchArgs(h.props)
 			const id = h.props.file || undefined
 			const listError = errorOf(h.queries.files)
 			const files = listError?.signedOut === true ? undefined : valueOf(h.queries.files)
-			const file = valueOf(h.queries.file)
+			const readFile = valueOf(h.queries.file)
+			const file =
+				readFile !== undefined && fileIsInSession(readFile, session) ? readFile : undefined
 			const fileError = errorOf(h.queries.file)
 			const confirming = id !== undefined && deletion?.id === id ? deletion : undefined
 			const deleteIssue = confirming?.issue
@@ -382,7 +402,7 @@ export const FileLibrary = Html.component({
 				file?.origin.type === "session"
 					? {
 							href: sessionPath(file.origin.session_id, {
-								from: libraryHref(filename, id),
+								from: libraryHref(h.props, id),
 								turn: file.origin.turn,
 							}),
 							label: `Session · Turn ${file.origin.turn}`,
@@ -403,7 +423,7 @@ export const FileLibrary = Html.component({
 							" ",
 							error.signedOut
 								? link(
-										hrefWith("/sign-in", signInSearch(libraryHref(filename, id))),
+										hrefWith("/sign-in", signInSearch(libraryHref(h.props, id))),
 										"Sign in again",
 									)
 								: Button(h, { size: "sm", variant: "outline" })
@@ -423,20 +443,30 @@ export const FileLibrary = Html.component({
 							rows:
 								deleted === null ? files.items : files.items.filter(({ id }) => id !== deleted.id),
 							rowKey: ({ id }) => id,
-							empty: filename === "" ? "No saved Files yet." : "No saved Files match your search.",
+							empty:
+								filename !== ""
+									? "No saved Files match your search."
+									: session === undefined
+										? "No saved Files yet."
+										: "This session has no saved files.",
 							columns: [
 								{
 									key: "name",
 									heading: "Name",
 									cell: (row) =>
-										link(libraryHref(filename, row.id), row.name)
+										link(libraryHref(h.props, row.id), row.name)
 											.ref(FileRowLink.at(row.id))
 											.attrs({
 												...(row.id === id ? { "aria-current": "true" } : {}),
 												...sx(styles.name, row.id === id && styles.selected),
 											}),
 								},
-								{ key: "origin", heading: "Source", cell: (row) => row.origin },
+								{
+									key: "origin",
+									heading: session === undefined ? "Source" : "Turn",
+									cell: (row) =>
+										session === undefined || row.turn === undefined ? row.origin : String(row.turn),
+								},
 								{ key: "size", heading: "Size", cell: (row) => `${row.size.toLocaleString()} B` },
 							],
 						}),
@@ -469,7 +499,7 @@ export const FileLibrary = Html.component({
 										.onMount(FocusDetails())
 										.children(file?.filename ?? "File details"),
 									h.div.attrs(sx(styles.row)).children(
-										routeLink(h, libraryHref(filename), Message.Close({ id }))
+										routeLink(h, libraryHref(h.props), Message.Close({ id }))
 											.ref(CloseDetails)
 											.attrs(sx(ui.link))
 											.children("Close details"),
@@ -501,7 +531,9 @@ export const FileLibrary = Html.component({
 										? Callout(h, "error", ["This File is no longer available."])
 										: errorNotice(fileError, Message.RetryFile({ id }))
 									: file === undefined
-										? h.p.attr("role", "status").children("Loading File…")
+										? readFile === undefined
+											? h.p.attr("role", "status").children("Loading File…")
+											: Callout(h, "error", ["Choose a file from this session."])
 										: [
 												confirming !== undefined
 													? null
@@ -574,17 +606,25 @@ export const FileLibrary = Html.component({
 											],
 							)
 			return h.div.attrs(sx(styles.stack)).children(
-				PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." }),
-				h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
-					WorkspaceFileUpload(h, {
-						props: { mode: "library" },
-						onEmit: {
-							Uploaded: Message.Uploaded,
-							Blocked: Message.UploadBlocked,
-							SignInRequired: () => undefined,
-						},
-					}),
-				),
+				session === undefined
+					? PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." })
+					: PageHeader(h, {
+							title: "Session files",
+							breadcrumb: [link("/files", "Files")],
+							actions: [link(sessionPath(session, {}), "Open session")],
+						}),
+				session === undefined
+					? h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
+							WorkspaceFileUpload(h, {
+								props: { mode: "library" },
+								onEmit: {
+									Uploaded: Message.Uploaded,
+									Blocked: Message.UploadBlocked,
+									SignInRequired: () => undefined,
+								},
+							}),
+						)
+					: null,
 				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(
 					Field(
 						h,

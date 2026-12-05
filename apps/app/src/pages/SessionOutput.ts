@@ -384,6 +384,7 @@ export const SessionOutput = Html.component({
 									)
 							}),
 						)
+			const library = hrefWith("/files", { session_id: h.props.sessionId })
 			return h.div.attrs(sx(styles.stack)).children(
 				h.props.heading === null &&
 					h.props.showHistory === false &&
@@ -401,6 +402,11 @@ export const SessionOutput = Html.component({
 											.attr("aria-expanded", model.history ? "true" : "false")
 											.on("click", Message.ToggleHistory())
 											.children(model.history ? "Hide output history" : "Output history"),
+								h.props.showHistory === false
+									? null
+									: actionLink(h, library, Message.Navigate({ href: library }), "outline").children(
+											"Browse session files",
+										),
 								lagging || problem !== undefined
 									? Button(h, { variant: "ghost", size: "sm" })
 											.disabled(waiting)

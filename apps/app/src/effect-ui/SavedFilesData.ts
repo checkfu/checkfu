@@ -8,7 +8,10 @@ import {
 	SavedFilesChanged,
 } from "./Collection.ts"
 
-const SearchKey = { filename: Schema.String }
+const SearchKey = {
+	filename: Schema.String,
+	session_id: Schema.optionalKey(Schema.String),
+}
 const FilePage = Schema.Struct({
 	rows: Schema.Array(
 		Schema.Struct({
@@ -16,6 +19,7 @@ const FilePage = Schema.Struct({
 			name: Schema.String,
 			size: Schema.Int,
 			origin: Schema.Literals(["Upload", "Session output"]),
+			turn: Schema.optionalKey(Schema.Int),
 		}),
 	),
 	cursor: Schema.NullOr(Schema.String),
@@ -38,7 +42,7 @@ export class ListSavedFiles extends Query.InfiniteService<ListSavedFiles>()(
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ filename }, cursor) =>
+	static readonly layer = this.toLayer(({ filename, session_id }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
@@ -48,6 +52,7 @@ export class ListSavedFiles extends Query.InfiniteService<ListSavedFiles>()(
 						order: "desc",
 						...(page === undefined ? {} : { page }),
 						...(filename === "" ? {} : { filename }),
+						...(session_id === undefined ? {} : { session_id }),
 					},
 					signal,
 				})
@@ -58,6 +63,7 @@ export class ListSavedFiles extends Query.InfiniteService<ListSavedFiles>()(
 						size: row.size,
 						origin:
 							row.origin.type === "session" ? ("Session output" as const) : ("Upload" as const),
+						...(row.origin.type === "session" ? { turn: row.origin.turn } : {}),
 					})),
 					cursor: page ?? null,
 					next: response.next_page,
