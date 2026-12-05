@@ -36,6 +36,15 @@ import {
 	decisionFields,
 } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
+import {
+	DecisionKind,
+	decisionKindLabels,
+	decisionPlacements,
+	insertBeforeAgent,
+	insertDecision,
+	nextWorkflowStepId,
+	repointSimpleStep,
+} from "./WorkflowInsertion.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 
@@ -68,6 +77,14 @@ const styles = stylex.create({
 		gap: space.sm,
 	},
 	branchSelect: { width: "100%", maxWidth: "24rem" },
+	insertSummary: { cursor: "pointer" },
+	insertPanel: { display: "grid", gap: space.sm, marginBlockStart: space.sm, maxWidth: "56rem" },
+	insertFields: {
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+		gap: space.sm,
+	},
+
 	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
 	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
@@ -117,7 +134,10 @@ const Message = UiSchema.TaggedEnum({
 	Yaml: { text: Schema.String },
 	Sample: { text: Schema.String },
 	Prompt: { text: Schema.String },
-	Add: { kind: Schema.Literals(["if", "decide"]) },
+	AddCondition: {},
+	ChooseDecisionKind: { kind: DecisionKind },
+	ChooseDecisionPosition: { position: Schema.String },
+	InsertDecision: {},
 	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
 	ApprovalTimeout: { id: Schema.String, value: Schema.String },
 	FocusApprovalTimeout: { id: Schema.String },
@@ -315,85 +335,26 @@ class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
 	)
 }
 
-const repoint = (node: Node, previous: string | undefined, next: string): Node => {
-	if (
-		previous === undefined ||
-		node.type === "agent" ||
-		node.type === "end" ||
-		node.type === "wait" ||
-		node.type === "http" ||
-		node.type === "code" ||
-		node.type === "tool" ||
-		node.type === "each" ||
-		node.type === "run" ||
-		node.type === "approve"
-	) {
-		return node
-	}
-	if (node.type === "if") {
-		return {
-			...node,
-			cases: node.cases.map((item) => ({
-				...item,
-				then: item.then === previous ? next : item.then,
-			})),
-			else: node.else === previous ? next : node.else,
-		}
-	}
-	return {
-		...node,
-		then: Object.fromEntries(
-			Object.entries(node.then).map(([exit, target]) => [
-				exit,
-				target === previous ? next : target,
-			]),
-		),
-	}
+const addCondition = (graph: Graph) => {
+	const agent = simpleChain(graph)?.at(-1)
+	const id = nextWorkflowStepId(graph, "if")
+	return agent === undefined || id === undefined
+		? undefined
+		: insertBeforeAgent(graph, agent, id, {
+				type: "if",
+				cases: [
+					{
+						when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
+						then: agent,
+					},
+				],
+				else: null,
+			})
 }
 
-const addStep = (graph: Graph, kind: "if" | "decide") => {
-	if (Object.keys(graph.nodes).length >= MAX_AUTOMATION_NODES) {
-		return undefined
-	}
-	const agent = simpleChain(graph)?.at(-1)
-	if (agent === undefined) {
-		return undefined
-	}
-	let counter = 1
-	while (Object.hasOwn(graph.nodes, `${kind}_${counter}`)) {
-		counter += 1
-	}
-	const id = `${kind}_${counter}`
-	const node: Node =
-		kind === "if"
-			? {
-					type: "if",
-					cases: [
-						{
-							when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
-							then: agent,
-						},
-					],
-					else: null,
-				}
-			: {
-					type: "decide",
-					input: "{{trigger.body}}",
-					question: { type: "yes_no", ask: "Does this need a maintainer's attention?" },
-					then: { yes: agent, no: null, unsure: agent },
-				}
-	return {
-		selected: id,
-		graph: {
-			start: graph.start === agent ? id : graph.start,
-			nodes: Object.fromEntries([
-				...Object.entries(graph.nodes).map(
-					([name, existing]) => [name, repoint(existing, agent, id)] as const,
-				),
-				[id, node],
-			]),
-		},
-	}
+const decisionPosition = (options: ReturnType<typeof decisionPlacements>, value: string | null) => {
+	const selected = value ?? (options[0]?.kind === "agent" ? "agent" : "")
+	return options.find((option) => option.value === selected)
 }
 
 const removeStep = (graph: Graph, id: string) => {
@@ -408,7 +369,7 @@ const removeStep = (graph: Graph, id: string) => {
 					nodes: Object.fromEntries(
 						Object.entries(graph.nodes)
 							.filter(([name]) => name !== id)
-							.map(([name, existing]) => [name, repoint(existing, id, next)]),
+							.map(([name, existing]) => [name, repointSimpleStep(existing, id, next)]),
 					),
 				},
 			}
@@ -1005,6 +966,8 @@ const AutomationWorkflow = Html.component({
 		graph: AutomationGraph,
 		invalidApprovalTimeouts: Schema.Record(Schema.String, Schema.String),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
+		decisionInsertKind: DecisionKind,
+		decisionInsertPosition: Schema.NullOr(Schema.String),
 		prompt: Schema.String,
 		source: Schema.NullOr(Schema.String),
 		baseSource: Schema.NullOr(Schema.String),
@@ -1040,6 +1003,8 @@ const AutomationWorkflow = Html.component({
 			graph: props.graph,
 			invalidApprovalTimeouts: {},
 			decisionConfidenceDrafts: {},
+			decisionInsertKind: "yes_no",
+			decisionInsertPosition: null,
 			prompt: props.prompt,
 			source: null,
 			baseSource: null,
@@ -1064,6 +1029,8 @@ const AutomationWorkflow = Html.component({
 					graph: recipe.graph,
 					invalidApprovalTimeouts: {},
 					decisionConfidenceDrafts: {},
+					decisionInsertKind: "yes_no",
+					decisionInsertPosition: null,
 					selected: recipe.graph.start,
 					prompt: recipe.prompt ?? $.model.prompt,
 					sample: JSON.stringify(recipe.sample, null, 2),
@@ -1099,13 +1066,40 @@ const AutomationWorkflow = Html.component({
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
-			Add: ($, { kind }) => {
-				const step = $.model.busy ? undefined : addStep($.model.graph, kind)
+			AddCondition: ($) => {
+				const step = $.model.busy ? undefined : addCondition($.model.graph)
 				return step === undefined
 					? $.model
 					: $.evolve({ ...step, preview: null, toolCheck: null }).run(
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
+			},
+			ChooseDecisionKind: ($, { kind }) => $.evolve({ decisionInsertKind: kind }),
+			ChooseDecisionPosition: ($, { position }) => $.evolve({ decisionInsertPosition: position }),
+			InsertDecision: ($) => {
+				const { busy, graph, map, selected, source, decisionInsertKind, decisionInsertPosition } =
+					$.model
+				if (busy || source !== null) {
+					return $.model
+				}
+				const id = Object.hasOwn(graph.nodes, selected) ? selected : graph.start
+				const placement = decisionPosition(
+					decisionPlacements(graph, id, simpleChain(graph) === null || map),
+					decisionInsertPosition,
+				)
+				const step =
+					placement === undefined
+						? undefined
+						: insertDecision(graph, id, decisionInsertKind, placement)
+				return step === undefined
+					? $.model
+					: $.evolve({
+							...step,
+							decisionInsertKind: "yes_no",
+							decisionInsertPosition: null,
+							preview: null,
+							toolCheck: null,
+						}).run(HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop))
 			},
 			Replace: ($, { id, node, focus }) => {
 				if ($.model.busy) {
@@ -1252,6 +1246,8 @@ const AutomationWorkflow = Html.component({
 					graph,
 					invalidApprovalTimeouts: {},
 					decisionConfidenceDrafts: {},
+					decisionInsertKind: "yes_no",
+					decisionInsertPosition: null,
 					source: null,
 					baseSource: null,
 					preview: null,
@@ -1276,6 +1272,9 @@ const AutomationWorkflow = Html.component({
 			const showMap = order === null || (model.map && !defaultGraph)
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
+			const placements = decisionPlacements(graph, selected, showMap)
+			const placement = decisionPosition(placements, model.decisionInsertPosition)
+			const canAddDecision = !model.busy && Object.keys(graph.nodes).length < MAX_AUTOMATION_NODES
 			const invalidApproval = Object.keys(model.invalidApprovalTimeouts)[0]
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
 			const submitDisabled =
@@ -1458,6 +1457,73 @@ const AutomationWorkflow = Html.component({
 								),
 							)
 						: null,
+					model.source === null
+						? h.details.attrs({ id: "workflow-add-decision", ...sx(ui.body) }).children(
+								h.summary.attrs(sx(ui.label, styles.insertSummary)).children("Add decision"),
+								h.div.attrs(sx(styles.insertPanel)).children(
+									h.div.attrs(sx(styles.insertFields)).children(
+										Field(
+											h,
+											{
+												id: "workflow-decision-kind",
+												label: "Decision type",
+												style: styles.path,
+											},
+											(attrs) => [
+												Select(h)
+													.attrs(attrs)
+													.value(model.decisionInsertKind)
+													.disabled(!canAddDecision)
+													.on("change", ({ value }) => {
+														const kind = DecisionKind.literals.find((kind) => kind === value)
+														return kind === undefined
+															? undefined
+															: Message.ChooseDecisionKind({ kind })
+													})
+													.children(
+														DecisionKind.literals.map((kind) =>
+															h.option
+																.key(kind)
+																.attr("value", kind)
+																.children(decisionKindLabels[kind]),
+														),
+													),
+											],
+										),
+										Field(
+											h,
+											{
+												id: "workflow-decision-position",
+												label: "Insert on route",
+												style: styles.path,
+											},
+											(attrs) => [
+												Select(h)
+													.attrs(attrs)
+													.value(placement?.value ?? "")
+													.disabled(!canAddDecision)
+													.on("change", ({ value }) =>
+														Message.ChooseDecisionPosition({ position: value }),
+													)
+													.children(
+														h.option.attr("value", "").children("Choose a route"),
+														placements.map(({ value, label }) =>
+															h.option.key(value).attr("value", value).children(label),
+														),
+													),
+											],
+										),
+									),
+									h.div.children(
+										button(
+											"Insert decision",
+											Message.InsertDecision(),
+											!canAddDecision || placement === undefined,
+										),
+									),
+								),
+							)
+						: null,
 					model.source !== null
 						? [
 								text(
@@ -1515,12 +1581,7 @@ const AutomationWorkflow = Html.component({
 									: [
 											button(
 												"Add condition",
-												Message.Add({ kind: "if" }),
-												model.busy || order.length >= MAX_AUTOMATION_NODES,
-											),
-											button(
-												"Add question",
-												Message.Add({ kind: "decide" }),
+												Message.AddCondition(),
 												model.busy || order.length >= MAX_AUTOMATION_NODES,
 											),
 										]),

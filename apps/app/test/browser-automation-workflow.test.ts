@@ -329,7 +329,20 @@ it.skipIf(!required && !chrome)(
 							await click("Cancel")
 							await click("Discard changes")
 							await click("Edit workflow")
-							await click("Add question")
+							const addQuestionBeforeAgent = async () => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const control = document.querySelector("#workflow-add-decision")
+										if (!control) return false
+										if (!control.open) control.querySelector("summary").click()
+										return control.open
+									})()`),
+									"opening the decision insertion form",
+								)
+								await click("Insert decision")
+							}
+							await addQuestionBeforeAgent()
 							await fill("workflow-decide_1-model", "fixture-decision")
 							await fill("workflow-decide_1-input", "{{trigger.body.summary}}")
 							await fill("workflow-sample", JSON.stringify({ summary: "Package delivered." }))
@@ -365,7 +378,7 @@ it.skipIf(!required && !chrome)(
 								)
 							await focusedStep("if_1")
 							await click("Show map")
-							await click("Add question")
+							await addQuestionBeforeAgent()
 							await focusedStep("decide_1")
 							await until(
 								() =>
