@@ -5,7 +5,12 @@ import { expect, it } from "vitest"
 import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
 import { TEST_API_KEY as WORKERD_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import {
+	enterDashboardKey,
+	reserveVerticalScrollGutter,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -181,11 +186,12 @@ it.skipIf(!required && !chrome)(
 											evaluate<boolean>(`(() => {
 											const [workflow, session] = [...document.querySelectorAll('[aria-label="Runs"] > ul > li')]
 											return workflow?.innerText.includes("Finished request") &&
-												session?.innerText.includes("Open session") &&
-												document.documentElement.scrollWidth === innerWidth
+												session?.innerText.includes("Open session")
 										})()`),
 										"both run details in the phone-width cards",
 									)
+									const viewport = await reserveVerticalScrollGutter(browser)
+									expect(viewport.scroll).toBeLessThanOrEqual(viewport.client)
 									await send("Emulation.clearDeviceMetricsOverride")
 									expect(
 										queries.some(
