@@ -70,23 +70,20 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			return environmentRefused
 		}
 		const rescheduled = [current.status === "active", scheduleChanged].every((ok) => ok)
+		const {
+			_tag,
+			automation_id: _automationId,
+			expected_revision: _expectedRevision,
+			content_changed: _contentChanged,
+			...configuration
+		} = cmd
 		return [
 			automation.record(
 				new AutomationUpdated({
-					name: cmd.name,
-					description: cmd.description,
+					...configuration,
 					agent_id: agent.id,
 					agent_version: agentVersion,
 					environment_id: environment.id,
-					text: cmd.text,
-					schedule: cmd.schedule,
-					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
-					...(cmd.metadata === undefined ? {} : { metadata: cmd.metadata }),
-					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
-					...(cmd.platform_triggers === undefined
-						? {}
-						: { platform_triggers: cmd.platform_triggers }),
-					...(cmd.polling === undefined ? {} : { polling: cmd.polling }),
 					revision: current.revision + 1,
 					activation: rescheduled ? current.activation + 1 : current.activation,
 					rescheduled,
