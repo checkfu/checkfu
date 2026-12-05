@@ -1,0 +1,272 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import type { AutomationNode } from "@checkfu/sdk/Schemas"
+import { Effect } from "effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import {
+	JudgmentNetworkInTest,
+	makeTestServer,
+	TEST_API_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"edits all three Workflow decision types on the map and runs the saved paths",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const decisions: Array<{
+					state: string
+					questions: { answer: { type: string; criteria?: unknown } }
+				}> = []
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+					Effect.provideService(JudgmentNetworkInTest, async (url, init) => {
+						const call = (await new Request(url, init).json()) as (typeof decisions)[number]
+						decisions.push(call)
+						const type = call.questions.answer.type
+						const answer =
+							type === "choice"
+								? {
+										type,
+										probabilities:
+											call.state === "borderline"
+												? { assess: 0.86, archive: 0.14 }
+												: { assess: 1, archive: 0 },
+									}
+								: type === "score"
+									? {
+											type,
+											probabilities:
+												call.state === "partial"
+													? { "0": 0, "1": 1, "2": 0 }
+													: { "0": 0, "1": 0, "2": 1 },
+										}
+									: { type: "noul", noul: 1 }
+						return Response.json({ answers: { answer }, usage: { input_tokens: 8 } })
+					}),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await client.agents.create({ name: "Request reviewer", model: "fixture" })
+						const environment = await client.environments.create({ name: "Review room" })
+						const input = "{{trigger.body.note}}"
+						const nodes = {
+							classify: {
+								type: "decide",
+								input,
+								question: {
+									type: "choose",
+									ask: "Which queue should receive this request?",
+									options: { assess: "Assess", archive: "Archive" },
+								},
+								then: { assess: "score", archive: "archived", unsure: "unclear" },
+							},
+							score: {
+								type: "decide",
+								input,
+								question: {
+									type: "score",
+									ask: "How complete is the request?",
+									levels: ["Incomplete", "Adequate", "Detailed"],
+									pass_at: 1,
+									sure_at: 0.58,
+								},
+								then: { pass: "check", fail: "incomplete", unsure: "unclear" },
+							},
+							check: {
+								type: "decide",
+								input,
+								question: { type: "yes_no", ask: "Is the request ready?" },
+								then: { yes: "filed", no: "review", unsure: "unclear" },
+							},
+							archived: { type: "end", result: "Already archived" },
+							incomplete: { type: "end", result: "More information needed" },
+							unclear: { type: "end", result: "Unclear category" },
+							filed: { type: "end", result: "Request filed" },
+							review: { type: "end", result: "Review requested" },
+						} as const satisfies Record<string, AutomationNode>
+						const automation = await client.automations.create({
+							name: "Sort incoming requests",
+							agent: agent.id,
+							environment_id: environment.id,
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Review the request." }] },
+							],
+							start: "classify",
+							nodes,
+						})
+						const nextNodes = {
+							...nodes,
+							classify: {
+								...nodes.classify,
+								question: {
+									...nodes.classify.question,
+									options: { assess: "Assess a new request", archive: "Archive" },
+									sure_at: 0.9,
+								},
+							},
+							score: {
+								...nodes.score,
+								question: {
+									...nodes.score.question,
+									levels: ["Incomplete", "Adequate", "Includes evidence"],
+									pass_at: 2,
+								},
+							},
+							check: {
+								...nodes.check,
+								question: { ...nodes.check.question, yes: "All supporting details are present." },
+								then: { yes: "review", no: "filed", unsure: "unclear" },
+							},
+						}
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill, text } = connectionControls(browser)
+								const selectStep = (id: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const target = [...document.querySelectorAll('[aria-label="Workflow map"] button')].find(button => button.title === ${JSON.stringify(id)})
+											if (!target) return false
+											if (target.getAttribute("aria-pressed") === "true") return true
+											target.click()
+											return false
+										})()`),
+										`selecting ${id} in the Workflow map`,
+									)
+								const choose = (id: string, option: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const select = document.getElementById(${JSON.stringify(id)})
+											if (!select || select.disabled || ![...select.options].some(option => option.value === ${JSON.stringify(option)})) return false
+											select.value = ${JSON.stringify(option)}
+											select.dispatchEvent(new Event("change", { bubbles: true }))
+											return true
+										})()`),
+										`choosing ${option} in ${id}`,
+									)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill("#workflow-classify-criterion-assess", "Assess a new request")
+								await fill("#workflow-classify-confidence", "0")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector("#workflow-classify-confidence")?.getAttribute("aria-invalid") === "true" &&
+										[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Save workflow")?.disabled === true`),
+									"blocking an invalid confidence value",
+								)
+								await selectStep("score")
+								await until(
+									() =>
+										evaluate<boolean>(
+											'document.querySelector("#workflow-score-confidence")?.value === "58"',
+										),
+									"the configured scoring confidence as a percentage",
+								)
+
+								await fill("#workflow-score-level-2", "Includes evidence")
+								await choose("workflow-score-pass-at", "2")
+								await click("Open classify")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.id === "workflow-classify-confidence" &&
+												document.activeElement.value === "0"`,
+										),
+									"the unfinished confidence edit after switching steps",
+								)
+								await fill("#workflow-classify-confidence", "90")
+								await selectStep("check")
+								await fill("#workflow-check-criterion-yes", "All supporting details are present.")
+								await choose("workflow-check-yes", "review")
+								await choose("workflow-check-no", "filed")
+								expect(
+									await evaluate<boolean>(`(() => {
+									const editor = document.querySelector('[aria-label="Selected workflow node"]')
+									return editor.scrollWidth <= editor.clientWidth + 1
+								})()`),
+								).toBe(true)
+
+								await fill("#workflow-sample", '{"note":"borderline"}')
+								await click("Test workflow")
+								await text("Unclear category")
+								expect((await client.automations.retrieve(automation.id)).revision).toBe(
+									automation.revision,
+								)
+								expect((await client.automations.runs.list(automation.id)).data).toHaveLength(0)
+
+								await click("Save workflow")
+								const saved = await until(async () => {
+									const current = await client.automations.retrieve(automation.id)
+									return current.revision === automation.revision + 1 ? current : undefined
+								}, "the saved decision revision")
+								expect(saved.nodes).toEqual(nextNodes)
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Selected workflow node"] dt')].some(term =>
+										term.textContent.trim() === "Question" &&
+										term.nextElementSibling.textContent.trim() === "Which queue should receive this request?"
+									)`),
+									"the readable question after saving the Workflow",
+								)
+							}),
+						)
+
+						for (const [note, result, outcomes] of [
+							["borderline", "Unclear category", ["unsure"]],
+							["partial", "More information needed", ["assess", "fail"]],
+							["complete", "Review requested", ["assess", "pass", "yes"]],
+						] as const) {
+							const receipt = await client.automations.runWithInput(automation.id, {
+								input: { note },
+							})
+							const run = await until(async () => {
+								const current = await client.automationRuns.retrieve(receipt.id)
+								return current.status === "succeeded" ? current : undefined
+							}, `the saved route for ${note}`)
+							expect(run.result).toBe(result)
+							expect(
+								run.steps.flatMap((step) => (step.type === "decide" ? [step.exit] : [])),
+							).toEqual(outcomes)
+						}
+						expect(
+							decisions.flatMap(({ state, questions }) =>
+								state === "complete" ? [questions.answer] : [],
+							),
+						).toMatchObject([
+							{ type: "choice", criteria: nextNodes.classify.question.options },
+							{ type: "score", criteria: nextNodes.score.question.levels },
+							{ type: "noul", criteria: { true: nextNodes.check.question.yes } },
+						])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

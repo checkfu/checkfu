@@ -335,6 +335,12 @@ function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | unde
 	}
 	return panel.children(
 		heading,
+		node.type === "decide"
+			? DescriptionList(h, [
+					...Description(h, "Question", [h.p.attrs(sx(styles.detail)).children(node.question.ask)]),
+					...Description(h, "Input", [h.p.attrs(sx(styles.detail)).children(node.input)]),
+				])
+			: null,
 		h.section.attr("aria-label", "Branch paths").children(
 			DescriptionList(
 				h,
