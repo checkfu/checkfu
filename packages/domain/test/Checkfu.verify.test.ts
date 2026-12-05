@@ -782,52 +782,69 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				(policy) => policy === INTERRUPT_POLICY,
 			),
 		).toEqual([INTERRUPT_POLICY])
-		expect(report.explored.followed.filter((policy) => policy !== INTERRUPT_POLICY)).toEqual([
-			"RecordInitialMessages",
-			"StartTurn",
-			"SaveSessionOutputs",
-		])
-		expect(report.explored.idle.filter((policy) => policy !== INTERRUPT_POLICY)).toEqual([
-			"ArmAutomation",
-			"EnsureAutomationAlarm",
-			"RunAutomationPoll",
-			"StartAutomationRun",
-			"EnsureAutomationRunStarted",
-			"SignalAutomationRunWait",
-			"FreeAutomationSlot",
-			"ExpireArtifactReservations",
-			"ReleaseArtifactBytes",
-			"ExpireFileReservations",
-			"ReleaseFileBytes",
-		])
-		expect(report.explored.sagas.toSorted()).toEqual(["ExecuteAutomationRun", "RunTurn"])
-		expect(report.explored.unstarted).toEqual([])
-		expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
-			"PublishWebhookEvents",
-		])
-		expect(report.explored.aside).toEqual([
-			{
-				kind: "projection",
-				name: "Listing",
-				reason: "is not declared in a file the model's file imports",
-			},
-			{
-				kind: "view",
-				name: "ModelUsageHistory",
-				reason: "no rule reads it and no policy reacts to it",
-			},
-			{
-				kind: "view",
-				name: "SessionOutputHistory",
-				reason: "no rule reads it and no policy reacts to it",
-			},
-			{
-				kind: "view",
-				name: "SessionTurnCompletion",
-				reason: "no rule reads it and no policy reacts to it",
-			},
-			{ kind: "query", name: "ListResources", reason: "what a query answers is not checked" },
-		])
+		const { followed, idle, sagas, unstarted, skipped, aside } = report.explored
+		expect({
+			followed: followed.filter((policy) => policy !== INTERRUPT_POLICY),
+			idle: idle.filter((policy) => policy !== INTERRUPT_POLICY),
+			sagas: sagas.toSorted(),
+			unstarted,
+			skipped: skipped.map((policy) => policy.policy),
+			aside,
+		}).toEqual({
+			followed: [
+				"RecordInitialMessages",
+				"StartTurn",
+				"SignalAutomationAgent",
+				"SaveSessionOutputs",
+			],
+			idle: [
+				"ArmAutomation",
+				"EnsureAutomationAlarm",
+				"RunAutomationPoll",
+				"StartAutomationRun",
+				"EnsureAutomationRunStarted",
+				"SignalAutomationRunWait",
+				"SignalAutomationParent",
+				"FreeAutomationSlot",
+				"ExpireArtifactReservations",
+				"ReleaseArtifactBytes",
+				"ExpireFileReservations",
+				"ReleaseFileBytes",
+			],
+			// CheckfuLifecycleApi admits ordinary Sessions. The Automation and Run proofs
+			// exercise the handlers and delivery rules used by a started Automation.
+			sagas: ["RunTurn"],
+			unstarted: ["ExecuteAutomationRun"],
+			skipped: ["PublishWebhookEvents"],
+			aside: [
+				{
+					kind: "projection",
+					name: "Listing",
+					reason: "is not declared in a file the model's file imports",
+				},
+				{
+					kind: "view",
+					name: "ModelUsageHistory",
+					reason: "no rule reads it and no policy reacts to it",
+				},
+				{
+					kind: "view",
+					name: "SessionOutputHistory",
+					reason: "no rule reads it and no policy reacts to it",
+				},
+				{
+					kind: "view",
+					name: "SessionTurnCompletion",
+					reason: "no rule reads it and no policy reacts to it",
+				},
+				{
+					kind: "view",
+					name: "AutomationRunProgress",
+					reason: "no rule reads it and no policy reacts to it",
+				},
+				{ kind: "query", name: "ListResources", reason: "what a query answers is not checked" },
+			],
+		})
 		expect(report.explored.disagreements).toEqual([])
 		expect(report.explored.agreement.compared).toBeGreaterThan(0)
 		expect(report.explored.decisions).toContain("AdmitSession")
