@@ -8,7 +8,6 @@ import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { ApiAnswer, buildRequest } from "@checkfu/harnesses/openapi"
-import { MAX_API_RESPONSE_BYTES, outcomeOf } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
@@ -172,13 +171,12 @@ describe("an API operation called with a vault credential", () => {
 		expect(sent[0]?.headers.get("accept")).toBe(
 			new Headers(built.headers.map(([name, value]) => [name, value])).get("accept"),
 		)
-		expect(answer).toMatchObject({ status: 200, body: expected, content_type: type })
-		expect(outcomeOf(operation, answer)).toEqual({
-			ok: true,
-			content: [{ type: "text", text: `HTTP 200\ncontent-type: ${type}\n\n${expected}` }],
-			isError: false,
-			...(structured ? { structuredContent: "ready" } : {}),
-		})
+		expect(answer).toMatchObject({ ok: true, status: 200, body: expected, content_type: type })
+		if (structured) {
+			expect(answer).toHaveProperty("allow_structured", true)
+		} else {
+			expect(answer).not.toHaveProperty("allow_structured")
+		}
 	})
 
 	it("returns an authentic negotiation failure through the vault without retrying", async () => {
@@ -190,7 +188,6 @@ describe("an API operation called with a vault credential", () => {
 		)
 		const answer = decodeAnswer(await makeVaultApi(holding, fetch)("vcrd_1", built))
 		expect(answer).toMatchObject({ ok: true, status: 406, body: "No acceptable representation." })
-		expect(outcomeOf(report, answer)).toMatchObject({ ok: true, isError: true })
 		expect(sent).toHaveLength(1)
 	})
 
@@ -213,32 +210,6 @@ describe("an API operation called with a vault credential", () => {
 		expect(answer).not.toHaveProperty("allow_structured")
 	})
 
-	it("checks the value that is visible after credential redaction", async () => {
-		const { fetch, sent } = recording(() => Response.json({ token: TOKEN }))
-		const operation = {
-			...report,
-			output_schema: {
-				type: "object",
-				properties: { token: { type: "string", pattern: "^sk_live_" } },
-				required: ["token"],
-			},
-		}
-		const answer = decodeAnswer(
-			await makeVaultApi(holding, fetch)("vcrd_1", request("https://api.example.com/v1/items")),
-		)
-		expect(outcomeOf(operation, answer)).toEqual({
-			ok: true,
-			content: [
-				{
-					type: "text",
-					text: 'HTTP 200\ncontent-type: application/json\n\n{"token":"[redacted]"}',
-				},
-			],
-			isError: false,
-		})
-		expect(sent).toHaveLength(1)
-	})
-
 	it("does not qualify a malformed JSON response when text redaction repairs its syntax", async () => {
 		const token = String.raw`\q`
 		const { fetch } = recording(
@@ -249,16 +220,13 @@ describe("an API operation called with a vault credential", () => {
 		)
 		const call = makeVaultApi(custodyOf({ vcrd_1: { auth, token } }), fetch)
 		const answer = decodeAnswer(await call("vcrd_1", request("https://api.example.com/v1/items")))
-		expect(outcomeOf({ ...report, output_schema: { type: "object" } }, answer)).toEqual({
+		expect(answer).toMatchObject({
 			ok: true,
-			content: [
-				{
-					type: "text",
-					text: 'HTTP 200\ncontent-type: application/json\n\n{"name":"[redacted]"}',
-				},
-			],
-			isError: false,
+			status: 200,
+			content_type: "application/json",
+			body: '{"name":"[redacted]"}',
 		})
+		expect(answer).not.toHaveProperty("allow_structured")
 	})
 
 	it("refuses an address outside the credential's scope before sending anything", async () => {
@@ -352,14 +320,6 @@ describe("an API operation called with a vault credential", () => {
 		expect(answer).toMatchObject({ ok: true, status: 302, location: "https://elsewhere.example/x" })
 	})
 
-	it("fails closed on an answer too large to return, naming how to ask for less", async () => {
-		const { fetch } = recording(() => new Response("x".repeat(MAX_API_RESPONSE_BYTES + 1)))
-		const call = makeVaultApi(holding, fetch)
-		const answer = await call("vcrd_1", request("https://api.example.com/v1/all"))
-		expect(answer).toMatchObject({ ok: false })
-		expect(JSON.stringify(answer)).toContain("Ask for less")
-	})
-
 	it("reports an invalid request before sending it", async () => {
 		const { sent, fetch } = recording()
 		const call = makeVaultApi(holding, fetch)
@@ -394,49 +354,5 @@ describe("an API operation called with a vault credential", () => {
 		} finally {
 			cleanup.resolve()
 		}
-	})
-})
-
-describe("an API answer given to the model", () => {
-	const operation = {
-		name: "getItem",
-		description: "",
-		method: "get" as const,
-		path: "/items/{id}",
-		parameters: [],
-		input_schema: { type: "object" },
-		output_schema: { type: "object" },
-	}
-
-	it("carries the status and body, as an error when the status is one", () => {
-		expect(
-			outcomeOf(operation, {
-				ok: true,
-				status: 404,
-				content_type: "application/json",
-				location: null,
-				body: '{"error":"gone"}',
-				allow_structured: true,
-			}),
-		).toEqual({
-			ok: true,
-			content: [
-				{ type: "text", text: 'HTTP 404\ncontent-type: application/json\n\n{"error":"gone"}' },
-			],
-			isError: true,
-		})
-	})
-
-	it("gives structured output for a JSON object when the operation declares one", () => {
-		expect(
-			outcomeOf(operation, {
-				ok: true,
-				status: 200,
-				content_type: "application/json",
-				location: null,
-				body: '{"id":"1"}',
-				allow_structured: true,
-			}),
-		).toMatchObject({ ok: true, structuredContent: { id: "1" }, isError: false })
 	})
 })

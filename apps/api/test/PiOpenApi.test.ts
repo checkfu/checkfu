@@ -501,6 +501,39 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
 	})
 
+	it("qualifies the response against its schema after the vault redacts it", async () => {
+		const invoice = toolset().operations[0]!
+		const { call, fetched, vaulted } = session({
+			credential: VAULT_CREDENTIAL,
+			tools: [
+				toolset({
+					operations: [
+						{
+							...invoice,
+							output_schema: {
+								type: "object",
+								properties: { token: { type: "string", pattern: "^fixture-vault-" } },
+								required: ["token"],
+							},
+						},
+					],
+				}),
+			],
+			answer: (request) => {
+				expect(request.headers.get("authorization")).toBe(`Bearer ${VAULT_TOKEN}`)
+				return Response.json({ token: VAULT_TOKEN })
+			},
+		})
+		const text = 'HTTP 200\ncontent-type: application/json\n\n{"token":"[redacted]"}'
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toEqual({
+			isError: false,
+			output: [{ type: "text", text }],
+			structuredOutput: text,
+		})
+		expect(fetched).toEqual([])
+		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
+	})
+
 	it.each([
 		{ status: 200, media: "application/json", text: '{"id":"r1"}', value: { id: "r1" } },
 		{
