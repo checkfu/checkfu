@@ -227,6 +227,109 @@ describe("PiSession real Durable Object under workerd", () => {
 		})
 
 	it(
+		"publishes each completed workspace tool once across two custom-tool waits",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async () => {
+			const prompt = "Write two notes and confirm each note's review."
+			const name = "review_note"
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Note reviewer",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "custom",
+						name,
+						description: "Ask the reviewer to confirm a note.",
+						input_schema: {
+							type: "object",
+							properties: { index: { type: "integer" } },
+							required: ["index"],
+						},
+					},
+				],
+			})
+			fakeOpenAI.setHandler((request) => {
+				if (request.lastUserText !== prompt) {
+					return { kind: "reply", text: "Other turn." }
+				}
+				const step = request.toolOutputs.length
+				if (step === 0 || step === 2) {
+					const index = step / 2 + 1
+					return {
+						kind: "tool_call",
+						name: "write",
+						arguments: {
+							path: `/workspace/note-${index}.txt`,
+							content: `Verified note ${index}.`,
+						},
+					}
+				}
+				if (step === 1 || step === 3) {
+					return { kind: "tool_call", name, arguments: { index: (step + 1) / 2 } }
+				}
+				return { kind: "reply", text: "Both reviews completed." }
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				initial_events: [userMessage(prompt)],
+			})
+			try {
+				for (const count of [1, 2]) {
+					let waiting: string | undefined
+					await expect
+						.poll(
+							async () => {
+								const events = await listAllEvents(session.id)
+								const calls = events.filter((event) => event.type === "agent.custom_tool_use")
+								waiting = calls.at(-1)?.tool_use_id
+								return [
+									calls.length,
+									events.findLast((event) => event.type === "session.status_idle")?.stop_reason
+										?.type,
+								]
+							},
+							{ timeout: 30_000 },
+						)
+						.toEqual([count, "requires_action"])
+					if (waiting === undefined) {
+						throw new Error("Missing the parked tool call.")
+					}
+					expect((await answer(session.id, waiting, `Review confirmed ${count}.`)).status).toBe(200)
+				}
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle",
+							)?.stop_reason?.type,
+						{ timeout: 30_000 },
+					)
+					.toBe("end_turn")
+				const events = await listAllEvents(session.id)
+				const uses = events.filter((event) => event.type === "agent.tool_use")
+				const results = events.filter((event) => event.type === "agent.tool_result")
+				expect(uses.map((event) => event.name)).toEqual(["write", "write"])
+				expect(new Set(uses.map((event) => event.tool_use_id)).size).toBe(2)
+				expect(results.map((event) => event.tool_use_id)).toEqual(
+					uses.map((event) => event.tool_use_id),
+				)
+				expect(
+					fakeOpenAI.requests.filter((request) => request.lastUserText === prompt),
+				).toHaveLength(5)
+			} finally {
+				fakeOpenAI.setHandler((request) => ({
+					kind: "reply",
+					text: `Echo: ${request.lastUserText}`,
+					inputTokens: 17,
+					outputTokens: 9,
+				}))
+				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
+
+	it(
 		"records each provider request across a paused tool loop with its original pricing",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async () => {
