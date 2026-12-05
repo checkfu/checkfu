@@ -87,7 +87,7 @@ export const SignIn = Html.component({
 			SucceededAuthenticate: ($) =>
 				$.props.embedded === true
 					? $.emit(SignInEvent.Authenticated())
-					: $.run(Navigate.make({ href: $.props.redirect ?? "/sessions" })),
+					: $.run(Navigate.make({ href: $.props.redirect ?? "/sessions", replace: true })),
 			FailedAuthenticate: ($, { message }) =>
 				$.evolve({ error: message }).run(HtmlCommand.focus(SignInKey, () => Component.noop)),
 		},

@@ -87,6 +87,8 @@ it.skipIf(!required && !chrome)(
 			(origin) =>
 				withChrome(chrome, async (browser) => {
 					const { evaluate, send } = browser
+					const currentPath = () =>
+						evaluate<string>("location.pathname + location.search + location.hash")
 					const holdSessionCheck = async (trigger: string) => {
 						await evaluate<void>(`(() => {
 							window.finishSessionCheck = undefined
@@ -224,12 +226,19 @@ it.skipIf(!required && !chrome)(
 					})()`)
 					await send("Input.insertText", { text: key })
 					await submitSignIn()
+					await until(async () => (await currentPath()) === destination, "the original deep link")
+					expect(await sessionStatus()).toBe(204)
+
+					await evaluate<void>("history.back()")
+					const previousPath = await until(async () => {
+						const path = await currentPath()
+						return path !== destination && path
+					}, "the previous browser history entry")
+					expect(previousPath).toBe("/sessions/%")
+					await evaluate<void>("history.forward()")
 					await until(
-						() =>
-							evaluate<boolean>(
-								`location.pathname + location.search + location.hash === ${JSON.stringify(destination)}`,
-							),
-						"the original deep link",
+						async () => (await currentPath()) === destination,
+						"the deep link after Forward",
 					)
 					expect(await sessionStatus()).toBe(204)
 
