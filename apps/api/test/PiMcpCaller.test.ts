@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { VAULT_MCP_IDLE_MS } from "../src/Connection/VaultMcp.ts"
 import { makeMcpCaller } from "@checkfu/harnesses/mcp-client"
 import type { McpPeer } from "@checkfu/harnesses/mcp-client"
-import { NO_CREDENTIAL } from "@checkfu/harnesses/internal/Pi/PiMcpTypes"
 import { mcpCallScope } from "@checkfu/harnesses/mcp"
 import type { McpToolDescriptor } from "@checkfu/harnesses/mcp"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
@@ -14,9 +13,11 @@ const echo: McpToolDescriptor = {
 	inputSchema: { type: "object", properties: { text: { type: "string" } } },
 }
 
+const noCredential = { headers: [], secrets: [] } as const
+
 const peerOf = (server: ScriptedMcpServer): McpPeer => ({
 	url: server.url,
-	exit: () => NO_CREDENTIAL,
+	exit: () => noCredential,
 })
 
 const scope = (signal?: AbortSignal) => mcpCallScope(1, 1024 * 1024, signal)
@@ -107,7 +108,7 @@ describe("The MCP clients a host keeps", () => {
 			const peer: McpPeer = {
 				url: upstream.url,
 				exit: (_target, call) =>
-					call.signal?.aborted === true ? { refused: "The turn was interrupted." } : NO_CREDENTIAL,
+					call.signal?.aborted === true ? { refused: "The turn was interrupted." } : noCredential,
 			}
 			const running = caller.call("docs", peer, scope(giver.signal), echo, {
 				text: "slow",
