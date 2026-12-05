@@ -27,25 +27,17 @@ import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
 import { HarnessTurnReply } from "@checkfu/harnesses/internal/Harness/TurnContract"
-import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
-	PI_HARNESS_SETTINGS,
-} from "@checkfu/harnesses/internal/Pi/PiContextBudget"
+	parseCustomProvidersManifest,
+	serializeCustomProviderCatalog,
+} from "@checkfu/harnesses/providers"
+import { PI_HARNESS_SETTINGS } from "@checkfu/harnesses/internal/Pi/PiContextBudget"
 import {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	packAlchemyConfigEnvValue,
-	parseCustomProvidersManifest,
-	serializeCustomProviderCatalog,
 	utf8ByteLength,
 } from "@checkfu/harnesses/internal/Providers/Catalog"
-import {
-	CUSTOM_PROVIDERS_ENV,
-	CUSTOM_PROVIDER_CATALOG_ENV,
-	apiWorkerCustomProvidersProps,
-	configuredCustomProviders,
-	resolveCatalogModel,
-} from "../src/Pi/PiCatalog.ts"
 import {
 	AbortGrace,
 	RestoredHistoryLimit,
@@ -54,11 +46,24 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import type { PiDurableBackend } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import type {
-	HarnessTurnOutcome,
-	HarnessTurnRequest,
-} from "@checkfu/harnesses/internal/Harness/TurnContract"
+import type { PiDurableBackend } from "@checkfu/harnesses/pi"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
+import {
+	PROVIDER_FAILURE_MESSAGE,
+	createCheckfuRegistry,
+	isProviderRefusalStopReason,
+	isRefusalAssistantMessage,
+	mapAssistantMessageToOutcome,
+} from "@checkfu/harnesses/internal/Pi/PiRefusals"
+import { ActiveUsage, SettledUsage } from "@checkfu/harnesses/internal/Pi/PiTurnUsage"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	CUSTOM_PROVIDERS_ENV,
+	CUSTOM_PROVIDER_CATALOG_ENV,
+	apiWorkerCustomProvidersProps,
+	configuredCustomProviders,
+	resolveCatalogModel,
+} from "../src/Pi/PiCatalog.ts"
 import {
 	CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV,
 	CLOUDFLARE_WORKERS_AI_BASE_URL_ENV,
@@ -74,13 +79,6 @@ import {
 	parseLoopbackBaseUrl,
 	providerBaseUrls,
 } from "../src/Pi/PiModels.ts"
-import {
-	PROVIDER_FAILURE_MESSAGE,
-	createCheckfuRegistry,
-	isProviderRefusalStopReason,
-	isRefusalAssistantMessage,
-	mapAssistantMessageToOutcome,
-} from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import { makePiHarnessBackend, runPiSessionTurn } from "../src/Pi/PiSession.do.ts"
 import {
 	AUTH_HEADERS,
@@ -93,7 +91,6 @@ import {
 	providerError,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { ActiveUsage, SettledUsage } from "@checkfu/harnesses/internal/Pi/PiTurnUsage"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 import type { InMemoryPiDurableBackend, InMemoryStorage } from "./helpers/InMemoryPiBackend.ts"
 import {
