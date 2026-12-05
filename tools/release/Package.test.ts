@@ -498,7 +498,7 @@ ${errors}
 const attempts: Array<string> = []
 const client = new Checkfu({
 	apiKey: "ck_readme",
-	baseUrl: ${JSON.stringify(readmeOrigin)},
+	baseURL: ${JSON.stringify(readmeOrigin)},
 	maxRetries: 0,
 	fetch: async (input, init) => {
 		const pathname = new URL(new Request(input, init).url).pathname
@@ -832,10 +832,10 @@ for (const surface of ["cli", "yaml"] as const) {
 		{ timeout: 45_000, tags: ["acceptance"] },
 		() =>
 			withRuntimeSelectionApi(async (url) => {
-				const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 				try {
 					const journey = await runtimeSelectionJourney(owner, {
-						baseUrl: url,
+						baseURL: url,
 						apiKey: TEST_API_KEY,
 					})
 					const select = async ({ harness, model }: { harness: string; model: string }) => {
@@ -889,10 +889,10 @@ it(
 	{ timeout: 35_000, tags: ["acceptance"] },
 	() =>
 		withRuntimeSelectionApi(async (url) => {
-			const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
+			const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 			try {
 				const journey = await runtimeSelectionJourney(owner, {
-					baseUrl: url,
+					baseURL: url,
 					apiKey: TEST_API_KEY,
 				})
 				const select = async (runtime: { harness: string; model: string }) => {
@@ -904,7 +904,7 @@ it(
 							`
 						import { Checkfu } from "@checkfu/sdk"
 						const [baseUrl, apiKey, id, runtime] = process.argv.slice(1)
-						const client = new Checkfu({ baseUrl, apiKey })
+						const client = new Checkfu({ baseURL: baseUrl, apiKey })
 						try {
 							const selected = await client.sessions.selectRuntime(id, JSON.parse(runtime))
 							console.log(JSON.stringify({ selected }))
@@ -1074,7 +1074,7 @@ it(
 			import assert from "node:assert/strict"
 			import { Checkfu } from "@checkfu/sdk"
 			const [baseUrl, apiKey, serialized, changed, idempotencyKey] = process.argv.slice(1)
-			const client = new Checkfu({ baseUrl, apiKey })
+			const client = new Checkfu({ baseURL: baseUrl, apiKey })
 			try {
 				const agent = await client.agents.create(JSON.parse(serialized), { idempotencyKey })
 				await assert.rejects(client.agents.create(JSON.parse(changed), { idempotencyKey }), { status: 409 })
@@ -1249,7 +1249,7 @@ it(
 	async ({ task }) => {
 		await withTestApi(async (url) => {
 			const observer = new Checkfu({
-				baseUrl: url,
+				baseURL: url,
 				apiKey: TEST_API_KEY,
 				allowInsecureHttp: true,
 			})

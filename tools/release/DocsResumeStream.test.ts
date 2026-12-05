@@ -23,7 +23,7 @@ process.stdout.write = (message, callback) => {
 	return true
 }
 const client = (baseUrl, events) => ({
-	baseUrl,
+	baseURL: baseUrl,
 	sessions: { events: { stream: async (id, options) => {
 		calls.push({ baseUrl, id, after: options?.after })
 		return (async function* () {

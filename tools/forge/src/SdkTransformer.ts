@@ -221,6 +221,7 @@ const generateResourcesFile = (
 	const EffectSdkRuntime = runtimeMod.ident("EffectSdkRuntime").ty()
 	const EndpointBody = runtimeMod.ident("EndpointBody").ty()
 	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
+	const EndpointJsonResult = runtimeMod.ident("EndpointJsonResult").ty()
 	const EndpointJsonBody = runtimeMod.ident("EndpointJsonBody").ty()
 	const EndpointParams = runtimeMod.ident("EndpointParams").ty()
 	const PathParam = runtimeMod.ident("PathParam").ty()
@@ -1189,7 +1190,7 @@ const generateResourcesFile = (
 				"): ",
 				APIPromise,
 				"<",
-				EndpointJsonSuccess,
+				EndpointJsonResult,
 				"<",
 				g,
 				", ",

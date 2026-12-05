@@ -82,7 +82,7 @@ describe("@checkfu/sdk live API integration", () => {
 
 						const sdkLayer = CheckfuClient.layerFetch({
 							apiKey: TEST_API_KEY,
-							baseUrl: "http://localhost:1337",
+							baseURL: "http://localhost:1337",
 							fetch: bridgeFetch,
 							maxRetries: 0,
 						})
@@ -342,7 +342,7 @@ describe("@checkfu/sdk live API integration", () => {
 							Effect.provide(
 								CheckfuClient.layerFetch({
 									apiKey: "ck_wrong_key",
-									baseUrl: "http://localhost:1337",
+									baseURL: "http://localhost:1337",
 									fetch: bridgeFetch,
 									maxRetries: 0,
 								}),
@@ -373,7 +373,7 @@ describe("@checkfu/sdk live API integration", () => {
 
 						const client = new Checkfu({
 							apiKey: TEST_API_KEY,
-							baseUrl: "http://localhost:1337",
+							baseURL: "http://localhost:1337",
 							fetch: bridgeFetch,
 							maxRetries: 0,
 						})
@@ -506,7 +506,7 @@ describe("@checkfu/sdk live API integration", () => {
 
 						const sdkLayer = CheckfuClient.layerFetch({
 							apiKey: TEST_API_KEY,
-							baseUrl: "http://localhost:1337",
+							baseURL: "http://localhost:1337",
 							fetch: bridgeFetch,
 							maxRetries: 0,
 						})
@@ -544,7 +544,7 @@ describe("@checkfu/sdk live API integration", () => {
 						const runEffect = Effect.runPromiseWith(yield* Effect.context<never>())
 						const sdkLayer = CheckfuClient.layerFetch({
 							apiKey: TEST_API_KEY,
-							baseUrl: "http://localhost:1337",
+							baseURL: "http://localhost:1337",
 							fetch: makeFetchBridge(runEffect, apiFetch),
 							maxRetries: 0,
 						})

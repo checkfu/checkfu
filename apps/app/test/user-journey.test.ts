@@ -199,7 +199,7 @@ const interruptedCreateJourney = async (
 	{ kind, route, title, action }: (typeof standaloneCreates)[number],
 	edit: boolean,
 ) => {
-	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const owner = new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
 	const list = {
 		agents: () => owner.agents.list(),
 		environments: () => owner.environments.list(),
@@ -367,7 +367,7 @@ const interruptedCreateJourney = async (
 
 const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 	const otherUser = new Checkfu({
-		baseUrl: "https://api.test",
+		baseURL: "https://api.test",
 		apiKey: TEST_API_KEY,
 		fetch: apiFetch,
 	})
@@ -437,7 +437,7 @@ const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 
 const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 	const otherUser = new Checkfu({
-		baseUrl: "https://api.test",
+		baseURL: "https://api.test",
 		apiKey: TEST_API_KEY,
 		fetch: apiFetch,
 	})
@@ -654,7 +654,7 @@ const integrationJourney = async (
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
 	vi.stubGlobal("Headers", HttpHeaders)
-	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const owner = new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
 	try {
 		const agent = await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" })
 		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
@@ -853,7 +853,7 @@ const integrationJourney = async (
 
 const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	const otherUser = new Checkfu({
-		baseUrl: "https://api.test",
+		baseURL: "https://api.test",
 		apiKey: TEST_API_KEY,
 		fetch: apiFetch,
 	})
@@ -953,7 +953,7 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
 	vi.stubGlobal("Headers", HttpHeaders)
-	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const owner = new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
 	try {
 		const models = (await owner.models.list({ limit: 2 })).data
 		const model = models[0]
@@ -1265,7 +1265,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
 	vi.stubGlobal("Headers", HttpHeaders)
-	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const owner = new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
 	const model = (await owner.models.list({ limit: 1 })).data[0]
 	if (model === undefined) {
 		throw new Error("The fixture deployment has no model")
@@ -1545,7 +1545,7 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
 	vi.stubGlobal("Headers", HttpHeaders)
-	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const owner = new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
 	try {
 		const suggestion = (await owner.models.list({ limit: 1 })).data[0]
 		if (suggestion === undefined) {
@@ -1770,7 +1770,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 					const { apiFetch } = yield* makeTestServer
 					yield* Effect.promise(async () => {
 						const other = new Checkfu({
-							baseUrl: "https://api.test",
+							baseURL: "https://api.test",
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})

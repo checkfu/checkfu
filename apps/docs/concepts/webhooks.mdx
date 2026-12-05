@@ -83,7 +83,7 @@ async function saveRegistration(path: string, registration: Registration) {
 }
 
 export async function register(
-	client: Pick<Checkfu, "baseUrl" | "webhooks">,
+	client: Pick<Checkfu, "baseURL" | "webhooks">,
 	url: string,
 	key: string,
 	path: string,
@@ -98,7 +98,7 @@ export async function register(
 		try {
 			await saveRegistration(path, {
 				id: WebhookId.make(created.id),
-				base_url: client.baseUrl,
+				base_url: client.baseURL,
 				url,
 				key,
 				secret_revision: created.secret_revision,
@@ -111,7 +111,7 @@ export async function register(
 		}
 		return { id: created.id, next: "Secret saved. Configure your receiver from the private file." }
 	}
-	if (stored.base_url !== client.baseUrl) {
+	if (stored.base_url !== client.baseURL) {
 		throw new RegistrationError(
 			"The webhook file belongs to a different Checkfu deployment. Choose another private file.",
 		)

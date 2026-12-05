@@ -265,7 +265,7 @@ export async function scheduledAutomationJourney({
 			memoryId: store.id,
 			credentialId: credential.id,
 		})
-		const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY })
+		const owner = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY })
 		try {
 			let runs = await owner.automations.runs.list(automationId)
 			const deadline = Date.now() + 130_000

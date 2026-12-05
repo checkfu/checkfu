@@ -22,7 +22,7 @@ const deployment = (baseUrl: string, signingSecret: string) => {
 	return {
 		requests,
 		client: {
-			baseUrl,
+			baseURL: baseUrl,
 			webhooks: {
 				create: async () => { requests.push("create"); return { ...current, signing_secret: signingSecret } },
 				retrieve: async () => { requests.push("retrieve"); return current },
@@ -36,7 +36,7 @@ const firstPath = "private/first-deployment.json"
 const secondPath = "private/second-deployment.json"
 await register(first.client, url, key, firstPath)
 const savedFirst = await readFile(firstPath, "utf8")
-assert.equal(JSON.parse(savedFirst).base_url, first.client.baseUrl)
+assert.equal(JSON.parse(savedFirst).base_url, first.client.baseURL)
 await assert.rejects(register(second.client, url, key, firstPath), /different Checkfu deployment/)
 assert.deepEqual(second.requests, [])
 assert.equal(await readFile(firstPath, "utf8"), savedFirst)
@@ -56,7 +56,7 @@ const fixture = async (scenario: "ready" | "rotated") => {
 	let creates = 0
 	let reads = 0
 	const client = {
-		baseUrl: "https://one.checkfu.example",
+		baseURL: "https://one.checkfu.example",
 		webhooks: {
 			create: async (_body, options) => {
 				creates += 1
@@ -72,7 +72,7 @@ const fixture = async (scenario: "ready" | "rotated") => {
 	}
 
 	assert.match((await register(client, url, key, path)).next, /Secret saved/)
-	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { id, base_url: client.baseUrl, key, url, secret_revision: 1, signing_secret: confidential })
+	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { id, base_url: client.baseURL, key, url, secret_revision: 1, signing_secret: confidential })
 	if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600)
 	assert.equal(creates, 1)
 	assert.equal(reads, 0)
@@ -87,7 +87,7 @@ for (const scenario of ["ready", "rotated"] as const) await fixture(scenario)
 const path = "private/already-written.json"
 await mkdir(dirname(path), { recursive: true })
 await assert.rejects(register({
-	baseUrl: "https://one.checkfu.example",
+	baseURL: "https://one.checkfu.example",
 	webhooks: {
 		create: async () => {
 			await writeFile(path, "other owner's file", { flag: "wx" })

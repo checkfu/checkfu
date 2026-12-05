@@ -30,7 +30,7 @@ it.skipIf(!required && !chrome)(
 					)
 					yield* Effect.promise(async () => {
 						const baseUrl = "https://api.test"
-						const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY, fetch: apiFetch })
+						const owner = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY, fetch: apiFetch })
 						try {
 							const created = await owner.agents.create({
 								name: "Reading room assistant",

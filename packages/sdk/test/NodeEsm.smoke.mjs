@@ -30,7 +30,7 @@ assert(SDK_OPERATION_BINDINGS.length > 0, "SDK_OPERATION_BINDINGS must be non-em
 const seenUrls = []
 const client = new Checkfu({
 	apiKey: "ck_node_esm_smoke",
-	baseUrl: "https://gateway.example/tenant/v1/v1",
+	baseURL: "https://gateway.example/tenant/v1/v1",
 	fetch: async (input) => {
 		const req = new Request(input)
 		seenUrls.push(req.url)
@@ -58,8 +58,8 @@ const client = new Checkfu({
 
 try {
 	assert(
-		client.baseUrl === "https://gateway.example/tenant/v1",
-		`expected single /v1 normalization, got ${client.baseUrl}`,
+		client.baseURL === "https://gateway.example/tenant/v1",
+		`expected single /v1 normalization, got ${client.baseURL}`,
 	)
 	const agent = await client.agents.retrieve("agent_node_smoke")
 	assert(agent.id === "agent_node_smoke", `unexpected agent id ${agent.id}`)
@@ -154,7 +154,7 @@ try {
 			}
 		}).pipe(Effect.provide(FetchHttpClient.layer)),
 	)
-	const owner = new Checkfu({ apiKey: "ck_wire_smoke", baseUrl, maxRetries: 0 })
+	const owner = new Checkfu({ apiKey: "ck_wire_smoke", baseURL: baseUrl, maxRetries: 0 })
 	try {
 		const events = []
 		for await (const event of owner.sessions.events.stream(

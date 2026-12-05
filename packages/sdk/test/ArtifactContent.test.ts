@@ -8,7 +8,7 @@ const artifact = "art_download"
 const file = "docs/résumé + 1.bin"
 const version = 2
 const bytes = Uint8Array.of(0, 127, 255, 128)
-const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337" }
+const config = { apiKey: "ck_test_key", baseURL: "http://localhost:1337" }
 
 it.each([
 	{ content: Uint8Array.of(0, 1), length: "4", transient: true },

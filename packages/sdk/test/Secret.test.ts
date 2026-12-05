@@ -31,7 +31,7 @@ describe("secret()", () => {
 		const bodies: Array<unknown> = []
 		const client = new Checkfu({
 			apiKey: "ck_test_key",
-			baseUrl: "http://localhost:1337",
+			baseURL: "http://localhost:1337",
 			maxRetries: 0,
 			fetch: async (input, init) => {
 				bodies.push(await new Request(input, init).json())

@@ -4804,7 +4804,7 @@ it("bounds active history reads across an inherited run backlog", { timeout: 60_
 			const requested: Array<string | null> = []
 			const fetchWithContext = Effect.runPromiseWith(yield* Effect.context<never>())
 			const sdk = new Checkfu({
-				baseUrl: "http://localhost",
+				baseURL: "http://localhost",
 				apiKey: TEST_API_KEY,
 				maxRetries: 0,
 				fetch: (input, init) => {

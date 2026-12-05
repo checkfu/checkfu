@@ -30,7 +30,7 @@ it("uses the selected deployment record and stops before constructing the SDK on
 		const script = join(directory, "check.mts")
 		await writeFile(
 			script,
-			`${setup ?? ""}\nconst result = await readConnection()\nprocess.stdout.write(JSON.stringify({ selected: result.baseUrl === process.env.EXPECTED_URL && result.apiKey === process.env.EXPECTED_KEY }))\n`,
+			`${setup ?? ""}\nconst result = await readConnection()\nprocess.stdout.write(JSON.stringify({ selected: result.baseURL === process.env.EXPECTED_URL && result.apiKey === process.env.EXPECTED_KEY }))\n`,
 		)
 		const run = (record: string, expected = primary) => {
 			const result = spawnSync("bun", [script], {

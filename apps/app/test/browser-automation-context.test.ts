@@ -29,7 +29,7 @@ it.skipIf(!required && !chrome)(
 				signal,
 				logs,
 			})
-			const owner = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+			const owner = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 			try {
 				const runKeys: Array<string | null> = []
 				const lostReply = "The run reply was lost."

@@ -26,11 +26,11 @@ import Checkfu from "@checkfu/sdk"
 const files = { lstat, open, readFile, rename, rm }
 
 export async function follow(
-	client: Pick<Checkfu, "baseUrl" | "sessions">,
+	client: Pick<Checkfu, "baseURL" | "sessions">,
 	sessionId: string,
 	fs = files,
 ) {
-	const identity = { base_url: client.baseUrl, session_id: sessionId }
+	const identity = { base_url: client.baseURL, session_id: sessionId }
 	const hash = createHash("sha256").update(JSON.stringify(identity)).digest("hex")
 	const cursorFile = `.checkfu-cursor-${hash}.json`
 	const invalid = () => new Error(`Invalid Session stream checkpoint in ${cursorFile}.`)

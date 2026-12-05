@@ -7,7 +7,7 @@ import { MAX_FILE_BYTES } from "../src/Limits.ts"
 
 const id = "file_0123456789abcdef0123456789abcdef"
 const etag = '"version"'
-const common = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337" }
+const common = { apiKey: "ck_test_key", baseURL: "http://localhost:1337" }
 const effectContent = <T>(
 	fetch: typeof globalThis.fetch,
 	use: (client: typeof CheckfuClient.Service) => Effect.Effect<T, CheckfuSdkError>,

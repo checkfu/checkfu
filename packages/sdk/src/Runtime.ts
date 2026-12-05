@@ -55,7 +55,7 @@ import {
 	shouldRetryError,
 	validatePathSegment,
 } from "./Transport.ts"
-import type { HeaderMap, ReplayRequest, RetrySafety } from "./Transport.ts"
+import type { HeaderMap, Logger, ReplayRequest, RetrySafety } from "./Transport.ts"
 
 export { dropUndefinedKeys, forbidIdempotencyKey }
 
@@ -115,6 +115,17 @@ export type EndpointJsonSuccess<
 	G extends ApiGroupName,
 	E extends ApiEndpointName<G>,
 > = IsoDateTimes<EndpointSuccess<G, E>>
+
+export type WithRequestId<T> = T extends ReadonlyArray<unknown> | Uint8Array
+	? T
+	: T extends object
+		? T & { readonly _request_id?: string | null | undefined }
+		: T
+
+export type EndpointJsonResult<
+	G extends ApiGroupName,
+	E extends ApiEndpointName<G>,
+> = WithRequestId<EndpointJsonSuccess<G, E>>
 
 type CheckfuApiGroup = (typeof CheckfuApi.groups)[ApiGroupName]
 type CheckfuEndpointValues<G> = G extends { readonly endpoints: infer E } ? E[keyof E] : never
@@ -249,6 +260,7 @@ export interface EffectSdkRuntime {
 	readonly maxRetries: number
 	readonly timeout: Duration.Duration | null
 	readonly autoIdempotencyKey: boolean
+	readonly logger: Logger
 	readonly random: SecureRandom.SecureRandom["Service"]
 	readonly generateIdempotencyKey: Effect.Effect<string>
 }
@@ -501,6 +513,9 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 			const jitterInt = yield* runtime.random.intBetween(0, 1000)
 			const delayMs = computeRetryDelayMs(attemptNumber, retryAfterMs, jitterInt / 1000)
 			attemptNumber += 1
+			runtime.logger.info(
+				`checkfu: retrying ${spanName} in ${delayMs}ms (retry ${attemptNumber} of ${maxRetries}) after ${err._tag}`,
+			)
 			if (delayMs > 0) {
 				yield* Effect.sleep(Duration.millis(delayMs))
 			}

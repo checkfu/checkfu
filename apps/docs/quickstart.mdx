@@ -81,7 +81,7 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
             (url.protocol === "http:" || url.protocol === "https:") &&
             !url.username && !url.password && !url.search && !url.hash
           ) {
-            return { baseUrl: saved.url, apiKey: saved.api_key }
+            return { baseURL: saved.url, apiKey: saved.api_key }
           }
         }
       } catch {

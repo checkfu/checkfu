@@ -39,8 +39,9 @@ import {
 	resolveApiKey,
 	resolveBaseUrl,
 	resolveDefaultHeaders,
+	resolveLogger,
 } from "./Transport.ts"
-import type { HeaderMap } from "./Transport.ts"
+import type { FetchRequestOptions, HeaderMap, LogLevel, Logger } from "./Transport.ts"
 
 export type {
 	AnyRequestOptions,
@@ -61,7 +62,7 @@ export type SessionEventsStreamParams = QueryOf<Op<"sessions.events.stream">>
 
 export interface CheckfuClientConfig {
 	readonly apiKey: string | Redacted.Redacted<string>
-	readonly baseUrl?: string | undefined
+	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
 	readonly timeout?: Duration.Input | null | undefined
@@ -70,12 +71,15 @@ export interface CheckfuClientConfig {
 	 * Pass idempotencyKey in the options for an individual request.
 	 */
 	readonly defaultHeaders?: HeaderMap | undefined
+	readonly fetchOptions?: FetchRequestOptions | undefined
+	readonly logLevel?: LogLevel | undefined
+	readonly logger?: Logger | undefined
 	readonly autoIdempotencyKey?: boolean | undefined
 }
 
 export interface CheckfuClientEnvConfig {
 	readonly apiKey?: string | Redacted.Redacted<string> | undefined
-	readonly baseUrl?: string | undefined
+	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
 	readonly timeout?: Duration.Input | null | undefined
@@ -84,6 +88,9 @@ export interface CheckfuClientEnvConfig {
 	 * Pass idempotencyKey in the options for an individual request.
 	 */
 	readonly defaultHeaders?: HeaderMap | undefined
+	readonly fetchOptions?: FetchRequestOptions | undefined
+	readonly logLevel?: LogLevel | undefined
+	readonly logger?: Logger | undefined
 	readonly autoIdempotencyKey?: boolean | undefined
 }
 
@@ -97,7 +104,7 @@ export class CheckfuSdkClient extends EffectResources {
 	override readonly artifacts: EffectArtifactsWithContent
 	/** Generated file methods plus hand-written `upload` and `content` (see FileTransfer.ts). */
 	override readonly files: EffectFiles
-	readonly baseUrl: string
+	readonly baseURL: string
 	readonly raw: CheckfuHttpApiClient
 	readonly generateIdempotencyKey: Effect.Effect<string>
 	readonly [INTERNAL_EFFECT_RUNTIME]: EffectSdkRuntime
@@ -115,7 +122,7 @@ export class CheckfuSdkClient extends EffectResources {
 		this.files = new EffectFiles(runtime)
 		this.artifacts = new EffectArtifactsWithContent(runtime)
 		this[INTERNAL_EFFECT_RUNTIME] = runtime
-		this.baseUrl = runtime.baseUrl
+		this.baseURL = runtime.baseUrl
 		this.raw = runtime.raw
 		this.generateIdempotencyKey = runtime.generateIdempotencyKey
 		this.#withOptionsImpl = withOptionsImpl
@@ -162,6 +169,9 @@ const buildCheckfuClient = (params: {
 	readonly maxRetries: number
 	readonly timeout: Duration.Duration | null
 	readonly defaultHeaders: HeaderMap | undefined
+	readonly fetchOptions: FetchRequestOptions | undefined
+	readonly logLevel: LogLevel | undefined
+	readonly logger: Logger | undefined
 	readonly autoIdempotencyKey: boolean
 	readonly rawHttpClient: HttpClient.HttpClient
 	readonly existingRequestInit: globalThis.RequestInit | undefined
@@ -169,9 +179,11 @@ const buildCheckfuClient = (params: {
 }): Effect.Effect<CheckfuClientService, CheckfuConfigError> =>
 	Effect.gen(function* () {
 		const defaultHeaders = yield* Effect.fromResult(resolveDefaultHeaders(params.defaultHeaders))
+		const logger = yield* Effect.fromResult(resolveLogger(params.logLevel, params.logger))
 		const authedHttpClient = makeAuthorizedHttpClient(params.rawHttpClient, params.apiKey, {
 			defaultHeaders,
-			existingRequestInit: params.existingRequestInit,
+			existingRequestInit: { ...params.existingRequestInit, ...params.fetchOptions },
+			logger,
 		})
 
 		const raw = yield* HttpApiClient.makeWith(ReplayableApi, {
@@ -188,6 +200,7 @@ const buildCheckfuClient = (params: {
 			maxRetries: params.maxRetries,
 			timeout: params.timeout,
 			autoIdempotencyKey: params.autoIdempotencyKey,
+			logger,
 			random: params.random,
 			generateIdempotencyKey: genIdempotencyKey,
 		}
@@ -197,9 +210,9 @@ const buildCheckfuClient = (params: {
 		): Effect.Effect<CheckfuClientService, CheckfuConfigError> =>
 			Effect.gen(function* () {
 				const nextAllowInsecure = overrides.allowInsecureHttp ?? params.allowInsecureHttp
-				const nextBaseUrl = yield* normalizeApiUrl(overrides.baseUrl ?? params.baseUrl, {
+				const nextBaseUrl = yield* normalizeApiUrl(overrides.baseURL ?? params.baseUrl, {
 					allowInsecureHttp: nextAllowInsecure,
-					stripApiVersionSuffix: overrides.baseUrl !== undefined,
+					stripApiVersionSuffix: overrides.baseURL !== undefined,
 				})
 				const nextApiKey =
 					overrides.apiKey === undefined ? params.apiKey : yield* normalizeApiKey(overrides.apiKey)
@@ -214,6 +227,12 @@ const buildCheckfuClient = (params: {
 					maxRetries: nextMaxRetries,
 					timeout: nextTimeout,
 					defaultHeaders: nextHeaders,
+					fetchOptions:
+						overrides.fetchOptions === undefined
+							? params.fetchOptions
+							: { ...params.fetchOptions, ...overrides.fetchOptions },
+					logLevel: overrides.logLevel ?? params.logLevel,
+					logger: overrides.logger ?? params.logger,
 					autoIdempotencyKey: overrides.autoIdempotencyKey ?? params.autoIdempotencyKey,
 				})
 			})
@@ -231,7 +250,7 @@ const makeCheckfuSdkClientInternal = (
 > =>
 	Effect.gen(function* () {
 		const allowInsecureHttp = config.allowInsecureHttp ?? false
-		const baseUrl = yield* resolveBaseUrl(config.baseUrl, {
+		const baseUrl = yield* resolveBaseUrl(config.baseURL, {
 			allowInsecureHttp,
 			stripApiVersionSuffix,
 		})
@@ -252,6 +271,9 @@ const makeCheckfuSdkClientInternal = (
 			maxRetries,
 			timeout,
 			defaultHeaders: config.defaultHeaders,
+			fetchOptions: config.fetchOptions,
+			logLevel: config.logLevel,
+			logger: config.logger,
 			autoIdempotencyKey: config.autoIdempotencyKey ?? true,
 			rawHttpClient,
 			existingRequestInit,
@@ -291,7 +313,7 @@ const fetchTransportLayer = (
 }
 
 export const makeNormalizedCheckfuClientLayer = (
-	config: CheckfuClientConfig & CheckfuClientFetchOptions & { readonly baseUrl: string },
+	config: CheckfuClientConfig & CheckfuClientFetchOptions & { readonly baseURL: string },
 ): Layer.Layer<CheckfuClient, CheckfuConfigError> =>
 	Layer.effect(CheckfuClient, makeCheckfuSdkClientInternal(config, false)).pipe(
 		Layer.provide(fetchTransportLayer(config.fetch)),

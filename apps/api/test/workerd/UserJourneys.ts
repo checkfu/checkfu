@@ -48,7 +48,7 @@ export const authoredProjectJourney = async (options: {
 	const bridge = join(consumer, "CodingSdk.mjs")
 	const config = join(scratch, "config")
 	const env = cliProcessEnv({ CHECKFU_CONFIG_DIR: config })
-	const sdk = new Checkfu({ baseUrl: options.baseUrl, apiKey: options.apiKey, maxRetries: 0 })
+	const sdk = new Checkfu({ baseURL: options.baseUrl, apiKey: options.apiKey, maxRetries: 0 })
 	const mcp = new Client(
 		{ name: "project-user", version: "1.0.0" },
 		{ versionNegotiation: { mode: "auto" } },

@@ -31,7 +31,7 @@ import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./Schemas.ts"
 
 export const DEFAULT_API_URL = "http://localhost:1337"
 export const DEFAULT_MAX_RETRIES = 2
-export const DEFAULT_TIMEOUT_MS = 60_000
+export const DEFAULT_TIMEOUT_MS = 600_000
 const INITIAL_RETRY_DELAY_MS = 500
 const MAX_RETRY_DELAY_MS = 8000
 const MAX_RETRY_AFTER_MS = 60_000
@@ -39,6 +39,54 @@ const MAX_RETRY_AFTER_MS = 60_000
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"])
 
 export type HeaderMap = Readonly<Record<string, string | null | undefined>>
+
+export type FetchRequestOptions = Omit<
+	globalThis.RequestInit,
+	"body" | "headers" | "method" | "redirect" | "signal"
+>
+
+export type LogLevel = "debug" | "info" | "warn" | "error" | "off"
+
+export interface Logger {
+	readonly debug: (message: string, ...rest: ReadonlyArray<unknown>) => void
+	readonly info: (message: string, ...rest: ReadonlyArray<unknown>) => void
+	readonly warn: (message: string, ...rest: ReadonlyArray<unknown>) => void
+	readonly error: (message: string, ...rest: ReadonlyArray<unknown>) => void
+}
+
+const LOG_LEVEL_RANK: Readonly<Record<LogLevel, number>> = {
+	debug: 0,
+	info: 1,
+	warn: 2,
+	error: 3,
+	off: 4,
+}
+
+const ignoreLog = () => undefined
+
+export const resolveLogger = (
+	level: LogLevel | undefined,
+	logger: Logger | undefined,
+): Result.Result<Logger, CheckfuConfigError> => {
+	const resolvedLevel = level ?? "warn"
+	if (!Object.hasOwn(LOG_LEVEL_RANK, resolvedLevel)) {
+		return Result.fail(
+			new CheckfuConfigError({
+				message: `Invalid logLevel (${String(resolvedLevel)}). Expected debug, info, warn, error or off.`,
+			}),
+		)
+	}
+	const target = logger ?? globalThis.console
+	const rank = LOG_LEVEL_RANK[resolvedLevel]
+	const pick = (name: Exclude<LogLevel, "off">) =>
+		LOG_LEVEL_RANK[name] >= rank ? target[name].bind(target) : ignoreLog
+	return Result.succeed({
+		debug: pick("debug"),
+		info: pick("info"),
+		warn: pick("warn"),
+		error: pick("error"),
+	})
+}
 
 export type ReplayRequest = () => Effect.Effect<
 	HttpClientResponse.HttpClientResponse,
@@ -472,6 +520,7 @@ export const applyHeaders = (
 export interface MakeAuthorizedHttpClientOptions {
 	readonly defaultHeaders?: HeaderMap | undefined
 	readonly existingRequestInit?: globalThis.RequestInit | undefined
+	readonly logger?: Logger | undefined
 	readonly redirectErrorMessage?: ((status: number) => string) | undefined
 }
 
@@ -483,10 +532,11 @@ export const makeAuthorizedHttpClient = (
 	const bearerValue = Redacted.value(apiKey)
 	const defaultHeaders = options?.defaultHeaders
 	const existingRequestInit = options?.existingRequestInit
+	const logger = options?.logger
 	const formatRedirect =
 		options?.redirectErrorMessage ??
 		((status: number) =>
-			`Unexpected HTTP ${status} redirect (redirects are not followed). Check baseUrl.`)
+			`Unexpected HTTP ${status} redirect (redirects are not followed). Check baseURL.`)
 
 	const scopedClient = HttpClient.withScope(rawHttpClient)
 	return rawHttpClient.pipe(
@@ -501,10 +551,15 @@ export const makeAuthorizedHttpClient = (
 								Scope.Scope,
 								meta.scope,
 							)
+				logger?.debug(`checkfu: ${request.method} ${request.url}`)
 				const response = yield* Effect.provideService(execute, FetchHttpClient.RequestInit, {
 					...existingRequestInit,
 					redirect: "manual",
 				})
+				logger?.debug(
+					`checkfu: ${request.method} ${request.url} -> ${response.status}`,
+					response.headers["request-id"] ?? response.headers["x-request-id"] ?? "",
+				)
 				meta?.onResponse?.(response)
 				if (isRedirectStatus(response.status)) {
 					yield* cancelResponseBody(response)
@@ -573,6 +628,14 @@ export type RetrySafety = "idempotent" | "pre-commit-only"
 
 export const shouldRetryError = (error: CheckfuSdkError, safety: RetrySafety): boolean => {
 	if (
+		safety === "idempotent" &&
+		isAPIError(error) &&
+		error.status !== 416 &&
+		error.headers?.["x-should-retry"]?.trim().toLowerCase() === "true"
+	) {
+		return true
+	}
+	if (
 		error._tag === "APIUserAbortError" ||
 		error._tag === "PaginationCursorCycleError" ||
 		error._tag === "CheckfuConfigError" ||
@@ -603,9 +666,6 @@ export const shouldRetryError = (error: CheckfuSdkError, safety: RetrySafety): b
 		}
 		if (safety !== "idempotent") {
 			return error.status === 429 && isApiErrorEnvelope(error.body)
-		}
-		if (shouldRetryHeader === "true") {
-			return true
 		}
 		return error.status === 408 || error.status === 429 || error.status >= 500
 	}

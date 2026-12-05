@@ -24,7 +24,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
@@ -205,7 +205,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
@@ -363,7 +363,7 @@ it.skipIf(!required && !chrome)(
 					const { apiFetch } = yield* makeTestServer
 					yield* Effect.promise(async () => {
 						const owner = new Checkfu({
-							baseUrl: "https://api.test",
+							baseURL: "https://api.test",
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})
@@ -558,7 +558,7 @@ it.skipIf(!required && !chrome)(
 					)
 					yield* Effect.promise(async () => {
 						const owner = new Checkfu({
-							baseUrl: fixture.baseUrl,
+							baseURL: fixture.baseUrl,
 							apiKey: WORKERD_API_KEY,
 						})
 						try {
@@ -973,7 +973,7 @@ it.skipIf(!required && !chrome)(
 					const { apiFetch } = yield* makeTestServer
 					yield* Effect.promise(async () => {
 						const owner = new Checkfu({
-							baseUrl: "https://api.test",
+							baseURL: "https://api.test",
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})
@@ -1193,7 +1193,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch, apiRequests } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
-						baseUrl: "https://api.test",
+						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})

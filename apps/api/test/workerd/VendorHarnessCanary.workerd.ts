@@ -216,7 +216,7 @@ it.runIf(process.env["CHECKFU_VENDOR_HARNESS_CANARY"] === "1")(
 			})
 			const receipts = async (session: string) => {
 				const client = new Checkfu({
-					baseUrl: worker?.baseUrl ?? "",
+					baseURL: worker?.baseUrl ?? "",
 					apiKey: TEST_API_KEY,
 					maxRetries: 0,
 				})
