@@ -29,6 +29,7 @@ const suite = {
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
+	browserEnvironmentCreate: "apps/app/test/browser-environment-create.test.ts",
 	browserEnvironmentArchive: "apps/app/test/browser-environment-archive.test.ts",
 	browserResourceNameSearch: "apps/app/test/browser-resource-name-search.test.ts",
 	browserWorkspaceNamePicker: "apps/app/test/browser-workspace-name-picker.test.ts",
@@ -1622,6 +1623,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"In a narrow Chrome viewport with a long persisted transcript, keyboard activation focuses the latest reply above the sticky composer. The document and unfinished draft stay in place, and an independent SDK read confirms no user message was sent. After archiving, the Conversation header still focuses the same reply.",
 		notApplicable: "The dashboard controls viewport position and keyboard focus",
+	},
+	{
+		id: "browser-environment-create-signin",
+		group: "browser",
+		file: suite.browserEnvironmentCreate,
+		promise:
+			"Keep a new Environment draft through sign-in and open the single accepted Environment",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome expires the browser session before submitting a standalone draft, signs in without leaving the page, and confirms the original fields and keyboard focus. After an accepted create needs renewed sign-in, Chrome reads the receipt automatically and opens the saved Environment. Independent SDK reads verify its fields and one resulting resource.",
+		notApplicable: "This verifies standalone dashboard authoring and sign-in recovery",
 	},
 	{
 		id: "browser-environment-automation-handoff",
