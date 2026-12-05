@@ -356,7 +356,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"uploads the first File inside Artifact setup and creates a private copy of the same bytes after retry",
+	"keeps the first File in Artifact setup through renewed sign-in and copies the same bytes after retry",
 	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -375,7 +375,7 @@ it.skipIf(!required && !chrome)(
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})
-						const uploads: Array<{ key: string | null; content: string }> = []
+						const uploads: Array<{ key: string | null; content: string; status: number }> = []
 						const creates: Array<unknown> = []
 						const dropUploadReply: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -389,11 +389,10 @@ it.skipIf(!required && !chrome)(
 							if (pathname !== "/v1/files") {
 								return apiFetch(request)
 							}
-							uploads.push({
-								key: request.headers.get("idempotency-key"),
-								content: await request.clone().text(),
-							})
+							const key = request.headers.get("idempotency-key")
+							const content = await request.clone().text()
 							const response = await apiFetch(request)
+							uploads.push({ key, content, status: response.status })
 							if (uploads.length !== 1) {
 								return response
 							}
@@ -405,6 +404,12 @@ it.skipIf(!required && !chrome)(
 							await withDashboard(dropUploadReply, (origin) =>
 								withChrome(chrome, async (browser) => {
 									const { evaluate, send } = browser
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: true,
+									})
 									const click = (label: string) =>
 										until(
 											() =>
@@ -449,7 +454,50 @@ it.skipIf(!required && !chrome)(
 											(await owner.files.list()).data.find((item) => item.filename === filename),
 										"the first committed upload",
 									)
+									const documentStartedAt = await evaluate<number>("performance.timeOrigin")
+									await send("Network.clearBrowserCookies")
+									expect(
+										await evaluate<number>('fetch("/auth/session").then(reply => reply.status)'),
+									).toBe(401)
 									await click("Retry upload")
+									await until(
+										() =>
+											evaluate<boolean>(
+												'!!document.querySelector(\'#file-upload-sign-in-key, main a[href="/sign-in"][target="_blank"]\')',
+											),
+										"the upload sign-in prompt",
+									)
+									expect(
+										await evaluate<boolean>('!!document.getElementById("file-upload-sign-in-key")'),
+									).toBe(true)
+									await until(
+										() =>
+											evaluate<boolean>('document.activeElement?.id === "file-upload-sign-in-key"'),
+										"focus on sign-in within Artifact setup",
+									)
+									expect(
+										await evaluate<boolean>('document.querySelector("main form form") === null'),
+									).toBe(true)
+									expect(
+										await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+									).toBe(true)
+									const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+									await send("Input.insertText", { text: TEST_API_KEY })
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+									await until(
+										() =>
+											evaluate<boolean>(
+												'document.activeElement?.textContent.trim() === "Retry upload"',
+											),
+										"focus returned to the original upload retry",
+									)
+									expect(await evaluate<string>("location.pathname")).toBe("/artifacts/new")
+									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
+									expect(uploads.map(({ status }) => status)).toEqual([201, 401])
+									expect(creates).toEqual([])
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
 									await until(
 										() =>
 											evaluate<boolean>(`location.pathname === "/artifacts/new" &&
@@ -459,8 +507,9 @@ it.skipIf(!required && !chrome)(
 									)
 									expect(uploads[0]?.key).toBeTruthy()
 									expect(uploads).toEqual([
-										{ key: uploads[0]?.key, content },
-										{ key: uploads[0]?.key, content },
+										{ key: uploads[0]?.key, content, status: 201 },
+										{ key: uploads[0]?.key, content, status: 401 },
+										{ key: uploads[0]?.key, content, status: 201 },
 									])
 									await click("Create artifact")
 									const artifact = await until(

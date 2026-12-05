@@ -241,6 +241,29 @@ export const NewArtifact = Html.component({
 			}
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
+			const header = PageHeader(h, {
+				title: "Create artifact",
+				breadcrumb: [link("/artifacts", "Artifacts")],
+				description: "Save a private, versioned copy of a File.",
+			})
+			const { file } = model
+			if (file === null) {
+				return h.div.attrs(sx(styles.page)).children(
+					header,
+					h.div.attrs(sx(styles.form)).children(
+						WorkspaceFileUpload(h, {
+							props: "upload",
+							onEmit: { Uploaded: Message.Pick, Blocked: Message.UploadBlocked },
+						}),
+						model.uploadBlocked
+							? null
+							: WorkspaceSavedFiles(h, {
+									props: { excluded: [] },
+									onEmit: { Picked: Message.Pick },
+								}),
+					),
+				)
+			}
 			const blocked = model.saving || model.pending !== null
 			const draft = source === undefined ? undefined : draftOf(source, model.name, model.path)
 			const retrying =
@@ -248,60 +271,43 @@ export const NewArtifact = Html.component({
 			const nameProblem = draft === undefined ? undefined : nameError(draft.name)
 			const pathProblem = draft === undefined ? undefined : pathError(draft.path)
 			return h.div.attrs(sx(styles.page)).children(
-				PageHeader(h, {
-					title: "Create artifact",
-					breadcrumb: [link("/artifacts", "Artifacts")],
-					description: "Save a private, versioned copy of a File.",
-				}),
+				header,
 				h.form
 					.attrs(sx(styles.form))
 					.on("submit", Message.Submit())
 					.children(
-						model.file === null
-							? [
-									WorkspaceFileUpload(h, {
-										props: "upload",
-										onEmit: { Uploaded: Message.Pick, Blocked: Message.UploadBlocked },
-									}),
-									model.uploadBlocked
-										? null
-										: WorkspaceSavedFiles(h, {
-												props: { excluded: [] },
-												onEmit: { Picked: Message.Pick },
-											}),
-								]
-							: h.div.attrs(sx(styles.source)).children(
-									source === undefined
-										? sourceError === undefined
-											? h.p.attr("role", "status").children("Loading File…")
-											: Callout(h, "error", [
-													sourceError.unavailable
-														? "This File is no longer available."
-														: sourceError.message,
-												])
-										: h.div
-												.attrs(sx(styles.sourceInfo))
+						h.div.attrs(sx(styles.source)).children(
+							source === undefined
+								? sourceError === undefined
+									? h.p.attr("role", "status").children("Loading File…")
+									: Callout(h, "error", [
+											sourceError.unavailable
+												? "This File is no longer available."
+												: sourceError.message,
+										])
+								: h.div
+										.attrs(sx(styles.sourceInfo))
+										.children(
+											h.span.attrs(sx(ui.hint)).children("Source file"),
+											h.span
+												.attrs(sx(styles.filename))
 												.children(
-													h.span.attrs(sx(ui.hint)).children("Source file"),
+													source.filename,
 													h.span
-														.attrs(sx(styles.filename))
-														.children(
-															source.filename,
-															h.span
-																.attrs(sx(ui.muted))
-																.children(` · ${source.size.toLocaleString()} bytes`),
-														),
+														.attrs(sx(ui.muted))
+														.children(` · ${source.size.toLocaleString()} bytes`),
 												),
-									Button(h, { variant: "outline", size: "sm" })
-										.disabled(blocked)
-										.on("click", Message.ChangeSource())
-										.children("Change file"),
-									sourceError !== undefined && !sourceError.unavailable
-										? Button(h, { variant: "outline", size: "sm" })
-												.on("click", Message.Reload({ id: model.file }))
-												.children("Retry File")
-										: null,
-								),
+										),
+							Button(h, { variant: "outline", size: "sm" })
+								.disabled(blocked)
+								.on("click", Message.ChangeSource())
+								.children("Change file"),
+							sourceError !== undefined && !sourceError.unavailable
+								? Button(h, { variant: "outline", size: "sm" })
+										.on("click", Message.Reload({ id: file }))
+										.children("Retry File")
+								: null,
+						),
 						draft === undefined
 							? null
 							: [

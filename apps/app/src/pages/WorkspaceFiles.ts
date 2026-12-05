@@ -185,7 +185,7 @@ export const WorkspaceFileUpload = Html.component({
 			Retry: ($) =>
 				$.model.pending ||
 				$.model.attempt === null ||
-				($.props === "library" && $.model.error?.signedOut === true)
+				($.props !== "attachment" && $.model.error?.signedOut === true)
 					? $.model
 					: $.evolve({ pending: true, error: null, multipleDropped: false }).run(
 							Upload.make({ attempt: $.model.attempt }),
@@ -207,7 +207,7 @@ export const WorkspaceFileUpload = Html.component({
 				$.model.attempt?.key === key ? $.evolve({ pending: false, error }) : $.model,
 		},
 		view: (h, { attempt, pending, error, dragging, multipleDropped }) => {
-			if (h.props === "library" && error?.signedOut === true) {
+			if (h.props !== "attachment" && error?.signedOut === true) {
 				return h.div.attrs(sx(styles.stack)).children(
 					SignIn(h, {
 						props: {
