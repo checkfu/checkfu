@@ -46,12 +46,12 @@ runs:
           {
             dependency: "@alchemy.run/cloudflare",
             pin: manifest.workspaces.catalog["@alchemy.run/cloudflare"],
-            sha256: "28d45f6044eb27827172792660159002a50c72f07e3bf644b992260cc8811689",
+            sha256: "5cc78bf83dc1c17592be7e500507b4c9deaa71ea0f6e18325c9799239faa09f7",
           },
           {
             dependency: "@alchemy.run/domain",
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
-            sha256: "f3c83c5c7d3d527cc71ab9b2658496239b20ad1373fab3d1ae4a993b92f06b9c",
+            sha256: "00bf5ae48c7bcb0f19e001890ab4c8e323a52658bbba710cf83b98d29ac86966",
           },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,

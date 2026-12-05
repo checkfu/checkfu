@@ -78,15 +78,17 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 					readEndpoint: webhooks.get(webhookId),
 					recordOutcome: (input) =>
 						Effect.andThen(
-							webhooks.send(
-								new RecordWebhookOutcome({
-									webhook_id: webhookId,
-									definition_revision: input.definition_revision,
-									outcome: input.outcome,
-									observed_at: input.observed_at,
-								}),
-								{ commandId: `webhook-health:${input.outcome_id}` },
-							),
+							webhooks
+								.send(
+									new RecordWebhookOutcome({
+										webhook_id: webhookId,
+										definition_revision: input.definition_revision,
+										outcome: input.outcome,
+										observed_at: input.observed_at,
+									}),
+									{ commandId: `webhook-health:${input.outcome_id}` },
+								)
+								.pipe(Effect.catchTag("CommandIdReused", Effect.die)),
 							webhooks.get(webhookId),
 						),
 					mac,

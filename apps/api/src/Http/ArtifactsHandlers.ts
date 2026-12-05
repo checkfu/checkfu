@@ -667,6 +667,11 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							yield* stage(id, built, reservation)
 						}
 					}
+					const replayed = Effect.flatMap(artifacts.get(id), (current) =>
+						idempotencyKey !== undefined && current.creation_request === request
+							? Effect.void
+							: reusedKey,
+					)
 					yield* artifacts
 						.send(
 							new CreateArtifact({
@@ -685,12 +690,8 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						.pipe(
 							Effect.catchTags({
 								ArtifactReservationLapsed: () => interrupted,
-								ArtifactAlreadyExists: () =>
-									Effect.flatMap(artifacts.get(id), (current) =>
-										idempotencyKey !== undefined && current.creation_request === request
-											? Effect.void
-											: reusedKey,
-									),
+								ArtifactAlreadyExists: () => replayed,
+								CommandIdReused: () => replayed,
 							}),
 						)
 					return yield* Effect.flatMap(artifacts.get(id), (state) =>
@@ -771,17 +772,19 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 									),
 								) ?? "")
 							: ""
-					yield* artifacts.send(
-						new PublishArtifact({
-							artifact_id: id,
-							token: yield* newPublicationToken(random),
-							pinned_version,
-							access,
-							grant,
-							...precondition,
-						}),
-						sendOptions,
-					)
+					yield* artifacts
+						.send(
+							new PublishArtifact({
+								artifact_id: id,
+								token: yield* newPublicationToken(random),
+								pinned_version,
+								access,
+								grant,
+								...precondition,
+							}),
+							sendOptions,
+						)
+						.pipe(Effect.catchTag("CommandIdReused", () => Effect.void))
 					return yield* readArtifact(id, yield* requireActive(id))
 				}).pipe(handled),
 			)
