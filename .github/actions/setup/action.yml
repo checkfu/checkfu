@@ -51,7 +51,7 @@ runs:
           {
             dependency: "@alchemy.run/domain",
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
-            sha256: "94f472a96bd454a679fbed69ec129e3020dde4276349e7b7c24e0dd125035cff",
+            sha256: "86ed18606033e03861efb3b1ad9b31d4f7e01e34c9e5a82e39e4d6f0faa8d019",
           },
           {
             dependency: "alchemy",
