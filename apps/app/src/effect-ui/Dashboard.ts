@@ -12,7 +12,6 @@ import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import navigationIcons from "../dashboard-navigation.svg?no-inline"
 import type { CatalogKind } from "../pages/Catalog.ts"
-import { artifactSearch } from "../artifact-search.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
 import { followsLink, hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
@@ -264,18 +263,6 @@ const kindByRoute = {
 	Memory: "memory-stores",
 } as const satisfies Record<string, CatalogKind>
 
-const readRouteNumber = (raw: string | undefined): number | undefined => {
-	if (raw === undefined) {
-		return undefined
-	}
-	try {
-		const value: unknown = JSON.parse(raw)
-		return typeof value === "number" ? value : undefined
-	} catch {
-		return undefined
-	}
-}
-
 export const Dashboard = Html.component({
 	name: "Dashboard",
 	props: Schema.Struct({ route: DashboardRoute, theme: Theme }),
@@ -457,6 +444,7 @@ export const Dashboard = Html.component({
 				readonly pending: boolean
 				readonly refresh?: boolean
 			}) => DashboardMessage.ChangedOperation({ path: active, ...operation })
+			const editorEvents = { ChangedEdit: ChangedOperation }
 			const nextTheme = theme === "dark" ? "light" : "dark"
 			const content = () => {
 				switch (route._tag) {
@@ -506,34 +494,17 @@ export const Dashboard = Html.component({
 							onEmit: { ChangedCreate: ChangedOperation },
 							fallback,
 						})
-					case "AgentDetail": {
-						const { version: rawVersion, view, connection, ...sessions } = route.search
-						const version = readRouteNumber(rawVersion)
-						if (
-							rawVersion !== undefined &&
-							(version === undefined || !Number.isSafeInteger(version) || version < 1)
-						) {
-							return Callout(h, "error", ["Agent version must be a positive integer."])
-						}
+					case "AgentDetail":
 						return AgentDetail(h, {
-							key: JSON.stringify([route.params.id, version, connection]),
-							props: {
-								id: route.params.id,
-								...(version === undefined ? {} : { version }),
-								...(view === "sessions" ? { sessions } : {}),
-								...(connection === undefined ? {} : { connection }),
-							},
+							props: route,
+							onEmit: editorEvents,
 							fallback,
 						})
-					}
 					case "Environment":
 						return EnvironmentDetail(h, {
 							key: route.params.id,
 							props: route.params,
-							onEmit: {
-								ChangedEdit: ChangedOperation,
-								RenewedSession: () => DashboardMessage.ClickedRetry(),
-							},
+							onEmit: editorEvents,
 							fallback,
 						})
 					case "NewEnvironment":
@@ -723,16 +694,7 @@ export const Dashboard = Html.component({
 							? ArtifactOutlet(h, {
 									key: "artifact-outlet",
 									props: {
-										location:
-											ready && route._tag === "ArtifactDetail"
-												? {
-														id: route.params.id,
-														...artifactSearch({
-															version: readRouteNumber(route.search.version),
-															path: route.search.path,
-														}),
-													}
-												: null,
+										location: ready && route._tag === "ArtifactDetail" ? route : null,
 									},
 									...(route._tag === "ArtifactDetail" ? { fallback } : {}),
 								})
