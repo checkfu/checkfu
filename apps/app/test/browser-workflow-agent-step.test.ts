@@ -317,6 +317,80 @@ it.skipIf(!required && !chrome)(
 								"Summarize missing paperwork for the queue.",
 								"Acknowledge a return for intake.",
 							])
+
+							await withDashboard(
+								apiFetch,
+								(origin) =>
+									withChrome(chrome, async (browser) => {
+										const { evaluate, send } = browser
+										const { click, choose, fill } = connectionControls(browser)
+										await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await click("Sign in")
+										await click("Edit workflow")
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+									const step = document.querySelector('[aria-label="Workflow map"] button[title="handoff"]')
+									if (!step) return false
+									step.click()
+									return true
+								})()`),
+											"selecting the handoff to extend it",
+										)
+										await click("Add step", "summary")
+										await choose("workflow-step-kind", "agent")
+										await choose("workflow-step-position", "route:handoff:done")
+										await click("Insert step")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.activeElement?.matches('[aria-label="Selected workflow node"] h3') === true && document.activeElement.textContent.trim() === 'agent_1'`,
+												),
+											"focusing the added Agent step",
+										)
+										await fill(
+											"#workflow-agent_1-prompt",
+											"Index this response: {{nodes.handoff.output.text}}",
+										)
+										await click("Save workflow")
+									}),
+								TEST_API_KEY,
+							)
+							const extended = await until(async () => {
+								const current = await client.automations.retrieve(automation.id)
+								return current.revision === automation.revision + 2 ? current : undefined
+							}, "the inserted Agent step and awaited predecessor")
+							expect(extended.nodes.handoff).toEqual({
+								type: "agent",
+								prompt: handoff,
+								then: { done: "agent_1", needs_action: null, error: null },
+							})
+							expect(extended.nodes.agent_1).toEqual({
+								type: "agent",
+								prompt: "Index this response: {{nodes.handoff.output.text}}",
+								then: { done: null, needs_action: null, error: null },
+							})
+							const appended = await client.automations.runWithInput(automation.id, {
+								input: { review: false, subject: "an exchange" },
+							})
+							const continued = await until(async () => {
+								const run = await client.automationRuns.retrieve(appended.id)
+								return run.status === "succeeded" ? run : undefined
+							}, "the original and inserted Agents completing in order")
+							expect(continued.steps.map(({ node, exit }) => [node, exit])).toEqual([
+								["intake", "else"],
+								["handoff", "done"],
+								["agent_1", "done"],
+							])
+							expect(continued.steps.slice(1)).toEqual([
+								expect.objectContaining({ agent: { id: primary.id, version: primary.version } }),
+								expect.objectContaining({ agent: { id: primary.id, version: primary.version } }),
+							])
+							expect(prompts.slice(3)).toEqual([
+								"Acknowledge an exchange for intake.",
+								"Index this response: Reviewed: Acknowledge an exchange for intake.",
+							])
 						} finally {
 							await client.close()
 						}

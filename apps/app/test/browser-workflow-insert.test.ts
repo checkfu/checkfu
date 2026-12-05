@@ -17,7 +17,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"inserts new choice and scoring decisions on named Workflow routes",
+	"inserts and runs different step types on named Workflow routes",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -86,12 +86,24 @@ it.skipIf(!required && !chrome)(
 									until(
 										() =>
 											evaluate<boolean>(`(() => {
-										const control = document.querySelector("#workflow-add-decision")
+										const control = document.querySelector("#workflow-add-step")
 										if (!control) return false
 										if (!control.open) control.querySelector("summary").click()
 										return control.open
 									})()`),
-										"opening decision insertion",
+										"opening step insertion",
+									)
+								const selectStep = (id: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const node = [...document.querySelectorAll('[aria-label="Workflow map"] button')].find(button => button.title === ${JSON.stringify(id)})
+											if (!node) return false
+											if (node.getAttribute('aria-pressed') === 'true') return true
+											node.click()
+											return false
+										})()`),
+										`selecting ${id}`,
 									)
 								const selected = (id: string) =>
 									until(
@@ -117,7 +129,7 @@ it.skipIf(!required && !chrome)(
 								await openInsertion()
 								expect(
 									await evaluate<Array<string>>(
-										`[...document.querySelector("#workflow-decision-position").options].map(option => option.value)`,
+										`[...document.querySelector("#workflow-step-position").options].map(option => option.value)`,
 									),
 								).toEqual([
 									"",
@@ -126,24 +138,24 @@ it.skipIf(!required && !chrome)(
 									"route:route:else",
 									"repeat-limit:route",
 								])
-								await choose("workflow-decision-kind", "choose")
-								await choose("workflow-decision-position", "route:route:case_1")
+								await choose("workflow-step-kind", "choose")
+								await choose("workflow-step-position", "route:route:case_1")
 								expect(
 									await evaluate<boolean>(`(() => {
-										const kind = document.querySelector("#workflow-decision-kind").getBoundingClientRect()
-										const position = document.querySelector("#workflow-decision-position").getBoundingClientRect()
+										const kind = document.querySelector("#workflow-step-kind").getBoundingClientRect()
+										const position = document.querySelector("#workflow-step-position").getBoundingClientRect()
 										return kind.bottom < position.top && position.width >= 300 && position.right <= innerWidth
 									})()`),
-									"the two decision selectors have room for their labels on a phone",
+									"the step selectors have room for their labels on a phone",
 								).toBe(true)
-								await click("Insert decision")
+								await click("Insert step")
 								await selected("decide_1")
 								await fill("#workflow-decide_1-ask", "Which path fits the request?")
 
 								await openInsertion()
-								await choose("workflow-decision-kind", "score")
-								await choose("workflow-decision-position", "route:decide_1:accept")
-								await click("Insert decision")
+								await choose("workflow-step-kind", "score")
+								await choose("workflow-step-position", "route:decide_1:accept")
+								await click("Insert step")
 								await selected("decide_2")
 								await fill("#workflow-decide_2-level-1", "Has the supporting evidence")
 								expect(
@@ -152,6 +164,54 @@ it.skipIf(!required && !chrome)(
 									return editor.scrollWidth <= editor.clientWidth + 1
 								})()`),
 								).toBe(true)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 1440,
+									height: 1000,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								expect(
+									await evaluate<boolean>(`(() => {
+									const map = document.querySelector('[aria-label="Workflow map"]')
+									return map.querySelectorAll('button').length === 4 && map.scrollWidth <= map.clientWidth + 1
+								})()`),
+									"four steps fit on desktop when the page has room",
+								).toBe(true)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								await selectStep("route")
+								await openInsertion()
+								await choose("workflow-step-kind", "approve")
+								await choose("workflow-step-position", "route:route:else")
+								await click("Insert step")
+								await selected("approve_1")
+								await fill("#workflow-approve_1-message", "Confirm the follow-up request.")
+
+								await openInsertion()
+								await choose("workflow-step-kind", "if")
+								await choose("workflow-step-position", "route:approve_1:approved")
+								await click("Insert step")
+								await selected("if_1")
+
+								await selectStep("approve_1")
+								await openInsertion()
+								await choose("workflow-step-kind", "end")
+								expect(
+									await evaluate<Array<string>>(
+										`[...document.getElementById('workflow-step-position').options].map(option => option.value)`,
+									),
+								).toEqual(["", "route:approve_1:declined", "route:approve_1:timed_out"])
+								await choose("workflow-step-position", "route:approve_1:declined")
+								await click("Insert step")
+								await selected("end_1")
+								await fill("#workflow-end_1-result", "Held for follow-up")
+								await selectStep("if_1")
+								await choose("workflow-if_1-otherwise", "end_1")
+
 								expect((await client.automations.retrieve(automation.id)).revision).toBe(
 									automation.revision,
 								)
@@ -159,12 +219,13 @@ it.skipIf(!required && !chrome)(
 								const saved = await until(async () => {
 									const draft = await client.automations.retrieve(automation.id)
 									return draft.revision === automation.revision + 1 ? draft : undefined
-								}, "the revision with both inserted steps")
+								}, "the revision with the inserted steps")
 								expect(saved.start).toBe("route")
 								expect(saved.nodes).toMatchObject({
 									route: {
 										...nodes.route,
 										cases: [{ when: { all: [priority] }, then: "decide_1" }, nodes.route.cases[1]],
+										else: "approve_1",
 									},
 									complete: nodes.complete,
 									decide_1: {
@@ -179,11 +240,32 @@ it.skipIf(!required && !chrome)(
 										question: { type: "score", pass_at: 1 },
 										then: { pass: "complete", fail: "complete", unsure: "complete" },
 									},
+									approve_1: {
+										type: "approve",
+										message: "Confirm the follow-up request.",
+										then: { approved: "if_1", declined: "end_1", timed_out: null },
+									},
+									if_1: {
+										type: "if",
+										cases: [
+											{
+												when: {
+													all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }],
+												},
+												then: "complete",
+											},
+										],
+										else: "end_1",
+									},
+									end_1: { type: "end", result: "Held for follow-up" },
 								})
 								expect(Object.keys(saved.nodes).sort()).toEqual([
+									"approve_1",
 									"complete",
 									"decide_1",
 									"decide_2",
+									"end_1",
+									"if_1",
 									"route",
 								])
 								expect(saved.nodes.decide_2).toMatchObject({
@@ -200,7 +282,6 @@ it.skipIf(!required && !chrome)(
 								["choice", "score"],
 							],
 							[{ priority: true, review: true }, ["route", "decide_1", "complete"], ["choice"]],
-							[{ priority: false }, ["route", "complete"], []],
 							[{ repeat: true }, ["route", "route", "complete"], []],
 						] as const) {
 							modelCalls.length = 0
@@ -215,6 +296,40 @@ it.skipIf(!required && !chrome)(
 							expect(run.result).toBe("Request filed")
 							expect(run.steps.map((step) => step.node)).toEqual(expected)
 							expect(modelCalls).toEqual(calls)
+						}
+						for (const [action, resolution, expected, result] of [
+							["opened", "approved", ["route", "approve_1", "if_1", "complete"], "Request filed"],
+							[
+								"updated",
+								"approved",
+								["route", "approve_1", "if_1", "end_1"],
+								"Held for follow-up",
+							],
+							["opened", "declined", ["route", "approve_1", "end_1"], "Held for follow-up"],
+						] as const) {
+							const receipt = await client.automations.runWithInput(automation.id, {
+								input: { action },
+							})
+							const pending = await until(async () => {
+								const run = await client.automationRuns.retrieve(receipt.id)
+								return run.status === "waiting" && run.wait?.kind === "approval" ? run : undefined
+							}, `the approval for ${resolution} ${action}`)
+							expect(pending.wait).toMatchObject({
+								kind: "approval",
+								node: "approve_1",
+								message: "Confirm the follow-up request.",
+							})
+							await client.automationRuns.resolveApproval(receipt.id, {
+								node: "approve_1",
+								resolution,
+							})
+							const run = await until(async () => {
+								const current = await client.automationRuns.retrieve(receipt.id)
+								return current.status === "succeeded" ? current : undefined
+							}, `the completed path for ${resolution} ${action}`)
+							expect(run.steps.map(({ node }) => node)).toEqual(expected)
+							expect(run.result).toBe(result)
+							expect(modelCalls).toEqual([])
 						}
 					} finally {
 						await client.close()

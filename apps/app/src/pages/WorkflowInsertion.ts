@@ -5,20 +5,34 @@ import { simpleChain } from "../workflow-overview.ts"
 import { decisionExitLabel } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
 import { approvalPaths, workflowNamedExits } from "./AutomationWorkflowMap.ts"
+import { agentPaths, endAgentPaths } from "./WorkflowAgentStep.ts"
 
 type Graph = typeof AutomationGraph.Encoded
 type Node = typeof AutomationNode.Encoded
 
-export const DecisionKind = Schema.Literals(["yes_no", "choose", "score"])
-type DecisionKind = typeof DecisionKind.Type
+export const WorkflowStepKind = Schema.Literals([
+	"if",
+	"yes_no",
+	"choose",
+	"score",
+	"approve",
+	"agent",
+	"end",
+])
+type WorkflowStepKind = typeof WorkflowStepKind.Type
+type DecisionKind = Extract<WorkflowStepKind, "yes_no" | "choose" | "score">
 
-export const decisionKindLabels: Record<DecisionKind, string> = {
-	yes_no: "Yes or no",
-	choose: "Choose an outcome",
-	score: "Score against criteria",
+export const workflowStepLabels: Record<WorkflowStepKind, string> = {
+	if: "Condition",
+	yes_no: "Decision · Yes or no",
+	choose: "Decision · Choose an outcome",
+	score: "Decision · Score against criteria",
+	approve: "Approval",
+	agent: "Agent",
+	end: "End with a result",
 }
 
-export const nextWorkflowStepId = (graph: Graph, kind: "if" | "decide") => {
+const nextWorkflowStepId = (graph: Graph, kind: Node["type"]) => {
 	if (Object.keys(graph.nodes).length >= MAX_AUTOMATION_NODES) {
 		return undefined
 	}
@@ -54,7 +68,7 @@ export const repointSimpleStep = (node: Node, previous: string, next: string): N
 	return node
 }
 
-export const insertBeforeAgent = (graph: Graph, agent: string, id: string, node: Node) => ({
+const insertBeforeAgent = (graph: Graph, agent: string, id: string, node: Node) => ({
 	selected: id,
 	graph: {
 		start: graph.start === agent ? id : graph.start,
@@ -90,12 +104,12 @@ function exitLabel(node: Node, exit: string) {
 	if (node.type === "approve") {
 		return approvalPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
+	if (node.type === "agent") {
+		return agentPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
 	const labels = {
 		out: "On completion",
 		error: "On error",
-		done: "On completion",
-		needs_action: "When input is needed",
-		not_met: "When criteria are unmet",
 		refused: "When refused",
 		timed_out: "When time runs out",
 	}
@@ -109,6 +123,18 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 	if (node.type === "end") {
 		return []
 	}
+	if (node.type === "agent" && node.then === undefined) {
+		return [
+			{
+				kind: "exit",
+				value: `route:${source}:done`,
+				label: `${source} · After the turn completes`,
+				target: null,
+				node,
+				exit: "done",
+			},
+		]
+	}
 	const branch = node.type === "if" || node.type === "decide" ? node : undefined
 	const repeat = branch?.repeat
 
@@ -120,7 +146,10 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 					{
 						kind: "exit",
 						value: `route:${source}:${name}`,
-						label: routeLabel(source, exitLabel(node, name), target),
+						label:
+							node.type === "agent" && name === "error" && target === null
+								? `${source} · On error → Fail run`
+								: routeLabel(source, exitLabel(node, name), target),
 						target,
 						node,
 						exit: name,
@@ -139,10 +168,15 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 	return choices
 }
 
-export function decisionPlacements(graph: Graph, selected: string, showMap: boolean) {
+export function stepPlacements(
+	graph: Graph,
+	selected: string,
+	showMap: boolean,
+	kind: WorkflowStepKind,
+) {
 	const agent = simpleChain(graph)?.at(-1)
 	const node = graph.nodes[selected]
-	return [
+	const options: ReadonlyArray<Placement> = [
 		...(agent === undefined
 			? []
 			: ([
@@ -163,8 +197,9 @@ export function decisionPlacements(graph: Graph, selected: string, showMap: bool
 						target: graph.start,
 					},
 				] as const)),
-		...(showMap && node !== undefined ? mapRoutes(selected, node) : []),
-	] satisfies ReadonlyArray<Placement>
+		...(node !== undefined && (showMap || node.type === "agent") ? mapRoutes(selected, node) : []),
+	]
+	return kind === "end" ? options.filter(({ target }) => target === null) : options
 }
 
 function newDecision(
@@ -223,20 +258,52 @@ function replaceWorkflowExit(node: Node, exit: string, target: string): Node {
 					),
 				}
 	}
+	if (node.type === "agent" && node.then === undefined) {
+		return { ...node, then: { ...endAgentPaths, done: target } }
+	}
 	return node.type === "end" ? node : replaceNamedExit(node, exit, target)
 }
 
-export function insertDecision(
+function stepForRoute(kind: WorkflowStepKind, placement: Placement): Node {
+	const { target } = placement
+	switch (kind) {
+		case "if":
+			return {
+				type: kind,
+				cases: [
+					{
+						when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
+						then: target,
+					},
+				],
+				else: placement.kind === "agent" ? null : target,
+			}
+		case "approve":
+			return {
+				type: kind,
+				message: "Review this run before continuing.",
+				then: { approved: target, declined: null, timed_out: null },
+			}
+		case "agent":
+			return { type: kind, then: { ...endAgentPaths, done: target } }
+		case "end":
+			return { type: kind }
+		default:
+			return newDecision(kind, target, placement.kind === "agent")
+	}
+}
+
+export function insertStep(
 	graph: Graph,
 	selected: string,
-	kind: DecisionKind,
+	kind: WorkflowStepKind,
 	placement: Placement,
 ) {
-	const id = nextWorkflowStepId(graph, "decide")
+	const node = stepForRoute(kind, placement)
+	const id = nextWorkflowStepId(graph, node.type)
 	if (id === undefined) {
 		return undefined
 	}
-	const node = newDecision(kind, placement.target, placement.kind === "agent")
 	if (placement.kind === "agent") {
 		return insertBeforeAgent(graph, placement.target, id, node)
 	}

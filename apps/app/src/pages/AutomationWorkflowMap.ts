@@ -28,7 +28,9 @@ const styles = stylex.create({
 	frame: {
 		overflow: "auto",
 		maxHeight: "24rem",
-		maxWidth: "min(100%, 44rem)",
+		boxSizing: "border-box",
+		width: "fit-content",
+		maxWidth: "100%",
 		borderWidth: 1,
 		borderStyle: "solid",
 		borderColor: color.border,
