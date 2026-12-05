@@ -18,6 +18,15 @@ export const approvalPaths = [
 	["timed_out", "When time runs out"],
 ] as const
 
+type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
+
+export const waitExitLabel = (node: WaitNode, exit: "out" | "timed_out") =>
+	exit === "timed_out"
+		? "When time runs out"
+		: "for" in node
+			? "After the delay"
+			: "When the signal arrives"
+
 const CARD_WIDTH = 164
 const CARD_HEIGHT = 52
 const COLUMN_PITCH = 230
@@ -362,6 +371,26 @@ function selectedStep<M>(
 				...approvalPaths.flatMap(([exit, label]) =>
 					Description(h, label, [destination(node.then[exit])]),
 				),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "wait") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...("for" in node
+					? Description(h, "Delay", [formatTimeout(node.for)])
+					: [
+							...Description(h, "Signal name", [
+								h.code.attrs(sx(ui.codeSmall)).children(node.until.signal),
+							]),
+							...Description(h, "Signal timeout", [formatTimeout(node.until.timeout)]),
+						]),
+				...Description(h, waitExitLabel(node, "out"), [destination(node.then.out)]),
+				...("until" in node
+					? Description(h, waitExitLabel(node, "timed_out"), [destination(node.then.timed_out)])
+					: []),
 			]),
 			details,
 		)

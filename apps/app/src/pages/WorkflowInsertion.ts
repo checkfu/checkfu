@@ -4,7 +4,7 @@ import { Schema } from "effect"
 import { simpleChain } from "../workflow-overview.ts"
 import { decisionExitLabel } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
-import { approvalPaths, workflowNamedExits } from "./AutomationWorkflowMap.ts"
+import { approvalPaths, waitExitLabel, workflowNamedExits } from "./AutomationWorkflowMap.ts"
 import { agentPaths, endAgentPaths } from "./WorkflowAgentStep.ts"
 
 type Graph = typeof AutomationGraph.Encoded
@@ -16,6 +16,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"choose",
 	"score",
 	"approve",
+	"wait",
 	"agent",
 	"end",
 ])
@@ -28,6 +29,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	choose: "Decision · Choose an outcome",
 	score: "Decision · Score against criteria",
 	approve: "Approval",
+	wait: "Wait",
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -106,6 +108,9 @@ function exitLabel(node: Node, exit: string) {
 	}
 	if (node.type === "agent") {
 		return agentPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
+	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
+		return waitExitLabel(node, exit)
 	}
 	const labels = {
 		out: "On completion",
@@ -284,6 +289,8 @@ function stepForRoute(kind: WorkflowStepKind, placement: Placement): Node {
 				message: "Review this run before continuing.",
 				then: { approved: target, declined: null, timed_out: null },
 			}
+		case "wait":
+			return { type: kind, for: 60, then: { out: target } }
 		case "agent":
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":

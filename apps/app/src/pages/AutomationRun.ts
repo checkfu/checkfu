@@ -67,6 +67,7 @@ const Model = Schema.Struct({ taskOpen: Schema.Boolean, live: Schema.NullOr(Sess
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
+	PollRun: {},
 	RefreshStatus: {},
 	RetryToolOutcome: {},
 	ToggleTask: { open: Schema.Boolean },
@@ -85,6 +86,9 @@ const firstTurnNeedsUpdate = (run: Pick<AutomationRunRow, "status" | "first_turn
 	(run.first_turn === undefined ||
 		run.first_turn.status === "running" ||
 		run.first_turn.status === "requires_action")
+
+const runNeedsRefresh = (run: AutomationRunRow | undefined) =>
+	run?.status === "queued" || run?.status === "running" || run?.status === "waiting"
 
 const recoveryNotes = new Map([
 	["agent_unavailable", "Review the selected Agent before running again."],
@@ -193,10 +197,22 @@ export const AutomationRun = Html.component({
 		},
 		init: () => ({ taskOpen: false, live: null }),
 		subscriptions: ({ queries }) => {
-			const sessionId = valueOf(queries.run)?.session_id ?? undefined
+			const run = valueOf(queries.run)
+			const sessionId = run?.session_id ?? undefined
 			const snapshot = valueOf(queries.sessionStatus)
+			const problem = errorOf(queries.run)
 			// The Session can advance between the Run read and attaching the event stream.
 			return [
+				run !== undefined &&
+					runNeedsRefresh(run) &&
+					problem?.signedOut !== true &&
+					problem?.unavailable !== true &&
+					Subscription.make("active-automation-run", run.id, () =>
+						Stream.fromIterable([1000, 2000, 4000, 8000]).pipe(
+							Stream.concat(Stream.forever(Stream.succeed(15_000))),
+							Stream.mapEffect((delay) => Effect.sleep(delay).pipe(Effect.as(Message.PollRun()))),
+						),
+					),
 				sessionId !== undefined &&
 					snapshot !== undefined &&
 					Subscription.make("run-session-status", sessionId, () =>
@@ -243,6 +259,15 @@ export const AutomationRun = Html.component({
 			Retry: ($) => {
 				const args = target($.props)
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
+			},
+			PollRun: ($) => {
+				const run = valueOf($.queries.run)
+				return run === undefined ||
+					!runNeedsRefresh(run) ||
+					$.queries.run.waiting ||
+					document.visibilityState === "hidden"
+					? $.model
+					: $.run(ReloadRun.make({ id: run.automation_id, run: run.run }))
 			},
 		},
 		view: (h, { taskOpen, live }) => {
@@ -317,9 +342,7 @@ export const AutomationRun = Html.component({
 						? {}
 						: {
 								actions: [
-									...(run.status === "queued" ||
-									run.status === "running" ||
-									run.status === "waiting"
+									...(runNeedsRefresh(run)
 										? [
 												Button(h, { size: "sm", variant: "outline" })
 													.disabled(h.queries.run.waiting)
