@@ -77,8 +77,8 @@ it.for([
 	{
 		credentialProvider: "openrouter",
 		origin: "https://openrouter.ai",
-		endpoint: "/api/v1/systemone",
-		model: "jev-latest",
+		endpoint: "/api/alpha/decisions",
+		model: "fixture/decision-small:free",
 	},
 ] as const)(
 	"routes a saved workflow decision through the $credentialProvider credential's Worker",
