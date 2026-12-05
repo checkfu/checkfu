@@ -932,11 +932,25 @@ it.skipIf(!required && !chrome)(
 									name: "Reading memory",
 								}),
 							)
+							const firstMessage = {
+								type: "user.message",
+								content: [
+									{ type: "text", text: "Compare the entries in the reading list.\n" },
+									{ type: "text", text: "" },
+									{ type: "text", text: "  Keep their original labels." },
+								],
+							} as const
+							const firstTask = firstMessage.content.map(({ text }) => text).join("\n")
+							const followup = {
+								type: "user.message",
+								content: [{ type: "text", text: "Also check which entries are unread." }],
+							} as const
 							const source = await owner.waitForPending(
 								await owner.sessions.create({
 									agent: { type: "agent", id: agent.id, version: 1 },
 									environment_id: environment.id,
 									title: "First reading review",
+									initial_events: [firstMessage],
 									mcp_server_credentials: [binding],
 									model_spend_limit_micro_usd: 26_115,
 									resources: [
@@ -960,20 +974,46 @@ it.skipIf(!required && !chrome)(
 									],
 								}),
 							)
-							await owner.agents.update(agent.id, { version: 1, system: "Latest setup." })
+							const seeSourceTurn = (turn: number) =>
+								until(async () => {
+									const saved = await owner.sessions.retrieve(source.id)
+									return saved.status === "idle" && saved.turn === turn
+								}, `source turn ${turn} is saved`)
+							await seeSourceTurn(1)
+							await owner.sessions.events.send(source.id, { events: [followup] })
+							await seeSourceTurn(2)
+							const revised = await owner.waitForPending(
+								await owner.agents.update(agent.id, {
+									version: 1,
+									system: "Revised setup.",
+									mcp_servers: [],
+								}),
+							)
 							await owner.artifacts.versions.create(artifact.id, {
 								version: 1,
 								files: [{ path: "notes.txt", content: "Newer source notes" }],
 							})
 
 							let creates = 0
+							let firstMessageReads = 0
+							const releaseFirstRead = Promise.withResolvers<void>()
 							let failSource = false
 							await withDashboard(
 								async (input, init) => {
 									const request = new Request(input, init)
-									const { pathname } = new URL(request.url)
+									const { pathname, searchParams } = new URL(request.url)
 									if (pathname === "/v1/sessions" && request.method === "POST") {
 										creates++
+									}
+									if (
+										pathname === `/v1/sessions/${source.id}/events` &&
+										request.method === "GET" &&
+										searchParams.get("order") === "asc"
+									) {
+										firstMessageReads++
+										if (firstMessageReads === 1) {
+											await releaseFirstRead.promise
+										}
 									}
 									if (
 										failSource &&
@@ -1109,6 +1149,145 @@ it.skipIf(!required && !chrome)(
 											}),
 										])
 										expect((await owner.sessions.retrieve(source.id)).title).toBe(source.title)
+
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await send("Page.navigate", { url: origin + "/sessions/" + source.id })
+										await click("a", "Reuse workspace")
+										await until(
+											() =>
+												evaluate<boolean>(`document.querySelector('#session-task')?.value === ""`),
+											"the next draft starts with a blank task",
+										)
+										expect(firstMessageReads).toBe(0)
+										await click("button", "Use first message")
+										try {
+											await until(
+												() => firstMessageReads === 1,
+												"the explicitly requested first message read",
+											)
+											expect(
+												await evaluate<boolean>(`[...document.querySelectorAll('button')]
+												.find(button => button.textContent === 'Start session')?.disabled === true`),
+											).toBe(true)
+											await evaluate(`document.querySelector('#session-task').focus()`)
+											await send("Input.insertText", { text: "An unfinished prompt." })
+										} finally {
+											releaseFirstRead.resolve()
+										}
+										await until(
+											() =>
+												evaluate<boolean>(`performance.getEntriesByType('resource').some(entry => {
+													const url = new URL(entry.name);
+													return url.pathname === ${JSON.stringify(`/v1/sessions/${source.id}/events`)} &&
+														url.searchParams.get('order') === 'asc';
+												})`),
+											"Chrome finishes receiving the delayed first-message response",
+										)
+										expect(
+											await evaluate<string>(`new Promise(resolve => requestAnimationFrame(() =>
+											requestAnimationFrame(() => resolve(document.querySelector('#session-task')?.value))))`),
+										).toBe("An unfinished prompt.")
+										await evaluate(`document.querySelector('#session-task').select()`)
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											key: "Backspace",
+											code: "Backspace",
+											windowsVirtualKeyCode: 8,
+										})
+										await send("Input.dispatchKeyEvent", {
+											type: "keyUp",
+											key: "Backspace",
+											code: "Backspace",
+											windowsVirtualKeyCode: 8,
+										})
+										await click("button", "Use first message")
+										await until(
+											() =>
+												evaluate<boolean>(`document.activeElement === document.querySelector('#session-task') &&
+													document.querySelector('#session-task')?.value === ${JSON.stringify(firstTask)}`),
+											"the first message returned as editable text with its exact line breaks",
+										)
+										expect(firstMessageReads).toBe(2)
+										expect(creates).toBe(1)
+
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const choice = document.querySelector('#session-agent-revision');
+													const version = ${JSON.stringify(String(revised.version))};
+													if (!choice || ![...choice.options].some(option => option.value === version)) return false;
+													choice.value = version;
+													choice.dispatchEvent(new Event('change', { bubbles: true }));
+													return true;
+												})()`),
+											"the latest saved Agent revision can be chosen without leaving the draft",
+										)
+										expect(
+											await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+										).toBe(true)
+										const chosenAgent = `/agents/${agent.id}?version=${revised.version}`
+										await until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('main a')].some(link =>
+													link.getAttribute('href') === ${JSON.stringify(chosenAgent)} && link.textContent.includes('v${revised.version}')) &&
+													document.querySelector('#session-task')?.value === ${JSON.stringify(firstTask)} &&
+													[...document.querySelectorAll('button')].some(button => button.textContent === 'Start session' && !button.disabled)`),
+											"the chosen revision and original task stay visible before starting",
+										)
+										const newest = await owner.waitForPending(
+											await owner.agents.update(agent.id, {
+												version: revised.version,
+												system: "An even newer setup.",
+											}),
+										)
+										expect(newest.version).toBeGreaterThan(revised.version)
+										expect(creates).toBe(1)
+										await click("button", "Start session")
+										const retestId = await until(
+											() =>
+												evaluate<string | false>(
+													`location.pathname.startsWith('/sessions/sess_') && location.pathname.split('/').at(-1)`,
+												),
+											"the new Session for the chosen Agent revision",
+										)
+										assert.ok(retestId)
+										expect(retestId).not.toBe(source.id)
+										expect(retestId).not.toBe(id)
+										expect(creates).toBe(2)
+										const retest = await owner.sessions.retrieve(retestId)
+										expect(retest).toMatchObject({
+											agent: { id: agent.id, version: revised.version },
+											environment_id: environment.id,
+											model_spend_limit_micro_usd: 26_115,
+											mcp_server_credentials: [],
+										})
+										const mounts = (resources: typeof saved.resources) =>
+											resources.map(
+												({ id: _id, created_at: _created, updated_at: _updated, ...mount }) =>
+													mount,
+											)
+										expect(mounts(retest.resources)).toEqual(mounts(source.resources))
+										const messages = async (session: string) =>
+											(
+												await owner.sessions.events.list(session, {
+													order: "asc",
+													types: ["user.message"],
+												})
+											).data.map((event) => (event.type === "user.message" ? event.content : null))
+										const recorded = await until(async () => {
+											const recorded = await messages(retestId)
+											return recorded.length > 0 ? recorded : false
+										}, "the first message saved to the retest Session")
+										expect(recorded).toEqual([firstMessage.content])
+										expect(await messages(source.id)).toEqual([
+											firstMessage.content,
+											followup.content,
+										])
 									}),
 							)
 						} finally {

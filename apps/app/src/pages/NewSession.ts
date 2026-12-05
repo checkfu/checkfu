@@ -2,7 +2,7 @@ import { credentialErrorFor, lengthError } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
-import { Button, Callout, Field, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, space } from "@checkfu/ui/tokens.stylex"
@@ -156,6 +156,8 @@ const Kind = Schema.Literals(["agent", "environment"])
 type Kind = typeof Kind.Type
 const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
 const StartTrigger = Html.ref("SessionStartForm.startTrigger", "button")
+const FirstMessageTrigger = Html.ref("SessionStartForm.firstMessageTrigger", "button")
+const TaskField = Html.ref("SessionStartForm.task", "textarea")
 const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
 	loaded: Schema.Boolean,
@@ -167,6 +169,12 @@ const Choice = Schema.Struct({ id: Schema.String, name: Schema.String, version: 
 const SessionLink = (id: string) => `/sessions/${encodeURIComponent(id)}`
 const sessionHref = (search: Search) => hrefWith("/sessions/new", search)
 const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
+const UserMessage = Schema.Struct({
+	type: Schema.Literal("user.message"),
+	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+})
+const messageText = (message: typeof UserMessage.Type) =>
+	message.content.map(({ text }) => text).join("\n")
 const SessionRequest = Schema.Struct({
 	agent: Schema.Struct({
 		type: Schema.Literal("agent"),
@@ -181,14 +189,7 @@ const SessionRequest = Schema.Struct({
 			Schema.isLessThanOrEqualTo(MAX_QUERY_INTEGER),
 		),
 	),
-	initial_events: Schema.optionalKey(
-		Schema.Array(
-			Schema.Struct({
-				type: Schema.Literal("user.message"),
-				content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
-			}),
-		),
-	),
+	initial_events: Schema.optionalKey(Schema.Array(UserMessage)),
 	resources: Schema.optionalKey(Schema.Array(SessionResourceInput)),
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	mcp_server_credentials: Schema.optionalKey(
@@ -218,6 +219,7 @@ const StartAttempt = Schema.Struct({
 })
 const Model = Schema.Struct({
 	agent: Schema.NullOr(Schema.String),
+	selectedRevision: Schema.NullOr(Schema.Int),
 	environment: Schema.NullOr(Schema.String),
 	createdAgent: Schema.NullOr(SetupChoice),
 	latestCreatedAgent: Schema.NullOr(WorkspaceItem),
@@ -227,6 +229,8 @@ const Model = Schema.Struct({
 	creatingEnvironment: Schema.Boolean,
 	inlineSetup: Schema.NullOr(Kind),
 	task: Schema.String,
+	sourceMessage: Schema.NullOr(UserMessage),
+	sourceMessageStatus: Schema.Literals(["idle", "loading", "empty", "failed", "signed-out"]),
 	title: Schema.String,
 	spendLimit: Schema.String,
 	optionsOpen: Schema.Boolean,
@@ -254,6 +258,7 @@ const Props = Schema.Struct({
 type Props = typeof Props.Type
 const Message = UiSchema.TaggedEnum({
 	ChangedChoice: { kind: Kind, id: Schema.String },
+	ChangedRevision: { version: Schema.Int },
 	OpenedSetup: { kind: Kind },
 	CancelledSetup: { kind: Kind },
 	StartSetup: { kind: Kind },
@@ -264,6 +269,9 @@ const Message = UiSchema.TaggedEnum({
 	RetryList: { kind: Kind },
 	MoreList: { kind: Kind },
 	ChangedTask: { value: Schema.String },
+	UseFirstMessage: {},
+	SourceMessageLoaded: { message: Schema.NullOr(UserMessage) },
+	SourceMessageFailed: { signedOut: Schema.Boolean },
 	ChangedTitle: { value: Schema.String },
 	ChangedSpendLimit: { value: Schema.String },
 	ToggledOptions: { open: Schema.Boolean },
@@ -298,6 +306,26 @@ const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 })
 const ListEvent = UiSchema.TaggedEnum({ More: { kind: Kind }, Retry: { kind: Kind } })
+
+class ReadSourceMessage extends Command.Service<ReadSourceMessage>()(
+	"dashboard/ReadSourceMessage",
+	{
+		args: { id: Schema.String },
+		success: Message,
+		mode: "switch",
+	},
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const [message] = await checkfu.sessions.startingEvents(id, signal)
+				return Message.SourceMessageLoaded({ message: message ?? null })
+			} catch (error) {
+				return Message.SourceMessageFailed({ signedOut: isSignedOut(error) })
+			}
+		}),
+	)
+}
 
 class StartSession extends Command.Service<StartSession>()("dashboard/StartSession", {
 	args: StartAttempt,
@@ -433,11 +461,14 @@ const checkedEnvironment = (model: Model, props: Props) => {
 }
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
+const revisionOf = (model: Model, props: Props) =>
+	props.pin !== null && props.pin.id === agentIdOf(model, props)
+		? (model.selectedRevision ?? props.pin.version)
+		: undefined
 const selectedAgentKey = (model: Model, props: Props) => {
 	const id = agentIdOf(model, props)
-	return id === ""
-		? undefined
-		: { id, ...(props.pin?.id !== id ? {} : { version: props.pin.version }) }
+	const version = revisionOf(model, props)
+	return id === "" ? undefined : { id, ...(version === undefined ? {} : { version }) }
 }
 const selectedAgent = (
 	model: Model,
@@ -492,12 +523,20 @@ const sessionState = (
 		(workspace.vaultIds.length > 0 || Object.keys(workspace.explicit).length > 0) &&
 		(queries.credentials.waiting || valueOf(queries.credentials) === undefined)
 	const task = model.task.trim() === "" ? undefined : model.task
+	const sourceMessage = model.sourceMessage
+	const firstMessage: typeof UserMessage.Type | undefined =
+		sourceMessage !== null && model.task === messageText(sourceMessage)
+			? sourceMessage
+			: task === undefined
+				? undefined
+				: { type: "user.message", content: [{ type: "text", text: task }] }
 	const title = model.title.trim() || null
 	const spendLimit = parseModelSpendLimit(model.spendLimit)
 	const intent = JSON.stringify({
 		agentId,
+		revision: revisionOf(model, props),
 		environmentId,
-		task,
+		firstMessage,
 		title,
 		spendLimit,
 		mounts: resources.map(resourceIdentity),
@@ -556,11 +595,7 @@ const sessionState = (
 					...(spendLimit === undefined || spendLimit === null
 						? {}
 						: { model_spend_limit_micro_usd: spendLimit }),
-					...(task === undefined
-						? {}
-						: {
-								initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
-							}),
+					...(firstMessage === undefined ? {} : { initial_events: [firstMessage] }),
 					...resourceInputs,
 					...workspaceBindings(
 						findServers(agent),
@@ -594,6 +629,7 @@ const sessionState = (
 		unboundServers,
 		canStart:
 			!model.uploadBlocked &&
+			model.sourceMessageStatus !== "loading" &&
 			taskError === undefined &&
 			titleError === undefined &&
 			spendLimit !== undefined &&
@@ -683,6 +719,7 @@ const SessionForm = Html.component({
 	.make({
 		init: ({ props }) => ({
 			agent: null,
+			selectedRevision: null,
 			environment: props.search.environment || null,
 			createdAgent: null,
 			latestCreatedAgent: null,
@@ -692,6 +729,8 @@ const SessionForm = Html.component({
 			creatingEnvironment: false,
 			inlineSetup: null,
 			task: "",
+			sourceMessage: null,
+			sourceMessageStatus: "idle",
 			title: "",
 			spendLimit: props.reused?.spendLimit ?? "",
 			optionsOpen: false,
@@ -754,9 +793,32 @@ const SessionForm = Html.component({
 				kind === "agent"
 					? $.evolve({
 							agent: id,
+							selectedRevision:
+								id === agentIdOf($.model, $.props) ? $.model.selectedRevision : null,
 							workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
 						})
 					: $.evolve({ environment: id }),
+			ChangedRevision: ($, { version }) => {
+				const { model, props, queries } = $
+				const current = revisionOf(model, props)
+				const latest = valueOf(queries.owner)
+				if (
+					props.reused === null ||
+					props.pin === null ||
+					current === undefined ||
+					model.saving ||
+					model.receipt !== null ||
+					version === current ||
+					(version !== props.pin.version &&
+						(latest?.archived_at !== null || latest.version !== version))
+				) {
+					return model
+				}
+				return $.evolve({
+					selectedRevision: version === props.pin.version ? null : version,
+					workspace: { ...emptyWorkspace, resources: model.workspace.resources },
+				})
+			},
 			OpenedSetup: ($, { kind }) => $.evolve({ inlineSetup: kind }),
 			CancelledSetup: ($, { kind }) =>
 				$.evolve({
@@ -782,6 +844,7 @@ const SessionForm = Html.component({
 								latestCreatedAgent: null,
 								createdAgentGone: false,
 								agent: choice.id,
+								selectedRevision: null,
 								workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
 								inlineSetup,
 							})
@@ -797,7 +860,37 @@ const SessionForm = Html.component({
 			},
 			RetryList: ($, { kind }) => $.emit(ListEvent.Retry({ kind })),
 			MoreList: ($, { kind }) => $.emit(ListEvent.More({ kind })),
-			ChangedTask: ($, { value }) => $.evolve({ task: value }),
+			ChangedTask: ($, { value }) => $.evolve({ task: value, sourceMessageStatus: "idle" }),
+			UseFirstMessage: ($) => {
+				const { model, props } = $
+				const source = props.search.from_session
+				return !source ||
+					model.task !== "" ||
+					model.saving ||
+					model.receipt !== null ||
+					model.sourceMessageStatus === "loading"
+					? model
+					: $.evolve({ sourceMessageStatus: "loading" }).run(ReadSourceMessage.make({ id: source }))
+			},
+			SourceMessageLoaded: ($, { message }) => {
+				if ($.model.sourceMessageStatus !== "loading") {
+					return $.model
+				}
+				return message === null
+					? $.evolve({ sourceMessageStatus: "empty" })
+					: $.evolve({
+							task: messageText(message),
+							sourceMessage: message,
+							sourceMessageStatus: "idle",
+						}).run(HtmlCommand.focus(TaskField, () => Component.noop))
+			},
+			SourceMessageFailed: ($, { signedOut }) =>
+				$.model.sourceMessageStatus !== "loading"
+					? $.model
+					: $.evolve({
+							sourceMessageStatus: signedOut ? "signed-out" : "failed",
+							signInRequired: signedOut,
+						}),
 			ChangedTitle: ($, { value }) => $.evolve({ title: value }),
 			ChangedSpendLimit: ($, { value }) => $.evolve({ spendLimit: value }),
 			ToggledOptions: ($, { open }) => $.evolve({ optionsOpen: open }),
@@ -912,6 +1005,11 @@ const SessionForm = Html.component({
 				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
 			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
 			Authenticated: ($) => {
+				if ($.model.sourceMessageStatus === "signed-out") {
+					return $.evolve({ signInRequired: false, sourceMessageStatus: "idle" }).run(
+						HtmlCommand.focus(FirstMessageTrigger, () => Component.noop),
+					)
+				}
 				const receipt = $.model.receipt
 				if (receipt?.signedOut === true) {
 					return $.evolve({
@@ -976,7 +1074,9 @@ const SessionForm = Html.component({
 							idPrefix: receiptSignIn ? "session-receipt-sign-in" : "sign-in",
 							description: receiptSignIn
 								? "Your Session was accepted. Sign in to open it."
-								: "Your draft is still here. After signing in, select Start session to continue.",
+								: model.sourceMessageStatus === "signed-out"
+									? "Your draft is still here. After signing in, select Use first message again."
+									: "Your draft is still here. After signing in, select Start session to continue.",
 						},
 						onEmit: { Authenticated: () => Message.Authenticated() },
 						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
@@ -1003,11 +1103,25 @@ const SessionForm = Html.component({
 					item.id !== id || (!ownerGone && (current === undefined || current.archived_at === null)),
 			)
 			const preview = info.retry?.agentPreview ?? info.agentPreview
-			const pin = props.pin
+			const pin = selectedAgentKey(model, props)
 			const revision =
-				pin !== null && preview?.id === pin.id && preview.version === pin.version
-					? { ...pin, label: `${preview.name} v${pin.version}` }
+				pin?.version !== undefined && preview?.id === pin.id && preview.version === pin.version
+					? { id: pin.id, version: pin.version, label: `${preview.name} v${pin.version}` }
 					: undefined
+			const selectedVersion = revisionOf(model, props)
+			const originalVersion = props.reused === null ? undefined : props.pin?.version
+			const owner = valueOf(queries.owner)
+			const latestVersion = owner?.archived_at === null ? owner.version : undefined
+			const revisionChoices =
+				originalVersion === undefined || selectedVersion === undefined
+					? []
+					: Array.from(
+							new Set([
+								originalVersion,
+								selectedVersion,
+								...(latestVersion === undefined ? [] : [latestVersion]),
+							]),
+						)
 			const agents =
 				preview === undefined
 					? agentItems
@@ -1034,7 +1148,7 @@ const SessionForm = Html.component({
 					checking: checkingAgent,
 					error: agentError === undefined ? undefined : agentErrorMessage,
 					retry: Message.RetryAgent(),
-					pinnedVersion: props.pin?.id === id ? props.pin.version : undefined,
+					pinnedVersion: selectedVersion,
 				},
 				environment:
 					checkedEnvironment(model, props) === undefined
@@ -1048,6 +1162,12 @@ const SessionForm = Html.component({
 			}
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
+			const sourceMessageIssue =
+				model.sourceMessageStatus === "empty"
+					? "The source Session has no saved user message."
+					: model.sourceMessageStatus === "failed"
+						? "Could not load the first message. Try again."
+						: null
 			const optionsSummary =
 				info.titleError ??
 				(info.spendLimit === undefined
@@ -1076,6 +1196,40 @@ const SessionForm = Html.component({
 						},
 						selection[kind],
 					),
+					kind === "agent" && revisionChoices.length > 1
+						? Field(
+								h,
+								{
+									id: "session-agent-revision",
+									label: "Agent revision",
+									description:
+										"Changing revisions keeps the mounts and clears the selected connections.",
+								},
+								(attrs) => [
+									Select(h)
+										.attrs(attrs)
+										.disabled(blocked)
+										.value(String(selectedVersion))
+										.on("change", ({ value }) =>
+											Message.ChangedRevision({ version: Number(value) }),
+										)
+										.children(
+											revisionChoices.map((version) =>
+												h.option
+													.attr("value", String(version))
+													.children(
+														`v${version}`,
+														version === originalVersion
+															? " (source)"
+															: version === latestVersion
+																? " (latest)"
+																: "",
+													),
+											),
+										),
+								],
+							)
+						: null,
 					Button(h, { type: "button", variant: "outline", size: "sm", style: styles.choiceAction })
 						.ref(SetupTrigger.at(kind))
 						.on("click", Message.OpenedSetup({ kind }))
@@ -1143,10 +1297,27 @@ const SessionForm = Html.component({
 					},
 					(attrs) => [
 						Textarea(h, { invalid: info.taskError !== undefined })
+							.ref(TaskField)
 							.attrs({ ...attrs, rows: "4", placeholder: "Describe what you want the agent to do" })
 							.disabled(blocked)
 							.value(model.task)
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
+						props.reused !== null && model.task === ""
+							? h.div.attrs(sx(styles.row)).children(
+									Button(h, { type: "button", variant: "outline", size: "sm" })
+										.ref(FirstMessageTrigger)
+										.disabled(blocked || model.sourceMessageStatus === "loading")
+										.on("click", Message.UseFirstMessage())
+										.children(
+											model.sourceMessageStatus === "loading"
+												? "Loading first message…"
+												: "Use first message",
+										),
+									sourceMessageIssue === null
+										? null
+										: h.span.attrs({ role: "status", ...sx(ui.hint) }).children(sourceMessageIssue),
+								)
+							: null,
 					],
 				),
 				h.details
@@ -1320,6 +1491,7 @@ const SessionForm = Html.component({
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
 			GetWorkspaceEnvironment.layer,
+			ReadSourceMessage.layer,
 			StartSession.layer,
 			CheckSession.layer,
 		]),
