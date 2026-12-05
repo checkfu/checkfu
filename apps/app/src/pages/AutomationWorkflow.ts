@@ -8,6 +8,8 @@ import {
 	cloudflareDecisionModel,
 	DEFAULT_AUTOMATION_GRAPH,
 	isDecisionCredentialProvider,
+	MAX_AUTOMATION_CONDITIONS,
+	MAX_AUTOMATION_IF_CASES,
 	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
 	MAX_AUTOMATION_WAIT_SECONDS,
@@ -15,7 +17,7 @@ import {
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -44,6 +46,20 @@ const styles = stylex.create({
 		borderInlineStartColor: color.border,
 		paddingInlineStart: space.lg,
 	},
+	branch: {
+		display: "grid",
+		gap: space.md,
+		minWidth: 0,
+		padding: space.md,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.md,
+	},
+	conditions: {
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))",
+		alignItems: "start",
+		gap: space.sm,
+	},
 	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
 	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
@@ -56,6 +72,12 @@ const Sample = Schema.Struct({
 })
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
+const BranchHeading = Html.ref("AutomationWorkflow.branchHeading", "h4")
+const ComparisonInput = Html.ref("AutomationWorkflow.comparisonInput", "input")
+const BranchFocus = Schema.Struct({
+	branch: Schema.Finite,
+	comparison: Schema.optionalKey(Schema.Finite),
+})
 const ApprovalTimeoutInput = Html.ref("AutomationWorkflow.approvalTimeout", "input")
 const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
 const AutomationNode = Schema.toEncoded(AutomationNodeCodec)
@@ -88,7 +110,7 @@ const Message = UiSchema.TaggedEnum({
 	Sample: { text: Schema.String },
 	Prompt: { text: Schema.String },
 	Add: { kind: Schema.Literals(["if", "decide"]) },
-	Replace: { id: Schema.String, node: AutomationNode },
+	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
 	ApprovalTimeout: { id: Schema.String, value: Schema.String },
 	FocusApprovalTimeout: { id: Schema.String },
 	Remove: { id: Schema.String },
@@ -113,6 +135,12 @@ type Message = typeof Message.Type
 type Graph = typeof AutomationGraph.Type
 type Node = typeof AutomationNode.Type
 type ApprovalNode = Extract<Node, { type: "approve" }>
+type ConditionNode = Extract<Node, { type: "if" }>
+type BranchFocus = typeof BranchFocus.Type
+const conditionId = (id: string, branch: number) => `${id}-branch-${branch + 1}`
+const comparisonId = (id: string, branch: number, comparison: number) =>
+	`${conditionId(id, branch)}-comparison-${comparison + 1}`
+const branchExit = (branch: number) => `case_${branch + 1}`
 
 const approvalPaths = [
 	["approved", "When approved"],
@@ -538,6 +566,287 @@ function comparisonFields(
 	]
 }
 
+function conditionComparison(
+	h: Html.H<Message>,
+	id: string,
+	comparison: AutomationComparison,
+	fields: ReadonlyArray<string>,
+	busy: boolean,
+	update: (comparison: AutomationComparison) => Message,
+) {
+	const setValue = (value: string) => update({ ...comparison, value })
+	return [
+		Field(
+			h,
+			{
+				id: `workflow-${id}-value`,
+				label: "Compare",
+				...(fields.length === 0
+					? { description: "Enter valid sample JSON below to choose a trigger field." }
+					: {}),
+			},
+			(attrs) => [
+				Input(h)
+					.ref(ComparisonInput.at(id))
+					.attrs(attrs)
+					.value(comparison.value)
+					.disabled(busy)
+					.on("input", ({ value }) => setValue(value)),
+			],
+		),
+		fields.length === 0
+			? null
+			: triggerFieldPicker(
+					h,
+					`workflow-${id}-field`,
+					"Choose a trigger field to compare",
+					fields,
+					busy,
+					setValue,
+				),
+		...comparisonFields(h, id, comparison, busy, update),
+	]
+}
+
+function workflowDestination(
+	h: Html.H<Message>,
+	id: string,
+	label: string,
+	target: string | null,
+	targets: ReadonlyArray<string>,
+	busy: boolean,
+	update: (target: string | null) => Message,
+	repeats = false,
+) {
+	return Field(h, { id: `workflow-${id}`, label, style: styles.path }, (attrs) => [
+		Select(h)
+			.attrs(attrs)
+			.value(target ?? "")
+			.disabled(busy)
+			.on("change", ({ value }) => {
+				if (value === "" && !repeats) {
+					return update(null)
+				}
+				return targets.includes(value) ? update(value) : undefined
+			})
+			.children(
+				repeats ? null : h.option.attr("value", "").children("End workflow"),
+				targets.map((target) => h.option.key(target).attr("value", target).children(target)),
+			),
+	])
+}
+
+function conditionBranches(
+	h: Html.H<Message>,
+	id: string,
+	node: ConditionNode,
+	targets: ReadonlyArray<string>,
+	fields: ReadonlyArray<string>,
+	busy: boolean,
+) {
+	const update = (node: ConditionNode, focus?: BranchFocus) =>
+		Message.Replace({ id, node, ...(focus === undefined ? {} : { focus }) })
+	const button = (
+		label: string,
+		accessibleName: string,
+		message: () => Message,
+		disabled = false,
+	) =>
+		Button(h, { size: "sm", variant: "outline" })
+			.attr("aria-label", accessibleName)
+			.disabled(busy || disabled)
+			.on("click", message)
+			.children(label)
+	const newComparison = { value: "", op: "exists" } as const
+	const nextTargets = targets.filter((target) => target !== id)
+	const repeat = node.repeat
+	const repeatedBranch = node.cases.findIndex((_, index) => branchExit(index) === repeat?.exit)
+	const editBranches = (cases: ConditionNode["cases"], branch: number) => {
+		// The serialized exit name uses position, but a repeat belongs to the same branch after a move.
+		const repeatedCase = node.cases[repeatedBranch]
+		const newRepeatIndex = repeatedCase === undefined ? -1 : cases.indexOf(repeatedCase)
+		const movedRepeat =
+			repeat !== undefined && newRepeatIndex >= 0
+				? { ...repeat, exit: branchExit(newRepeatIndex) }
+				: repeat
+		return update(
+			{ ...node, cases, ...(movedRepeat === undefined ? {} : { repeat: movedRepeat }) },
+			{ branch },
+		)
+	}
+	const move = (from: number, to: number) => {
+		const cases = [...node.cases]
+		const [moved] = cases.splice(from, 1)
+		if (moved === undefined || to < 0 || to >= node.cases.length) {
+			return update(node)
+		}
+		cases.splice(to, 0, moved)
+		return editBranches(cases, to)
+	}
+	return h.div.attrs(sx(styles.stack)).children(
+		h.p
+			.attrs(sx(ui.hint))
+			.children("Branches run in order. The first match chooses where the run goes."),
+		node.cases.map((entry, branch) => {
+			const key = conditionId(id, branch)
+			const number = branch + 1
+			const repeats = repeat?.exit === branchExit(branch)
+			const mode = "all" in entry.when ? "all" : "any"
+			const comparisons = "all" in entry.when ? entry.when.all : entry.when.any
+			const comparisonToAdd = comparisons.at(-1) ?? newComparison
+			const updateCase = (replacement: typeof entry, focus?: BranchFocus) =>
+				update(
+					{
+						...node,
+						cases: node.cases.map((item, index) => (index === branch ? replacement : item)),
+					},
+					focus,
+				)
+			const setComparisons = (
+				values: ReadonlyArray<AutomationComparison>,
+				match = mode,
+				comparison?: number,
+			) =>
+				updateCase(
+					{ ...entry, when: match === "all" ? { all: values } : { any: values } },
+					comparison === undefined ? undefined : { branch, comparison },
+				)
+			return h.section
+				.key(key)
+				.attrs({ "aria-label": `Branch ${number}`, ...sx(styles.branch) })
+				.children(
+					h.div.attrs(sx(styles.row)).children(
+						h.h4
+							.ref(BranchHeading.at(key))
+							.attrs({ tabindex: "-1", ...sx(ui.label, ui.fill) })
+							.children(`Branch ${number}`),
+						button(
+							"Move up",
+							`Move branch ${number} up`,
+							() => move(branch, branch - 1),
+							branch === 0,
+						),
+						button(
+							"Move down",
+							`Move branch ${number} down`,
+							() => move(branch, branch + 1),
+							number === node.cases.length,
+						),
+						button(
+							"Remove branch",
+							`Remove branch ${number}`,
+							() =>
+								editBranches(
+									node.cases.filter((_, index) => index !== branch),
+									Math.min(branch, node.cases.length - 2),
+								),
+							repeats || node.cases.length === 1,
+						),
+					),
+					Field(h, { id: `workflow-${key}-match`, label: "Match" }, (attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(mode)
+							.disabled(busy)
+							.on("change", ({ value }) =>
+								value === "all" || value === "any" ? setComparisons(comparisons, value) : undefined,
+							)
+							.children(
+								h.option.attr("value", "all").children("All comparisons"),
+								h.option.attr("value", "any").children("Any comparison"),
+							),
+					]),
+					comparisons.map((comparison, index) => {
+						const key = comparisonId(id, branch, index)
+						return h.div
+							.key(key)
+							.attrs({ role: "group", "aria-label": `Comparison ${index + 1}`, ...sx(styles.node) })
+							.children(
+								h.div
+									.attrs(sx(styles.conditions))
+									.children(
+										...conditionComparison(h, key, comparison, fields, busy, (replacement) =>
+											setComparisons(
+												comparisons.map((value, current) =>
+													current === index ? replacement : value,
+												),
+											),
+										),
+									),
+								comparisons.length === 1
+									? null
+									: h.div.children(
+											button(
+												"Remove comparison",
+												`Remove comparison ${index + 1} from branch ${number}`,
+												() =>
+													setComparisons(
+														comparisons.filter((_, current) => current !== index),
+														mode,
+														Math.min(index, comparisons.length - 2),
+													),
+											),
+										),
+							)
+					}),
+					h.div.children(
+						button(
+							"Add comparison",
+							`Add comparison to branch ${number}`,
+							() => setComparisons([...comparisons, comparisonToAdd], mode, comparisons.length),
+							comparisons.length >= MAX_AUTOMATION_CONDITIONS,
+						),
+					),
+					workflowDestination(
+						h,
+						`${key}-target`,
+						"Go to",
+						entry.then,
+						repeats ? targets : nextTargets,
+						busy,
+						(then) => updateCase({ ...entry, then }),
+						repeats,
+					),
+					repeats
+						? h.p
+								.attrs(sx(ui.hint))
+								.children(
+									"This branch repeats. To remove it or change its repeat settings, edit the workflow YAML.",
+								)
+						: null,
+				)
+		}),
+		h.div.children(
+			button(
+				"Add branch",
+				"Add branch",
+				() =>
+					editBranches(
+						[
+							...node.cases,
+							{
+								when: { all: [newComparison] },
+								then: repeat?.exit === "else" ? repeat.exhausted : node.else,
+							},
+						],
+						node.cases.length,
+					),
+				node.cases.length >= MAX_AUTOMATION_IF_CASES,
+			),
+		),
+		workflowDestination(
+			h,
+			`${id}-otherwise`,
+			"Otherwise",
+			node.else,
+			repeat?.exit === "else" ? targets : nextTargets,
+			busy,
+			(target) => update({ ...node, else: target }),
+			repeat?.exit === "else",
+		),
+	)
+}
+
 function approvalFields(
 	h: Html.H<Message>,
 	id: string,
@@ -576,25 +885,15 @@ function approvalFields(
 					.on("input", ({ value }) => Message.ApprovalTimeout({ id, value })),
 			],
 		),
-		h.div.attrs({ role: "group", "aria-label": "Approval outcomes", ...sx(styles.row) }).children(
-			approvalPaths.map(([exit, label]) =>
-				Field(h, { id: `workflow-${id}-${exit}`, label, style: styles.path }, (attrs) => [
-					Select(h)
-						.attrs(attrs)
-						.value(node.then[exit] ?? "")
-						.disabled(busy)
-						.on("change", ({ value }) =>
-							value === "" || targets.includes(value)
-								? update({ ...node, then: { ...node.then, [exit]: value === "" ? null : value } })
-								: undefined,
-						)
-						.children(
-							h.option.attr("value", "").children("End workflow"),
-							targets.map((target) => h.option.key(target).attr("value", target).children(target)),
-						),
-				]),
+		h.div
+			.attrs({ role: "group", "aria-label": "Approval outcomes", ...sx(styles.row) })
+			.children(
+				approvalPaths.map(([exit, label]) =>
+					workflowDestination(h, `${id}-${exit}`, label, node.then[exit], targets, busy, (target) =>
+						update({ ...node, then: { ...node.then, [exit]: target } }),
+					),
+				),
 			),
-		),
 	]
 }
 
@@ -716,36 +1015,8 @@ function stepFields(
 		if (item !== undefined && comparison !== undefined) {
 			const setComparison = (updated: AutomationComparison) =>
 				update({ ...node, cases: [{ ...item, when: { all: [updated] } }] })
-			const setValue = (value: string) => setComparison({ ...comparison, value })
 			return [
-				Field(
-					h,
-					{
-						id: `workflow-${id}-value`,
-						label: "Compare",
-						...(fields.length === 0
-							? { description: "Enter valid sample JSON below to choose a trigger field." }
-							: {}),
-					},
-					(attrs) => [
-						Input(h)
-							.attrs(attrs)
-							.value(comparison.value)
-							.disabled(busy)
-							.on("input", ({ value }) => setValue(value)),
-					],
-				),
-				fields.length === 0
-					? null
-					: triggerFieldPicker(
-							h,
-							`workflow-${id}-field`,
-							"Choose a trigger field to compare",
-							fields,
-							busy,
-							setValue,
-						),
-				...comparisonFields(h, id, comparison, busy, setComparison),
+				...conditionComparison(h, id, comparison, fields, busy, setComparison),
 				h.div.attrs(sx(styles.row)).children(
 					exit("Match", item.then, (target) =>
 						update({ ...node, cases: [{ ...item, then: target }] }),
@@ -874,14 +1145,31 @@ const AutomationWorkflow = Html.component({
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
-			Replace: ($, { id, node }) =>
-				$.model.busy
-					? $.model
-					: $.evolve({
-							graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: node } },
-							preview: null,
-							toolCheck: null,
-						}),
+			Replace: ($, { id, node, focus }) => {
+				if ($.model.busy) {
+					return $.model
+				}
+				const updated = $.evolve({
+					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: node } },
+					map: $.model.map || focus !== undefined,
+					preview: null,
+					toolCheck: null,
+				})
+				if (focus === undefined) {
+					return updated
+				}
+				return updated.run(
+					focus.comparison === undefined
+						? HtmlCommand.focus(
+								BranchHeading.at(conditionId(id, focus.branch)),
+								() => Component.noop,
+							)
+						: HtmlCommand.focus(
+								ComparisonInput.at(comparisonId(id, focus.branch, focus.comparison)),
+								() => Component.noop,
+							),
+				)
+			},
 			FocusApprovalTimeout: ($, { id }) =>
 				$.evolve({ selected: id }).run(
 					HtmlCommand.focus(ApprovalTimeoutInput.at(id), () => Component.noop),
@@ -1026,6 +1314,9 @@ const AutomationWorkflow = Html.component({
 						model.invalidApprovalTimeouts[id],
 						model.busy,
 					)
+				}
+				if (node.type === "if") {
+					return conditionBranches(h, id, node, Object.keys(graph.nodes), fields, model.busy)
 				}
 				if (node.type === "end") {
 					return Field(h, { id: `workflow-${id}-result`, label: "Run result" }, (attrs) => [
