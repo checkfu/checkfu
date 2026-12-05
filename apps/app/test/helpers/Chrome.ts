@@ -255,6 +255,22 @@ export const enterDashboardKey = async (
 
 type ChromeTab = Awaited<ReturnType<typeof openDevtools>>
 
+export const reserveVerticalScrollGutter = async ({ evaluate }: Pick<ChromeTab, "evaluate">) => {
+	await evaluate(`(() => {
+		const scrollbar = new CSSStyleSheet()
+		scrollbar.replaceSync("html { scrollbar-gutter: stable; } ::-webkit-scrollbar { width: 14px; }")
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, scrollbar]
+	})()`)
+	return until(async () => {
+		const viewport = await evaluate<{ inner: number; client: number; scroll: number }>(`({
+				inner: innerWidth,
+				client: document.documentElement.clientWidth,
+				scroll: document.documentElement.scrollWidth,
+			})`)
+		return viewport.client < viewport.inner ? viewport : undefined
+	}, "the reserved vertical scrollbar gutter")
+}
+
 export const openDashboardLink = (evaluate: ChromeTab["evaluate"], href: string) =>
 	until(
 		() =>

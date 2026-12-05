@@ -3,7 +3,12 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import {
+	enterDashboardKey,
+	reserveVerticalScrollGutter,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -128,9 +133,8 @@ it.skipIf(!required && !chrome)(
 								expect(file.content).toBe(
 									`---\nname: "reading-review"\ndescription: ${JSON.stringify(description)}\n---\n\n${instructions}`,
 								)
-								expect(
-									await evaluate<boolean>("document.documentElement.scrollWidth === innerWidth"),
-								).toBe(true)
+								const viewport = await reserveVerticalScrollGutter(browser)
+								expect(viewport.scroll).toBeLessThanOrEqual(viewport.client)
 								expect(
 									await owner.artifacts.inspectSkill(artifact.id, { version: 1 }),
 								).toMatchObject({
