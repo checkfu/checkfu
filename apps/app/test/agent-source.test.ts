@@ -117,6 +117,23 @@ describe("dashboard agent definitions", () => {
 		expect(changesFromSource(saved, source)).toEqual({})
 	})
 
+	it("preserves reasoning effort across form and YAML edits and distinguishes omission from clearing", () => {
+		const saved = { ...agent, model: { id: agent.model.id, effort: "medium" as const } }
+		const draft = draftOf(saved)
+		const yaml = codec.agentDefinitionYaml(editSourceBody(draft))
+		expect(codec.parseAgentDefinition(yaml).model).toEqual(saved.model)
+		const high = codec.parseAgentDefinition(yaml.replace("effort: medium", "effort: high"))
+		expect(changesFromSource(saved, high)).toEqual({
+			model: { id: saved.model.id, effort: "high" },
+		})
+		const omitted = codec.parseAgentDefinition(yaml.replace("  effort: medium\n", ""))
+		expect(changesFromSource(saved, omitted)).toEqual({})
+		const cleared = codec.parseAgentDefinition(yaml.replace("effort: medium", "effort: null"))
+		expect(changesFromSource(saved, cleared)).toEqual({
+			model: { id: saved.model.id, effort: null },
+		})
+	})
+
 	it("rejects YAML streams before a second definition can be lost", () => {
 		const first = "name: First\nmodel: fixture-model\n"
 		const second = "name: Second\nmodel: fixture-model\n"

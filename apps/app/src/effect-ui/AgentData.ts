@@ -14,6 +14,7 @@ import {
 	OpenApiSelection,
 	OpenApiToolset,
 	ResourceMetadata,
+	ReasoningEffort,
 } from "./AgentReads.ts"
 
 const Policy = Schema.Literals(["", "always_allow", "always_ask"])
@@ -67,6 +68,7 @@ export const Draft = Schema.Struct({
 	harness: Schema.Literals(["", ...AGENT_HARNESSES]),
 	repliesOnly: Schema.Boolean,
 	model: Schema.String,
+	modelEffort: Schema.optional(Schema.NullOr(ReasoningEffort)),
 	modelCredential: Schema.optional(Schema.NullOr(Schema.String)),
 	system: Schema.NullOr(Schema.String),
 	description: Schema.NullOr(Schema.String),

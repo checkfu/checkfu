@@ -71,6 +71,23 @@ describe("agent drafts", () => {
 		expect(changesFrom(latest, rebase(base, draft, latest).draft)).toEqual({})
 	})
 
+	it("keeps a concurrent reasoning effort when an older draft edits the model ID", () => {
+		const base = agent(1, {})
+		const latest = { ...base, version: 2, model: { ...base.model, effort: "medium" as const } }
+		const draft = { ...draftOf(base), model: "review-model" }
+		const merged = rebase(base, draft, latest)
+		expect(merged.overlapping).toEqual([])
+		expect(changesFrom(latest, merged.draft)).toEqual({
+			model: { id: "review-model", effort: "medium" },
+		})
+
+		const competing = rebase(base, { ...draft, modelEffort: "high" }, latest)
+		expect(competing.overlapping).toEqual(["reasoning effort"])
+		expect(changesFrom(latest, competing.draft)).toEqual({
+			model: { id: "review-model", effort: "high" },
+		})
+	})
+
 	it("preserves a saved rename while merging a remote field and reports competing definitions", () => {
 		const first = tool("first")
 		const base = agent(1, { tools: [first] })

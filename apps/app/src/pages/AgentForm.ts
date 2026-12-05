@@ -27,9 +27,10 @@ import {
 	RefreshModelKeys,
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
+import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { harnessLabels } from "../harness-labels.ts"
+import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
@@ -79,6 +80,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedHarness: { harness: Harness },
+	ChangedEffort: { effort: Schema.NullOr(ReasoningEffort) },
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ToggledOpenApi: {},
 	ChangedCredential: { id: Schema.NullOr(Schema.String) },
@@ -462,6 +464,14 @@ export const AgentForm = Html.component({
 					draft: { ...$.model.draft, harness },
 					source: null,
 				}),
+			ChangedEffort: ($, { effort }) =>
+				$.evolve({
+					draft: {
+						...$.model.draft,
+						modelEffort: effort ?? ($.model.base === null ? undefined : null),
+					},
+					source: null,
+				}),
 			ToggledRepliesOnly: ($, { enabled }) =>
 				$.evolve({ draft: { ...$.model.draft, repliesOnly: enabled }, source: null }),
 			ToggledOpenApi: ($) => $.evolve({ showOpenApi: !$.model.showOpenApi }),
@@ -514,7 +524,17 @@ export const AgentForm = Html.component({
 								error,
 								lastValid: draft === null ? $.model.source.lastValid : text,
 							},
-							...(draft === null ? {} : { draft }),
+							...(draft === null
+								? {}
+								: {
+										draft: {
+											...draft,
+											modelEffort:
+												draft.modelEffort === undefined
+													? $.model.base?.model.effort
+													: draft.modelEffort,
+										},
+									}),
 						}),
 			DiscardInvalidYaml: ($) => {
 				const { source } = $.model
@@ -793,6 +813,44 @@ export const AgentForm = Html.component({
 															.disabled(suggestions.more._tag === "Loading")
 															.on("click", Message.LoadModels())
 															.children("Load more models"),
+											draft.harness === "pi" || draft.modelEffort
+												? Field(
+														h,
+														{
+															id: "agent-model-effort",
+															label: "Reasoning effort",
+															description:
+																draft.harness === "pi"
+																	? "Higher effort may take longer. The model uses the closest level it supports."
+																	: "This harness uses its default. You can clear the saved level here.",
+														},
+														(attrs) => [
+															Select(h)
+																.attrs(attrs)
+																.value(draft.modelEffort ?? "")
+																.on("change", ({ value }) => {
+																	const effort = ReasoningEffort.literals.find(
+																		(level) => level === value,
+																	)
+																	return effort === undefined && value !== ""
+																		? undefined
+																		: Message.ChangedEffort({ effort: effort ?? null })
+																})
+																.children(
+																	h.option.attr("value", "").children("Harness default"),
+																	ReasoningEffort.literals.map((effort) =>
+																		h.option
+																			.key(effort)
+																			.attrs({
+																				value: effort,
+																				disabled: draft.harness === "pi" ? undefined : "",
+																			})
+																			.children(agentEffortLabels[effort]),
+																	),
+																),
+														],
+													)
+												: null,
 											draft.harness === ""
 												? null
 												: ModelCredentialField(h, {

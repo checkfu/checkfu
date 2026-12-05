@@ -73,6 +73,7 @@ export const OpenApiToolset = Schema.Struct({
 	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
 	configs: ToolConfigs,
 })
+export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
 export const Agent = Schema.Struct({
 	id: Schema.String,
@@ -83,6 +84,7 @@ export const Agent = Schema.Struct({
 	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: Schema.Struct({
 		id: Schema.String,
+		effort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
 		provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	}),
 	system: Schema.NullOr(Schema.String),

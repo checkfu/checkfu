@@ -1,4 +1,9 @@
-import type { AgentHarness, ProviderCredentialId, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import type {
+	AgentEffort,
+	AgentHarness,
+	ProviderCredentialId,
+	ResourceMetadata,
+} from "@checkfu/sdk/Schemas"
 import {
 	DEFAULT_AGENT_HARNESS,
 	isAgentHarness,
@@ -53,6 +58,7 @@ export interface AgentDraft {
 	readonly harness: AgentHarness | ""
 	readonly repliesOnly: boolean
 	readonly model: string
+	readonly modelEffort?: AgentEffort | null | undefined
 	readonly modelCredential?: ProviderCredentialId | null | undefined
 	readonly system: string | null
 	readonly description: string | null
@@ -131,6 +137,7 @@ export const draftOf = ({
 		harness: isAgentHarness(harness) ? harness : "",
 		repliesOnly: agent.replies_only === true,
 		model: agent.model.id,
+		...(agent.model.effort === undefined ? {} : { modelEffort: agent.model.effort }),
 		...(agent.model.provider_credential_id === undefined
 			? {}
 			: { modelCredential: agent.model.provider_credential_id }),
