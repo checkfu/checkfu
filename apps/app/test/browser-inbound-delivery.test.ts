@@ -16,7 +16,7 @@ it.skipIf(!required && !chrome)(
 		timeout: 420_000,
 		tags: ["acceptance"],
 	},
-	async ({ signal, task }) => {
+	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
 		const automationName = "Reading list arrivals"
 		const prompt = "Prepare the reading list for review."
@@ -93,7 +93,7 @@ it.skipIf(!required && !chrome)(
 			await withDashboard(
 				forward,
 				(origin) =>
-					withChrome(chrome, async ({ evaluate, send }, browserVersion) => {
+					withChrome(chrome, async ({ evaluate, send }) => {
 						const go = (path: string) => send("Page.navigate", { url: origin + path })
 						const contains = (text: string) =>
 							until(
@@ -238,6 +238,7 @@ it.skipIf(!required && !chrome)(
 							automation_id: automation.id,
 							session_id: received.session_id,
 						})
+						expect(recorded.body).toHaveProperty("incoming", { source: "webhook" })
 						const runHref = `/automations/${automation.id}/runs/${recorded.body.run}`
 						const sessionHref = `/sessions/${received.session_id}?from=${encodeURIComponent(runHref)}`
 						const sessionLink = `table a[href="${sessionHref}"]`
@@ -245,11 +246,11 @@ it.skipIf(!required && !chrome)(
 							() =>
 								evaluate<boolean>(`(() => {
 									const link = document.querySelector(${JSON.stringify(sessionLink)});
-									if (!link) return false;
+									if (!link?.closest('tr')?.textContent.includes('Signed webhook')) return false;
 									link.click();
 									return true;
 								})()`),
-							"the run's session link",
+							"the signed webhook history row and its exact Session link",
 						)
 						await contains(reply)
 						await click(`Run #${recorded.body.run}`, 'main [aria-label="Breadcrumb"] a')
@@ -259,6 +260,10 @@ it.skipIf(!required && !chrome)(
 									document.querySelector('[aria-label="Run details"]') !== null`),
 							"the saved webhook run reached from its Session",
 						)
+						const trigger = await evaluate<string | null>(
+							`[...document.querySelectorAll('dt')].find(term => term.textContent === 'Trigger')?.nextElementSibling?.textContent ?? null`,
+						)
+						expect(trigger).toBe("Signed webhook")
 
 						await go("/integrations")
 						await click("Revoke")
@@ -364,6 +369,73 @@ it.skipIf(!required && !chrome)(
 						await go(`/integrations?source=stripe&automation=${automation.id}`)
 						await click("Create endpoint")
 						await contains("Stripe endpoint created")
+						const simpleStripeEndpoint = await until(
+							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							"the Stripe endpoint URL",
+						)
+						await click("Done")
+						await contains("Stripe signing secret")
+						const simpleStripeSecret = "whsec_" + randomBytes(32).toString("hex")
+						await fill('input[name="signing_secret"]', simpleStripeSecret)
+						await click("Save secret")
+						await contains("Replace signing secret")
+						const simpleCheckout = JSON.stringify({
+							id: "evt_" + randomBytes(10).toString("hex"),
+							type: "checkout.session.completed",
+							data: { marker: "single-Agent checkout" },
+						})
+						const simpleTime = String(Math.floor(Date.now() / 1000))
+						const simpleSignature = createHmac("sha256", simpleStripeSecret)
+							.update(simpleTime + ".")
+							.update(simpleCheckout)
+							.digest("hex")
+						const deliverCheckout = () =>
+							fetch(simpleStripeEndpoint, {
+								method: "POST",
+								body: simpleCheckout,
+								headers: { "stripe-signature": `t=${simpleTime},v1=${simpleSignature}` },
+								signal,
+							})
+						const stripeSession = await acceptedSession(await deliverCheckout())
+						const stripeReplay = await deliverCheckout()
+						expect(stripeReplay.status).toBe(200)
+						expect(await stripeReplay.json()).toMatchObject({ session_id: stripeSession })
+						const history = await api.apiJson<{
+							readonly data: ReadonlyArray<{ readonly session_id: string }>
+						}>(`/v1/automation_runs?automation_id=${automation.id}`)
+						expect(history.status).toBe(200)
+						expect(history.body.data.map(({ session_id }) => session_id).sort()).toEqual(
+							[received.session_id, firstSession, secondSession, stripeSession].sort(),
+						)
+						expect(provider.requests.map((request) => request.lastUserText)).toEqual([
+							prompt,
+							prompt,
+							prompt,
+							prompt,
+						])
+						await click("Revoke")
+						await click("Revoke endpoint")
+						await contains("No incoming endpoints for this automation.")
+						const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+							method: "POST",
+							headers: { "idempotency-key": crypto.randomUUID() },
+							body: {
+								name: "Stripe checkout workflow",
+								agent: agent.id,
+								environment_id: environment.id,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Record checkout" }] },
+								],
+								start: "done",
+								nodes: {
+									done: { type: "end", result: "{{trigger.event}} {{trigger.body.data.marker}}" },
+								},
+							},
+						})
+						expect(created.status).toBe(201)
+						await go(`/integrations?source=stripe&automation=${created.body.id}`)
+						await click("Create endpoint")
+						await contains("Stripe endpoint created")
 						const stripeEndpoint = await until(
 							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
 							"the Stripe endpoint URL",
@@ -384,30 +456,114 @@ it.skipIf(!required && !chrome)(
 							.update(time + ".")
 							.update(checkout)
 							.digest("hex")
-						const deliverCheckout = () =>
-							fetch(stripeEndpoint, {
+						for (let attempt = 0; attempt < 2; attempt++) {
+							const delivery = await fetch(stripeEndpoint, {
 								method: "POST",
 								body: checkout,
 								headers: { "stripe-signature": `t=${time},v1=${signature}` },
 								signal,
 							})
-						const stripeSession = await acceptedSession(await deliverCheckout())
-						const stripeReplay = await deliverCheckout()
-						expect(stripeReplay.status).toBe(200)
-						expect(await stripeReplay.json()).toMatchObject({ session_id: stripeSession })
-						const history = await api.apiJson<{
-							readonly data: ReadonlyArray<{ readonly session_id: string }>
-						}>(`/v1/automation_runs?automation_id=${automation.id}`)
-						expect(history.status).toBe(200)
-						expect(history.body.data.map(({ session_id }) => session_id).sort()).toEqual(
-							[received.session_id, firstSession, secondSession, stripeSession].sort(),
+							expect(delivery.status, await delivery.text()).toBe(200)
+						}
+						await expect
+							.poll(() => api.apiJson(`/v1/automations/${created.body.id}/runs`), {
+								timeout: 30_000,
+							})
+							.toMatchObject({
+								status: 200,
+								body: {
+									data: [
+										{
+											status: "succeeded",
+											result: "checkout.session.completed fixture checkout",
+											incoming: { source: "stripe", event: "checkout.session.completed" },
+										},
+									],
+								},
+							})
+						await go(`/automations/${created.body.id}`)
+						await until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll('table tbody tr')].some(row =>
+								row.textContent.includes('Stripe · checkout.session.completed'))`),
+							"the native event type on the workflow history row",
 						)
-						expect(provider.requests.map((request) => request.lastUserText)).toEqual([
-							prompt,
-							prompt,
-							prompt,
-							prompt,
-						])
+						const workflowRuns = await api.apiJson<{
+							readonly data: ReadonlyArray<{ readonly id: string }>
+						}>(`/v1/automations/${created.body.id}/runs`)
+						const [workflowRun] = workflowRuns.body.data
+						assert.ok(workflowRun)
+						const workflowRunPath = `/v1/automation_runs/${workflowRun.id}`
+						const original = await api.apiJson<{ readonly run: number }>(workflowRunPath)
+						const incoming = { source: "stripe", event: "checkout.session.completed" }
+						expect(original).toMatchObject({ status: 200, body: { incoming } })
+						expect(
+							await api.apiJson(`/v1/automations/${created.body.id}/runs/${original.body.run}`),
+						).toMatchObject({ status: 200, body: { id: workflowRun.id, incoming } })
+						const globalHistoryPath = `/v1/automation_runs?automation_id=${created.body.id}`
+						await expect
+							.poll(() => api.apiJson(globalHistoryPath), { timeout: 20_000 })
+							.toMatchObject({
+								status: 200,
+								body: { data: [{ id: workflowRun.id, incoming }] },
+							})
+						const replayed = await api.apiJson<{ readonly id: string }>(
+							workflowRunPath + "/rerun?start=done",
+							{
+								method: "POST",
+								headers: { "idempotency-key": crypto.randomUUID() },
+							},
+						)
+						expect(replayed.status).toBe(201)
+						const replayRecord = () => api.apiJson(`/v1/automation_runs/${replayed.body.id}`)
+						await expect.poll(replayRecord, { timeout: 20_000 }).toMatchObject({
+							status: 200,
+							body: {
+								rerun_of: workflowRun.id,
+								status: "succeeded",
+								result: "checkout.session.completed fixture checkout",
+							},
+						})
+						expect((await replayRecord()).body).not.toHaveProperty("incoming")
+						expect(
+							await api.apiJson(workflowRunPath + "/delivery", { method: "DELETE" }),
+						).toMatchObject({
+							status: 200,
+							body: { deleted: true },
+						})
+						const erased = await api.apiJson(workflowRunPath)
+						expect(erased).toMatchObject({ status: 200, body: { status: "succeeded" } })
+						expect(erased.body).not.toHaveProperty("incoming")
+						const globalHistory = await api.apiJson<{
+							readonly data: ReadonlyArray<{ readonly id: string }>
+						}>(globalHistoryPath)
+						expect(globalHistory.status).toBe(200)
+						const erasedInGlobalHistory = globalHistory.body.data.find(
+							({ id }) => id === workflowRun.id,
+						)
+						expect(erasedInGlobalHistory).toMatchObject({ id: workflowRun.id })
+						expect(erasedInGlobalHistory).not.toHaveProperty("incoming")
+
+						const manual = await api.apiJson<{
+							readonly id: string
+							readonly session_id: string
+						}>(`/v1/automations/${automation.id}/run`, {
+							method: "POST",
+							headers: { "idempotency-key": crypto.randomUUID() },
+						})
+						expect(manual.status).toBe(201)
+						await api.waitForSession(
+							manual.body.session_id,
+							(session) => session.status === "idle" && session.turn === 1,
+							60_000,
+							signal,
+						)
+						const manualRecord = await api.apiJson(`/v1/automation_runs/${manual.body.id}`)
+						expect(manualRecord).toMatchObject({
+							status: 200,
+							body: { session_id: manual.body.session_id, trigger: { type: "manual" } },
+						})
+						expect(manualRecord.body).not.toHaveProperty("incoming")
 					}),
 				TEST_API_KEY,
 				baseUrl,

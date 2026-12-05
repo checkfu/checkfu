@@ -1,0 +1,557 @@
+import { createServer } from "node:http"
+import { setTimeout as sleep } from "node:timers/promises"
+import type {
+	AutomationRunQueued,
+	AutomationRunResource,
+	ListAutomationRunsResponse,
+} from "@checkfu/sdk/Api"
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import {
+	automationWorkflowTestFixture,
+	delegationGraph,
+	reviewGraph,
+	WORKER_SETUP_TIMEOUT,
+} from "./AutomationWorkflowTestFixture.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
+
+// Allow the Worker to boot before applying the alarm and HTTP polling deadlines below.
+const WORKER_RESTART_TIMEOUT = 540_000
+
+describe("automation workflow recovery through native Workers", () => {
+	const { apiJson, createWorkflow, setup, start, stop, worker, workflow } =
+		automationWorkflowTestFixture("AutomationWorkflowRestartFixture")
+	beforeAll(setup, WORKER_SETUP_TIMEOUT)
+	afterAll(stop, 30_000)
+
+	it(
+		"fires a one-time workflow once after the Worker misses its scheduled instant",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const due = Date.now() + 35_000
+			const at = new Date(due).toISOString()
+			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					...workflow("Recover scheduled run", {
+						start: "done",
+						nodes: { done: { type: "end", result: "The scheduled workflow finished." } },
+					}),
+					schedule: { type: "once", at },
+				},
+			})
+			expect(created).toMatchObject({ status: 201, body: { schedule: { type: "once", at } } })
+			const automation = `/v1/automations/${created.body.id}`
+			const history = () => apiJson(`${automation}/runs`)
+			expect(await history()).toMatchObject({ status: 200, body: { data: [] } })
+
+			const stage = worker().stage
+			await worker().crash()
+			expect(Date.now()).toBeLessThan(due)
+			await sleep(due - Date.now() + 100, undefined, { signal })
+			await start(stage, signal)
+
+			const { id } = created.body
+			const completed = {
+				id: `arun_${id}_1`,
+				run: 1,
+				status: "succeeded",
+				result: "The scheduled workflow finished.",
+				trigger: { type: "schedule", scheduled_at: at },
+			}
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { data: [completed], next_page: null },
+			})
+			await expect
+				.poll(() => apiJson(automation), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { status: "paused", run_count: 1 } })
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs?automation_id=${id}`), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { data: [completed], next_page: null } })
+		},
+	)
+
+	it(
+		"preserves delivery erasure and the surrounding run history after a Worker crash",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(
+				workflow("Retained delivery", {
+					start: "done",
+					nodes: { done: { type: "end", result: "Completed." } },
+				}),
+				signal,
+			)
+			const automation = `/v1/automations/${id}`
+			const queued = []
+			for (const item of ["erase this delivery", "keep this delivery"]) {
+				const accepted = await apiJson<AutomationRunQueued>(`${automation}/run_with_input`, {
+					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
+					body: { input: { item } },
+					signal,
+				})
+				expect(accepted.status, JSON.stringify(accepted.body)).toBe(201)
+				queued.push(accepted.body)
+			}
+			const history = () => apiJson<ListAutomationRunsResponse>(`${automation}/runs`, { signal })
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					data: queued
+						.toReversed()
+						.map(({ id }) => ({ id, status: "succeeded", result: "Completed." })),
+					next_page: null,
+				},
+			})
+			const [first, second] = queued.map(({ id }) => `/v1/automation_runs/${id}`)
+			const originalHistory = await history()
+			const erased = `${first}/delivery`
+			expect(await apiJson(erased, { signal })).toMatchObject({
+				status: 200,
+				body: { body: { item: "erase this delivery" } },
+			})
+			expect(await apiJson(erased, { method: "DELETE", signal })).toEqual({
+				status: 200,
+				body: { deleted: true },
+			})
+
+			const stage = worker().stage
+			await worker().crash()
+			await start(stage, signal)
+
+			expect((await apiJson(erased, { signal })).status).toBe(404)
+			expect(await apiJson(erased, { method: "DELETE", signal })).toEqual({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(`${first}/rerun`, { method: "POST", signal })).status).toBe(409)
+			expect(await apiJson(`${second}/delivery`, { signal })).toMatchObject({
+				status: 200,
+				body: { body: { item: "keep this delivery" } },
+			})
+			expect(await history()).toEqual(originalHistory)
+		},
+	)
+
+	it(
+		"cancels a delegated workflow after a same-stage Worker crash",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const child = await createWorkflow(workflow("Restart review", reviewGraph), signal)
+			const parent = await createWorkflow(
+				workflow("Restart delegation", delegationGraph(child)),
+				signal,
+			)
+			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent}/run`, {
+				method: "POST",
+			})
+			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+			const readChild = () => apiJson(`/v1/automations/${child}/runs/1`)
+			const parentPath = `/v1/automation_runs/${queued.body.id}`
+			const waiting = {
+				status: 200,
+				body: { status: "waiting", parent_run_id: queued.body.id, wait: { node: "review" } },
+			}
+			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject(waiting)
+			const stage = worker().stage
+			await worker().crash()
+			await start(stage, signal)
+			expect(await readChild()).toMatchObject(waiting)
+			expect(await apiJson(`${parentPath}/cancel`, { method: "POST" })).toMatchObject({
+				status: 200,
+				body: { resolution: "cancelled" },
+			})
+			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "cancelled", parent_run_id: queued.body.id, steps: [] },
+			})
+			await expect
+				.poll(() => apiJson(parentPath), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: { status: "cancelled", steps: [] },
+				})
+		},
+	)
+	it(
+		"preserves waiting runs around an out-of-order report through a Worker restart",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const result = "The queued review was approved."
+			const id = await createWorkflow(
+				workflow("Recover pending reviews", {
+					...reviewGraph,
+					nodes: { ...reviewGraph.nodes, done: { type: "end", result } },
+				}),
+				signal,
+			)
+			const automation = `/v1/automations/${id}`
+			const queue = async (run: number) => {
+				expect(
+					await apiJson<AutomationRunQueued>(`${automation}/run`, {
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						signal,
+					}),
+				).toMatchObject({ status: 201, body: { run, id: `arun_${id}_${run}` } })
+			}
+			const waiting = async () => {
+				const { status, body } = await apiJson<ListAutomationRunsResponse>(
+					`${automation}/runs?status=waiting&order=asc`,
+					{ signal },
+				)
+				return { status, runs: body.data?.map(({ run }) => run) }
+			}
+			const approve = async (run: number) => {
+				expect(
+					await apiJson(`/v1/automation_runs/arun_${id}_${run}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+						signal,
+					}),
+				).toMatchObject({ status: 200 })
+				await expect
+					.poll(() => apiJson(`${automation}/runs/${run}`, { signal }), { timeout: 30_000 })
+					.toMatchObject({ status: 200, body: { run, status: "succeeded", result } })
+			}
+			for (const run of [1, 2, 3]) {
+				await queue(run)
+			}
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual({ status: 200, runs: [1, 2, 3] })
+			await approve(2)
+			await queue(4)
+			const retained = { status: 200, runs: [1, 3, 4] }
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual(retained)
+			const runId = `arun_${id}_3`
+			const { status: initialStatus, body: initial } = await apiJson<{ created_at: string }>(
+				`/v1/automation_runs/${runId}`,
+				{ signal },
+			)
+			expect(initialStatus).toBe(200)
+			const origin = { id: runId, created_at: initial.created_at }
+			const listedAtFiring = async (status: "waiting" | "succeeded") => {
+				const page = await apiJson<ListAutomationRunsResponse>(
+					`/v1/automation_runs?${new URLSearchParams({
+						automation_id: id,
+						status,
+						"created_at[gte]": initial.created_at,
+						"created_at[lte]": initial.created_at,
+					})}`,
+					{ signal },
+				)
+				return { status: page.status, run: page.body.data?.find(({ id }) => id === runId) }
+			}
+
+			const stage = worker().stage
+			await worker().crash()
+			await start(stage, signal)
+
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual(retained)
+			await expect
+				.poll(() => listedAtFiring("waiting"), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					run: { ...origin, status: "waiting" },
+				})
+			await approve(3)
+			const completed = { ...origin, status: "succeeded", result }
+			expect(await apiJson(`${automation}/runs/3`, { signal })).toMatchObject({
+				status: 200,
+				body: completed,
+			})
+			await expect
+				.poll(() => listedAtFiring("succeeded"), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					run: completed,
+				})
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual({ status: 200, runs: [1, 4] })
+		},
+	)
+
+	it(
+		"keeps a capacity-delayed one-time firing across a Worker restart",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					...workflow("Retry scheduled run after capacity clears", {
+						start: "source",
+						nodes: {
+							source: {
+								type: "if",
+								cases: [
+									{
+										when: { all: [{ value: "{{trigger.type}}", op: "equals", to: "schedule" }] },
+										then: "done",
+									},
+								],
+								else: "review",
+							},
+							...reviewGraph.nodes,
+							done: { type: "end", result: "The delayed workflow finished." },
+						},
+					}),
+				},
+				signal,
+			})
+			expect(created).toMatchObject({ status: 201 })
+			const { id } = created.body
+			const automation = `/v1/automations/${id}`
+			const manual = await Promise.all(
+				Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS }, () =>
+					apiJson<AutomationRunQueued>(`${automation}/run`, {
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						signal,
+					}),
+				),
+			)
+			expect(manual.map(({ status }) => status)).toEqual(
+				Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS }, () => 201),
+			)
+			const waitingRuns = async () => {
+				const { status, body } = await apiJson<ListAutomationRunsResponse>(
+					`${automation}/runs?status=waiting&limit=${MAX_AUTOMATION_INFLIGHT_RUNS}`,
+					{ signal },
+				)
+				return { status, ids: body.data?.map(({ id }) => id).toSorted() }
+			}
+			await expect.poll(waitingRuns, { timeout: 90_000 }).toEqual({
+				status: 200,
+				ids: manual.map(({ body }) => body.id).toSorted(),
+			})
+
+			const at = new Date(Date.now() + 20_000).toISOString()
+			const schedule = { type: "once", at } as const
+			expect(
+				await apiJson(automation, { method: "POST", body: { schedule, revision: 1 }, signal }),
+			).toMatchObject({ status: 200, body: { schedule, upcoming_runs_at: [at] } })
+			const scheduledRuns = () =>
+				apiJson(`/v1/automation_runs?automation_id=${id}&trigger_type=schedule`)
+			const read = () => apiJson<{ upcoming_runs_at: ReadonlyArray<string> }>(automation)
+			const retryAt = async () => {
+				const { body } = await read()
+				return Date.parse(body.upcoming_runs_at?.[0] ?? "")
+			}
+			await expect.poll(retryAt, { timeout: 55_000 }).toBeGreaterThan(Date.parse(at))
+			const retry = await retryAt()
+			expect(await scheduledRuns()).toMatchObject({ status: 200, body: { data: [] } })
+
+			const [first] = manual
+			if (first === undefined) {
+				throw new Error("The fixture did not admit a manual run.")
+			}
+			const firstRun = `/v1/automation_runs/${first.body.id}`
+			expect(await apiJson(`${firstRun}/cancel`, { method: "POST", signal })).toMatchObject({
+				status: 200,
+			})
+			await expect
+				.poll(() => apiJson(firstRun), { timeout: 15_000 })
+				.toMatchObject({
+					status: 200,
+					body: { status: "cancelled" },
+				})
+			const stage = worker().stage
+			await worker().crash()
+			expect(Date.now()).toBeLessThan(retry)
+			await sleep(retry - Date.now() + 100, undefined, { signal })
+			await start(stage, signal)
+
+			const completed = {
+				run: MAX_AUTOMATION_INFLIGHT_RUNS + 1,
+				status: "succeeded",
+				result: "The delayed workflow finished.",
+				trigger: { type: "schedule", scheduled_at: at },
+			}
+			await expect.poll(scheduledRuns, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { data: [completed], next_page: null },
+			})
+			expect(await apiJson(`${automation}/runs/${completed.run}`)).toMatchObject({
+				status: 200,
+				body: completed,
+			})
+			await expect.poll(read, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					status: "paused",
+					pause_reason: "schedule_exhausted",
+					run_count: MAX_AUTOMATION_INFLIGHT_RUNS + 1,
+					upcoming_runs_at: [],
+				},
+			})
+		},
+	)
+})
+
+it(
+	"reports an unconfirmed HTTP write after a crash without repeating it",
+	{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const release = Promise.withResolvers<void>()
+		const requests: Array<{
+			method: string | undefined
+			target: string | ReadonlyArray<string> | undefined
+		}> = []
+		const destination = "https://actions.example.com/record"
+		const upstream = createServer((request, response) => {
+			request.resume()
+			request.once("end", () => {
+				requests.push({
+					method: request.method,
+					target: request.headers["x-workflow-fixture-target"],
+				})
+				const received = requests.length === 1 ? release.promise : Promise.resolve()
+				void received.then(() => {
+					response.writeHead(200, { "content-type": "application/json" })
+					response.end('{"accepted":true}')
+				})
+			})
+		})
+		await new Promise<void>((listening) => {
+			upstream.listen(0, "127.0.0.1", listening)
+		})
+		const address = upstream.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("The workflow receiver did not bind a TCP address.")
+		}
+		const start = (stage?: string) =>
+			startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+				webhookEgressUrl: `http://127.0.0.1:${address.port}`,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/AutomationWorkflowRestartFixture.stack.ts",
+					stack: "AutomationWorkflowRestartFixture",
+					worker: "ApiWorker",
+					waitForApply: true,
+				},
+			})
+		let worker: Awaited<ReturnType<typeof start>> | undefined
+		try {
+			worker = await start()
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, environment] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Action fixture", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Action workspace" }),
+			])
+			const saved = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Write one item",
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [
+						{ type: "user.message", content: [{ type: "text", text: "Call the action." }] },
+					],
+					start: "approve_write",
+					nodes: {
+						approve_write: {
+							type: "approve",
+							message: "Write the item?",
+							then: { approved: "write", declined: "review", timed_out: "review" },
+						},
+						write: {
+							type: "http",
+							method: "POST",
+							url: destination,
+							body: "one test item",
+							then: { out: "saved", error: "review" },
+						},
+						saved: { type: "end", result: "Saved" },
+						review: { type: "end", result: "Check the receiver" },
+					},
+				},
+			})
+			expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+			const run = async () => {
+				const receipt = await api.apiJson<typeof AutomationRunQueued.Encoded>(
+					`/v1/automations/${saved.body.id}/run`,
+					{
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						signal,
+					},
+				)
+				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+				const path = `/v1/automation_runs/${receipt.body.id}`
+				await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					path,
+					(entry) => entry.wait?.node === "approve_write",
+					30_000,
+					signal,
+				)
+				expect(
+					await api.apiJson(`${path}/approval`, {
+						method: "POST",
+						body: { node: "approve_write", resolution: "approved" },
+						signal,
+					}),
+				).toMatchObject({ status: 200, body: { resolution: "approved" } })
+				return receipt.body.id
+			}
+			const read = (id: string) =>
+				api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${id}`,
+					(entry) => entry.status === "succeeded",
+					30_000,
+					signal,
+				)
+			const request = { method: "POST", target: destination }
+			const interrupted = await run()
+			await expect.poll(() => requests, { timeout: 15_000 }).toEqual([request])
+			// The receiver is still holding the request open. A run read must not wait
+			// for the terminal receipt after the workflow leaves its approval.
+			const live = await api.apiJson<typeof AutomationRunResource.Encoded>(
+				`/v1/automation_runs/${interrupted}`,
+				{ signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]) },
+			)
+			expect(live).toMatchObject({
+				status: 200,
+				body: {
+					id: interrupted,
+					status: "running",
+					steps: [{ node: "approve_write", exit: "approved" }],
+				},
+			})
+			expect(live.body).not.toHaveProperty("wait")
+			const stage = worker.stage
+			await worker.crash()
+			release.resolve()
+			worker = await start(stage)
+			const recovered = await read(interrupted)
+			expect(requests).toEqual([request])
+			expect(recovered).toMatchObject({
+				id: interrupted,
+				result: "Check the receiver",
+				steps: [
+					{ node: "approve_write", exit: "approved" },
+					{ node: "write", exit: "error", error: { type: "http_outcome_unconfirmed" } },
+					{ node: "review" },
+				],
+			})
+			const fresh = await run()
+			expect(fresh).not.toBe(interrupted)
+			expect(await read(fresh)).toMatchObject({ id: fresh, result: "Saved" })
+			expect(requests).toEqual([request, request])
+		} finally {
+			release.resolve()
+			await worker?.stop()
+			upstream.closeAllConnections()
+			await new Promise<void>((closed) => {
+				upstream.close(() => closed())
+			})
+		}
+	},
+)

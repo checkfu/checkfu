@@ -8,6 +8,7 @@ import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejectio
 import { AgentVersionNotFound } from "../Session/AdmitSession.command.ts"
 import {
 	AdmitAutomation,
+	AutomationGraphUnusable,
 	AutomationLimitReached,
 	AutomationScheduleUnusable,
 } from "./AdmitAutomation.command.ts"
@@ -19,7 +20,8 @@ import {
 } from "./AutomationCapacity.aggregate.ts"
 import { AUTOMATION_CAPACITY } from "./AutomationCapacity.id.ts"
 import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
-import { isUsableSchedule } from "./Schedule.ts"
+import { isUsableGraphText } from "./Graph.ts"
+import { automationScheduleFields, isUsableAutomationSchedule } from "./Schedule.ts"
 
 export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 	reads: {
@@ -38,14 +40,15 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (automation.state.status !== "") {
 			return new AutomationAlreadyExists({ automation_id: automation.id })
 		}
-		if (
-			cmd.schedule !== null &&
-			!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)
-		) {
+		if (!isUsableAutomationSchedule(cmd.schedule)) {
+			const fields = automationScheduleFields(cmd.schedule)
 			return new AutomationScheduleUnusable({
-				expression: cmd.schedule.expression,
-				timezone: cmd.schedule.timezone,
+				expression: fields.schedule_expression,
+				timezone: fields.schedule_timezone,
 			})
+		}
+		if (!isUsableGraphText(cmd.graph, cmd.text)) {
+			return new AutomationGraphUnusable()
 		}
 		if (agent.state.status === "") {
 			return new AgentNotFound({ agent_id: agent.id })
@@ -65,19 +68,15 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (capacity.state.reserved >= MAX_LIVE_AUTOMATIONS) {
 			return new AutomationLimitReached({ limit: MAX_LIVE_AUTOMATIONS })
 		}
+		const { _tag, automation_id: _automationId, capacity_id, ...creation } = cmd
 		return [
 			automation.record(
 				new AutomationCreated({
-					...(cmd.capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id: cmd.capacity_id }),
-					name: cmd.name,
-					description: cmd.description,
+					...(capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id }),
+					...creation,
 					agent_id: agent.id,
-					agent_version: cmd.agent_version ?? agent.state.version,
+					agent_version: creation.agent_version ?? agent.state.version,
 					environment_id: environment.id,
-					text: cmd.text,
-					schedule: cmd.schedule,
-					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
-					...(cmd.metadata === undefined ? {} : { metadata: cmd.metadata }),
 				}),
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),
@@ -85,8 +84,9 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 	},
 	transitions: {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
-			command.schedule === null ||
-			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
+			isUsableAutomationSchedule(command.schedule),
+		AnAdmittedAutomationHasAUsableGraph: ({ command }) =>
+			isUsableGraphText(command.graph, command.text),
 		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after }) =>
 			[
 				before.agent.status === "active",

@@ -269,7 +269,7 @@ const ANSI_ESCAPE_RE = new RegExp(
 
 export const stripAnsi = (text: string): string => text.replaceAll(ANSI_ESCAPE_RE, "")
 
-const WORKERS = ["ApiWorker", "PiHarnessWorker"] as const
+const WORKERS = ["ApiWorker", "PiHarnessWorker", "CodemodeSandboxWorker"] as const
 
 export const boundEnv = (stage: string, worker: (typeof WORKERS)[number]): object => {
 	const saved = JSON.parse(
@@ -408,7 +408,7 @@ const startAlchemyDevOnce = async (
 	const fixture = options?.fixture
 	const alchemyDirectory = stageAlchemyDirectory(stage)
 	const startedAt = Date.now()
-	if (fixture === undefined) {
+	if (fixture === undefined || fixture.harness === true) {
 		const start = performance.now()
 		const version = await waitForDocker()
 		if (process.env["CHECKFU_LOG_DOCKER_READINESS"] === "1") {

@@ -54,6 +54,22 @@ it.skipIf(!required && !chrome)(
 					name: "Monthly reading review",
 					agent: fixture.agentId,
 					environment_id: fixture.environmentId,
+					start: "review",
+					nodes: {
+						review: {
+							type: "if",
+							cases: [
+								{
+									when: {
+										all: [{ value: "{{trigger.body.has_updates}}", op: "equals", to: true }],
+									},
+									then: "done",
+								},
+							],
+							else: null,
+						},
+						done: { type: "end", result: "Reading list reviewed." },
+					},
 					initial_events: [
 						{
 							type: "user.message",
@@ -145,6 +161,7 @@ it.skipIf(!required && !chrome)(
 			])
 			const updatedName = "Friday reading review"
 			expect(definition).toContain("name: Monthly reading review")
+			expect(definition).toContain("start: review")
 			await writeFile(
 				path,
 				definition.replace("name: Monthly reading review", `name: ${updatedName}`),
@@ -161,6 +178,8 @@ it.skipIf(!required && !chrome)(
 				agent: original.agent,
 				environment_id: original.environment_id,
 				initial_events: original.initial_events,
+				start: original.start,
+				nodes: original.nodes,
 			})
 			expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([original.id])
 			expect(await applyProject(project, "--dry-run")).toMatchObject([

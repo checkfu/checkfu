@@ -7,6 +7,7 @@ import {
 } from "./dashboard-write-scope.ts"
 
 export { automationScopeChanged, scopedAutomationClient }
+export { readDashboardScope as readAutomationScope }
 
 export const attemptAutomationWrite = async <A>(
 	priorScope: string | null,

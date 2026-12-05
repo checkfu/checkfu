@@ -37,12 +37,27 @@ const filePageUrl = ({ filename, limit, order, page }: FileNameQuery) => {
 describe("coding through real clients and native Workers", () => {
 	let installed: Awaited<ReturnType<typeof installCodingClients>>
 	let stack: Awaited<ReturnType<typeof startPiSessionStack>> | undefined
+	let starting: ReturnType<typeof startPiSessionStack> | undefined
 	beforeAll(async () => {
 		installed = await installCodingClients()
 	}, 120_000)
-	beforeEach(async () => {
-		if (stack === undefined) {
-			stack = await startPiSessionStack()
+	beforeEach(async ({ signal }) => {
+		if (stack !== undefined) {
+			return
+		}
+		signal.throwIfAborted()
+		const startup = new AbortController()
+		const abort = () => startup.abort(signal.reason)
+		signal.addEventListener("abort", abort, { once: true })
+		try {
+			starting = startPiSessionStack({ signal: startup.signal })
+			const started = await starting
+			startup.signal.throwIfAborted()
+			stack = started
+		} finally {
+			// The suite owns a successfully started Worker until afterAll.
+			starting = undefined
+			signal.removeEventListener("abort", abort)
 		}
 	}, 240_000)
 	const stopStack = async () => {
@@ -409,6 +424,10 @@ describe("coding through real clients and native Workers", () => {
 	}
 	afterEach(async ({ task }) => {
 		if (stack === undefined) {
+			// Vitest reports the hook timeout while the startup still owns its cleanup.
+			if (starting !== undefined) {
+				await Promise.allSettled([starting])
+			}
 			return
 		}
 		if (task.result?.state !== "pass") {

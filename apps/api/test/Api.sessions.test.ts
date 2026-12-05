@@ -105,6 +105,7 @@ import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import { makeTurnPreviews } from "@checkfu/harnesses/internal/Harness/TurnPreviews"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
 import type { PreviewPacket } from "@checkfu/harnesses/session-protocol"
+import { HarnessLimits } from "../src/HarnessCall.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,
@@ -1398,6 +1399,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				})
 				return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
 			},
+			{ interruptTimeout: Effect.runSync(HarnessLimits).interruptTimeout },
 		)
 		try {
 			await Effect.runPromise(

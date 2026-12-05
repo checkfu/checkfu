@@ -215,6 +215,7 @@ describe("PiProviderRuntime", () => {
 								getProviderCredential: () => Effect.succeed(null),
 								createProviderCredential: () => Effect.succeed(null),
 								revokeProviderCredential: () => Effect.void,
+								dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 								watchPreviews: () => Stream.empty,
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),

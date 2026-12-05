@@ -7,9 +7,9 @@ import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
 import { watchSessionActivity } from "../session-live.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
-import { SessionsChanged } from "./SessionCache.ts"
+import { SessionKey, SessionsChanged } from "./SessionCache.ts"
 
-export const SessionKey = { sessionId: Schema.String }
+export { SessionKey } from "./SessionCache.ts"
 export const SessionOutputsChanged = Query.Tag("dashboard/SessionOutputsChanged")
 export const SessionUsageChanged = Query.Tag("dashboard/SessionUsageChanged")
 export const LatestOutputs = Schema.declare<JsonSessionOutputs>(

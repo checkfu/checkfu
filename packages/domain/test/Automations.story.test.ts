@@ -35,10 +35,18 @@ import {
 	AutomationRunStarted,
 	RecordAutomationRunStarted,
 } from "../src/Automation/RecordAutomationRunStarted.command.ts"
-import { AutomationFired, RunAutomation } from "../src/Automation/RunAutomation.command.ts"
+import {
+	AutomationFired,
+	AutomationReplayStartInvalid,
+	ReplayAutomationRun,
+	RunAutomation,
+} from "../src/Automation/RunAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "../src/Automation/ResumeAutomation.command.ts"
 import { Automations, AutomationsHandlersLive } from "../src/Automations.model.ts"
-import { AutomationUpdated } from "../src/Automation/UpdateAutomation.command.ts"
+import {
+	AutomationRevisionConflict,
+	AutomationUpdated,
+} from "../src/Automation/UpdateAutomation.command.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 
 const story = Story.make(Automations, { layer: AutomationsHandlersLive })
@@ -78,8 +86,9 @@ const scheduled = (run: number, iso: string) =>
 		scheduled_at: ms(iso),
 	})
 
-const manual = (run: number) =>
+const manual = (run: number, input: Pick<AutomationFired, "delivery" | "replay"> = {}) =>
 	new AutomationFired({
+		...input,
 		run,
 		session_id: SessionId.make(`sess_auto_001_${run}`),
 		trigger: "manual",
@@ -230,6 +239,53 @@ describe("Automations", () => {
 		),
 	)
 
+	it.effect("records replay provenance only after it accepts the revision and start", () => {
+		const replay = { from: 1, start: "review" }
+		const delivery = { source: "manual" as const, body: '{"review":true}' }
+		return story(
+			...created(),
+			Story.when(new RunAutomation({ automation_id: automation.id, delivery })),
+			Story.then(automation, manual(1, { delivery })),
+			Story.when(
+				new ReplayAutomationRun({
+					automation_id: automation.id,
+					expected_revision: 2,
+					expected_delivery_erasure_revision: 0,
+					replay: null,
+					delivery,
+				}),
+			),
+			Story.rejected(
+				new AutomationRevisionConflict({
+					automation_id: automation.id,
+					expected_revision: 2,
+					current_revision: 1,
+				}),
+			),
+			Story.when(
+				new ReplayAutomationRun({
+					automation_id: automation.id,
+					expected_revision: 1,
+					expected_delivery_erasure_revision: 0,
+					replay: null,
+					delivery,
+				}),
+			),
+			Story.rejected(new AutomationReplayStartInvalid({ automation_id: automation.id })),
+			Story.when(
+				new ReplayAutomationRun({
+					automation_id: automation.id,
+					expected_revision: 1,
+					expected_delivery_erasure_revision: 0,
+					replay,
+					delivery,
+				}),
+			),
+			Story.then(automation, manual(2, { delivery, replay })),
+			Story.replied({ run: 2 }),
+		)
+	})
+
 	it.effect("never fires again once archived", () =>
 		story(
 			...created(),
@@ -259,6 +315,16 @@ describe("Automations", () => {
 				created_at: ms("2026-01-01T08:00:00.000Z"),
 				updated_at: ms("2026-01-01T08:00:00.000Z"),
 				archived_at: null,
+			}),
+			Story.clock(at("2026-01-01T08:05:00.000Z")),
+			Story.when(new RunAutomation({ automation_id: automation.id })),
+			Story.then(automation, manual(1)),
+			Story.state(automation, {
+				created_at: ms("2026-01-01T08:00:00.000Z"),
+				updated_at: ms("2026-01-01T08:05:00.000Z"),
+				archived_at: null,
+				runs: 1,
+				recent_firings: [ms("2026-01-01T08:05:00.000Z")],
 			}),
 			Story.clock(at("2026-01-01T08:10:00.000Z")),
 			Story.when(new PauseAutomation({ automation_id: automation.id })),

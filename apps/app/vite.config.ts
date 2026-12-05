@@ -38,11 +38,19 @@ export default defineConfig({
 			build: {
 				modulePreload: { polyfill: false },
 				rolldownOptions: {
+					// Inline shared browser constants before measuring the production chunks.
+					optimization: { inlineConst: { mode: "all", pass: 3 } },
 					output: {
 						// Chunk URLs also appear in the route preload table.
 						chunkFileNames: "assets/[hash].js",
 						codeSplitting: {
 							groups: [
+								{
+									// The creation and edit routes share the form and the Session seed helpers.
+									name: "automation-form",
+									test: /[/\\](?:AutomationForm|NewAutomation|SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
 								{
 									name: "effect-runtime",
 									test: browserRuntime,

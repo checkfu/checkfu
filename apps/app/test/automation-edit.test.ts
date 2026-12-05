@@ -37,6 +37,8 @@ const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
 	metadata: {},
+	start: "agent",
+	nodes: { agent: { type: "agent" } },
 	name: "Morning report",
 	description: null,
 	agent: { id: "agent_1", version: 2 },
@@ -242,7 +244,12 @@ const editor = async ({
 						? current.schedule
 						: body.schedule === null
 							? null
-							: { ...(current.schedule ?? schedule), ...body.schedule },
+							: body.schedule.type === "once"
+								? body.schedule
+								: {
+										...(current.schedule?.type === "cron" ? current.schedule : schedule),
+										...body.schedule,
+									},
 			})
 			return { body: current }
 		}
@@ -476,19 +483,25 @@ it("preserves both Automation upload IDs while correcting overlapping paths", as
 	})
 	try {
 		const screen = within(page.container)
+		const loaded = { timeout: 8000 }
 		for (const [index, id] of ids.entries()) {
 			const input = await waitFor(() => {
-				const field = page.container.querySelector('input[type="file"]')
-				if (field === null) {
-					throw new Error(`Missing file upload for ${id}.`)
+				const field = page.container.querySelector<HTMLInputElement>('input[type="file"]')
+				if (field === null || field.disabled) {
+					throw new Error(`The file picker is not ready for ${id}.`)
 				}
 				return field
-			})
+			}, loaded)
 			await flush(async () =>
 				fireEvent.change(input, { target: { files: [new File([id], "report.csv")] } }),
 			)
-			await waitFor(() =>
-				expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(index + 1),
+			await waitFor(() => expect(uploads).toBe(index + 1), loaded)
+			await waitFor(
+				() =>
+					expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(
+						index + 1,
+					),
+				loaded,
 			)
 		}
 		await waitFor(() =>
@@ -722,10 +735,13 @@ it("opens the Artifact manifest declared by a saved Automation instead of the ow
 	const page = await mountInventory("/automations/" + automation.id)
 	const follow = async (href: string) => {
 		await click(await page.findByText("Session inputs", undefined, rendered))
-		const link = page.container.querySelector<HTMLAnchorElement>(`details[open] a[href="${href}"]`)
-		if (link === null) {
-			throw new Error(`Missing saved input link ${href}`)
-		}
+		const link = await waitFor(() => {
+			const target = page.container.querySelector<HTMLAnchorElement>(
+				`details[open] a[href="${href}"]`,
+			)
+			expect(target).not.toBeNull()
+			return target!
+		}, rendered)
 		await click(link)
 	}
 	try {
@@ -842,6 +858,7 @@ it("keeps the declared Vault list current on refresh", async () => {
 	stubApi(({ path }) => ({ body: path === endpoint ? current : emptyPage }))
 	const page = await openAutomation()
 	try {
+		await click(await page.findByText("Session inputs"))
 		const declaredVaults = () =>
 			[...page.container.querySelectorAll('details a[href^="/vaults/"]')].map(
 				(entry) => entry.textContent,
@@ -867,6 +884,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 		automation_id: automation.id,
 		run: 1,
 		status: "failed",
+		steps: [],
 		trigger: { type: "schedule", scheduled_at: automation.created_at },
 		agent: automation.agent,
 		session_id: null,
@@ -979,10 +997,143 @@ it("refuses to archive a changed automation until the operator sees its new revi
 		expect(archives()).toEqual([`${archive}?revision=1`])
 		await click(button(page.container, "Archive"))
 		await click(button(page.container, "Archive automation"))
-		await waitFor(() =>
-			expect(page.container.textContent).toContain("Inputs saved for this archived Automation."),
-		)
+		await page.findByText("Archived")
+		await click(await page.findByText("Session inputs"))
+		await page.findByText("Inputs saved for this archived Automation.")
 		expect(archives()).toEqual([`${archive}?revision=1`, `${archive}?revision=2`])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("refreshes a queued run until its session link is available", async () => {
+	const queued = {
+		id: "arun_auto_1_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		status: "queued",
+		steps: [],
+		trigger: { type: "manual" },
+		agent: automation.agent,
+		session_id: null,
+		error: null,
+		created_at: automation.created_at,
+	} satisfies JsonAutomationRun
+	let accepted = false
+	let ready = false
+	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/session") {
+			return scopeFixture
+		}
+		if (method === "POST" && path === endpoint + "/run") {
+			accepted = true
+			return {
+				status: 202,
+				body: { id: queued.id, automation_id: queued.automation_id, run: queued.run },
+			}
+		}
+		if (path === endpoint + "/runs/1") {
+			return { body: queued }
+		}
+		if (path.startsWith(endpoint + "/runs?") && accepted) {
+			const run = ready ? { ...queued, status: "started", session_id: "sess_auto_1_1" } : queued
+			return { body: { data: [run], next_page: null } }
+		}
+		return { body: path === endpoint ? automation : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		await page.findByText("No runs yet.")
+		await click(button(page.container, "Run now"))
+		await page.findByRole("cell", { name: "Queued" })
+		ready = true
+		await waitFor(
+			() => {
+				const history = within(page.getByRole("region", { name: "Runs" }))
+				const link = history.getByRole("link", { name: "Open session" })
+				const url = new URL(link.getAttribute("href") ?? "", "https://app.test")
+				expect(url.pathname).toBe("/sessions/sess_auto_1_1")
+				expect(url.searchParams.get("from")).toBe(`/automations/${automation.id}/runs/1`)
+			},
+			{ timeout: 3000 },
+		)
+		expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+			endpoint + "/run",
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each([
+	{
+		action: "Approve",
+		endpoint: "approval",
+		resolution: "approved",
+		result: "Approve the follow-up",
+	},
+	{ action: "Cancel run", endpoint: "cancel", resolution: "cancelled", result: "Cancelled" },
+])("refreshes run history after $action while the workflow continues", async (operation) => {
+	const run = {
+		id: "arun_auto_1_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		steps: [],
+		trigger: { type: "manual" },
+		agent: automation.agent,
+		session_id: null,
+		error: null,
+		created_at: automation.created_at,
+	} as const
+	const first = {
+		node: "review",
+		visit: 1,
+		kind: "approval",
+		expires_at: "2026-01-06T12:00:00.000Z",
+		message: "Approve the request",
+	} as const
+	let accepted = false
+	let acceptedReads = 0
+	let settled = false
+	const sent = stubApi(({ method, path }) => {
+		const { pathname } = new URL(path, "https://app.test")
+		if (
+			method === "POST" &&
+			pathname === "/v1/automation_runs/" + run.id + "/" + operation.endpoint
+		) {
+			accepted = true
+			return { body: { run_id: run.id, resolution: operation.resolution } }
+		}
+		if (pathname === endpoint + "/runs") {
+			const row: JsonAutomationRun =
+				!accepted || acceptedReads++ === 0
+					? { ...run, status: "waiting", wait: first }
+					: !settled
+						? { ...run, status: "running" }
+						: operation.resolution === "cancelled"
+							? { ...run, status: "cancelled" }
+							: {
+									...run,
+									status: "waiting",
+									wait: { ...first, visit: 2, message: operation.result },
+								}
+			return { body: { data: [row], next_page: null } }
+		}
+		return { body: pathname === endpoint ? automation : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		await page.findByText(first.message)
+		await click(button(page.container, operation.action))
+		await page.findByRole("cell", { name: "Running" })
+		settled = true
+		await waitFor(
+			() => expect(page.container.querySelector("tbody")?.textContent).toContain(operation.result),
+			{ timeout: 3000 },
+		)
+		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
 	} finally {
 		await page.unmount()
 	}
@@ -1174,7 +1325,7 @@ it("replays an archived Automation's pending run and scopes its exact receipt re
 		await waitFor(() => expect(writes).toHaveLength(1))
 		page.advance({ status: "archived", archived_at: automation.created_at })
 		firstReply.resolve()
-		await page.findByText("Inputs saved for this archived Automation.")
+		await page.findByText("Archived")
 		await click(button(page.container, "Retry run"))
 		await page.findByText("Receipt owner changed.")
 		const latest = await page.findByRole("group", { name: "Latest requested run" })

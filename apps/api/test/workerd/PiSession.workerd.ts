@@ -1072,6 +1072,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				["ApiWorker", "ApiWorker.js"],
 				["ContentWorker", "ContentWorker.js"],
 				["PiHarnessWorker", "SessionHostWorker.js"],
+				["CodemodeSandboxWorker", "PiCodemodeSandboxWorker.js"],
 			] as const) {
 				const measured = await measureBundle(
 					join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
@@ -1088,6 +1089,13 @@ describe("PiSession real Durable Object under workerd", () => {
 				).toBeLessThanOrEqual(WORKER_LIMITS.totalBytes)
 				if (worker === "PiHarnessWorker") {
 					expect(measured.harnessSources.length).toBeGreaterThan(0)
+				} else if (worker === "CodemodeSandboxWorker") {
+					expect(measured.harnessSources.length).toBeGreaterThan(0)
+					expect(
+						measured.harnessSources.filter(
+							(source) => !source.includes("/@earendil-works/pi-codemode/"),
+						),
+					).toEqual([])
 				} else {
 					expect(
 						measured.harnessSources,
@@ -1107,6 +1115,16 @@ describe("PiSession real Durable Object under workerd", () => {
 			const api = boundNames(stage, "ApiWorker")
 			const apiEnvSerialized = JSON.stringify(boundEnv(stage, "ApiWorker"))
 			const harness = boundNames(stage, "PiHarnessWorker")
+			const sandbox = boundNames(stage, "CodemodeSandboxWorker")
+			expect(sandbox).toContain("CodemodeSandbox")
+			expect(
+				sandbox.filter(
+					(name) =>
+						name.endsWith("_API_KEY") ||
+						name === "CHECKFU_PROVIDERS" ||
+						name.startsWith("CHECKFU_PROVIDER_"),
+				),
+			).toEqual([])
 			expect(api).toContain("CHECKFU_API_KEY")
 			expect(api).toContain("CHECKFU_PROVIDER_CATALOG")
 			expect(api).not.toContain("CHECKFU_PROVIDERS")

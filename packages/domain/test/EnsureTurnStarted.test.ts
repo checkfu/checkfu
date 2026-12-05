@@ -23,11 +23,16 @@ import {
 	ArmAutomationLive,
 	EnsureAutomationAlarmLive,
 } from "../src/Automation/ArmAutomation.policy.ts"
+import { RunAutomationPollLive } from "../src/Automation/RunAutomationPoll.policy.ts"
 import { FreeAutomationSlotLive } from "../src/Automation/FreeAutomationSlot.policy.ts"
 import {
 	EnsureAutomationRunStartedLive,
 	StartAutomationRunLive,
 } from "../src/Automation/StartAutomationRun.policy.ts"
+import { ExecuteAutomationRunLive } from "../src/Automation/ExecuteAutomationRun.saga.ts"
+import { SignalAutomationRunWaitLive } from "../src/Automation/SignalAutomationRunWait.policy.ts"
+import { SignalAutomationAgentLive } from "../src/Automation/SignalAutomationAgent.policy.ts"
+import { SignalAutomationParentLive } from "../src/Automation/SignalAutomationParent.policy.ts"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { ListingLive } from "../src/Listing/Listing.projection.ts"
@@ -195,7 +200,12 @@ const handlersOf =
 			RunTurnLive,
 			ArmAutomationLive,
 			EnsureAutomationAlarmLive,
+			RunAutomationPollLive,
 			StartAutomationRunLive,
+			ExecuteAutomationRunLive,
+			SignalAutomationRunWaitLive,
+			SignalAutomationAgentLive,
+			SignalAutomationParentLive,
 			EnsureAutomationRunStartedLive,
 			FreeAutomationSlotLive,
 			ExpireArtifactReservationsLive,

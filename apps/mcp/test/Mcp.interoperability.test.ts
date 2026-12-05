@@ -1,4 +1,4 @@
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import {
 	AgentResource,
 	AutomationResource,
@@ -19,6 +19,7 @@ import {
 	runtimeSelectionJourney,
 } from "../../api/test/helpers/RuntimeSelectionJourney.ts"
 import {
+	JudgmentNetworkInTest,
 	MCP_URL,
 	TEST_API_KEY,
 	makeRuntimeSelectionTestServer,
@@ -335,6 +336,168 @@ const decodeRuns = Schema.decodeUnknownSync(
 )
 
 describe("independent MCP SDK interoperability", () => {
+	it.live(
+		"approves and calibrates a workflow through MCP and resumes its signal through the SDK",
+		() =>
+			Effect.gen(function* () {
+				let decisions = 0
+				const server = yield* makeTestServer.pipe(
+					Effect.provideService(JudgmentNetworkInTest, async () => {
+						decisions += 1
+						return Response.json({
+							answers: { answer: { type: "noul", noul: 0.93 } },
+							usage: { input_tokens: 10 },
+						})
+					}),
+				)
+				yield* Effect.promise(async () => {
+					const client = await connected(server.fetchWeb)
+					const sdk = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: server.apiFetch,
+					})
+					try {
+						const { tools } = await client.listTools()
+						const names = tools.map(({ name }) => name)
+						expect(names).toContain("automationRuns_resolveApproval")
+						expect(names).not.toContain("automationRuns_signalToken")
+						expect(names).not.toContain("automationRuns_resume")
+						const agent = await sdk.agents.create({ name: "Reviewer", model: "gpt-6.2-sol" })
+						const environment = await sdk.environments.create({ name: "Workflows" })
+						const created = decodeAutomation(
+							await callOk(client, {
+								name: "automations_createAutomation",
+								arguments: {
+									idempotency_key: "workflow-operations",
+									body: {
+										name: "Review and release",
+										agent: agent.id,
+										environment_id: environment.id,
+										initial_events: [
+											{
+												type: "user.message",
+												content: [{ type: "text", text: "Review the item." }],
+											},
+										],
+										start: "gate",
+										nodes: {
+											gate: {
+												type: "decide",
+												input: "{{trigger.body.item}}",
+												question: { type: "yes_no", ask: "Keep this item?" },
+												then: { yes: "review", no: null, unsure: null },
+											},
+											review: {
+												type: "approve",
+												message: "Approve release",
+												then: { approved: "release", declined: null, timed_out: null },
+											},
+											release: {
+												type: "wait",
+												until: { signal: "ready", timeout: 60 },
+												then: { out: "done", timed_out: null },
+											},
+											done: { type: "end", result: "Released {{trigger.body.item}}" },
+										},
+									},
+								},
+							}),
+						)
+						const input = { item: "report" }
+						const run = decodeQueuedRun(
+							await callOk(client, {
+								name: "automations_runWithInput",
+								arguments: {
+									path: { automation_id: created.id },
+									body: { input },
+									idempotency_key: "workflow-operations-run",
+								},
+							}),
+						)
+						const path = { automation_run_id: run.id }
+						const retrieve = () => sdk.automationRuns.retrieve(run.id)
+						const waitForNode = (node: string) =>
+							expect.poll(async () => (await retrieve()).wait?.node, { timeout: 12_000 }).toBe(node)
+						await waitForNode("review")
+						expect(await retrieve()).toMatchObject({
+							status: "waiting",
+							wait: { kind: "approval", node: "review" },
+						})
+						expect(
+							await callOk(client, { name: "automationRuns_delivery", arguments: { path } }),
+						).toEqual({ source: "manual", event: null, body: input })
+						const approve = {
+							name: "automationRuns_resolveApproval",
+							arguments: { path, body: { node: "review", resolution: "approved" } },
+						}
+						expect(await callOk(client, approve)).toEqual({
+							run_id: run.id,
+							resolution: "approved",
+						})
+						await waitForNode("release")
+						expect(await retrieve()).toMatchObject({
+							status: "waiting",
+							wait: { kind: "signal", node: "release" },
+						})
+						const staleApproval = await client.callTool(approve)
+						expect(staleApproval.isError).toBe(true)
+						expect(JSON.stringify(staleApproval.content)).toContain("no longer waiting")
+						const resume = await sdk.automationRuns.signalToken(run.id)
+						expect(resume.node).toBe("release")
+						const resumeRun = () =>
+							sdk.automationRuns.resume(run.id, {
+								...resume,
+								token: secret(resume.token),
+							})
+						expect(await resumeRun()).toEqual({ run_id: run.id, resolution: "received" })
+						await expect.poll(retrieve, { timeout: 12_000 }).toMatchObject({
+							status: "succeeded",
+							result: "Released report",
+						})
+						await expect(resumeRun()).rejects.toMatchObject({ status: 409 })
+						const persisted = await callOk(client, {
+							name: "automationRuns_retrieve",
+							arguments: { path },
+						})
+						expect(JSON.stringify(persisted).includes(resume.token)).toBe(false)
+
+						expect(
+							await callOk(client, {
+								name: "automationRuns_labelDecision",
+								arguments: {
+									path: { ...path, node: "gate" },
+									body: { expected_exit: "yes" },
+								},
+							}),
+						).toEqual({ run_id: run.id, node: "gate", expected_exit: "yes" })
+						const gate = { automation_id: created.id, node: "gate" }
+						const calibration = await callOk(client, {
+							name: "automations_calibration",
+							arguments: { path: gate },
+						})
+						expect(calibration).toMatchObject({ samples: 1, ignored: 0 })
+						expect(await sdk.automations.calibration(created.id, "gate")).toEqual(calibration)
+						expect(decisions).toBe(1)
+						expect(
+							await callOk(client, {
+								name: "automations_clearDecisionLabels",
+								arguments: { path: gate },
+							}),
+						).toEqual({ cleared: true })
+						expect(await sdk.automations.calibration(created.id, "gate")).toMatchObject({
+							samples: 0,
+							suggested_sure_at: null,
+						})
+					} finally {
+						await sdk.close()
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		{ timeout: 30_000, tags: ["acceptance"] },
+	)
+
 	it.live("materializes networking for a minimal cloud environment", () =>
 		Effect.gen(function* () {
 			const server = yield* makeTestServer
@@ -377,8 +540,27 @@ describe("independent MCP SDK interoperability", () => {
 								"automations_runAutomation",
 								"automationRuns_retrieve",
 								"automationRuns_list",
+								"automations_testAutomation",
+								"automationRuns_rerun",
 							]),
 						)
+						const preview = await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: {
+								body: {
+									start: "agent",
+									nodes: { agent: { type: "agent" } },
+									text: "Review {{trigger.body.title}}.",
+									trigger: { body: { title: "the sample" } },
+								},
+							},
+						})
+						expect(preview).toMatchObject({
+							verdict: "agent",
+							text: "Review the sample.",
+							steps: [{ node: "agent", type: "agent" }],
+						})
+						expect((await inspector.sessions.list()).data).toEqual([])
 						const agent = await inspector.agents.create({ name: "Reporter", model: "gpt-6.2-sol" })
 						const environment = await inspector.environments.create({ name: "Reports" })
 						const pin = { type: "agent", id: agent.id, version: 1 } as const
@@ -462,6 +644,37 @@ describe("independent MCP SDK interoperability", () => {
 							agent: { id: agent.id, version: 1 },
 							environment_id: environment.id,
 						})
+						const rerun = {
+							name: "automationRuns_rerun",
+							arguments: {
+								path: { automation_run_id: settled.id },
+								idempotency_key: "independent-automation-replay",
+							},
+						}
+						const replay = decodeQueuedRun(await callOk(client, rerun))
+						expect(replay.id).not.toBe(settled.id)
+						expect(await callOk(client, rerun)).toEqual(replay)
+						const replayed = {
+							status: "started",
+							rerun_of: settled.id,
+							session_id: replay.session_id,
+							steps: [
+								{
+									node: "agent",
+									agent: { id: agent.id, version: 1 },
+									session_id: replay.session_id,
+								},
+							],
+						}
+						expect(await inspector.automationRuns.retrieve(replay.id)).toMatchObject(replayed)
+						expect(
+							decodeRun(
+								await callOk(client, {
+									name: "automationRuns_retrieve",
+									arguments: { path: { automation_run_id: replay.id } },
+								}),
+							),
+						).toMatchObject(replayed)
 					} finally {
 						await inspector.close()
 						await client.close()

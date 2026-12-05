@@ -26,11 +26,12 @@ import {
 	AgentId,
 	ArtifactId,
 	AutomationId,
+	DEFAULT_AUTOMATION_GRAPH,
 	EnvironmentId,
 	MemoryStoreId,
 	VaultId,
 } from "@checkfu/sdk/Schemas"
-import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import type { AutomationNodes, MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Cache from "effect/Cache"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -194,7 +195,14 @@ export const configurationFields = (
 	kind === "agent"
 		? { mcp_servers: [], tools: [], replies_only: false, metadata: {}, ...body }
 		: kind === "automation"
-			? { ...automationSessionDefaults, metadata: {}, ...body }
+			? {
+					...automationSessionDefaults,
+					...DEFAULT_AUTOMATION_GRAPH,
+					platform_triggers: [],
+					polling: null,
+					metadata: {},
+					...body,
+				}
 			: { metadata: {}, ...body }
 
 export const configurationChanges = (
@@ -233,20 +241,44 @@ export const resourceRevision = (resource: Resource): number | undefined =>
 			? resource.version
 			: undefined
 
+const mountedMemoryStores = (
+	resources:
+		| ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
+		| undefined,
+) =>
+	(resources ?? []).flatMap((mount) =>
+		mount.type === "memory_store" && mount.memory_store_id !== undefined
+			? [mount.memory_store_id]
+			: [],
+	)
+
 export const automationDependencyIds = (body: {
 	readonly agent: string | { readonly id: string }
 	readonly environment_id: string
 	readonly resources?: ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
 	readonly vault_ids?: ReadonlyArray<string>
+	readonly nodes?: AutomationNodes
+	readonly polling?: { readonly credential?: { readonly vault_id: string } } | null
 }) => [
 	typeof body.agent === "string" ? body.agent : body.agent.id,
 	body.environment_id,
 	...(body.vault_ids ?? []),
-	...(body.resources ?? []).flatMap((mount) =>
-		mount.type === "memory_store" && mount.memory_store_id !== undefined
-			? [mount.memory_store_id]
-			: [],
-	),
+	...mountedMemoryStores(body.resources),
+	...(body.polling?.credential === undefined ? [] : [body.polling.credential.vault_id]),
+	...Object.values(body.nodes ?? {}).flatMap((node) => {
+		if (node.type === "run") {
+			return [node.automation_id]
+		}
+		if (node.type !== "agent") {
+			return []
+		}
+		return [
+			...(node.agent === undefined ? [] : [node.agent.id]),
+			...(node.environment_id === undefined ? [] : [node.environment_id]),
+			...(node.vault_ids ?? []),
+			...mountedMemoryStores(node.resources),
+		]
+	}),
 ]
 
 export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capacity: number) =>
@@ -514,7 +546,15 @@ export const updateResource = (
 				Effect.mapError(formatClientError),
 			)
 		}
-		case "automation":
+		case "automation": {
+			const graph =
+				definition.kind !== "automation" ||
+				(changes.start === undefined && changes.nodes === undefined)
+					? {}
+					: {
+							start: definition.body.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+							nodes: definition.body.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+						}
 			return Schema.decodeEffect(UpdateAutomationBody)({
 				...changes,
 				...(changes.metadata === undefined
@@ -525,6 +565,7 @@ export const updateResource = (
 								definition.kind === "automation" ? definition.body.metadata : undefined,
 							),
 						}),
+				...graph,
 				revision: current.revision,
 			}).pipe(
 				Effect.flatMap((payload) =>
@@ -532,6 +573,7 @@ export const updateResource = (
 				),
 				Effect.mapError(formatClientError),
 			)
+		}
 	}
 }
 

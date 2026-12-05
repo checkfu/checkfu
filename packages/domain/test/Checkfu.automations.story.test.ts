@@ -264,6 +264,11 @@ const opened = (
 			environment_id: environment.id,
 			title: name,
 			automation_id: automation.id,
+			automation_run: {
+				run_id: `arun_${automation.id}_${run}`,
+				automation_id: automation.id,
+				node: "agent",
+			},
 			unattended: { custom_tools: custom_tools ?? "refuse" },
 			resources: resources ?? [],
 			...(resources === undefined ? {} : { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
@@ -865,6 +870,11 @@ describe("Checkfu automations", () => {
 					new AdmitMountedSession({
 						session_id: sessionOf(1).id,
 						automation_id: automation.id,
+						automation_run: {
+							run_id: `arun_${automation.id}_1`,
+							automation_id: automation.id,
+							node: "agent",
+						},
 						custom_tools: "wait",
 						agent_id: BoundedAgentId.make(agent.id),
 						agent_version: 1,

@@ -48,6 +48,7 @@ export const makeVaultApi = (
 		request: ApiRequest,
 		signal?: AbortSignal,
 		expectedAuthorization?: string,
+		responseLimit?: number,
 	): Promise<Schema.Json> => {
 		if (signal?.aborted === true) {
 			return { ok: false, message: "The API request was interrupted." } satisfies ApiAnswer
@@ -86,6 +87,7 @@ export const makeVaultApi = (
 				request.method,
 				deadline,
 				answered.contentType,
+				responseLimit,
 			)
 			return reply.ok ? redactAnswer(reply, answered.redact) : reply
 		} catch {

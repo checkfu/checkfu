@@ -173,16 +173,17 @@ A wildcard subscription also receives new event types as they are added. Use the
 
 - **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`
 - **Automation:** `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`
-- **Automation run** (scheduled runs only): `automation_run.started`, `automation_run.succeeded`, `automation_run.failed`
+- **Automation run:** `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled`
 - **Artifact:** `artifact.created`, `artifact.version_added`, `artifact.published`, `artifact.unpublished`, `artifact.deleted`
 - **Agent:** `agent.created`, `agent.updated`, `agent.archived`
 - **Environment:** `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`
 - **Vault:** `vault.created`, `vault.archived`, `vault.deleted`
 - **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
+- **File:** `file.created`, `file.deleted`
 - **Webhook:** `webhook.test` (sent only by the test endpoint)
 
-`automation_run.succeeded` means the scheduled run opened a Session. A `session.status_idled` notification signals either a pause for input or the end of a turn. Read the Session's `session.status_idle` events to check `turn` and `stop_reason`. A `requires_action` stop waits for a tool response or approval. An `end_turn` stop records normal completion. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
+`automation_run.succeeded` is sent when a graph finishes or when an automation opens a terminal agent session. Read the run to see its status and path. On a terminal agent session, a `session.status_idled` notification signals either a pause for input or the end of a turn. Read its `session.status_idle` events to check `turn` and `stop_reason`. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
 
 Webhooks can arrive out of order. Read the turn number from the Session history. For work that depends on a particular turn completing, find its `end_turn` event and record the Session ID and turn so you can process it once.
 

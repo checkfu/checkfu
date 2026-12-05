@@ -1,6 +1,6 @@
 import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer } from "node:http"
-import type { AutomationRun, InboundBindingPage } from "@checkfu/sdk/Api"
+import type { AutomationRunResource, InboundBindingPage } from "@checkfu/sdk/Api"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { signedWebhookHeaders } from "./AutomationTriggerFixtures.ts"
@@ -23,19 +23,23 @@ const fakeDiscord = async () => {
 			text += chunk
 		})
 		request.on("end", () => {
-			attempts.push(Date.now())
+			const path = request.url ?? ""
+			const retryFixture = path.includes("/fake_interaction_token/")
+			if (retryFixture) {
+				attempts.push(Date.now())
+			}
 			replies.push({
-				path: request.url ?? "",
+				path,
 				method: request.method ?? "",
 				body: JSON.parse(text),
 			})
-			if (replies.length === 1) {
+			if (retryFixture && attempts.length === 1) {
 				setTimeout(() => {
 					rateLimitedAt = Date.now()
 					response.writeHead(429, { "retry-after": "1.25" }).end()
 				}, 1650)
 			} else {
-				response.writeHead(replies.length === 2 ? 503 : 200).end()
+				response.writeHead(retryFixture && attempts.length === 2 ? 503 : 200).end()
 			}
 		})
 	})
@@ -58,11 +62,135 @@ const fakeDiscord = async () => {
 	}
 }
 
+const startInbound = (
+	providerUrl: string,
+	discordUrl: string,
+	signal: AbortSignal,
+	stage?: string,
+) =>
+	startAlchemyDev(providerUrl, providerUrl, stage, {
+		oauthProviderUrl: discordUrl,
+		signal,
+		fixture: {
+			config: "apps/api/test/workerd/InboundFixture.stack.ts",
+			stack: "InboundFixture",
+			worker: "ApiWorker",
+			harness: true,
+		},
+	})
+
+const signedDiscord = (
+	post: (path: string, body: string, headers: HeadersInit) => Promise<Response>,
+) => {
+	const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+	const signedInteraction = (path: string, payload: unknown) => {
+		const body = JSON.stringify(payload)
+		const timestamp = String(Math.floor(Date.now() / 1000))
+		return post(path, body, {
+			"x-signature-timestamp": timestamp,
+			"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString("hex"),
+		})
+	}
+	return {
+		publicKey: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+		signedInteraction,
+	}
+}
+
+const automationCreator =
+	(api: ReturnType<typeof piSessionHelpers>) => async (key: string, body: JsonObject) => {
+		const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+			method: "POST",
+			headers: { "idempotency-key": key },
+			body,
+		})
+		expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
+		return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
+	}
+
 const fixtureSigningSecret = (source: string) =>
 	(source === "paddle" ? "pdl_ntfset_" : "whsec_") + randomBytes(32).toString("base64")
 
+const endpointWebhookDefinitions = [
+	{
+		source: "clerk",
+		event: "user.created",
+		ignored: "user.updated",
+		prefix: "svix-",
+		standard: true,
+	},
+	{
+		source: "resend",
+		event: "email.received",
+		ignored: "email.delivered",
+		prefix: "svix-",
+		standard: true,
+	},
+	{
+		source: "polar",
+		event: "order.paid",
+		ignored: "order.refunded",
+		prefix: "webhook-",
+		standard: true,
+	},
+	{
+		source: "stripe",
+		event: "checkout.session.completed",
+		ignored: "charge.refunded",
+		standard: false,
+	},
+	{
+		source: "paddle",
+		event: "transaction.completed",
+		ignored: "subscription.canceled",
+		standard: false,
+	},
+] as const
+
+const nativeWebhookSender = (
+	url: string,
+	definition: (typeof endpointWebhookDefinitions)[number],
+	signal: AbortSignal,
+) => {
+	const { source, event } = definition
+	return (
+		key: string,
+		eventName: string = event,
+		id = "evt_" + randomBytes(12).toString("hex"),
+	) => {
+		const body = JSON.stringify(
+			source === "paddle"
+				? { event_type: eventName, event_id: id, data: { marker: source } }
+				: { type: eventName, id, data: { marker: source } },
+		)
+		const time = String(Math.floor(Date.now() / 1000))
+		const headers = new Headers({ "content-type": "application/json" })
+		if (definition.standard) {
+			const secret = Buffer.from(key.slice("whsec_".length), "base64")
+			const signature = createHmac("sha256", secret)
+				.update(`${id}.${time}.`)
+				.update(body)
+				.digest("base64")
+			headers.set(definition.prefix + "id", id)
+			headers.set(definition.prefix + "timestamp", time)
+			headers.set(definition.prefix + "signature", "v1," + signature)
+		} else {
+			const paddle = source === "paddle"
+			const signature = createHmac("sha256", key)
+				.update(time + (paddle ? ":" : "."))
+				.update(body)
+				.digest("hex")
+			headers.set(
+				paddle ? "paddle-signature" : "stripe-signature",
+				paddle ? `ts=${time};h1=${signature}` : `t=${time},v1=${signature}`,
+			)
+		}
+		return fetch(url, { method: "POST", body, headers, signal })
+	}
+}
+
 it(
-	"fires each added native webhook once with its own imported secret",
+	"fires a single-Agent Automation once from each native webhook",
 	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const provider = await startFakeOpenAIResponsesServer((request) => ({
@@ -73,16 +201,7 @@ it(
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
-				oauthProviderUrl: provider.baseUrl,
-				signal,
-				fixture: {
-					config: "apps/api/test/workerd/InboundFixture.stack.ts",
-					stack: "InboundFixture",
-					worker: "ApiWorker",
-					harness: true,
-				},
-			})
+			worker = await startInbound(provider.baseUrl, provider.baseUrl, signal)
 			const baseUrl = worker.baseUrl
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
@@ -119,41 +238,7 @@ it(
 					body: { type, event, automation_id: automation.id },
 					signal,
 				})
-			const definitions = [
-				{
-					source: "clerk",
-					event: "user.created",
-					ignored: "user.updated",
-					prefix: "svix-",
-					standard: true,
-				},
-				{
-					source: "resend",
-					event: "email.received",
-					ignored: "email.delivered",
-					prefix: "svix-",
-					standard: true,
-				},
-				{
-					source: "polar",
-					event: "order.paid",
-					ignored: "order.refunded",
-					prefix: "webhook-",
-					standard: true,
-				},
-				{
-					source: "stripe",
-					event: "checkout.session.completed",
-					ignored: "charge.refunded",
-					standard: false,
-				},
-				{
-					source: "paddle",
-					event: "transaction.completed",
-					ignored: "subscription.canceled",
-					standard: false,
-				},
-			] as const
+
 			const install = (id: string, secret: string) =>
 				api.apiFetch(`${bindings}/${id}/signing_secret`, {
 					method: "PUT",
@@ -161,7 +246,7 @@ it(
 					signal,
 				})
 			const sessions = new Set<string>()
-			for (const definition of definitions) {
+			for (const definition of endpointWebhookDefinitions) {
 				const { source, event, ignored } = definition
 				const unsupported = await define(source, "invalid.event")
 				expect(unsupported.status).toBe(400)
@@ -173,40 +258,7 @@ it(
 				expect(binding).not.toHaveProperty("signing_secret")
 				const firstSecret = fixtureSigningSecret(source)
 				const replacement = fixtureSigningSecret(source)
-				const deliver = (
-					key: string,
-					eventName: string = event,
-					id = "evt_" + randomBytes(12).toString("hex"),
-				) => {
-					const body = JSON.stringify(
-						source === "paddle"
-							? { event_type: eventName, event_id: id, data: { marker: source } }
-							: { type: eventName, id, data: { marker: source } },
-					)
-					const time = String(Math.floor(Date.now() / 1000))
-					const headers = new Headers({ "content-type": "application/json" })
-					if (definition.standard) {
-						const secret = Buffer.from(key.slice("whsec_".length), "base64")
-						const signature = createHmac("sha256", secret)
-							.update(`${id}.${time}.`)
-							.update(body)
-							.digest("base64")
-						headers.set(definition.prefix + "id", id)
-						headers.set(definition.prefix + "timestamp", time)
-						headers.set(definition.prefix + "signature", "v1," + signature)
-					} else {
-						const paddle = source === "paddle"
-						const signature = createHmac("sha256", key)
-							.update(time + (paddle ? ":" : "."))
-							.update(body)
-							.digest("hex")
-						headers.set(
-							paddle ? "paddle-signature" : "stripe-signature",
-							paddle ? `ts=${time};h1=${signature}` : `t=${time},v1=${signature}`,
-						)
-					}
-					return fetch(baseUrl + binding.path, { method: "POST", body, headers, signal })
-				}
+				const deliver = nativeWebhookSender(baseUrl + binding.path, definition, signal)
 				expect((await deliver(firstSecret)).status).toBe(401)
 				expect((await install(binding.id, "invalid_secret_value")).status).toBe(400)
 				expect((await install(binding.id, firstSecret)).status).toBe(204)
@@ -233,7 +285,7 @@ it(
 						session_id: string
 					}>
 				}>(`/v1/automation_runs?automation_id=${automation.id}`, { signal })
-			expect(sessions.size).toBe(definitions.length)
+			expect(sessions.size).toBe(endpointWebhookDefinitions.length)
 			await expect
 				.poll(
 					async () => {
@@ -244,7 +296,7 @@ it(
 					{ timeout: 30_000 },
 				)
 				.toEqual([...sessions].sort())
-			expect(provider.requests).toHaveLength(definitions.length)
+			expect(provider.requests).toHaveLength(endpointWebhookDefinitions.length)
 			const endpoints = await api.apiJson<InboundBindingPage>(bindings, { signal })
 			expect(
 				endpoints.body.data
@@ -255,7 +307,7 @@ it(
 					}))
 					.toSorted((left, right) => left.type.localeCompare(right.type)),
 			).toEqual(
-				definitions
+				endpointWebhookDefinitions
 					.map(({ source, event }) => ({ type: source, event, needs_signing_secret: false }))
 					.toSorted((left, right) => left.type.localeCompare(right.type)),
 			)
@@ -267,12 +319,116 @@ it(
 )
 
 it(
+	"fires each added native webhook once with its own imported secret",
+	{ timeout: 480_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const worker = await startInbound("http://127.0.0.1:1", "http://127.0.0.1:1", signal)
+		try {
+			const api = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Webhook workflow agent",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource("/v1/environments", {
+				name: "Webhook workflow environment",
+			})
+			const automation = await automationCreator(api)(crypto.randomUUID(), {
+				name: "Native webhook workflows",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Review event" }] },
+				],
+				start: "done",
+				nodes: { done: { type: "end", result: "{{trigger.event}} {{trigger.body.data.marker}}" } },
+			})
+			const bindings = "/v1/inbound_bindings"
+			const define = (type: string, event: string) =>
+				api.apiJson<{ readonly id: string; readonly path: string }>(bindings, {
+					method: "POST",
+					body: { type, event, automation_id: automation.id },
+					signal,
+				})
+
+			const install = (id: string, secret: string) =>
+				api.apiFetch(`${bindings}/${id}/signing_secret`, {
+					method: "PUT",
+					body: { signing_secret: secret },
+					signal,
+				})
+			for (const definition of endpointWebhookDefinitions) {
+				const { source, event, ignored } = definition
+				expect((await define(source, "invalid.event")).status).toBe(400)
+				const { status, body: binding } = await define(source, event)
+				expect(status, JSON.stringify(binding)).toBe(201)
+				expect(binding).not.toHaveProperty("signing_secret")
+				const firstSecret = fixtureSigningSecret(source)
+				const replacement = fixtureSigningSecret(source)
+				const deliver = nativeWebhookSender(worker.baseUrl + binding.path, definition, signal)
+				expect((await deliver(firstSecret)).status).toBe(401)
+				expect((await install(binding.id, "invalid_secret_value")).status).toBe(400)
+				expect((await install(binding.id, firstSecret)).status).toBe(204)
+				expect(await (await deliver(firstSecret, ignored)).json()).toEqual({ status: "ignored" })
+				expect((await install(binding.id, replacement)).status).toBe(204)
+				expect((await deliver(firstSecret)).status).toBe(401)
+				const id = "evt_" + randomBytes(12).toString("hex")
+				const original = await deliver(replacement, event, id)
+				const replay = await deliver(replacement, event, id)
+				expect([original.status, replay.status]).toEqual([200, 200])
+				expect(await replay.json()).toEqual(await original.json())
+			}
+
+			const history = () =>
+				api.apiJson<{
+					readonly data: ReadonlyArray<{
+						status: string
+						result: string
+						session_id: string | null
+					}>
+				}>(`/v1/automations/${automation.id}/runs`, { signal })
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					data: endpointWebhookDefinitions.toReversed().map(({ source, event }, index) => ({
+						run: endpointWebhookDefinitions.length - index,
+						status: "succeeded",
+						result: `${event} ${source}`,
+						session_id: null,
+						incoming: { source, event },
+					})),
+				},
+			})
+			const endpoints = await api.apiJson<typeof InboundBindingPage.Encoded>(bindings, { signal })
+			expect(
+				endpoints.body.data
+					.map(({ type, event, needs_signing_secret }) => ({
+						type,
+						event,
+						needs_signing_secret,
+					}))
+					.toSorted((left, right) => left.type.localeCompare(right.type)),
+			).toEqual(
+				endpointWebhookDefinitions
+					.map(({ source, event }) => ({ type: source, event, needs_signing_secret: false }))
+					.toSorted((left, right) => left.type.localeCompare(right.type)),
+			)
+		} finally {
+			await worker.stop()
+		}
+	},
+)
+
+it(
 	"runs configured automations from signed webhooks and rotates credentials through installed clients",
 	{
 		tags: ["acceptance"],
-		timeout: 360_000,
+		timeout: 480_000,
 	},
-	async ({ signal, task }) => {
+	async ({ signal }) => {
 		const discord = await fakeDiscord()
 		const githubReply = Promise.withResolvers<void>()
 		let holdNextReply = false
@@ -306,16 +462,7 @@ it(
 		let issueConnector: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
 		try {
-			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
-				oauthProviderUrl: discord.url,
-				signal,
-				fixture: {
-					config: "apps/api/test/workerd/InboundFixture.stack.ts",
-					stack: "InboundFixture",
-					worker: "ApiWorker",
-					harness: true,
-				},
-			})
+			worker = await startInbound(provider.baseUrl, discord.url, signal)
 			const baseUrl = worker.baseUrl
 			const mcpAddress = () =>
 				stripAnsi(worker?.logs.join("") ?? "").match(
@@ -333,24 +480,96 @@ it(
 			const env = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Inbound environment",
 			})
-			const createAutomation = async (key: string, body: JsonObject) => {
-				const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
-					method: "POST",
-					headers: { "idempotency-key": key },
-					body,
+			const createAutomation = automationCreator(api)
+			const transform = await createAutomation("workflow-transform-fixture", {
+				name: "Transform incoming data",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Transform." }] }],
+				start: "transform",
+				nodes: {
+					transform: {
+						type: "code",
+						timeout: 1,
+						script: `if (typeof fetch !== "undefined" || typeof require !== "undefined") throw new Error("Unexpected globals")
+if (trigger.body.items === "oversized") return "é".repeat(1300)
+if (trigger.body.items === "store") {
+  store("large", "é".repeat(140000))
+  return { total: 0 }
+}
+if (trigger.body.items === "timeout") while (true) {}
+if (!Array.isArray(trigger.body.items)) throw new Error("An array is required")
+return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
+						then: { out: "result", error: "invalid" },
+					},
+					result: { type: "end", result: "Total {{nodes.transform.output.total}}" },
+					invalid: { type: "end", result: "Invalid input" },
+				},
+			})
+			for (const [items, result, error] of [
+				[[2, 5, 8], "Total 15", null],
+				[null, "Invalid input", "code_failed"],
+				["oversized", "Invalid input", "code_result_too_large"],
+				["store", "Invalid input", "code_failed"],
+				["timeout", "Invalid input", "code_timeout"],
+				[[1, 2], "Total 3", null],
+			] as const) {
+				const queued = await api.apiJson<{ readonly id: string }>(
+					`/v1/automations/${transform.id}/run_with_input`,
+					{ method: "POST", body: { input: { items } } },
+				)
+				expect(queued.status).toBe(201)
+				const read = () =>
+					api.apiJson<typeof AutomationRunResource.Encoded>(`/v1/automation_runs/${queued.body.id}`)
+				await expect.poll(read, { timeout: 30_000 }).toMatchObject({
+					status: 200,
+					body: { status: "succeeded" },
 				})
-				expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
-				return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
+				const { body } = await read()
+				expect(body, JSON.stringify(body.steps)).toMatchObject({
+					session_id: null,
+					result,
+					steps: [
+						error === null
+							? { node: "transform", exit: "out" }
+							: { node: "transform", exit: "error", error: { type: error } },
+						{ type: "end" },
+					],
+				})
 			}
 			const automation = await createAutomation("inbound-automation-fixture", {
 				name: "External deliveries",
 				agent: agent.id,
 				environment_id: env.id,
 				initial_events: [
-					{ type: "user.message", content: [{ type: "text", text: "@everyone fixture" }] },
+					{
+						type: "user.message",
+						content: [{ type: "text", text: "@everyone fixture{{trigger.body.message}}" }],
+					},
 				],
+				start: "filter",
+				nodes: {
+					filter: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{trigger.body.event}}", op: "equals", to: "ignored" }] },
+								then: null,
+							},
+						],
+						else: "agent",
+					},
+					agent: { type: "agent" },
+				},
 			})
 			const bindings = "/v1/inbound_bindings"
+			const post = (path: string, body: string, headers: HeadersInit) =>
+				fetch(baseUrl + path, { method: "POST", body, headers, signal })
+			const { publicKey, signedInteraction } = signedDiscord(post)
+			const revoke = async (id: string) => {
+				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
+			}
+
 			const inventory: Array<string> = []
 			for (let start = 0; start < 126; start += 6) {
 				const created = await Promise.all(
@@ -366,9 +585,6 @@ it(
 				inventory.push(...created.map(({ id }) => id))
 			}
 			inventory.sort()
-			const revoke = async (id: string) => {
-				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
-			}
 			for (const id of inventory.slice(0, 100)) {
 				await revoke(id)
 			}
@@ -422,12 +638,10 @@ it(
 				readonly path: string
 				readonly signing_secret: string
 			}>(bindings, { type: "webhook", automation_id: automation.id })
-			const input = '{ "event": "example" }\n'
+			const input = '{ "event": "example", "message": " from webhook" }\n'
 			const deliveryId = "source:delivery_42"
-			const post = (path: string, body: string, headers: HeadersInit) =>
-				fetch(baseUrl + path, { method: "POST", body, headers, signal })
-			const delivery = (timestamp: number) =>
-				signedWebhookHeaders(webhook.signing_secret, deliveryId, timestamp, input)
+			const delivery = (timestamp: number, body = input, messageId = deliveryId) =>
+				signedWebhookHeaders(webhook.signing_secret, messageId, timestamp, body)
 			const seconds = Math.floor(Date.now() / 1000)
 			const signed = delivery(seconds)
 			expect((await post(webhook.path, "a".repeat(65_537), signed)).status).toBe(413)
@@ -446,15 +660,44 @@ it(
 				readonly run_id: string
 			}
 			expect(await duplicate.json()).toEqual(result)
-			const exactRun = await api.apiJson(`/v1/automation_runs/${result.run_id}`)
-			expect(exactRun).toMatchObject({
-				status: 200,
-				body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
-			})
 			await api.waitForSession(
 				result.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
+				60_000,
+				signal,
 			)
+			await expect
+				.poll(() => api.apiJson(`/v1/automation_runs/${result.run_id}`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
+				})
+			expect(provider.requests).toHaveLength(1)
+			expect(provider.requests[0]?.lastUserText).toBe("@everyone fixture from webhook")
+			const savedDelivery = await api.apiJson(`/v1/automation_runs/${result.run_id}/delivery`)
+			expect(savedDelivery).toMatchObject({
+				status: 200,
+				body: {
+					source: "webhook",
+					event: null,
+					body: { event: "example", message: " from webhook" },
+				},
+			})
+			const ignored = '{"event":"ignored"}'
+			const skip = await post(webhook.path, ignored, delivery(seconds, ignored, "ignored-delivery"))
+			expect(skip.status).toBe(200)
+			const skipped = JSON.parse(await skip.text()) as typeof result
+			await expect
+				.poll(() => api.apiJson(`/v1/automation_runs/${skipped.run_id}`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "skipped",
+						session_id: null,
+						steps: [{ node: "filter", exit: "case_1" }],
+					},
+				})
+			expect((await api.apiFetch(`/v1/sessions/${skipped.session_id}`)).status).toBe(404)
 			expect(provider.requests).toHaveLength(1)
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
 				204,
@@ -463,7 +706,6 @@ it(
 			expect(revokedWebhook.status).toBe(404)
 			expect(await revokedWebhook.json()).toEqual({ error: "Inbound endpoint not found." })
 
-			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
 			const channel = await api.createResource<{ readonly id: string; readonly path: string }>(
 				bindings,
 				{
@@ -472,22 +714,10 @@ it(
 					application_id: "123",
 					guild_id: "456",
 					channel_id: "789",
-					public_key: publicKey
-						.export({ type: "spki", format: "der" })
-						.subarray(-32)
-						.toString("hex"),
+					public_key: publicKey,
 				},
 			)
-			const interaction = (payload: unknown, path = channel.path) => {
-				const body = JSON.stringify(payload)
-				const timestamp = String(Math.floor(Date.now() / 1000))
-				return post(path, body, {
-					"x-signature-timestamp": timestamp,
-					"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
-						"hex",
-					),
-				})
-			}
+			const interaction = (payload: unknown) => signedInteraction(channel.path, payload)
 			expect((await post(channel.path, '{"type":1}', {})).status).toBe(401)
 			expect(await (await interaction({ type: 1 })).json()).toEqual({ type: 1 })
 			const command = {
@@ -508,20 +738,24 @@ it(
 			const listRuns = () =>
 				api.apiJson<{
 					readonly data: ReadonlyArray<
-						Pick<AutomationRun, "id" | "first_turn"> & { readonly session_id: string }
+						Pick<typeof AutomationRunResource.Encoded, "id" | "first_turn"> & {
+							readonly session_id: string
+						}
 					>
-				}>(`/v1/automation_runs?automation_id=${automation.id}`)
+				}>(`/v1/automation_runs?automation_id=${automation.id}&status=started`)
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
 				.toBe(2)
-			await expect.poll(() => discord.replies.length, { timeout: 30_000 }).toBe(3)
+			const deliveryReplies = () =>
+				discord.replies.filter(({ path }) => path.includes("/fake_interaction_token/"))
+			await expect.poll(() => deliveryReplies().length, { timeout: 30_000 }).toBe(3)
 			const rateLimitedAt = discord.rateLimitedAt()
 			const retriedAt = discord.attempts[1]
 			if (rateLimitedAt === undefined || retriedAt === undefined) {
 				throw new Error("The Discord receiver did not record its rate limit and retry.")
 			}
 			expect(retriedAt - rateLimitedAt).toBeGreaterThanOrEqual(1250)
-			expect(discord.replies).toEqual(
+			expect(deliveryReplies()).toEqual(
 				Array.from({ length: 3 }, () => ({
 					path: "/api/v10/webhooks/123/fake_interaction_token/messages/@original",
 					method: "PATCH",
@@ -532,6 +766,14 @@ it(
 			const listed = await listRuns()
 			expect(listed.body.data).toHaveLength(2)
 			expect(listed.body.data.some((run) => run.session_id === result.session_id)).toBe(true)
+			const discordRun = listed.body.data.find((run) => run.session_id !== result.session_id)
+			expect(discordRun).toBeDefined()
+			const discordDelivery = await api.apiJson(`/v1/automation_runs/${discordRun?.id}/delivery`)
+			expect(discordDelivery).toMatchObject({
+				status: 200,
+				body: { source: "discord", event: "checkfu" },
+			})
+			expect(JSON.stringify(discordDelivery.body)).not.toContain("fake_interaction_token")
 
 			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"
@@ -600,16 +842,16 @@ it(
 			await expect
 				.poll(async () => runFromIssue(await listRuns()), { timeout: 20_000 })
 				.toMatchObject({ first_turn: { status: "running" } })
-			const githubRuns = await listRuns()
-			const githubRun = runFromIssue(githubRuns)
+			const githubRun = runFromIssue(await listRuns())
 			if (githubRun === undefined) {
 				throw new Error("Checkfu did not start a run for the emulated issue.")
 			}
 			await expect.poll(() => provider.requests.length, { timeout: 20_000 }).toBe(3)
+			const beforeRedelivery = (await listRuns()).body.data
 			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
 				status_code: 200,
 			})
-			expect((await listRuns()).body.data).toEqual(githubRuns.body.data)
+			expect((await listRuns()).body.data).toEqual(beforeRedelivery)
 
 			githubReply.resolve()
 			await api.waitForSession(
@@ -916,12 +1158,12 @@ it(
 				application_id: command.application_id,
 				guild_id: command.guild_id,
 				channel_id: command.channel_id,
-				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+				public_key: publicKey,
 			})
 			const connectedCommand = { ...command, id: "988", token: "issue_interaction_token" }
 			const outcomes = await Promise.all([
-				interaction(connectedCommand, connectedChannel.path),
-				interaction(connectedCommand, connectedChannel.path),
+				signedInteraction(connectedChannel.path, connectedCommand),
+				signedInteraction(connectedChannel.path, connectedCommand),
 			])
 			for (const response of outcomes) {
 				expect(await response.json()).toEqual({ type: 5, data: { flags: 64 } })
@@ -957,6 +1199,165 @@ it(
 			await issueConnector?.close()
 			await provider.close()
 			await discord.close()
+		}
+	},
+)
+
+it(
+	"resumes a signed Discord approval with its recorded agent answer after the Worker crashes",
+	{ tags: ["acceptance"], timeout: 480_000 },
+	async ({ signal }) => {
+		const discord = await fakeDiscord()
+		const assignment = "Review the proposed assignment."
+		const approval = `Approval required. Open Workflow approvals in Checkfu.\n\n${assignment}`
+		const approved = `Assignment approved. ${assignment}`
+		const provider = await startFakeOpenAIResponsesServer(() => ({
+			kind: "reply",
+			text: assignment,
+		}))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startInbound(provider.baseUrl, discord.url, signal)
+			const baseUrl = () => {
+				if (worker === undefined) {
+					throw new Error("The inbound Worker did not start.")
+				}
+				return worker.baseUrl
+			}
+			const api = piSessionHelpers({ baseUrl, agentId: () => "", environmentId: () => "" })
+			const [agent, env] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Review agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Review environment" }),
+			])
+			const createAutomation = automationCreator(api)
+			const bindings = "/v1/inbound_bindings"
+			const { publicKey, signedInteraction } = signedDiscord((path, body, headers) =>
+				fetch(baseUrl() + path, { method: "POST", body, headers, signal }),
+			)
+
+			const review = await createAutomation("discord-workflow-review", {
+				name: "Review in Discord",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+				start: "ask",
+				nodes: {
+					ask: {
+						type: "agent",
+						then: { done: "review", needs_action: null, error: null },
+					},
+					review: {
+						type: "approve",
+						message: "{{nodes.ask.output.text}}",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end", result: "Assignment approved. {{nodes.ask.output.text}}" },
+				},
+			})
+			const reviewChannel = await api.createResource<{
+				readonly id: string
+				readonly path: string
+			}>(bindings, {
+				type: "discord",
+				automation_id: review.id,
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				public_key: publicKey,
+			})
+			const reviewToken = "approval_fixture_token"
+			const reviewAck = await signedInteraction(reviewChannel.path, {
+				type: 2,
+				id: "988",
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				token: reviewToken,
+				data: { name: "checkfu", type: 1 },
+			})
+			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
+			const approvalReplies = () =>
+				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content: approval,
+						allowed_mentions: { parse: [] },
+					},
+				},
+			])
+			const pendingReview = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval&has_error=false`)
+			const reviewRun = pendingReview.body.data[0]
+			if (reviewRun === undefined) {
+				throw new Error("The Discord approval was not listed in the workflow inbox.")
+			}
+			const runPath = `/v1/automation_runs/${reviewRun.id}`
+			const readRun = () => api.apiJson<typeof AutomationRunResource.Encoded>(runPath)
+			const waiting = await readRun()
+			const [agentStep] = waiting.body.steps ?? []
+			expect(agentStep).toMatchObject({ node: "ask", exit: "done", output: { text: assignment } })
+			if (typeof agentStep?.session_id !== "string") {
+				throw new Error("The completed agent step has no Session.")
+			}
+			const waitingApproval = {
+				status: 200,
+				body: {
+					status: "waiting",
+					wait: { node: "review", kind: "approval" },
+					steps: [agentStep, { node: "review", type: "approve", exit: null }],
+				},
+			}
+			expect(waiting).toMatchObject(waitingApproval)
+			const sessionPath = `/v1/sessions/${agentStep.session_id}`
+			const ownedSession = {
+				status: 200,
+				body: {
+					status: "idle",
+					turn: 1,
+					automation_run: { automation_id: review.id, run_id: reviewRun.id, node: "ask" },
+				},
+			}
+			expect(await api.apiJson(sessionPath)).toMatchObject(ownedSession)
+
+			const stage = worker.stage
+			await worker.crash()
+			worker = await startInbound(provider.baseUrl, discord.url, signal, stage)
+			expect(await readRun()).toMatchObject(waitingApproval)
+			expect(await api.apiJson(sessionPath)).toMatchObject(ownedSession)
+			expect(
+				(
+					await api.apiJson(`${runPath}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+					})
+				).status,
+			).toBe(200)
+			await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					status: "succeeded",
+					result: approved,
+					steps: [agentStep, { node: "review", exit: "approved" }, { node: "done" }],
+				},
+			})
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content: approval,
+					},
+				},
+				{ method: "PATCH", body: { content: approved } },
+			])
+			expect(provider.requests).toHaveLength(1)
+			expect(
+				(await api.apiFetch(`${bindings}/${reviewChannel.id}`, { method: "DELETE" })).status,
+			).toBe(204)
+		} finally {
+			await Promise.all([worker?.stop(), provider.close(), discord.close()])
 		}
 	},
 )

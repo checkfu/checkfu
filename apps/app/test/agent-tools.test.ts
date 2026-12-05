@@ -343,6 +343,8 @@ describe("agent revision navigation", () => {
 		id: "auto_1",
 		type: "automation",
 		metadata: {},
+		start: "agent",
+		nodes: { agent: { type: "agent" } },
 		name: "Morning report",
 		description: null,
 		agent: { id: revision.id, version: revision.version },

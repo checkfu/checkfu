@@ -10,7 +10,7 @@ import {
 	BoundedEnvironmentId,
 } from "../Session/AdmitSession.command.ts"
 import { MessageText, ResourceId } from "../Session/SessionTypes.ts"
-import { AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
+import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
@@ -22,6 +22,9 @@ import {
 	NonNegativeInt,
 	PositiveInt,
 } from "./AutomationTypes.ts"
+import { AutomationGraphText } from "./Graph.ts"
+import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
+import { AutomationPollingText } from "./Polling.ts"
 
 const AutomationConfiguration = {
 	name: AutomationName,
@@ -30,6 +33,9 @@ const AutomationConfiguration = {
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	metadata: Schema.optionalKey(Schema.String),
+	graph: Schema.optionalKey(AutomationGraphText),
+	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+	polling: Schema.optionalKey(AutomationPollingText),
 }
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {
@@ -68,6 +74,7 @@ export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
 		AutomationArchivedError,
 		AutomationRevisionConflict,
 		AutomationScheduleUnusable,
+		AutomationGraphUnusable,
 		AgentNotFound,
 		AgentArchivedError,
 		AgentVersionNotFound,

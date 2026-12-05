@@ -252,11 +252,11 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tcommand._tag === \"RunAutomation\",\n\t\t\t\tcommand._tag === \"FireAutomation\",\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"FireAutomation\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\tbefore.schedule_expression !== \"\",\n\t\t\t\tafter.runs === before.runs + 1,\n\t\t\t\tafter.last_scheduled_at === command.scheduled_at,\n\t\t\t].every((ok) => ok)\n\t\t}"
+				"source": "({\n\t\t\tbefore,\n\t\t\tafter,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) => {\n\t\t\tif (command._tag !== \"FireAutomation\" || events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\t(command.retry_at ?? 0) === before.schedule_retry_at,\n\t\t\t\tbefore.schedule_expression !== \"\" ||\n\t\t\t\t\t(before.schedule_once_at ?? 0) === command.scheduled_at,\n\t\t\t\tafter.runs ===\n\t\t\t\t\tbefore.runs + events.filter((event) => event._tag === \"automation.fired\").length,\n\t\t\t\tevents.every((event) =>\n\t\t\t\t\tevent._tag === \"automation.schedule_firing_omitted\" && event.retry_at !== undefined\n\t\t\t\t\t\t? [\n\t\t\t\t\t\t\t\tbefore.schedule_expression === \"\",\n\t\t\t\t\t\t\t\tevent.retry_at > Math.max(before.schedule_retry_at, command.scheduled_at),\n\t\t\t\t\t\t\t\tafter.schedule_retry_at === event.retry_at,\n\t\t\t\t\t\t\t\tafter.last_scheduled_at === before.last_scheduled_at,\n\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t: after.last_scheduled_at === command.scheduled_at,\n\t\t\t\t),\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
 			"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": {
 				"kind": "transition",
@@ -273,10 +273,6 @@
 			"Automation.FiredCarriesTheNewRun": {
 				"kind": "transition",
 				"source": "({ after, events }) =>\n\t\t\tevents.every((event) => event._tag !== \"automation.fired\" || event.run === after.runs)"
-			},
-			"Automation.RunsAreReportedInOrder": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
 			},
 			"Automation.OnlyCreationOrAnUpdateRevisesIt": {
 				"kind": "transition",
@@ -388,7 +384,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tcommand.schedule === null ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
+				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule)"
 			},
 			"OpenAutomationSession.AnAutomationSessionRecordsItsAutomation": {
 				"kind": "transition",
@@ -396,7 +392,7 @@
 			},
 			"AutomationRuns.EveryRunReportMatchesItsFiring": {
 				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.Automation.every((automation) =>\n\t\t\t\tautomation.events.every((report) => {\n\t\t\t\t\tif (report._tag !== \"automation.run_started\" && report._tag !== \"automation.run_failed\") {\n\t\t\t\t\t\treturn true\n\t\t\t\t\t}\n\t\t\t\t\treturn automation.events.some(\n\t\t\t\t\t\t(fired) =>\n\t\t\t\t\t\t\tfired._tag === \"automation.fired\" &&\n\t\t\t\t\t\t\tfired.run === report.run &&\n\t\t\t\t\t\t\tfired.trigger === report.trigger &&\n\t\t\t\t\t\t\tfired.scheduled_at === report.scheduled_at &&\n\t\t\t\t\t\t\t(report._tag !== \"automation.run_started\" || report.session_id === fired.session_id),\n\t\t\t\t\t)\n\t\t\t\t}),\n\t\t\t)"
+				"source": "(m) =>\n\t\t\tm.Automation.every((automation) =>\n\t\t\t\tautomation.events.every((report) => {\n\t\t\t\t\tif (\n\t\t\t\t\t\treport._tag !== \"automation.run_started\" &&\n\t\t\t\t\t\treport._tag !== \"automation.run_failed\" &&\n\t\t\t\t\t\treport._tag !== \"automation.run_skipped\" &&\n\t\t\t\t\t\treport._tag !== \"automation.run_completed\" &&\n\t\t\t\t\t\treport._tag !== \"automation.run_cancelled\"\n\t\t\t\t\t) {\n\t\t\t\t\t\treturn true\n\t\t\t\t\t}\n\t\t\t\t\treturn automation.events.some(\n\t\t\t\t\t\t(fired) =>\n\t\t\t\t\t\t\tfired._tag === \"automation.fired\" &&\n\t\t\t\t\t\t\tfired.run === report.run &&\n\t\t\t\t\t\t\tfired.trigger === report.trigger &&\n\t\t\t\t\t\t\tfired.scheduled_at === report.scheduled_at &&\n\t\t\t\t\t\t\t(report._tag !== \"automation.run_started\" || report.session_id === fired.session_id),\n\t\t\t\t\t)\n\t\t\t\t}),\n\t\t\t)"
 			},
 			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
 				"kind": "transition",
@@ -449,6 +445,26 @@
 			"Session.StartedAndStoppedTurnsNameTheirRuntime": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => {\n\t\t\t\tif (event._tag === \"session.status_running\") {\n\t\t\t\t\treturn after._tag === \"Running\" && sameSessionRuntime(event.runtime, after.runtime)\n\t\t\t\t}\n\t\t\t\tif (\n\t\t\t\t\tevent._tag === \"user.interrupt\" ||\n\t\t\t\t\tevent._tag === \"turn.abandoned\" ||\n\t\t\t\t\tevent._tag === \"session.status_terminated\"\n\t\t\t\t) {\n\t\t\t\t\treturn (\n\t\t\t\t\t\t(before._tag === \"Running\" || before._tag === \"Idle\") &&\n\t\t\t\t\t\tsameSessionRuntime(event.runtime, before.runtime)\n\t\t\t\t\t)\n\t\t\t\t}\n\t\t\t\treturn true\n\t\t\t})"
+			},
+			"Automation.RoutedNeverExceedsRuns": {
+				"kind": "invariant",
+				"source": "(s) => s.routed === undefined || s.routed <= s.runs"
+			},
+			"Automation.ARunIsRoutedOnceAndBeforeItIsReported": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"automation.run_routed\" || canRouteRun(before, event.run),\n\t\t\t)"
+			},
+			"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"RouteAutomationRun\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (command.verdict._tag !== \"Failed\") {\n\t\t\t\treturn after.status === before.status\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.status === \"paused\",\n\t\t\t\t\tcommand.verdict.unrecoverable,\n\t\t\t\t\tcommand.revision === before.revision,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
+				"kind": "transition",
+				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text)"
+			},
+			"Automation.AtMostOneRunIsReportedPerCommand": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
 			},
 			"Session.OnlyTheCurrentTurnCanRecordASpendBlock": {
 				"kind": "transition",

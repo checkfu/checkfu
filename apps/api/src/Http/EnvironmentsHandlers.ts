@@ -115,15 +115,19 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				return yield* environments.send(new ArchiveEnvironment({ environment_id: id }))
 			}
 			const { withArchiveInventory } = yield* Effect.promise(() => import("./ArchiveInventory.ts"))
-			const receipt = yield* withArchiveInventory(list, automationViews, (inventory, capacityId) =>
-				guardedArchive.send(
-					new ArchiveEnvironmentIfCurrent({
-						environment_id: id,
-						expected_version: version,
-						inventory,
-						capacity_id: capacityId,
-					}),
-				),
+			const receipt = yield* withArchiveInventory(
+				list,
+				automationViews,
+				{ field: "environment_id", id },
+				(inventory, capacityId) =>
+					guardedArchive.send(
+						new ArchiveEnvironmentIfCurrent({
+							environment_id: id,
+							expected_version: version,
+							inventory,
+							capacity_id: capacityId,
+						}),
+					),
 			)
 			return commitForStream(receipt.commits, `Environment/${id}`)
 		})

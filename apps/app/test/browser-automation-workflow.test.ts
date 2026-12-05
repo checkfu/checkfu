@@ -1,0 +1,923 @@
+import assert from "node:assert/strict"
+import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automation/AutomationRunDeadline"
+import { Checkfu } from "@checkfu/sdk"
+import { AutomationId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { AutomationToolCatalog } from "../../api/src/Workflow/AutomationTool.ts"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import {
+	JudgmentNetworkInTest,
+	makeTestServer,
+	TEST_API_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
+import type { JsonAutomationRun } from "../src/api.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"previews a draft workflow and saves its graph through the production dashboard",
+	{ timeout: 150_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to verify the workflow in Chrome")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+					Effect.provideService(AutomationToolCatalog, () => Effect.succeed([])),
+					Effect.provideService(JudgmentNetworkInTest, async () =>
+						Response.json({
+							answers: { answer: { type: "noul", noul: 0.1 } },
+							usage: { input_tokens: 10 },
+						}),
+					),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const agent = await client.agents.create({ name: "Reviewer", model: "fixture" })
+					const env = await client.environments.create({ name: "Workspace" })
+					const automation = await client.automations.create(
+						{
+							name: "Incoming issue workflow",
+							agent: agent.id,
+							environment_id: env.id,
+							initial_events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Review {{trigger.body.title}}." }],
+								},
+							],
+						},
+						{ idempotencyKey: "automation-workflow-browser" },
+					)
+					const manualRunKeys: Array<string> = []
+					const replayReads = Promise.withResolvers<void>()
+					let bypassReceipt: { readonly id: string; readonly run: number } | undefined
+					let bypassPath: string | undefined
+					const bypassAttempts: Array<{ key: string; start: string | null }> = []
+					let followedApproval: { automation: string; run: string } | undefined
+					let approvalPosts = 0
+					let approvalAccepted = false
+					let runningRead = false
+					let heldWorkflowResponse:
+						| {
+								readonly path: string
+								readonly received: PromiseWithResolvers<void>
+								readonly release: PromiseWithResolvers<void>
+						  }
+						| undefined
+					const holdWorkflowResponse = (path: string) => {
+						const received = Promise.withResolvers<void>()
+						const release = Promise.withResolvers<void>()
+						heldWorkflowResponse = { path, received, release }
+						return { received: received.promise, release: () => release.resolve() }
+					}
+					const dashboardFetch: typeof fetch = async (input, init) => {
+						const request = new Request(input, init)
+						const { pathname, searchParams } = new URL(request.url)
+						if (
+							request.method === "GET" &&
+							bypassReceipt !== undefined &&
+							(pathname === `/v1/automations/${automation.id}/runs/${bypassReceipt.run}` ||
+								pathname === `/v1/automation_runs/${bypassReceipt.id}` ||
+								pathname === `/v1/automations/${automation.id}/runs`)
+						) {
+							await replayReads.promise
+						}
+						const followedApprovalPost =
+							request.method === "POST" &&
+							followedApproval !== undefined &&
+							pathname === `/v1/automation_runs/${followedApproval.run}/approval`
+						if (followedApprovalPost) {
+							approvalPosts += 1
+						}
+						const response = await apiFetch(request)
+						if (request.method === "POST" && heldWorkflowResponse?.path === pathname) {
+							const held = heldWorkflowResponse
+							heldWorkflowResponse = undefined
+							expect(response.ok).toBe(true)
+							held.received.resolve()
+							await held.release.promise
+						}
+						if (request.method === "POST" && pathname === `/v1/automations/${automation.id}/run`) {
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							expect(response.status).toBe(201)
+							manualRunKeys.push(key)
+							if (manualRunKeys.length === 1) {
+								await response.body?.cancel()
+								return new Response(null, { status: 401 })
+							}
+						}
+						if (request.method === "POST" && pathname === bypassPath) {
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							expect(response.ok).toBe(true)
+							bypassAttempts.push({ key, start: searchParams.get("start") })
+							if (bypassAttempts.length === 1) {
+								bypassReceipt = await response.json()
+								return new Response(null, { status: 401 })
+							}
+						}
+						const follow = followedApproval
+						if (follow === undefined || !response.ok) {
+							return response
+						}
+						if (followedApprovalPost) {
+							await until(async () => {
+								const run = await client.automationRuns.retrieve(follow.run)
+								return run.steps.some(({ node, exit }) => node === "review" && exit === "approved")
+							}, "the independently committed overview approval")
+							approvalAccepted = true
+							return Response.json(
+								{ error: { message: "The approval response was lost." } },
+								{ status: 503 },
+							)
+						}
+						if (
+							request.method !== "GET" ||
+							pathname !== `/v1/automations/${follow.automation}/runs` ||
+							!approvalAccepted ||
+							runningRead
+						) {
+							return response
+						}
+						const page: { data: ReadonlyArray<JsonAutomationRun>; next_page: string | null } =
+							await response.clone().json()
+						if (!page.data.some(({ id }) => id === follow.run)) {
+							return response
+						}
+						runningRead = true
+						await response.body?.cancel()
+						return Response.json({
+							...page,
+							data: page.data.map(({ wait, result, ...run }) =>
+								run.id === follow.run ? { ...run, status: "running" } : { ...run, wait, result },
+							),
+						})
+					}
+					await withDashboard(dashboardFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { send, evaluate } = browser
+							const click = (label: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(button => {
+							if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+							button.click()
+							return true
+						})`),
+									label,
+								)
+							const fill = async (id: string, text: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+							const field = document.getElementById(${JSON.stringify(id)})
+							if (!field || field.disabled) return false
+							field.focus()
+							field.select()
+							return true
+						})()`),
+									id,
+								)
+								await send("Input.insertText", { text })
+							}
+							const expectConditionFrozen = async (value: string) => {
+								await evaluate(`(() => {
+									const field = document.getElementById("workflow-if_1-value")
+									field.focus()
+									field.select()
+								})()`)
+								await send("Input.insertText", { text: "{{trigger.body.changedWhileWaiting}}" })
+								expect(
+									await evaluate(`({
+									value: document.getElementById("workflow-if_1-value").value,
+									compareDisabled: document.getElementById("workflow-if_1-value").disabled,
+									exitDisabled: document.getElementById("workflow-if_1-Otherwise").disabled,
+								})`),
+								).toEqual({ value, compareDisabled: true, exitDisabled: true })
+							}
+							const chooseField = (id: string, path: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const field = document.getElementById(${JSON.stringify(id)})
+										if (!(field instanceof HTMLSelectElement) || field.disabled || ![...field.options].some(option => option.value === ${JSON.stringify(path)})) return false
+										field.value = ${JSON.stringify(path)}
+										field.dispatchEvent(new Event("change", { bubbles: true }))
+										return true
+									})()`),
+									`choosing ${path} in ${id}`,
+								)
+							const see = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`document.body?.textContent?.includes(${JSON.stringify(text)}) === true`,
+										),
+									text,
+								)
+
+							const signIn = new URL("/sign-in", origin)
+							signIn.searchParams.set("redirect", `/automations/${automation.id}`)
+							await send("Page.navigate", { url: signIn.href })
+							try {
+								await enterDashboardKey(browser, TEST_API_KEY)
+							} catch (error) {
+								const page = await evaluate(
+									`({ path: location.pathname, text: document.body?.innerText })`,
+								)
+								throw new Error(
+									`Dashboard sign-in did not load: ${JSON.stringify({ page, errors: browser.errors })}`,
+									{ cause: error },
+								)
+							}
+							await click("Sign in")
+							await click("Edit workflow")
+							try {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const recipes = [...document.querySelectorAll("summary")].find(summary => summary.textContent.trim() === "Start with a recipe")
+										if (!recipes) return false
+										recipes.parentElement.open = true
+										return true
+									})()`),
+									"the workflow recipe gallery",
+								)
+							} catch (error) {
+								const page = await evaluate(
+									`({ path: location.pathname, text: document.body?.innerText })`,
+								)
+								throw new Error(
+									`Workflow editor did not open: ${JSON.stringify({ page, errors: browser.errors })}`,
+									{ cause: error },
+								)
+							}
+							await click("Revise a draft against criteria")
+							await see("next_action")
+							await click("Cancel")
+							await click("Keep editing")
+							await see("next_action")
+							expect(await client.automations.retrieve(automation.id)).toMatchObject({
+								revision: automation.revision,
+								start: "agent",
+							})
+							await click("Cancel")
+							await click("Discard changes")
+							await click("Edit workflow")
+							await click("Edit workflow YAML")
+							const pristineYaml = await until(
+								() =>
+									evaluate<string | undefined>(`document.getElementById("workflow-yaml")?.value`),
+								"the pristine workflow YAML",
+							)
+							await click("Cancel")
+							await click("Edit workflow")
+							await click("Edit workflow YAML")
+							await fill(
+								"workflow-yaml",
+								[
+									"start: lookup",
+									"nodes:",
+									"  lookup:",
+									"    type: tool",
+									"    vault_id: vault_fixture",
+									"    credential_id: cred_fixture",
+									"    target: { type: mcp, url: 'https://tools.example.com/mcp', name: missing_tool }",
+									"    arguments: {}",
+									"    then: { out: finish, error: null }",
+									"  finish: { type: end }",
+								].join("\n"),
+							)
+							await click("Check MCP tools")
+							await see("lookup — The selected MCP tool is unavailable.")
+							expect(
+								await evaluate<boolean>(
+									`[...document.querySelectorAll('a[href="/vaults"][target="_blank"]')].some(link => link.textContent === "Open Vaults")`,
+								),
+							).toBe(true)
+							const editedYaml = `${pristineYaml.trimEnd()}\n# Keep this workflow draft\n`
+							await fill("workflow-yaml", editedYaml)
+							await until(
+								() =>
+									evaluate<boolean>(
+										'!document.body.textContent.includes("The selected MCP tool is unavailable.")',
+									),
+								"clearing the result when the draft changes",
+							)
+							await click("Check MCP tools")
+							await see("This workflow has no MCP tools to check.")
+							await click("Cancel")
+							await click("Keep editing")
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-yaml")?.value`),
+							).toBe(editedYaml)
+							expect((await client.automations.retrieve(automation.id)).revision).toBe(
+								automation.revision,
+							)
+							await click("Cancel")
+							await click("Discard changes")
+							await click("Edit workflow")
+							await click("Add condition")
+							await click("Edit workflow YAML")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("workflow-yaml")?.value.includes("if_1:") === true`,
+									),
+								"loading the workflow YAML",
+							)
+							await click("Use YAML in editor")
+							await until(
+								() => evaluate<boolean>(`document.getElementById("workflow-yaml") === null`),
+								"applying the workflow YAML",
+							)
+							await fill("workflow-sample", "{")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("workflow-reference")?.disabled === true`,
+									),
+								"disabling trigger-field choices until the sample is valid JSON",
+							)
+							await fill("workflow-sample", '"opened"')
+							await chooseField("workflow-if_1-field", "trigger.body")
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-if_1-value")?.value`),
+							).toBe("{{trigger.body}}")
+							const heldPreview = holdWorkflowResponse("/v1/automations/test")
+							try {
+								await click("Test workflow")
+								await heldPreview.received
+								await expectConditionFrozen("{{trigger.body}}")
+							} finally {
+								heldPreview.release()
+							}
+							await see("Would start agent")
+							await fill("workflow-sample", '{"request":{"state":"closed"},"title":"Log in"}')
+							await chooseField("workflow-if_1-field", "trigger.body.request.state")
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-if_1-value")?.value`),
+							).toBe("{{trigger.body.request.state}}")
+							await click("Test workflow")
+							await see("Would skip")
+							await fill("workflow-sample", '{"request":{"state":"opened"},"title":"Log in"}')
+							await chooseField("workflow-reference", "trigger.body.title")
+							await click("Test workflow")
+							await see("Would start agent")
+							await see("Review Log in.Log in")
+							await fill(
+								"workflow-sample",
+								'{"request":{"ready":true,"attempts":3},"title":"Log in"}',
+							)
+							await chooseField("workflow-if_1-field", "trigger.body.request.ready")
+							await fill("workflow-if_1-to", "true")
+							await click("Test workflow")
+							await see("Would skip")
+							await chooseField("workflow-if_1-type", "boolean")
+							await chooseField("workflow-if_1-to", "true")
+							await click("Test workflow")
+							await see("Would start agent")
+							await chooseField("workflow-if_1-field", "trigger.body.request.attempts")
+							await chooseField("workflow-if_1-operator", "gte")
+							await fill("workflow-if_1-to", "3")
+							await click("Test workflow")
+							await see("Would start agent")
+							await fill(
+								"workflow-sample",
+								'{"request":{"ready":true,"attempts":2},"title":"Log in"}',
+							)
+							await click("Test workflow")
+							await see("Would skip")
+							await chooseField("workflow-if_1-field", "trigger.body.request.ready")
+							await chooseField("workflow-if_1-operator", "exists")
+							await click("Test workflow")
+							await see("Would start agent")
+							await chooseField("workflow-if_1-operator", "equals")
+							await chooseField("workflow-if_1-type", "boolean")
+							await chooseField("workflow-if_1-to", "true")
+							expect((await client.automations.retrieve(automation.id)).run_count).toBe(0)
+							expect((await client.sessions.list()).data).toEqual([])
+							const heldSave = holdWorkflowResponse(`/v1/automations/${automation.id}`)
+							try {
+								await click("Save workflow")
+								await heldSave.received
+								await expectConditionFrozen("{{trigger.body.request.ready}}")
+							} finally {
+								heldSave.release()
+							}
+							await until(
+								async () => (await client.automations.retrieve(automation.id)).start === "if_1",
+								"the saved workflow",
+							)
+							expect(await client.automations.retrieve(automation.id)).toMatchObject({
+								nodes: {
+									if_1: {
+										cases: [
+											{
+												when: {
+													all: [
+														{ value: "{{trigger.body.request.ready}}", op: "equals", to: true },
+													],
+												},
+											},
+										],
+									},
+								},
+							})
+							const recoverRun = async (action: string, beforeRetry: () => Promise<void>) => {
+								const workflowDocument = await evaluate<number>("performance.timeOrigin")
+								await click(action)
+								await until(
+									() => evaluate<boolean>(`document.activeElement?.getAttribute("name") === "key"`),
+									`the focused sign-in form after ${action}`,
+								)
+								expect(
+									await evaluate<number>(
+										'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
+									),
+								).toBe(204)
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.textContent.trim() === "Retry run"`),
+									"focus on the explicit Workflow run retry",
+								)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(workflowDocument)
+								await beforeRetry()
+								await click("Retry run")
+							}
+							await recoverRun("Run now", async () => {
+								expect((await client.automations.retrieve(automation.id)).run_count).toBe(1)
+								expect(manualRunKeys).toHaveLength(1)
+							})
+							await until(() => manualRunKeys.length === 2, "the retried Workflow run request")
+							expect(manualRunKeys).toEqual([expect.any(String), manualRunKeys[0]])
+							await see("Skipped")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+											const path = Array.from(document.querySelectorAll("summary")).find(summary => summary.textContent.trim() === "Show path")
+											if (!path) return false
+											path.click()
+											return path.parentElement.open
+										})()`),
+								"showing the run path",
+							)
+							const runs = await client.automationRuns.list({
+								automation_id: AutomationId.make(automation.id),
+								status: "skipped",
+							})
+							expect(runs.data).toMatchObject([{ run: 1, status: "skipped", session_id: null }])
+							const [skipped] = runs.data
+							assert.ok(skipped)
+							bypassPath = `/v1/automation_runs/${skipped.id}/rerun`
+							try {
+								await recoverRun("Run anyway", async () => {
+									expect((await client.automations.retrieve(automation.id)).run_count).toBe(2)
+									expect(bypassAttempts).toEqual([{ key: expect.any(String), start: "agent" }])
+								})
+								await until(
+									() => bypassAttempts.length === 2,
+									"the retried Workflow replay request",
+								)
+								expect(bypassAttempts).toEqual([bypassAttempts[0], bypassAttempts[0]])
+								const queued = await until(() => bypassReceipt, "the real replay receipt")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+										?.textContent.includes("Run #${queued.run} is queued.") === true`),
+									"the replay is acknowledged before either read completes",
+								)
+							} finally {
+								replayReads.resolve()
+							}
+							const bypassed = await until(async () => {
+								const started = await client.automationRuns.list({
+									automation_id: AutomationId.make(automation.id),
+									status: "started",
+								})
+								return started.data.find((run) => run.rerun_of === skipped.id)
+							}, "the Run anyway replay")
+							expect(bypassed.run).toBe(2)
+							expect((await client.automations.retrieve(automation.id)).run_count).toBe(2)
+							expect(bypassed.steps).toMatchObject([
+								{ node: "agent", agent: { id: agent.id, version: agent.version } },
+							])
+							await send("Page.navigate", {
+								url: new URL(`/automations/${automation.id}/runs/${bypassed.run}`, origin).href,
+							})
+							const revisionPath = await until(
+								() =>
+									evaluate<
+										string | undefined
+									>(`[...document.querySelectorAll('[aria-label="Workflow path"] a')]
+										.find((link) => link.textContent === ${JSON.stringify(`Agent version ${agent.version}`)})
+										?.getAttribute("href")`),
+								"the Agent revision link in the exact run history",
+							)
+							expect(revisionPath).toBe(`/agents/${agent.id}?version=${agent.version}`)
+							const overviewPath = `/automations/${automation.id}`
+							await send("Page.navigate", { url: new URL(overviewPath, origin).href })
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === ${JSON.stringify(overviewPath)} &&
+										document.querySelector("main h1")?.textContent?.trim() === ${JSON.stringify(automation.name)}`),
+								"the Automation overview after reading the exact run",
+							)
+							const current = await client.automations.retrieve(automation.id)
+							await client.automations.update(automation.id, {
+								revision: current.revision,
+								start: "gate",
+								nodes: {
+									gate: {
+										type: "decide",
+										input: "Issue selected for review",
+										question: { type: "yes_no", ask: "Review this issue?" },
+										then: { yes: "agent", no: null, unsure: null },
+									},
+									agent: { type: "agent" },
+								},
+							})
+							const queued = await client.automations.run(automation.id)
+							expect((await client.automationRuns.retrieve(queued.id)).steps[0]?.exit).toBe("no")
+							await send("Page.reload")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const row = [...document.querySelectorAll("tbody tr")].find(
+											(row) => row.cells[0]?.textContent.trim() === ${JSON.stringify(`#${queued.run}`)},
+										)
+										const path = [...(row?.querySelectorAll("summary") ?? [])].find(
+											(summary) => summary.textContent.trim() === "Show path",
+										)
+										if (!path?.parentElement) return false
+										if (!path.parentElement.open) path.click()
+										return path.parentElement.open
+									})()`),
+								"opening the decision run path",
+							)
+							await see("Label decision at gate")
+							await click("Show map")
+							const exits = await until(
+								() =>
+									evaluate<Array<Array<string>> | undefined>(`(() => {
+									const paths = document.querySelector('[aria-label="Branch paths"]');
+									return paths && [...paths.querySelectorAll("dt")].map(term =>
+										[term.textContent.trim(), term.nextElementSibling.textContent.trim()]);
+								})()`),
+								"the named paths from the saved decision",
+							)
+							const savedGate = (await client.automations.retrieve(automation.id)).nodes.gate
+							expect(savedGate).toMatchObject({
+								type: "decide",
+								then: { yes: "agent", no: null, unsure: null },
+							})
+							expect(exits).toEqual([
+								["yes", "agent"],
+								["no", "End workflow"],
+								["unsure", "End workflow"],
+							])
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const map = document.querySelector('section[aria-label="Before the agent runs"] [aria-label="Workflow map"]')
+									const agent = map?.querySelector('button[title="agent"]')
+									if (!agent || !map.querySelector('svg path')) return false
+									if (agent.getAttribute('aria-pressed') !== 'true') agent.click()
+									return agent.getAttribute('aria-pressed') === 'true'
+								})()`),
+								"selecting a node on the workflow map",
+							)
+							await click("Show list")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+								const label = Array.from(document.querySelectorAll("summary")).find(summary => summary.textContent.trim() === "Label decision at gate")
+								if (!label) return false
+								label.parentElement.parentElement.open = true
+								label.click()
+								const choice = label.parentElement.querySelector("select")
+								if (!choice) return false
+								choice.value = "yes"
+								choice.dispatchEvent(new Event("change", { bubbles: true }))
+								return true
+							})()`),
+								"selecting the expected decision answer",
+							)
+							await click("Save answer")
+							await see("Answer saved")
+							await click("Compare thresholds")
+							await see("1 labelled examples")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const slider = document.querySelector('input[type="range"]')
+									if (!(slider instanceof HTMLInputElement) || slider.max === "0") return false
+									slider.value = slider.max
+									slider.dispatchEvent(new Event("input", { bubbles: true }))
+									return true
+								})()`),
+								"selecting the highest historical threshold",
+							)
+							await see("95% threshold")
+							await click("Clear labels")
+							await click("Keep labels")
+							await see("1 labelled examples")
+							await click("Clear labels")
+							await click("Clear decision labels")
+							await see("Decision labels cleared.")
+							expect((await client.automations.calibration(automation.id, "gate")).samples).toBe(0)
+							await click("Edit triggers")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const field = document.getElementById("platform-event")
+									if (!field || field.disabled) return false
+									field.value = "memory_store.created"
+									field.dispatchEvent(new Event("change", { bubbles: true }))
+									return true
+								})()`),
+								"selecting the platform event",
+							)
+							await fill("platform-event-dedupe", "{{trigger.body.resource.id}}")
+							await click("Add event")
+							await fill("poll-url", "https://poll.example.com/feed")
+							await fill("poll-interval", "86400")
+							await fill("poll-cursor", "offset")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return (
+									saved.platform_triggers?.[0]?.event === "memory_store.created" &&
+									saved.polling?.every_seconds === 86_400 &&
+									saved.polling.cursor_parameter === "offset"
+								)
+							}, "saving the event and polling triggers")
+							await send("Page.reload")
+							await see("memory_store.created")
+							await see("Every 86400 seconds")
+							await see("Edit triggers")
+							const review = await client.automations.create(
+								{
+									name: "Inbox workflow",
+									agent: agent.id,
+									environment_id: env.id,
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Review the request." }],
+										},
+									],
+									start: "review",
+									nodes: {
+										review: {
+											type: "approve",
+											message: "Approve the issue assignment",
+											timeout: 2 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
+											then: { approved: "done", declined: "agent", timed_out: null },
+										},
+										done: { type: "end", result: "Approved: {{trigger.body.subject}}" },
+										agent: { type: "agent" },
+									},
+								},
+								{ idempotencyKey: "automation-approval-inbox-browser" },
+							)
+							const requestedAt = Date.now()
+							const waiting = await client.automations.runWithInput(review.id, {
+								input: { subject: "Issue assignment" },
+							})
+							await until(
+								async () =>
+									(await client.automationRuns.list({ wait_kind: "approval" })).data.some(
+										({ id }) => id === waiting.id,
+									),
+								"recording the workflow approval",
+							)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}/runs/${waiting.run}`, origin).href,
+							})
+							const expiresAt = await until(
+								() =>
+									evaluate<string | undefined>(
+										`document.querySelector('[aria-label="Run details"] p time')?.dateTime`,
+									),
+								"the approval deadline in run details",
+							)
+							const runDeadlineMs = DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+							expect(Date.parse(expiresAt)).toBeGreaterThanOrEqual(requestedAt + runDeadlineMs)
+							expect(Date.parse(expiresAt)).toBeLessThanOrEqual(Date.now() + runDeadlineMs)
+							await send("Page.navigate", { url: new URL("/automations/approvals", origin).href })
+							try {
+								await see("Approve the issue assignment")
+							} catch (error) {
+								const page = await evaluate(
+									`({ path: location.pathname, text: document.body?.innerText })`,
+								)
+								throw new Error(
+									`Approval inbox did not load: ${JSON.stringify({ page, errors: browser.errors })}`,
+									{ cause: error },
+								)
+							}
+							await click("Approve")
+							await see("No pending approvals.")
+							expect(await client.automationRuns.retrieve(waiting.id)).toMatchObject({
+								status: "succeeded",
+								result: "Approved: Issue assignment",
+							})
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}`, origin).href,
+							})
+							await click("Rerun")
+							const replay = await until(async () => {
+								const runs = await client.automationRuns.list({
+									automation_id: AutomationId.make(review.id),
+									status: "waiting",
+								})
+								return runs.data.find((run) => run.rerun_of === waiting.id)
+							}, "the approval replay")
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+									?.textContent.includes("Run #${replay.run} is waiting.") === true`),
+								"the replay is presented as waiting for approval",
+							)
+							followedApproval = { automation: review.id, run: replay.id }
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 844,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
+							const replayPath = `/automations/${review.id}/runs/${replay.run}`
+							const replayCard = `[...document.querySelectorAll('[aria-label="Runs"] li')].find(card =>
+								card.getClientRects().length > 0 &&
+								card.querySelector('a[href=' + JSON.stringify(${JSON.stringify(replayPath)}) + ']'))`
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const card = ${replayCard};
+										const approve = [...(card?.querySelectorAll('button') ?? [])]
+											.find((button) => button.textContent === "Approve" && !button.disabled);
+										if (!approve ||
+											document.querySelector('[aria-label="Runs"] table') ||
+											document.documentElement.scrollWidth > innerWidth) return false;
+										approve.click();
+										return true;
+									})()`),
+								"approving the exact replay from the phone-width history card",
+							)
+							const replayed = await until(async () => {
+								const run = await client.automationRuns.retrieve(replay.id)
+								return run.status === "succeeded" ? run : undefined
+							}, "the approved replay")
+							expect(replayed).toMatchObject({
+								rerun_of: waiting.id,
+								result: "Approved: Issue assignment",
+							})
+							await until(
+								() =>
+									evaluate<boolean>(
+										`(${replayCard})?.innerText.includes("Approved: Issue assignment") === true`,
+									),
+								"the same phone-width history card shows the approved result",
+							)
+							await send("Emulation.clearDeviceMetricsOverride")
+							await until(
+								() =>
+									evaluate<boolean>(`
+										!document.querySelector('[aria-label="Runs"] li') &&
+										[...document.querySelectorAll('[aria-label="Runs"] tbody tr')].some(row =>
+											row.cells[0]?.textContent === "#${replay.run}" &&
+											row.textContent.includes("Approved: Issue assignment")
+										)
+									`),
+								"the replay result after its approval first appeared to be running",
+							)
+							expect(approvalPosts).toBe(1)
+							expect(runningRead).toBe(true)
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+									?.textContent.includes("Run #${replay.run} succeeded.") === true`),
+								"the acknowledged replay reflects the approval result",
+							)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}/runs/${replay.run}`, origin).href,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Run details"]')
+									?.textContent.includes("Approved: Issue assignment") === true &&
+									document.querySelector("main h1")?.parentElement?.textContent.includes("Succeeded") === true &&
+									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
+								"the shareable run link shows the workflow result and path",
+							)
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const panel = document.querySelector('details[aria-label="Delivery input"]')
+									const summary = panel?.querySelector('summary')
+									if (!(summary instanceof HTMLElement)) return false
+									if (!panel.open) summary.click()
+									return panel.open
+								})()`),
+								"opening the retained delivery",
+							)
+							await see('"subject": "Issue assignment"')
+							await click("Delete stored delivery")
+							await click("Keep delivery")
+							expect((await client.automationRuns.delivery(replay.id)).body).toEqual({
+								subject: "Issue assignment",
+							})
+							await click("Delete stored delivery")
+							await click("Delete delivery")
+							await see("Stored delivery deleted.")
+							await expect(client.automationRuns.delivery(replay.id)).rejects.toMatchObject({
+								status: 404,
+							})
+							expect((await client.automationRuns.delivery(waiting.id)).body).toEqual({
+								subject: "Issue assignment",
+							})
+							expect((await client.automationRuns.retrieve(replay.id)).result).toBe(
+								"Approved: Issue assignment",
+							)
+							const parent = await client.automations.create(
+								{
+									name: "Delegate the inbox review",
+									agent: agent.id,
+									environment_id: env.id,
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Delegate the review." }],
+										},
+									],
+									start: "child",
+									nodes: {
+										child: {
+											type: "run",
+											automation_id: AutomationId.make(review.id),
+											then: { out: "done", error: "done" },
+										},
+										done: { type: "end" },
+									},
+								},
+								{ idempotencyKey: "automation-delegate-browser" },
+							)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${parent.id}`, origin).href,
+							})
+							await click("Run now")
+							const approvals = {
+								automation_id: AutomationId.make(review.id),
+								status: "waiting" as const,
+							}
+							await until(
+								async () => (await client.automationRuns.list(approvals)).data.length === 1,
+								"the delegated approval",
+							)
+							await click("Cancel run")
+							await see("Cancelled")
+							const cancelledParents = () =>
+								client.automationRuns.list({
+									automation_id: AutomationId.make(parent.id),
+									status: "cancelled",
+								})
+							const cancelledChildren = () =>
+								client.automationRuns.list({
+									...approvals,
+									status: "cancelled",
+								})
+							await until(async () => {
+								const [parents, children] = await Promise.all([
+									cancelledParents(),
+									cancelledChildren(),
+								])
+								return parents.data.length === 1 && children.data.length === 1
+							}, "both cancelled runs")
+							const [parents, children] = await Promise.all([
+								cancelledParents(),
+								cancelledChildren(),
+							])
+							expect(parents.data).toMatchObject([{ status: "cancelled" }])
+							expect(children.data).toMatchObject([
+								{ status: "cancelled", parent_run_id: parents.data[0]?.id },
+							])
+						}),
+					)
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

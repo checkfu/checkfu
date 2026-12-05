@@ -26,6 +26,7 @@ import type {
 } from "./CustodyCipher.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
+import { SYSTEM_ONE_URL } from "./ProviderCredentialRegistry.ts"
 
 const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<string>>> = {
 	openai: [`${DEFAULT_OPENAI_BASE_URL}/responses`],
@@ -40,6 +41,7 @@ const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<strin
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages?beta=true`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
 	],
+	typesafe: [SYSTEM_ONE_URL],
 }
 
 const inferenceHeaders = [

@@ -1,0 +1,139 @@
+diff --git a/dist/Host/Mcp.d.ts b/dist/Host/Mcp.d.ts
+index d212852..7fa14d9 100644
+--- a/dist/Host/Mcp.d.ts
++++ b/dist/Host/Mcp.d.ts
+@@ -1,5 +1,5 @@
+-export { MAX_MCP_RESPONSE_BYTES, MAX_TOOL_LIST_BYTES, MCP_CREDENTIAL_EMPTY, MCP_CREDENTIAL_ENDED, MCP_LIST_TIMEOUT_MS, McpListOutcome, mcpCallScope, unconfirmedMcp, } from "../Pi/PiMcpTypes.ts";
+-export type { McpCallOutcome, McpCallScope, McpExit, McpToolDescriptor, } from "../Pi/PiMcpTypes.ts";
++export { MAX_MCP_RESPONSE_BYTES, MAX_TOOL_LIST_BYTES, MCP_CREDENTIAL_EMPTY, MCP_CREDENTIAL_ENDED, MCP_LIST_TIMEOUT_MS, McpCallOutcome, McpListOutcome, mcpCallScope, unconfirmedMcp, } from "../Pi/PiMcpTypes.ts";
++export type { McpCallScope, McpExit, McpToolDescriptor, } from "../Pi/PiMcpTypes.ts";
+ export { APPROVAL_AUTHORIZATION_CHANGED, ToolAuthorization } from "../Protocol/ToolAuthorization.ts";
+ export { McpCatalogEntry, durableSessionMcp, makeSessionMcp, vaultsOver } from "../Pi/PiMcpSession.ts";
+ export type { SessionKv, SessionVaults, VaultMcpRemote } from "../Pi/PiMcpSession.ts";
+diff --git a/dist/Host/Mcp.js b/dist/Host/Mcp.js
+index cef9182..0166f57 100644
+--- a/dist/Host/Mcp.js
++++ b/dist/Host/Mcp.js
+@@ -1,3 +1,3 @@
+-export { MAX_MCP_RESPONSE_BYTES, MAX_TOOL_LIST_BYTES, MCP_CREDENTIAL_EMPTY, MCP_CREDENTIAL_ENDED, MCP_LIST_TIMEOUT_MS, McpListOutcome, mcpCallScope, unconfirmedMcp, } from "../Pi/PiMcpTypes.js";
++export { MAX_MCP_RESPONSE_BYTES, MAX_TOOL_LIST_BYTES, MCP_CREDENTIAL_EMPTY, MCP_CREDENTIAL_ENDED, MCP_LIST_TIMEOUT_MS, McpCallOutcome, McpListOutcome, mcpCallScope, unconfirmedMcp, } from "../Pi/PiMcpTypes.js";
+ export { APPROVAL_AUTHORIZATION_CHANGED, ToolAuthorization } from "../Protocol/ToolAuthorization.js";
+ export { McpCatalogEntry, durableSessionMcp, makeSessionMcp, vaultsOver } from "../Pi/PiMcpSession.js";
+diff --git a/dist/Host/OpenApi.d.ts b/dist/Host/OpenApi.d.ts
+index 2c16c76..70d5b9c 100644
+--- a/dist/Host/OpenApi.d.ts
++++ b/dist/Host/OpenApi.d.ts
+@@ -1,7 +1,7 @@
+-export { API_CALL_TIMEOUT_MS, openApiAnswerOf, requestOf, uncertainApiAnswer, } from "../OpenApi/OpenApiCall.ts";
+-export type { ApiAnswer, ApiRequest } from "../OpenApi/OpenApiCall.ts";
++export { API_CALL_TIMEOUT_MS, ApiAnswer, openApiAnswerOf, requestOf, uncertainApiAnswer, } from "../OpenApi/OpenApiCall.ts";
++export type { ApiRequest } from "../OpenApi/OpenApiCall.ts";
+ export { hasSingleMediaType } from "../OpenApi/OpenApiMedia.ts";
+-export { validOperationPath } from "../OpenApi/OpenApiRequest.ts";
++export { buildRequest, validOperationPath } from "../OpenApi/OpenApiRequest.ts";
+ export { CREDENTIAL_HEADERS, DEFAULT_OPENAPI_LIMITS, HEADER_NAME, HTTP_METHODS, MAX_TOOL_NAME_LENGTH, OpenApiImportError, OpenApiImportOptions, OpenApiImportOutcome, TRANSPORT_HEADERS, isJsonArray, isJsonObject, isSchemaObject, } from "../OpenApi/OpenApiTypes.ts";
+ export type { OpenApiImported, OpenApiLimits } from "../OpenApi/OpenApiTypes.ts";
+ export { openApiBasePath, publicDocumentHost } from "../OpenApi/OpenApiUrl.ts";
+diff --git a/dist/Host/OpenApi.js b/dist/Host/OpenApi.js
+index 176d2aa..c365f2c 100644
+--- a/dist/Host/OpenApi.js
++++ b/dist/Host/OpenApi.js
+@@ -1,6 +1,6 @@
+-export { API_CALL_TIMEOUT_MS, openApiAnswerOf, requestOf, uncertainApiAnswer, } from "../OpenApi/OpenApiCall.js";
++export { API_CALL_TIMEOUT_MS, ApiAnswer, openApiAnswerOf, requestOf, uncertainApiAnswer, } from "../OpenApi/OpenApiCall.js";
+ export { hasSingleMediaType } from "../OpenApi/OpenApiMedia.js";
+-export { validOperationPath } from "../OpenApi/OpenApiRequest.js";
++export { buildRequest, validOperationPath } from "../OpenApi/OpenApiRequest.js";
+ export { CREDENTIAL_HEADERS, DEFAULT_OPENAPI_LIMITS, HEADER_NAME, HTTP_METHODS, MAX_TOOL_NAME_LENGTH, OpenApiImportError, OpenApiImportOptions, OpenApiImportOutcome, TRANSPORT_HEADERS, isJsonArray, isJsonObject, isSchemaObject, } from "../OpenApi/OpenApiTypes.js";
+ export { openApiBasePath, publicDocumentHost } from "../OpenApi/OpenApiUrl.js";
+ export { schemaFault } from "../Pi/PiSchemaFault.js";
+diff --git a/dist/Host/Pi.d.ts b/dist/Host/Pi.d.ts
+index b60810b..185d604 100644
+--- a/dist/Host/Pi.d.ts
++++ b/dist/Host/Pi.d.ts
+@@ -3,3 +3,4 @@ export { MCP_TURN_KEY, PiAdmittedExecution } from "../Pi/Admission.ts";
+ export type { PiDurableBackend } from "../Pi/PiDurableEngine.ts";
+ export { makePiHarnessBackend, makePiSession, runPiSessionTurn } from "../Pi/Session.ts";
+ export type { SqliteTurnFence } from "../Pi/TurnFence.ts";
++export { withScriptBounds } from "../Pi/Codemode.ts";
+diff --git a/dist/Host/Pi.js b/dist/Host/Pi.js
+index 4840120..95381ad 100644
+--- a/dist/Host/Pi.js
++++ b/dist/Host/Pi.js
+@@ -1,3 +1,4 @@
+ export { ActionMemo } from "../Pi/PiActions.js";
+ export { MCP_TURN_KEY, PiAdmittedExecution } from "../Pi/Admission.js";
+ export { makePiHarnessBackend, makePiSession, runPiSessionTurn } from "../Pi/Session.js";
++export { withScriptBounds } from "../Pi/Codemode.js";
+diff --git a/dist/OpenApi/OpenApiCall.d.ts b/dist/OpenApi/OpenApiCall.d.ts
+index 84a7497..31a6430 100644
+--- a/dist/OpenApi/OpenApiCall.d.ts
++++ b/dist/OpenApi/OpenApiCall.d.ts
+@@ -20,13 +20,14 @@ export declare const ApiAnswer: Schema.Union<readonly [Schema.Struct<{
+ }>, Schema.Struct<{
+     readonly ok: Schema.Literal<false>;
+     readonly message: Schema.String;
++    readonly too_large: Schema.optionalKey<Schema.Literal<true>>;
+ }>]>;
+ export type ApiAnswer = typeof ApiAnswer.Type;
+ export declare const uncertainApiAnswer: (method: string, message: string) => {
+     ok: false;
+     message: string;
+ };
+-export declare const openApiAnswerOf: (response: Response, method: string, signal: AbortSignal, contentType?: string | null) => Promise<ApiAnswer>;
++export declare const openApiAnswerOf: (response: Response, method: string, signal: AbortSignal, contentType?: string | null, limit?: number) => Promise<ApiAnswer>;
+ export declare const outcomeOf: (operation: OpenApiOperation, answer: ApiAnswer) => McpCallOutcome;
+ export declare const requestOf: (request: ApiRequest, extra: ReadonlyArray<readonly [string, string]>, signal?: AbortSignal) => Request;
+ export declare const fetchAnswer: (send: typeof fetch, request: ApiRequest, signal: AbortSignal) => Promise<ApiAnswer>;
+diff --git a/dist/OpenApi/OpenApiCall.js b/dist/OpenApi/OpenApiCall.js
+index 09596a3..a0928e1 100644
+--- a/dist/OpenApi/OpenApiCall.js
++++ b/dist/OpenApi/OpenApiCall.js
+@@ -21,7 +21,11 @@ export const ApiAnswer = Schema.Union([
+         body: Schema.String,
+         allow_structured: Schema.optionalKey(Schema.Literal(true)),
+     }),
+-    Schema.Struct({ ok: Schema.Literal(false), message: Schema.String }),
++    Schema.Struct({
++        ok: Schema.Literal(false),
++        message: Schema.String,
++        too_large: Schema.optionalKey(Schema.Literal(true)),
++    }),
+ ]);
+ export const uncertainApiAnswer = (method, message) => ({
+     ok: false,
+@@ -29,7 +33,10 @@ export const uncertainApiAnswer = (method, message) => ({
+         ? message
+         : `${message} The operation may have taken effect. Check its outcome before retrying.`,
+ });
+-const tooLarge = (method, limit) => uncertainApiAnswer(method, `The API answered with more than ${limit} bytes, more than a tool result can hold. Ask for less: a smaller page, a narrower filter, or fewer fields.`);
++const tooLarge = (method, limit) => ({
++    ...uncertainApiAnswer(method, `The API answered with more than ${limit} bytes, more than a tool result can hold. Ask for less: a smaller page, a narrower filter, or fewer fields.`),
++    too_large: true,
++});
+ const responseMedia = (type) => {
+     if (type === null) {
+         return undefined;
+@@ -53,8 +60,7 @@ const textDecoderFor = (media) => {
+         return new TextDecoder();
+     }
+ };
+-export const openApiAnswerOf = async (response, method, signal, contentType = response.headers.get("content-type")) => {
+-    const limit = MAX_API_RESPONSE_BYTES;
++export const openApiAnswerOf = async (response, method, signal, contentType = response.headers.get("content-type"), limit = MAX_API_RESPONSE_BYTES) => {
+     const declared = Number(response.headers.get("content-length") ?? "");
+     const representationLength = response.body === null && (method === "HEAD" || (method === "GET" && response.status === 304));
+     if (!representationLength && Number.isFinite(declared) && declared > limit) {
+diff --git a/dist/Pi/PiMcpSession.d.ts b/dist/Pi/PiMcpSession.d.ts
+index be49d6c..1e59e51 100644
+--- a/dist/Pi/PiMcpSession.d.ts
++++ b/dist/Pi/PiMcpSession.d.ts
+@@ -53,7 +53,7 @@ export interface VaultMcpRemote {
+     readonly mcpList: (credentialId: string, sessionKey: string, url: string, limit: number, callId: string, expectedAuthorization?: string) => Promise<Schema.Json>;
+     readonly mcpCall: (credentialId: string, sessionKey: string, url: string, tool: McpToolDescriptor, args: Schema.JsonObject, callId: string, expectedAuthorization?: string) => Promise<Schema.Json>;
+     readonly mcpCancel: (callId: string) => Promise<void>;
+-    readonly apiCall: (credentialId: string, request: ApiRequest, callId: string, expectedAuthorization?: string) => Promise<Schema.Json>;
++    readonly apiCall: (credentialId: string, request: ApiRequest, callId: string, expectedAuthorization?: string, responseLimit?: number) => Promise<Schema.Json>;
+ }
+ export declare const vaultsOver: (remote: (vaultId: string) => VaultMcpRemote, sessionKey: string, authorize: (vaultId: string, credentialId: string, signal: AbortSignal | undefined) => Promise<"held" | "empty" | "ended">) => SessionVaults;
+ export declare const makeSessionMcp: (options: {

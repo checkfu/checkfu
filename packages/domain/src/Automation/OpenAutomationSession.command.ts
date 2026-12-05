@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationId } from "./Automation.id.ts"
+import { AutomationId, WorkflowSessionLink } from "./Automation.id.ts"
 import * as Schema from "effect/Schema"
 import { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
@@ -15,6 +15,7 @@ export class OpenAutomationSession extends Domain.Command("OpenAutomationSession
 	input: {
 		...admissionFields,
 		automation_id: Schema.optionalKey(AutomationId),
+		automation_run: Schema.optionalKey(WorkflowSessionLink),
 		content: UserMessageContent,
 		incoming_event: Schema.optionalKey(IncomingAutomationEvent),
 		mcp_server_credentials: Schema.optionalKey(McpServerCredentialsText),

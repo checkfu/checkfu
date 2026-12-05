@@ -10,37 +10,56 @@ import * as Struct from "effect/Struct"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
+import { AutomationPollSettled } from "./AutomationPoll.command.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
+import { AutomationGraphText } from "./Graph.ts"
+import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
+import { AutomationPollingText } from "./Polling.ts"
+import { AutomationScheduleFiringOmitted } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
+import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
+import { AutomationRunSkipped } from "./RouteAutomationRun.command.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
-import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
+import { UPCOMING_FIRINGS, upcomingOccurrences, automationScheduleFields } from "./Schedule.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
 export const AutomationViewState = Schema.Struct({
 	...PublicAutomationSnapshot.fields,
 	schedule: Schema.NullOr(AutomationSchedule),
+	delivery_erasure_revision: Schema.optionalKey(NonNegativeInt),
 	last_scheduled_run_at: Schema.optionalKey(Schema.DateTimeUtc),
 	replaced_firing: Schema.optionalKey(
 		Schema.Struct({ activation: NonNegativeInt, scheduled_at: NonNegativeInt }),
 	),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	metadata: StoredResourceMetadata,
+	graph: Schema.optionalKey(AutomationGraphText),
+	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+	polling: Schema.optionalKey(AutomationPollingText),
+	polling_started_at: Schema.optionalKey(Schema.DateTimeUtc),
+	last_poll: Schema.optionalKey(
+		Schema.Struct({ at: Schema.DateTimeUtc, problem: Schema.NullOr(Schema.String) }),
+	),
+	started_count: NonNegativeInt,
+	skipped_count: NonNegativeInt,
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
-const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Utc) =>
-	schedule === null
-		? []
-		: upcomingOccurrences(
-				schedule.expression,
-				schedule.timezone,
-				DateTime.toEpochMillis(at),
-				UPCOMING_FIRINGS,
-			)
+const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Utc) => {
+	if (schedule === null) {
+		return []
+	}
+	const after = DateTime.toEpochMillis(at)
+	if (schedule.type === "once") {
+		const scheduled = automationScheduleFields(schedule).schedule_once_at
+		return scheduled > after ? [scheduled] : []
+	}
+	return upcomingOccurrences(schedule.expression, schedule.timezone, after, UPCOMING_FIRINGS)
+}
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 8,
+	version: 16,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -50,6 +69,10 @@ export class AutomationView extends Domain.View("AutomationView", {
 		AutomationUnpaused,
 		AutomationUpdated,
 		AutomationFired,
+		AutomationScheduleFiringOmitted,
+		AutomationPollSettled,
+		AutomationRunStarted,
+		AutomationRunSkipped,
 		AutomationPaused,
 		AutomationArchived,
 	],
@@ -69,9 +92,16 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						metadata: e.metadata,
+						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.polling === undefined ? {} : { polling: e.polling, polling_started_at: ctx.at }),
+						...(e.platform_triggers === undefined
+							? {}
+							: { platform_triggers: e.platform_triggers }),
 						status: "active" as const,
 						pause_reason: null,
 						runs: 0,
+						started_count: 0,
+						skipped_count: 0,
 						activation: 0,
 						revision: 1,
 						upcoming: upcomingAfter(e.schedule, ctx.at),
@@ -92,6 +122,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						status: "active" as const,
 						pause_reason: null,
 						activation: e.activation,
+						...(state.polling === undefined ? {} : { polling_started_at: ctx.at }),
 						upcoming: upcomingAfter(state.schedule, ctx.at),
 						updated_at: ctx.at,
 					},
@@ -99,8 +130,23 @@ export class AutomationView extends Domain.View("AutomationView", {
 			state === null || state.status === "archived"
 				? state
 				: {
-						...Struct.omit(state, ["session_inputs"]),
+						...Struct.omit(state, [
+							"session_inputs",
+							"graph",
+							"platform_triggers",
+							"polling",
+							"polling_started_at",
+							"last_poll",
+						]),
+						...(e.polling === undefined ? {} : { polling: e.polling, polling_started_at: ctx.at }),
+						...(e.polling === state.polling && state.last_poll !== undefined
+							? { last_poll: state.last_poll }
+							: {}),
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
+						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.platform_triggers === undefined
+							? {}
+							: { platform_triggers: e.platform_triggers }),
 						name: e.name,
 						description: e.description,
 						agent_id: e.agent_id,
@@ -138,13 +184,40 @@ export class AutomationView extends Domain.View("AutomationView", {
 				: {
 						...state,
 						runs: e.run,
+						...(e.delivery_replay_fenced === true
+							? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
+							: {}),
 						upcoming:
-							e.trigger === "schedule" ? upcomingAfter(state.schedule, ctx.at) : state.upcoming,
+							e.trigger !== "schedule"
+								? state.upcoming
+								: state.schedule?.type === "once"
+									? []
+									: upcomingAfter(state.schedule, ctx.at),
 						last_run_at: ctx.at,
 						...(e.trigger === "schedule" ? { last_scheduled_run_at: ctx.at } : {}),
 						updated_at: ctx.at,
 					},
-		"automation.run_started": (state) => state,
+		"automation.run_routed": (state) => state,
+		"automation.schedule_firing_omitted": (state, e, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						upcoming:
+							state.schedule?.type === "once"
+								? e.retry_at === undefined
+									? []
+									: [e.retry_at]
+								: upcomingAfter(state.schedule, ctx.at),
+					},
+		"automation.run_skipped": (state) =>
+			state === null ? null : { ...state, skipped_count: state.skipped_count + 1 },
+		"automation.poll_settled": (state, e, ctx) =>
+			state === null ? null : { ...state, last_poll: { at: ctx.at, problem: e.problem } },
+		"automation.run_started": (state) =>
+			state === null ? null : { ...state, started_count: state.started_count + 1 },
 		"automation.run_failed": (state) => state,
+		"automation.run_completed": (state) => state,
+		"automation.run_cancelled": (state) => state,
 	},
 }) {}

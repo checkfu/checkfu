@@ -19,6 +19,7 @@ import {
 	runtimeSelectionJourney,
 } from "../../apps/api/test/helpers/RuntimeSelectionJourney.ts"
 import {
+	JudgmentNetworkInTest,
 	makeRuntimeSelectionTestServer,
 	makeTestServer,
 	TEST_API_KEY,
@@ -1586,7 +1587,18 @@ it(
 			revocations.push(revocation)
 			return result
 		}
-		await withTestApi(exercise, forward)
+		await withTestApi(
+			exercise,
+			forward,
+			makeTestServer.pipe(
+				Effect.provideService(JudgmentNetworkInTest, async () =>
+					Response.json({
+						answers: { answer: { type: "noul", noul: 0.93 } },
+						usage: { input_tokens: 10 },
+					}),
+				),
+			),
+		)
 		expect(directStreamsOpened).toBe(1)
 		expect(directStreamsClosed).toBe(1)
 	},

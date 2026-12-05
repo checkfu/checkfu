@@ -1,5 +1,6 @@
 import { harnessStorageManifest } from "@checkfu/harnesses/storage-manifest"
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
+import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/AutomationRunActivities"
 import * as Schema from "effect/Schema"
 import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"
@@ -208,13 +209,20 @@ export const parseViewShapeId = (
 		: { name: match[1], version: Number(match[2]) }
 }
 
-const SAGA_STEPS: ReadonlyArray<PersistedShape> = Object.values(RUN_TURN_ACTIVITIES).map(
-	(activity): PersistedShape => ({
+const SAGA_STEPS: ReadonlyArray<PersistedShape> = [
+	...Object.values(RUN_TURN_ACTIVITIES).map((activity): PersistedShape => ({
 		id: `saga-step:Checkfu.RunTurn/${activity.name}`,
 		kind: "saga-step",
 		schema: activity.success as unknown as PersistedSchema,
-	}),
-)
+	})),
+	...Object.values(AUTOMATION_RUN_ACTIVITIES).map((activity): PersistedShape => ({
+		id: `saga-step:Checkfu.ExecuteAutomationRun/${activity.name}`,
+		kind: "saga-step",
+		schema: ("error" in activity
+			? Schema.Exit(activity.success, activity.error, Schema.Defect())
+			: activity.success) as unknown as PersistedSchema,
+	})),
+]
 
 const HARNESS_CALLS: ReadonlyArray<PersistedShape> = Object.entries(SessionHostCalls).flatMap(
 	([method, { args, result }]): ReadonlyArray<PersistedShape> => [

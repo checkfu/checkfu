@@ -1,3 +1,4 @@
+import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import * as Domain from "@alchemy.run/domain"
 import {
 	decodeAgentTools,
@@ -12,7 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ArmAutomation, EnsureAutomationAlarm } from "../src/Automation/ArmAutomation.policy.ts"
 import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
-import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import { onceTime, upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { Automations } from "../src/Automations.model.ts"
 
 class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
@@ -25,6 +26,7 @@ class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
 		"RunAutomation",
 		"FireAutomation",
 		"SuspendAutomation",
+		"RouteAutomationRun",
 		"RecordAutomationRunStarted",
 		"RecordAutomationRunFailed",
 	],
@@ -42,6 +44,9 @@ const STANDING = {
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
+	"Automation.RoutedNeverExceedsRuns": "proved",
+	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
+	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.CreatedAutomationNeverReturnsToUninitialized": "proved",
 	"Automation.ArchivedAutomationStaysArchived": "proved",
@@ -55,7 +60,7 @@ const STANDING = {
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
 	"Automation.FiredCarriesTheNewRun": "proved",
-	"Automation.RunsAreReportedInOrder": "proved",
+	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
 	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
@@ -66,6 +71,32 @@ const STANDING = {
 	"Automations.AnAutomationFiresOnSchedule": "reached",
 	"Automations.AnAutomationIsPaused": "reached",
 	"Automations.AnAutomationIsArchived": "reached",
+} as const
+
+const lastUtcInstant = Date.parse("9999-12-31T23:59:59.999Z")
+
+const onceWitness = {
+	call: onceTime,
+	integerRange: [0, lastUtcInstant],
+	candidates: (observations: ReadonlyArray<number | bigint | boolean | string>) => {
+		const instant = observations.find(
+			(value) =>
+				typeof value === "number" &&
+				Number.isSafeInteger(value) &&
+				value >= 0 &&
+				value <= lastUtcInstant,
+		)
+		if (typeof instant !== "number") {
+			return ["", "1970-01-01T00:00:00.001Z", "2030-01-01T00:00:00Z"]
+		}
+		if (instant === 0) {
+			return ["", "1970-01-01T00:00:00Z"]
+		}
+		const canonical = new Date(instant).toISOString()
+		const fraction = canonical.slice(20, 23).replace(/0+$/u, "")
+		const shortest = canonical.slice(0, 19) + (fraction === "" ? "" : "." + fraction) + "Z"
+		return shortest === canonical ? [canonical] : [canonical, shortest]
+	},
 } as const
 
 const PROVED = Object.entries(STANDING)
@@ -84,12 +115,15 @@ describe("Automations Z3 formal verification", () => {
 					walks: { count: 50 },
 					allow: { skipped: ["ArmAutomation", "EnsureAutomationAlarm"] },
 					opaque: [
+						removeRunFromPendingEntries,
 						sessionIdOfNextRun,
+						onceTime,
 						upcomingOccurrences,
 						decodeMcpServers,
 						decodeMcpServerCredentials,
 						decodeAgentTools,
 					],
+					opaqueWitnesses: [onceWitness],
 					lock: "./Automations.verify.lock.json",
 					require: { proved: PROVED },
 				})
@@ -110,6 +144,6 @@ describe("Automations Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		120_000,
+		600_000,
 	)
 })

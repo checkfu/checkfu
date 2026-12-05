@@ -1,0 +1,151 @@
+import { WorkflowHttp, WorkflowHttpRefused } from "@checkfu/domain/Automation/WorkflowHttp.external"
+import type { WorkflowHttpRequest } from "@checkfu/domain/Automation/WorkflowHttp.external"
+import {
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { harnessCall } from "../HarnessCall.ts"
+import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "@checkfu/harnesses/openapi"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import {
+	WEBHOOK_LOCAL_RUNTIME_ENV,
+	WEBHOOK_LOCAL_RUNTIME_VALUE,
+} from "../Webhooks/WebhookEgressConfig.ts"
+import * as Config from "effect/Config"
+
+export const AutomationHttpNetwork = Context.Reference<typeof fetch>(
+	"@checkfu/api/Workflow/AutomationHttpNetwork",
+	{
+		defaultValue: () => fetch,
+	},
+)
+
+const utf8 = new TextEncoder()
+const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
+const decodeAnswer = Schema.decodeUnknownOption(ApiAnswer)
+const refuse = (error_type: string, message: string) =>
+	WorkflowHttpRefused.make({ error_type, message, unrecoverable: false })
+const networkFailure = refuse(
+	"http_failed",
+	"The HTTP request failed. Check the destination before retrying.",
+)
+const notAvailable = refuse(
+	"http_unavailable",
+	"This deployment could not use the selected vault credential.",
+)
+const oversized = (method: string) =>
+	refuse(
+		"http_result_too_large",
+		uncertainApiAnswer(method, "The HTTP response exceeds the workflow output limit.").message,
+	)
+
+export const makeAutomationHttp = Effect.fnUntraced(function* (
+	credentialed?: (
+		vault: string,
+		id: string,
+		request: typeof WorkflowHttpRequest.Type,
+		callId: string,
+	) => Effect.Effect<Schema.Json, never>,
+) {
+	const network = yield* AutomationHttpNetwork
+	const local = yield* Config.option(Config.String(WEBHOOK_LOCAL_RUNTIME_ENV)).pipe(Effect.orDie)
+	const isLocal = Option.getOrUndefined(local) === WEBHOOK_LOCAL_RUNTIME_VALUE
+	return WorkflowHttp.of({
+		send: Effect.fn(function* ({ call_id, request }) {
+			const url = parsePublicHttpsWebhookUrl(request.url)
+			if (url === null) {
+				return yield* Effect.fail(
+					refuse("http_url_refused", "Use a public HTTPS URL without embedded credentials."),
+				)
+			}
+			if (utf8.encode(JSON.stringify(request)).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
+				return yield* Effect.fail(
+					refuse("http_input_too_large", "The rendered request exceeds 64 KiB."),
+				)
+			}
+			let answer: ApiAnswer
+			if (request.credential !== undefined) {
+				if (credentialed === undefined) {
+					return yield* Effect.fail(notAvailable)
+				}
+				const { vault_id, credential_id } = request.credential
+				const reply = yield* harnessCall(
+					Effect.suspend(() => credentialed(vault_id, credential_id, { ...request, url }, call_id)),
+				).pipe(Effect.mapError(() => networkFailure))
+				const decoded = decodeAnswer(reply)
+				if (Option.isNone(decoded)) {
+					return yield* Effect.fail(networkFailure)
+				}
+				answer = decoded.value
+			} else {
+				if (isLocal && network === fetch) {
+					return yield* Effect.fail(
+						refuse(
+							"http_unavailable",
+							"This local runtime cannot guarantee public-only network access.",
+						),
+					)
+				}
+				answer = yield* Effect.tryPromise({
+					try: async (signal) => {
+						const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+						const response = await network(url, {
+							method: request.method,
+							redirect: "manual",
+							headers: Object.fromEntries(request.headers),
+							...(request.body === undefined ? {} : { body: request.body }),
+							signal: deadline,
+						})
+						return openApiAnswerOf(
+							response,
+							request.method,
+							deadline,
+							undefined,
+							MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+						)
+					},
+					catch: () => networkFailure,
+				})
+			}
+			if (!answer.ok) {
+				return yield* Effect.fail(
+					answer.too_large === true ? oversized(request.method) : networkFailure,
+				)
+			}
+			if (answer.status < 200 || answer.status >= 300) {
+				return yield* Effect.fail(
+					refuse("http_status_refused", `The server returned HTTP ${answer.status}.`),
+				)
+			}
+			const value = Option.getOrElse(parseJson(answer.body), () => answer.body)
+			const output = { status: answer.status, body: value }
+			if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_HTTP_OUTPUT_BYTES) {
+				return yield* Effect.fail(oversized(request.method))
+			}
+			return { output }
+		}),
+	})
+})
+
+export const AutomationHttpLive = WorkflowHttp.toLayer(
+	Effect.gen(function* () {
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		return yield* makeAutomationHttp((vault, id, request, callId) => {
+			const { credential: _credential, ...apiRequest } = request
+			return harness.apiCall(
+				vault,
+				id,
+				apiRequest,
+				callId,
+				undefined,
+				MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+			)
+		})
+	}),
+)

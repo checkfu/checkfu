@@ -1,4 +1,4 @@
-import { readAutomationRunNumber } from "./automation-run-path.ts"
+import { readAutomationRunNumber } from "./automation-run-number.ts"
 import { hrefWith, withAnchor } from "./effect-ui/Navigation.ts"
 import type { SessionListSearch } from "./page-search.ts"
 import { returnTo } from "./return-to.ts"

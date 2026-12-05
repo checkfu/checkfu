@@ -60,7 +60,7 @@ By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` i
 
 ### Model spend limits
 
-Configure model spend limits on individual Sessions. An Automation starts the first turn with its saved initial message, so the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
+Configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
 
 ```sh
 checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
@@ -75,9 +75,92 @@ JSON
 
 This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#set-a-model-spend-limit) for usage receipts and recovery after a spend stop.
 
+## Conditions and decisions
+
+Add `start` and `nodes` to control whether a delivery opens a Session. An `if` node follows its first matching case, then falls back to `else`. A `decide` node sends its rendered `input` and typed question to TypeSafe System One. Set `provider_credential_id` on a decision or configure `TYPESAFE_API_KEY` for the deployment. Checkfu sends the fields named in `input`, the question, and any criteria you write.
+
+The `yes_no` exits are `yes`, `no`, and `unsure`. By default, a yes probability of at least 0.7 takes `yes`, a probability of at most 0.3 takes `no`, and the middle takes `unsure`. A `choose` question uses its named options and `unsure` with a default threshold of 0.67. A `score` question uses `pass`, `fail`, and `unsure` with a default threshold of 0.7 on the probability of meeting `pass_at`. Scores count levels from zero. Set `sure_at` to override a threshold. An optional `error` exit handles a model failure. Set an exit to `null` to end the run before the Session starts.
+
+Ask one concrete question per decision. Use criteria to clarify examples near the boundary. Use exact conditions for tasks such as counting and comparing known values. [TypeSafe quick start](https://docs.typesafe.ai/introduction/quickstart)
+
+Reference delivery fields with `{{trigger.body.path}}`, earlier decisions with `{{nodes.<id>.answer}}` or `{{nodes.<id>.probability}}`, and action results with `{{nodes.<id>.output}}`. A referenced node must run on every path to the reference. Missing values render as empty text. [Run an agent only for events worth its time](/guides/gate-incoming-automation)
+
+An `agent` node can supply its own `prompt`. With `then` exits, the workflow waits for the session's first turn. Use `done` for a normal reply, `needs_action` for a turn that asks for input, and `error` for a refusal, interruption, or timeout. Subsequent nodes can read the reply through `{{nodes.<id>.output.text}}`.
+
+On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, and `custom_tools`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default agent.
+
+Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt.
+
+Use an `http` node to send a request to a public HTTPS endpoint. Attach a vault credential to authenticate the request. `out` exposes the response status and a bounded body as `{{nodes.<id>.output}}`. Request failures take `error`, or fail the run if that exit is `null`. Preview stops before sending the request.
+
+Add `guard: { ask: "…" }` and wire `then.refused` to check an HTTP request, script, or tool call before it runs. The guard sends the rendered action and trigger to the judgment provider. A confident `run` proceeds. `review` and `unsure` wait for approval. `refuse`, a decline, or an approval timeout takes `refused`. The trace records the guard's probabilities and any approval outcome.
+
+Use a `code` node to transform data in a JavaScript sandbox. Its `script` can read `trigger` and earlier results in `nodes`. Return a JSON value to make it available as `{{nodes.<id>.output}}`. The sandbox provides no tools, network, or filesystem. Wire `then.out` and `then.error` to handle the result. `timeout` is how long the workflow waits for the script. The workflow takes `then.error` with `code_timeout` if it reaches that deadline or the script exceeds its computation budget.
+
+Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
+
+Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
+
+If the `run` node reaches its timeout, the workflow requests cancellation of that child before taking the `error` exit.
+
+An `if` or `decide` can repeat an earlier section. Wire an exit back to a node that always precedes it, then set `repeat` with `exit`, `max_attempts`, and `exhausted`. For example, `repeat: { exit: "case_1", max_attempts: 3, exhausted: "review" }` redirects the third match to `review`. Each visit counts toward the run's step limit. When a wait or approval recurs, use the `visit` from the current wait when answering it.
+
+An `http` response that exceeds the 2 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
+
+A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
+
+A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To cancel a run, use `POST /v1/automation_runs/{automation_run_id}/cancel`. Pass `node=review`, replacing `review` with the current node, to limit the request to that wait. The overall workflow deadline is 24 hours, including time spent waiting.
+
+Cancelling a run or reaching its overall deadline stops its remaining steps. If it is waiting on a child run or an agent turn, Checkfu requests cancellation of the child or interruption of the specific turn. A completed run's terminal agent session can continue independently.
+
+Open **Approvals** from the Automations page to see and answer pending requests across your workflows. To fetch the same requests through the API, use `GET /v1/automation_runs?wait_kind=approval`.
+
+To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out` and `timed_out` exits. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
+
+### Check MCP tools before saving
+
+Use **Check MCP tools** in the workflow editor to find unavailable tools or credentials in the draft. The check reads each MCP catalog using the step's Vault credential and reports any problems by node, including tools inside `each` steps. It does not call a tool or create a run. The result reflects the catalog when you checked it. Saving a graph does not depend on the catalog being online.
+
+The check accepts the same `start` and `nodes` graph used by Apply. Pass it to `checkfu automations test-tools` as JSON or YAML on stdin, to `client.automations.testTools(graph)` in the SDK, or to the `automations_testTools` MCP operation. OpenAPI steps still validate their rendered requests and credentials at execution time.
+
 ## Run and inspect an Automation
 
-A manual run works while the Automation is paused and leaves its schedule as configured. You can also trigger an Automation from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
+Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. If a firing limit delays the run, the next retry appears under upcoming runs and the run records the original scheduled time. In the dashboard, choose **Once** and enter the timestamp in **Run once at**. A timestamp that has already passed when you set it has no upcoming firing.
+
+A manual run works while the Automation is paused and leaves its schedule as configured. To trigger an Automation from a signed endpoint, see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
+
+### Platform events
+
+Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes.
+
+```yaml
+platform_triggers:
+  - event: memory_store.created
+    dedupe: "{{trigger.body.resource.id}}"
+```
+
+The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
+
+Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
+
+### Polling
+
+Use a polling trigger to fetch new records from a public HTTPS endpoint. In the dashboard, choose **Edit triggers** and fill in **Polling endpoint**. The same settings are available in the automation definition.
+
+```yaml
+polling:
+  url: https://example.com/api/changes
+  every_seconds: 300
+  cursor_parameter: after
+```
+
+The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Keep the page at 50 items or fewer and within the 2 KiB workflow HTTP result limit. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
+
+Retrieve an automation to see its `triggers` summary, including any registered incoming endpoints.
+
+A page with new items and an advanced cursor starts one run. Read `trigger.body.items` in an `each` step to process the items in order. The cursor stays available after request failures or firing limits. The dashboard shows the last check and any error. Pausing the automation suspends polls. Updating with `polling: null` removes the trigger.
+
+For a manual run with `trigger.body`, use `checkfu automations run-with-input --automation-id "$AUTOMATION_ID" --input '{"title":"Review this issue"}'` or call `client.automations.runWithInput(automationId, { input })`. Retry with the same key and input to recover the original run.
 
 Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Automation ID with the key.
 
@@ -112,9 +195,17 @@ checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
 
 Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK.
 
-`POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id` and reserved `session_id`. `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
+`POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id` and reserved `session_id`. For an automation without a workflow, `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
-A settled run with `status: "started"` has opened `session_id`. A failed admission has `status: "failed"` and an `error`. Inspect the Session or its events for the agent's eventual result. [Automation webhooks](/concepts/webhooks#events) report scheduled run transitions.
+A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
+
+If a Worker loses the response to an HTTP write or a tool call, the workflow takes the action's error exit and reports an unconfirmed outcome. Check the destination before starting a fresh run.
+
+For a skipped delivery that should have run, select **Run anyway**. The new run uses the saved delivery with the current automation configuration and records the original ID in `rerun_of`. By default it goes directly to the agent. You can choose a starting node with `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID" --start worth`. References to steps before that node render empty.
+
+Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. The run result and step history stay available, and replay of that delivery ends. Separate Session transcripts, step outputs, and runs created by earlier replays retain their own data.
+
+For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If they change, it sends the original decision inputs to the current provider. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
 
 ```sh
 checkfu automations list
@@ -126,7 +217,7 @@ checkfu sessions retrieve --session-id "$SESSION_ID"
 
 ## Pause and archive
 
-- **Pause** suspends scheduled runs and keeps manual runs available.
+- **Pause** suspends schedules, platform events, and polling and keeps manual runs available.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
 - **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-webhooks)
 

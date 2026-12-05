@@ -23,6 +23,13 @@ export const SessionHistorySearch = Schema.Struct({
 	title: optionalTextKey,
 	include_archived: optionalTextKey,
 })
+export const AgentDetailSearch = Schema.Struct({
+	version: optionalText,
+	view: optionalTextKey,
+	connection: optionalTextKey,
+	...SessionHistorySearch.fields,
+})
+export const ArtifactDetailSearch = Schema.Struct({ version: optionalText, path: optionalText })
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
@@ -64,15 +71,11 @@ export const DashboardRoute = Route.union({
 	NewAgent: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
-		search: {
-			version: optionalText,
-			view: optionalTextKey,
-			connection: optionalTextKey,
-			...SessionHistorySearch.fields,
-		},
+		search: AgentDetailSearch.fields,
 	}),
 	Environments: Route.make("/environments", { search: catalogSearch }),
 	Automations: Route.make("/automations", { search: catalogSearch }),
+	WorkflowApprovals: Route.make("/automations/approvals"),
 	NewAutomation: Route.make("/automations/new", {
 		search: {
 			from_session: optionalTextKey,
@@ -101,7 +104,7 @@ export const DashboardRoute = Route.union({
 	}),
 	ArtifactDetail: Route.make("/artifacts/:id", {
 		params: { id: Schema.String },
-		search: { version: optionalText, path: optionalText },
+		search: ArtifactDetailSearch.fields,
 	}),
 	Memory: Route.make("/memory-stores", { search: catalogSearch }),
 	NewEnvironment: Route.make("/environments/new"),

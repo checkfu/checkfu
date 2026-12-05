@@ -21,6 +21,7 @@ import {
 	EnsureAutomationAlarm,
 	EnsureAutomationAlarmLive,
 } from "./Automation/ArmAutomation.policy.ts"
+import { RunAutomationPoll, RunAutomationPollLive } from "./Automation/RunAutomationPoll.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import {
 	ArchiveAgentIfCurrentDecision,
@@ -28,6 +29,26 @@ import {
 	ArchiveEnvironmentIfCurrentDecision,
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
+import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { WorkflowActionDispatch } from "./Automation/WorkflowActionDispatch.aggregate.ts"
+import {
+	StartWorkflowAgentRevisionDecision,
+	StartWorkflowChildDecision,
+} from "./Automation/WorkflowDelegation.decisions.ts"
+import { AutomationRunProgress } from "./Automation/AutomationRunProgress.view.ts"
+import {
+	AutomationDecisionFeedback,
+	EraseAutomationDecisionLabels,
+} from "./Automation/AutomationDecisionFeedback.aggregate.ts"
+import { EraseAutomationDelivery } from "./Automation/EraseAutomationDelivery.rewrite.ts"
+import {
+	SignalAutomationAgent,
+	SignalAutomationAgentLive,
+} from "./Automation/SignalAutomationAgent.policy.ts"
+import {
+	SignalAutomationRunWait,
+	SignalAutomationRunWaitLive,
+} from "./Automation/SignalAutomationRunWait.policy.ts"
 import { capacityOf } from "./Automation/AutomationCapacity.id.ts"
 import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.ts"
 import { UpdateAutomationDecision } from "./Automation/UpdateAutomation.decision.ts"
@@ -37,6 +58,10 @@ import {
 	FreeAutomationSlotLive,
 } from "./Automation/FreeAutomationSlot.policy.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
+import {
+	SignalAutomationParent,
+	SignalAutomationParentLive,
+} from "./Automation/SignalAutomationParent.policy.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 import {
 	EnsureAutomationRunStarted,
@@ -86,6 +111,10 @@ import { PublishMcpToolResultDecision } from "./Session/PublishMcpToolResult.dec
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
+import {
+	ExecuteAutomationRun,
+	ExecuteAutomationRunLive,
+} from "./Automation/ExecuteAutomationRun.saga.ts"
 import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
@@ -111,6 +140,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		ToolConfirmation,
 		Automation,
 		AutomationCapacity,
+		AutomationRunControl,
+		WorkflowActionDispatch,
+		AutomationDecisionFeedback,
 		Artifact,
 		File,
 		SessionOutputs,
@@ -127,6 +159,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
 		OpenAutomationSessionDecision,
+		StartWorkflowChildDecision,
+		StartWorkflowAgentRevisionDecision,
 		UpdateAutomationDecision,
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,
@@ -150,6 +184,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		TurnInput,
 		AutomationView,
 		AutomationRunView,
+		AutomationRunProgress,
 		ArtifactVersionView,
 		MemoryStoreView,
 		MemoryView,
@@ -162,8 +197,12 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		EnsureTurnStopped,
 		ArmAutomation,
 		EnsureAutomationAlarm,
+		RunAutomationPoll,
 		StartAutomationRun,
 		EnsureAutomationRunStarted,
+		SignalAutomationRunWait,
+		SignalAutomationParent,
+		SignalAutomationAgent,
 		FreeAutomationSlot,
 		SaveSessionOutputs,
 		ExpireArtifactReservations,
@@ -172,8 +211,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		ReleaseFileBytes,
 		PublishWebhookEvents,
 	],
-	sagas: [RunTurn],
+	sagas: [RunTurn, ExecuteAutomationRun],
 	projections: [Listing],
+	rewrites: [EraseAutomationDelivery, EraseAutomationDecisionLabels],
 	queries: [ListResources],
 	invariants: {
 		EverySessionReferencesExistingAgentVersion: (m) =>
@@ -595,6 +635,7 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"ResumeAutomation",
 		"ArchiveAutomation",
 		"RunAutomation",
+		"ReplayAutomationRun",
 		"ReserveArtifact",
 		"CreateArtifact",
 		"AddArtifactVersion",
@@ -636,8 +677,13 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	EnsureTurnStoppedLive,
 	SaveSessionOutputsLive,
 	RunTurnLive,
+	ExecuteAutomationRunLive,
+	SignalAutomationRunWaitLive,
+	SignalAutomationParentLive,
+	SignalAutomationAgentLive,
 	ArmAutomationLive,
 	EnsureAutomationAlarmLive,
+	RunAutomationPollLive,
 	StartAutomationRunLive,
 	EnsureAutomationRunStartedLive,
 	FreeAutomationSlotLive,

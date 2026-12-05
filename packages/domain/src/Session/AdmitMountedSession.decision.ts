@@ -1,6 +1,6 @@
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
-import { AutomationId } from "../Automation/Automation.id.ts"
+import { AutomationId, WorkflowSessionLink } from "../Automation/Automation.id.ts"
 import * as Schema from "effect/Schema"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -29,6 +29,7 @@ export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
 	input: {
 		...admissionFields,
 		automation_id: Schema.optionalKey(AutomationId),
+		automation_run: Schema.optionalKey(WorkflowSessionLink),
 		custom_tools: Schema.optionalKey(Schema.Literal("wait")),
 		resources: SessionResources,
 		initial: Schema.Union([
@@ -91,6 +92,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 							automation_id: cmd.automation_id,
 							unattended: { custom_tools: cmd.custom_tools ?? ("refuse" as const) },
 						}),
+				...(cmd.automation_run === undefined ? {} : { automation_run: cmd.automation_run }),
 				title: cmd.title,
 				...sessionModelSpendLimitOf(cmd),
 				mcp_server_credentials: cmd.mcp_server_credentials,

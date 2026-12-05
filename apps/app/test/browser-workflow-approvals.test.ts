@@ -1,0 +1,333 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import {
+	JudgmentNetworkInTest,
+	makeTestServer,
+	TEST_API_KEY,
+	WorkflowHttpInTest,
+} from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarded"] as const)(
+	"approves one run from the narrow keyboard inbox with its reply %s",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async (reply) => {
+		assert.ok(chrome, "Set CHROME_PATH to verify workflow approvals in Chrome")
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const guarded = reply === "guarded"
+					const release = Promise.withResolvers<void>()
+					const entered = Promise.withResolvers<void>()
+					let dispatched = 0
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(
+							WorkflowHttpInTest,
+							guarded
+								? {
+										send: () =>
+											Effect.gen(function* () {
+												dispatched += 1
+												entered.resolve()
+												yield* Effect.promise(() => release.promise)
+												return { output: { status: 200, body: true } }
+											}),
+									}
+								: null,
+						),
+						Effect.provideService(
+							JudgmentNetworkInTest,
+							guarded
+								? async () =>
+										Response.json({
+											answers: {
+												answer: {
+													type: "choice",
+													probabilities: { run: 0.41, review: 0.38, refuse: 0.21 },
+												},
+											},
+											usage: { input_tokens: 27 },
+										})
+								: null,
+						),
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const sdk = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const agent = await sdk.agents.create(
+								{ name: "Catalog reviewer", model: "fixture" },
+								{ idempotencyKey: "catalog-reviewer" },
+							)
+							const env = await sdk.environments.create(
+								{ name: "Catalog workspace" },
+								{ idempotencyKey: "catalog-workspace" },
+							)
+							const automation = await sdk.automations.create(
+								{
+									name: "Catalog review",
+									agent: agent.id,
+									environment_id: env.id,
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Review the item." }],
+										},
+									],
+									start: "review",
+									nodes: {
+										review: guarded
+											? {
+													type: "http",
+													method: "GET",
+													url: "https://example.com/catalog",
+													guard: { ask: "Approve the catalog entry?" },
+													then: { out: "publish", error: null, refused: null },
+												}
+											: {
+													type: "approve",
+													message: "Approve the catalog entry",
+													timeout: 300,
+													then: { approved: "publish", declined: null, timed_out: null },
+												},
+										publish: { type: "end", result: "Approved: {{trigger.body.title}}" },
+									},
+								},
+								{ idempotencyKey: "catalog-approval" },
+							)
+							const other = await sdk.automations.runWithInput(automation.id, {
+								input: { title: "Field Notes" },
+							})
+							const target = await sdk.automations.runWithInput(automation.id, {
+								input: { title: "River Maps" },
+							})
+							const waiting = await until(async () => {
+								const { data } = await sdk.automationRuns.list({ wait_kind: "approval" })
+								const row = data.find(({ id }) => id === target.id)
+								return row !== undefined && data.some(({ id }) => id === other.id) ? row : undefined
+							}, "two separate workflow approvals")
+							assert.ok(waiting.wait?.node === "review")
+							const { visit } = waiting.wait
+							const path = `/automations/${automation.id}/runs/${target.run}`
+							const inbox = "/automations/approvals"
+							const runResource = `/v1/automation_runs/${target.id}`
+							const answers: Array<{ path: string; body: unknown }> = []
+							const recoveryReads: Array<string> = []
+							let lostReply = false
+							const forward: typeof fetch = async (input, init) => {
+								const request = new Request(input, init)
+								const { pathname } = new URL(request.url)
+								if (request.method === "POST" && pathname === `${runResource}/approval`) {
+									answers.push({ path: pathname, body: await request.clone().json() })
+									const outcome = reply === "conflicting" ? "declined" : "approved"
+									if (reply === "conflicting") {
+										await sdk.automationRuns.resolveApproval(target.id, {
+											node: "review",
+											resolution: outcome,
+										})
+									} else {
+										const response = await apiFetch(request)
+										if (reply === "received" || lostReply || !response.ok) {
+											return response
+										}
+									}
+									if (guarded) {
+										await entered.promise
+										expect(await sdk.automationRuns.retrieve(target.id)).toMatchObject({
+											status: "running",
+											steps: [],
+										})
+									} else {
+										await until(async () => {
+											const run = await sdk.automationRuns.retrieve(target.id)
+											return run.steps.some(
+												({ node, exit }) => node === "review" && exit === outcome,
+											)
+										}, `the committed ${outcome} outcome before losing the response`)
+									}
+									lostReply = true
+									return Response.json(
+										{ error: { message: "The approval response was lost." } },
+										{ status: 503 },
+									)
+								}
+								if (lostReply && request.method === "GET" && pathname === runResource) {
+									recoveryReads.push(pathname)
+								}
+								return apiFetch(request)
+							}
+							await withDashboard(
+								forward,
+								(origin) =>
+									withChrome(chrome, async (browser) => {
+										const { send, evaluate } = browser
+										const key = async (key: "Tab" | "Enter") => {
+											const input = {
+												key,
+												code: key,
+												windowsVirtualKeyCode: key === "Tab" ? 9 : 13,
+											}
+											await send("Input.dispatchKeyEvent", {
+												type: "keyDown",
+												...input,
+												...(key === "Enter" ? { text: "\r" } : {}),
+											})
+											await send("Input.dispatchKeyEvent", { type: "keyUp", ...input })
+										}
+										const tabTo = async (expression: string) => {
+											for (let index = 0; index < 35; index += 1) {
+												if (await evaluate<boolean>(expression)) {
+													return
+												}
+												await key("Tab")
+											}
+											throw new Error(`No keyboard focus target matched ${expression}.`)
+										}
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 850,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await send("Page.navigate", { url: origin + inbox })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await key("Enter")
+										const twoRows = `document.querySelectorAll('main tbody tr').length === 2`
+										await until(
+											() => evaluate<boolean>(twoRows),
+											"both waiting approvals in the inbox",
+										)
+										await tabTo(
+											`document.activeElement.matches('main tbody a') && document.activeElement.textContent.trim().endsWith('#${target.run}')`,
+										)
+										await key("Enter")
+										await until(
+											() => evaluate<boolean>(`location.pathname === ${JSON.stringify(path)}`),
+											"the exact pending run from the inbox",
+											5000,
+										)
+										expect(answers).toEqual([])
+										await evaluate("history.back()")
+										await until(
+											() => evaluate<boolean>(twoRows),
+											"the previous inbox after going back",
+										)
+										await tabTo(`document.activeElement.textContent.trim() === 'Approve' &&
+							document.activeElement.closest('tr')?.querySelector('a')?.textContent.trim().endsWith('#${target.run}')`)
+										await key("Enter")
+										const notice = '[aria-label="Approval recorded"]'
+										const expectedAnswers = [
+											{
+												path: `${runResource}/approval`,
+												body: {
+													node: "review",
+													resolution: "approved",
+													...(visit === undefined ? {} : { visit }),
+												},
+											},
+										]
+										if (reply === "conflicting") {
+											await until(
+												() =>
+													evaluate<boolean>(
+														`document.querySelector('main [role="alert"]')?.textContent.includes('The approval response was lost.')`,
+													),
+												"the reported failure for a conflicting outcome",
+												6000,
+											)
+											expect(answers).toEqual(expectedAnswers)
+											expect(recoveryReads).toEqual([runResource])
+											expect(
+												await evaluate(
+													`document.querySelector(${JSON.stringify(`${notice} a`)}) === null`,
+												),
+											).toBe(true)
+											expect(await sdk.automationRuns.retrieve(target.id)).toMatchObject({
+												steps: [{ node: "review", exit: "declined" }],
+											})
+											return
+										}
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+							const notice = document.querySelector(${JSON.stringify(notice)});
+							const link = notice?.querySelector('a');
+							return notice?.textContent.includes('Approved') && link?.getAttribute('href') === ${JSON.stringify(path)} &&
+								document.activeElement === link && document.scrollingElement.scrollWidth <= innerWidth;
+						})()`),
+											"the accessible approval confirmation and exact focused run link",
+											6000,
+										)
+										expect(answers).toEqual(
+											guarded ? [...expectedAnswers, ...expectedAnswers] : expectedAnswers,
+										)
+										expect(recoveryReads).toEqual(reply === "received" ? [] : [runResource])
+										if (guarded) {
+											expect(await sdk.automationRuns.retrieve(target.id)).toMatchObject({
+												status: "running",
+												steps: [],
+											})
+											expect(dispatched).toBe(1)
+											release.resolve()
+										}
+										const approved = await until(async () => {
+											const run = await sdk.automationRuns.retrieve(target.id)
+											return run.status === "succeeded" ? run : undefined
+										}, "the independently saved approved run")
+										expect(approved.result).toBe("Approved: River Maps")
+										if (guarded) {
+											expect(approved.steps[0]).toMatchObject({
+												node: "review",
+												guard: { approval: "approved" },
+											})
+											expect(dispatched).toBe(1)
+										}
+										expect(await sdk.automationRuns.retrieve(other.id)).toMatchObject({
+											status: "waiting",
+											wait: { node: "review" },
+										})
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const links = [...document.querySelectorAll('main tbody a')];
+												return links.length === 1 && links[0].textContent.trim() === 'Run #${other.run}' &&
+													document.activeElement === document.querySelector(${JSON.stringify(`${notice} a`)});
+											})()`),
+											"only the other approval remains and the receipt keeps focus",
+										)
+										await key("Enter")
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+							const details = document.querySelector('[aria-label="Run details"]');
+							const workflow = document.querySelector('[aria-label="Workflow path"]');
+							return location.pathname === ${JSON.stringify(path)} &&
+								details?.textContent.includes('Approved: River Maps') && workflow?.textContent.includes('review') &&
+								workflow?.textContent.includes('publish');
+						})()`),
+											"the exact result and workflow path after approval",
+										)
+									}),
+								TEST_API_KEY,
+							)
+						} finally {
+							release.resolve()
+							await sdk.close()
+						}
+					})
+				}),
+			),
+		)
+	},
+)

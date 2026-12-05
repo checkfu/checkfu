@@ -197,9 +197,17 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"artifacts_publishArtifact",
 				"artifacts_putDocument",
 				"artifacts_unpublishArtifact",
+				"automationRuns_cancel",
+				"automationRuns_deleteDelivery",
+				"automationRuns_delivery",
+				"automationRuns_labelDecision",
 				"automationRuns_list",
+				"automationRuns_rerun",
+				"automationRuns_resolveApproval",
 				"automationRuns_retrieve",
 				"automations_archiveAutomation",
+				"automations_calibration",
+				"automations_clearDecisionLabels",
 				"automations_createAutomation",
 				"automations_getAutomation",
 				"automations_getRun",
@@ -207,6 +215,9 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"automations_listRuns",
 				"automations_pauseAutomation",
 				"automations_runAutomation",
+				"automations_runWithInput",
+				"automations_testAutomation",
+				"automations_testTools",
 				"automations_unpauseAutomation",
 				"automations_updateAutomation",
 				"environments_archiveEnvironment",
@@ -306,9 +317,17 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				artifacts_publishArtifact: "writes, destructive, not repeatable",
 				artifacts_putDocument: "writes, destructive, repeatable",
 				artifacts_unpublishArtifact: "writes, destructive, not repeatable",
+				automationRuns_cancel: "writes, destructive, not repeatable",
+				automationRuns_deleteDelivery: "writes, destructive, repeatable",
+				automationRuns_delivery: "read-only, additive, repeatable",
+				automationRuns_labelDecision: "writes, destructive, not repeatable",
 				automationRuns_list: "read-only, additive, repeatable",
+				automationRuns_rerun: "writes, destructive, not repeatable",
+				automationRuns_resolveApproval: "writes, destructive, not repeatable",
 				automationRuns_retrieve: "read-only, additive, repeatable",
 				automations_archiveAutomation: "writes, destructive, repeatable",
+				automations_calibration: "read-only, additive, repeatable",
+				automations_clearDecisionLabels: "writes, destructive, repeatable",
 				automations_createAutomation: "writes, additive, repeatable",
 				automations_getAutomation: "read-only, additive, repeatable",
 				automations_getRun: "read-only, additive, repeatable",
@@ -316,6 +335,9 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				automations_listRuns: "read-only, additive, repeatable",
 				automations_pauseAutomation: "writes, destructive, not repeatable",
 				automations_runAutomation: "writes, destructive, not repeatable",
+				automations_runWithInput: "writes, destructive, not repeatable",
+				automations_testAutomation: "read-only, additive, not repeatable",
+				automations_testTools: "read-only, additive, not repeatable",
 				automations_unpauseAutomation: "writes, destructive, not repeatable",
 				automations_updateAutomation: "writes, destructive, not repeatable",
 				environments_archiveEnvironment: "writes, destructive, repeatable",
@@ -384,6 +406,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 		const names = GENERATED_TOOLS.map((tool) => tool.name)
 		expect(names).not.toContain("vaults_createCredential")
 		expect(names).not.toContain("vaults_updateCredential")
+		expect(names).not.toContain("automationRuns_resume")
 		expect(
 			GENERATED_TOOLS.filter((tool) => JSON.stringify(tool.inputSchema).includes('"token"')),
 		).toEqual([])
@@ -675,9 +698,26 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					artifacts_publishArtifact: { ...artifact, body: { version: 1 } },
 					artifacts_putDocument: { ...document, body: { data: "a" } },
 					artifacts_unpublishArtifact: artifact,
+					automationRuns_cancel: {
+						path: { automation_run_id: "arun_auto_1_1" },
+						query: { node: "review" },
+					},
+					automationRuns_deleteDelivery: { path: { automation_run_id: "arun_auto_1_1" } },
+					automationRuns_delivery: { path: { automation_run_id: "arun_auto_1_1" } },
+					automationRuns_labelDecision: {
+						path: { automation_run_id: "arun_auto_1_1", node: "review" },
+						body: { expected_exit: "yes" },
+					},
 					automationRuns_list: { query: { automation_id: "auto_1", trigger_type: "manual" } },
+					automationRuns_rerun: { path: { automation_run_id: "arun_auto_1_1" } },
+					automationRuns_resolveApproval: {
+						path: { automation_run_id: "arun_auto_1_1" },
+						body: { node: "review", resolution: "approved" },
+					},
 					automationRuns_retrieve: { path: { automation_run_id: "arun_auto_1_1" } },
 					automations_archiveAutomation: automation,
+					automations_calibration: { path: { automation_id: "auto_1", node: "review" } },
+					automations_clearDecisionLabels: { path: { automation_id: "auto_1", node: "review" } },
 					automations_createAutomation: {
 						body: {
 							name: "Morning report",
@@ -696,6 +736,15 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					automations_listRuns: { ...automation, query: { limit: 5 } },
 					automations_pauseAutomation: automation,
 					automations_runAutomation: automation,
+					automations_runWithInput: { ...automation, body: { input: "Review" } },
+					automations_testAutomation: {
+						body: {
+							start: "agent",
+							nodes: { agent: { type: "agent" } },
+							trigger: { body: "Sample" },
+						},
+					},
+					automations_testTools: { body: { start: "agent", nodes: { agent: { type: "agent" } } } },
 					automations_unpauseAutomation: automation,
 					automations_updateAutomation: { ...automation, body: { name: "Renamed" } },
 					environments_archiveEnvironment: environment,
@@ -825,7 +874,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				}
 				expect(server.apiRequests.length).toBe(Object.keys(calls).length)
 			}).pipe(Effect.scoped),
-		30_000,
+		90_000,
 	)
 
 	const everyByte = Array.from({ length: 256 }, (_, code) => String.fromCodePoint(code))
@@ -866,8 +915,10 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			"artifacts_createArtifact",
 			"artifacts_publishArtifact",
 			"artifacts_unpublishArtifact",
+			"automationRuns_rerun",
 			"automations_createAutomation",
 			"automations_runAutomation",
+			"automations_runWithInput",
 			"environments_createEnvironment",
 			"memoryStores_createMemoryStore",
 			"sessions_createSession",

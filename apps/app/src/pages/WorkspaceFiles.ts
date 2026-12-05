@@ -10,7 +10,7 @@ import { Effect, Schema, Stream } from "effect"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { SavedFilesChanged } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
-import { AttachmentRecovery } from "./AttachmentSignIn.ts"
+import { AttachmentRecovery } from "./attachment-recovery.ts"
 
 const SignIn = Component.lazy("FileUploadSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),

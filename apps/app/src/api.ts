@@ -134,36 +134,6 @@ export const checkfu = {
 	vaults,
 	sessions: {
 		retrieve: retrieveSession,
-		startingEvents: async (session_id: string, signal?: AbortSignal) => {
-			let page: string | undefined
-			const seen = new Set<string>()
-			for (;;) {
-				const result = await request("sessions.events.list", {
-					path: { session_id },
-					query: {
-						order: "asc",
-						limit: 1,
-						types: ["user.message"],
-						...(page === undefined ? {} : { page }),
-					},
-					...withSignal(signal),
-				})
-				const task = result.data.find((event) => event.type === "user.message")
-				if (task !== undefined) {
-					return [{ type: "user.message" as const, content: task.content }]
-				}
-				if (result.next_page === null) {
-					return []
-				}
-				if (seen.has(result.next_page)) {
-					throw new Error(
-						"Could not load the session's first message: the history cursor repeated.",
-					)
-				}
-				seen.add(result.next_page)
-				page = result.next_page
-			}
-		},
 	},
 	memoryStores: {
 		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>

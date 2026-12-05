@@ -26,6 +26,7 @@ const AutomationReference = Schema.Struct({
 	revision: PositiveInt,
 	agent_id: AgentId,
 	environment_id: EnvironmentId,
+	graph_uses_resource: Schema.optionalKey(Schema.Boolean),
 })
 export type AutomationReference = typeof AutomationReference.Type
 
@@ -47,6 +48,12 @@ export class AutomationDependencyInUse extends Domain.Rejection(
 const archiveInventory = Schema.Array(AutomationReference).check(
 	Schema.isMaxLength(MAX_LIVE_AUTOMATIONS),
 )
+
+const referencesResource = (
+	entry: AutomationReference | undefined,
+	field: "agent_id" | "environment_id",
+	id: string,
+) => entry?.[field] === id || entry?.graph_uses_resource === true
 
 const referenceConflict = (
 	capacity: Read<typeof AutomationCapacity>,
@@ -77,7 +84,9 @@ const referenceConflict = (
 	) {
 		return new AutomationInventoryChanged()
 	}
-	const conflict = live.find(({ state }) => state[field] === id)
+	const conflict = live.find((automation) =>
+		inventory.some((entry) => entry.id === automation.id && referencesResource(entry, field, id)),
+	)
 	return conflict === undefined
 		? undefined
 		: new AutomationDependencyInUse({ automation_id: conflict.id })
@@ -132,7 +141,7 @@ export class ArchiveAgentIfCurrentDecision extends Domain.Decision(ArchiveAgentI
 		NoLiveAutomationReferencesTheAgent: ({ before, command }) =>
 			before.automations.every((automation, index) =>
 				Boolean.some([
-					command.inventory[index]?.agent_id !== command.agent_id,
+					!referencesResource(command.inventory[index], "agent_id", command.agent_id),
 					Boolean.every([automation.status !== "active", automation.status !== "paused"]),
 				]),
 			),
@@ -194,7 +203,7 @@ export class ArchiveEnvironmentIfCurrentDecision extends Domain.Decision(
 			NoLiveAutomationReferencesTheEnvironment: ({ before, command }) =>
 				before.automations.every((automation, index) =>
 					Boolean.some([
-						command.inventory[index]?.environment_id !== command.environment_id,
+						!referencesResource(command.inventory[index], "environment_id", command.environment_id),
 						Boolean.every([automation.status !== "active", automation.status !== "paused"]),
 					]),
 				),

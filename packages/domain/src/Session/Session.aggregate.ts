@@ -151,7 +151,7 @@ const runtimeOf = ({ runtime }: ActiveState) => (runtime === undefined ? {} : { 
 
 const timesOf = ({ created_at, updated_at }: ActiveState) => ({ created_at, updated_at })
 
-const startTurn = (state: ActiveState) =>
+export const startTurn = (state: ActiveState) =>
 	new SessionStatusRunning({ turn: state.turn + 1, ...runtimeOf(state) })
 
 const endTurn = (running: RunningState, stop_reason: StopReason) => {
@@ -688,13 +688,20 @@ export class Session extends Domain.Aggregate("Session", {
 			]
 		},
 
-		SendUserInterrupt: (state, _cmd, ctx) => {
+		SendUserInterrupt: (state, cmd, ctx) => {
 			const active = requireActive(state, ctx.id)
 			if (active._tag !== "Idle" && active._tag !== "Running") {
 				return active
 			}
 			if (active._tag !== "Running") {
 				return new SessionNotRunning({ session_id: ctx.id, status: "idle" })
+			}
+			if (cmd.expected_turn !== undefined && cmd.expected_turn !== active.turn) {
+				return new StaleTurn({
+					session_id: ctx.id,
+					active_turn: active.turn,
+					received_turn: cmd.expected_turn,
+				})
 			}
 			const segment = segmentOf(active)
 			const interrupt = new UserInterrupt({ turn: active.turn, segment, ...runtimeOf(active) })

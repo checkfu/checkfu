@@ -381,6 +381,9 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 					capabilities: cmd.capabilities,
 					made_from: cmd.made_from,
 					request: cmd.request,
+					...(cmd.origin_session_id === undefined
+						? {}
+						: { origin_session_id: cmd.origin_session_id }),
 					file_count: cmd.file_count,
 					total_bytes: cmd.total_bytes,
 				}),
@@ -404,6 +407,9 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 					capabilities: cmd.capabilities,
 					made_from: cmd.made_from,
 					request: cmd.request,
+					...(cmd.origin_session_id === undefined
+						? {}
+						: { origin_session_id: cmd.origin_session_id }),
 					file_count: cmd.file_count,
 					total_bytes: cmd.total_bytes,
 				}),

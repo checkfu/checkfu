@@ -24,6 +24,8 @@ const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
 	metadata: {},
+	start: "agent",
+	nodes: { agent: { type: "agent" } },
 	name: "Morning report",
 	description: "Every weekday.",
 	agent: { id: "agent_1", version: 2 },
@@ -257,6 +259,22 @@ describe("editing against the snapshot the editor opened", () => {
 })
 
 describe("editing one schedule field", () => {
+	it("keeps the selected trigger when a concurrent edit changes the trigger type", () => {
+		const opened = draftOf(automation)
+		const once = { type: "once", at: "2027-03-18T14:25:00.000Z" } as const
+		const edited = { ...opened, expression: "0 11 * * *" }
+		const changed = { ...automation, schedule: once, revision: 2 }
+		const latest = draftOf(changed)
+		expect(conflictsOf(automation, changed, changesOf(opened, edited))).toEqual([
+			{ label: "Schedule", value: once.at },
+		])
+		expect(changesOf(latest, rebaseDraft(opened, edited, latest))).toEqual({
+			schedule: { type: "cron", expression: "0 11 * * *", timezone: schedule.timezone },
+		})
+		const removed = { ...opened, expression: "", timezone: "" }
+		expect(changesOf(latest, rebaseDraft(opened, removed, latest))).toEqual({ schedule: null })
+	})
+
 	it("sends only that field, so another editor's change to the other survives", () => {
 		const opened = draftOf(automation)
 		expect(changesOf(opened, { ...opened, timezone: "Asia/Tokyo" })).toEqual({

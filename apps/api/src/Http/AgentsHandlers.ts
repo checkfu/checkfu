@@ -402,15 +402,19 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* agents.send(new ArchiveAgent({ agent_id: id }))
 			}
 			const { withArchiveInventory } = yield* Effect.promise(() => import("./ArchiveInventory.ts"))
-			const receipt = yield* withArchiveInventory(list, automationViews, (inventory, capacityId) =>
-				guardedArchive.send(
-					new ArchiveAgentIfCurrent({
-						agent_id: id,
-						expected_version: version,
-						inventory,
-						capacity_id: capacityId,
-					}),
-				),
+			const receipt = yield* withArchiveInventory(
+				list,
+				automationViews,
+				{ field: "agent_id", id },
+				(inventory, capacityId) =>
+					guardedArchive.send(
+						new ArchiveAgentIfCurrent({
+							agent_id: id,
+							expected_version: version,
+							inventory,
+							capacity_id: capacityId,
+						}),
+					),
 			)
 			return commitForStream(receipt.commits, `Agent/${id}`)
 		})
