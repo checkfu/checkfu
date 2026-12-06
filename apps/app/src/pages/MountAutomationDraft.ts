@@ -13,7 +13,6 @@ import { memoryStoreMount } from "../effect-ui/WorkspaceData.ts"
 import { AutomationForm } from "./AutomationForm.ts"
 
 const Message = UiSchema.TaggedEnum({
-	Saved: { id: Schema.String },
 	OpenAutomations: {},
 	OpenBlank: {},
 })
@@ -29,7 +28,6 @@ export const MountAutomationDraft = Html.component({
 	update: {
 		OpenBlank: ($) => $.run(Navigate.make({ href: "/automations/new" })),
 		OpenAutomations: ($) => $.run(Navigate.make({ href: "/automations" })),
-		Saved: ($, { id }) => $.run(Navigate.make({ href: `/automations/${encodeURIComponent(id)}` })),
 	},
 	view: (h) => {
 		const { file, memory_store, artifact, artifact_version, artifact_use, hasOtherSource } = h.props
@@ -86,8 +84,6 @@ export const MountAutomationDraft = Html.component({
 							seed: null,
 							mountSetup,
 						},
-						onEmit: (event) =>
-							event._tag === "Saved" ? Message.Saved({ id: event.id }) : undefined,
 					}),
 		)
 	},

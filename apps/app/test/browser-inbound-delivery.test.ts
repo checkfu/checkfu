@@ -49,6 +49,7 @@ it.skipIf(!required && !chrome)(
 			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Reading list workspace",
 			})
+			const createdAutomations: Array<string> = []
 			let createdAutomation: string | undefined
 			let staleListReads = 0
 			let selectedReads = 0
@@ -76,6 +77,7 @@ it.skipIf(!required && !chrome)(
 				if (request.method === "POST") {
 					const receipt = (await response.clone().json()) as { readonly id: string }
 					createdAutomation = receipt.id
+					createdAutomations.push(receipt.id)
 				}
 				if (request.method === "GET" && createdAutomation !== undefined && selectedReads < 2) {
 					staleListReads++
@@ -140,6 +142,10 @@ it.skipIf(!required && !chrome)(
 							await evaluate<boolean>('document.getElementById("automation-expression") === null'),
 						).toBe(true)
 						await click("Create and continue")
+						const committedAutomation = await until(
+							() => createdAutomation,
+							"the committed Automation",
+						)
 						const automationId = await until(
 							() =>
 								evaluate<string | null>(
@@ -147,6 +153,8 @@ it.skipIf(!required && !chrome)(
 								),
 							"return to endpoint setup with an automation ID",
 						)
+						expect(automationId).toBe(committedAutomation)
+						expect(createdAutomations).toEqual([committedAutomation])
 						const automation = await api.pollResourceReady<{
 							readonly id: string
 							readonly status: string
