@@ -18,7 +18,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps a new Automation draft when leaving and creates it only after explicit submission",
+	"keeps Automation drafts before submission and opens the saved Automation or endpoint setup",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -105,6 +105,31 @@ it.skipIf(!required && !chrome)(
 											`location.pathname === ${JSON.stringify("/automations/" + resource.id)} && !document.querySelector('dialog:modal')`,
 										),
 									"the new Automation detail without a draft warning",
+								)
+
+								const endpointName = "Review new catalog entries"
+								await send("Page.navigate", { url: origin + "/integrations" })
+								await openDashboardLink(evaluate, "/automations/new?source=webhook")
+								await fill("#automation-name", endpointName)
+								await fill("#automation-message", "Summarize newly received catalog entries.")
+								await click("Create and continue")
+								const endpointAutomation = await until(async () => {
+									const entries = (await owner.automations.list()).data
+									const matches = entries.filter((entry) => entry.name === endpointName)
+									expect(matches.length).toBeLessThanOrEqual(1)
+									return matches[0]
+								}, "the Automation created for the signed endpoint")
+								expect(endpointAutomation).toMatchObject({ schedule: null })
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const url = new URL(location.href)
+										const id = ${JSON.stringify(endpointAutomation.id)}
+										return url.pathname === "/integrations" &&
+											url.searchParams.get("automation") === id &&
+											document.querySelector("#incoming-automation-id")?.value === id
+									})()`),
+									"the signed endpoint setup with its saved Automation selected",
 								)
 							}),
 						)
