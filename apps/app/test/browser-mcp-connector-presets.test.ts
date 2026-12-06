@@ -140,7 +140,11 @@ it.skipIf(!required && !chrome).for(presets)(
 								expect(held.auth).toMatchObject({ type: "mcp_oauth", mcp_server_url: server })
 								expect(JSON.stringify(held.auth)).not.toMatch(/access_token|refresh_token|secret/u)
 							} else {
-								expect(held.auth).toEqual({ type: "static_bearer", mcp_server_url: server })
+								expect(held.auth).toEqual({
+									type: "static_secret",
+									scope: { match: "exact", targets: [server] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								})
 							}
 							await page.click(`Use ${account} with an Agent`)
 							await page.click("Create a new Agent", "a")

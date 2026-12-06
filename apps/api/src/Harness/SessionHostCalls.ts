@@ -8,15 +8,7 @@ import {
 } from "@checkfu/harnesses/session-protocol"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
-import {
-	HeldSecret,
-	LegacyHeldSecret,
-	PutMode,
-	PutOutcome,
-	RetainedBearerTarget,
-	retainedBearer,
-	retainedBearerTargetOf,
-} from "../Connection/SecretCustody.ts"
+import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
 import { SuppliedOAuthGrant, SuppliedOAuthSummary } from "../Connection/SuppliedOAuth.ts"
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
@@ -26,32 +18,7 @@ import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/W
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
 
-const ScopedSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
-const PutSecretCall = Schema.Union([
-	ScopedSecretCall,
-	Schema.Tuple([Schema.String, Schema.String, LegacyHeldSecret, Schema.String, PutMode]),
-])
-const parseRetainedTarget = Schema.decodeUnknownSync(RetainedBearerTarget)
-
-export const putSecretArguments = (
-	vaultId: string,
-	credentialId: string,
-	secret: HeldSecret,
-	mode: PutMode,
-): typeof PutSecretCall.Type => {
-	const target = retainedBearerTargetOf(secret.auth)
-	return target === undefined
-		? [vaultId, credentialId, secret, mode]
-		: [vaultId, credentialId, { type: "static_bearer", token: secret.token }, target, mode]
-}
-
-export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof ScopedSecretCall.Type => {
-	if (args.length === 4) {
-		return args
-	}
-	const [vaultId, credentialId, bearer, target, mode] = args
-	return [vaultId, credentialId, retainedBearer(bearer.token, parseRetainedTarget(target)), mode]
-}
+const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 
 export const SessionHostCalls = {
 	...OAuthHarnessCalls,

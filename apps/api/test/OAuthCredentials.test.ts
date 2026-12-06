@@ -64,16 +64,10 @@ const fixture = (
 		readonly expires?: number | null
 		readonly now?: () => number
 		readonly refresh?: string | null
-		readonly legacy?: boolean
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
-	if (options.legacy) {
-		db.sql.exec(
-			"CREATE TABLE secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-		)
-	}
 	const custody = makeSecretCustody(db.sql, {
 		replaced: (id) => grants.replaced(id),
 		erased: (id) => grants.erased(id),
@@ -706,36 +700,32 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.sent).toHaveLength(1)
 	})
 
-	it.each([false, true])(
-		"does not resurrect a rotating token when a late refresh reply follows static replacement (retained table: %s)",
-		async (legacy) => {
-			const dispatched = deferred<void>()
-			const release = deferred<Response>()
-			const f = fixture({
-				legacy,
-				fetch: async () => {
-					dispatched.resolve()
-					return release.promise
-				},
-			})
-			const pending = f.credentials.resolve(credential, server)
-			await dispatched.promise
-			f.custody.put(credential, exactToken("new-static-token", server), "replace")
-			f.credentials.changed(credential)
-			release.resolve(Response.json(reply))
-			expect(await pending).toHaveProperty("refused")
-			const next = await f.credentials.resolve(credential, server)
-			if ("refused" in next) {
-				throw new Error(next.refused)
-			}
-			expect(next.held.token).toBe("new-static-token")
-			expect(next.valid()).toBe(true)
-			const stored = JSON.stringify(Array.from(f.db.sql.exec("SELECT * FROM oauth_grants")))
-			for (const secret of [reply.access_token, reply.refresh_token, profile.client_secret]) {
-				expect(stored).not.toContain(secret)
-			}
-		},
-	)
+	it("does not resurrect a rotating token when a late refresh reply follows static replacement", async () => {
+		const dispatched = deferred<void>()
+		const release = deferred<Response>()
+		const f = fixture({
+			fetch: async () => {
+				dispatched.resolve()
+				return release.promise
+			},
+		})
+		const pending = f.credentials.resolve(credential, server)
+		await dispatched.promise
+		f.custody.put(credential, exactToken("new-static-token", server), "replace")
+		f.credentials.changed(credential)
+		release.resolve(Response.json(reply))
+		expect(await pending).toHaveProperty("refused")
+		const next = await f.credentials.resolve(credential, server)
+		if ("refused" in next) {
+			throw new Error(next.refused)
+		}
+		expect(next.held.token).toBe("new-static-token")
+		expect(next.valid()).toBe(true)
+		const stored = JSON.stringify(Array.from(f.db.sql.exec("SELECT * FROM oauth_grants")))
+		for (const secret of [reply.access_token, reply.refresh_token, profile.client_secret]) {
+			expect(stored).not.toContain(secret)
+		}
+	})
 
 	it("requires reauthorization after eviction of an uncertain refresh instead of replaying it", async () => {
 		const f = fixture()
@@ -752,33 +742,6 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			type: "held",
 			grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
 		})
-	})
-
-	it("keeps a retained grant when create is retried and preserves its exact target when rotated", async () => {
-		const f = fixture({ legacy: true, expires: null })
-		expect(f.custody.put(credential, exactToken("ignored-create", server), "create")).toEqual({
-			refused: null,
-		})
-		const lease = await f.credentials.resolve(credential, server)
-		if ("refused" in lease) {
-			throw new Error(lease.refused)
-		}
-		expect(lease.held.token).toBe(original.access_token)
-		expect(f.sent).toHaveLength(0)
-		f.custody.put(credential, exactToken("replacement", "https://elsewhere.example/mcp"), "replace")
-		expect(lease.valid()).toBe(false)
-		expect(Array.from(f.db.sql.exec("SELECT secret, target FROM secrets"))).toEqual([
-			{ secret: JSON.stringify({ type: "static_bearer", token: "replacement" }), target: server },
-		])
-		const reopened = makeOAuthCredentials(makeSecretCustody(f.db.sql), f.grants, f.settings)
-		const next = await reopened.resolve(credential, server)
-		if ("refused" in next) {
-			throw new Error(next.refused)
-		}
-		expect(next.held.token).toBe("replacement")
-		expect(await reopened.resolve(credential, "https://elsewhere.example/mcp")).toHaveProperty(
-			"refused",
-		)
 	})
 
 	it("marks a rejected access token for the next request and ignores an old rejection after rotation", async () => {
@@ -800,24 +763,21 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.sent).toHaveLength(1)
 	})
 
-	it.each([false, true])(
-		"invalidates a held static lease when owner authorization starts without sending its placeholder (retained table: %s)",
-		async (legacy) => {
-			const f = fixture({ legacy })
-			f.custody.put(credential, exactToken("temporary-static", server), "replace")
-			const staticLease = await f.credentials.resolve(credential, server)
-			if ("refused" in staticLease) {
-				throw new Error(staticLease.refused)
-			}
-			f.grants.beginAuthorization(credential, profile)
-			expect(staticLease.valid()).toBe(false)
-			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
-			expect(await f.credentials.resolve(credential, "https://other.example/mcp")).toHaveProperty(
-				"refused",
-			)
-			expect(f.sent).toHaveLength(0)
-		},
-	)
+	it("invalidates a held static lease when owner authorization starts without sending its placeholder", async () => {
+		const f = fixture()
+		f.custody.put(credential, exactToken("temporary-static", server), "replace")
+		const staticLease = await f.credentials.resolve(credential, server)
+		if ("refused" in staticLease) {
+			throw new Error(staticLease.refused)
+		}
+		f.grants.beginAuthorization(credential, profile)
+		expect(staticLease.valid()).toBe(false)
+		expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+		expect(await f.credentials.resolve(credential, "https://other.example/mcp")).toHaveProperty(
+			"refused",
+		)
+		expect(f.sent).toHaveLength(0)
+	})
 
 	it.each([
 		[307, false, "redirected its token request"],

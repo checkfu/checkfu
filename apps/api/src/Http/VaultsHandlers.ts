@@ -4,7 +4,6 @@ import { BEARER_SEND, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import {
 	bearerCredentialTarget,
 	environmentVariableBinding,
-	scopedCredentialAuth,
 } from "@checkfu/sdk/CredentialRepresentation"
 import type { OAuthTokens, ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
 import type {
@@ -251,11 +250,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					return { ...credential, auth: variable } satisfies VaultCredential
 				}
 				const target = bearerCredentialTarget(auth)
-				if (target === undefined) {
+				if (target === undefined || oauth === null) {
 					return { ...credential, auth } satisfies VaultCredential
-				}
-				if (oauth === null) {
-					return { ...credential, auth: { type: "static_bearer" as const, mcp_server_url: target } }
 				}
 				const summary =
 					credential.custody === "held" || credential.custody === "storing"
@@ -652,8 +648,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						stored_auth = encodeCredentialAuth(kind)
 						secret = Redacted.value(token)
 					} else {
-						const { token, ...rest } = input
-						const scoped = scopedCredentialAuth(rest)
+						const { token, ...scoped } = input
 						const refused = tokenProblem(scoped.send, Redacted.value(token))
 						if (refused !== undefined) {
 							return yield* reject(400, refused)
@@ -781,9 +776,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const id = params.credential_id
 					const auth = payload.auth
 					const oauth = auth?.type === "mcp_oauth" ? Struct.omit(auth, ["type"]) : undefined
-					const token =
-						payload.token ??
-						(auth?.type === "static_bearer" ? (auth.token ?? undefined) : undefined)
+					const token = payload.token
 					const metadata =
 						payload.metadata === undefined
 							? undefined

@@ -73117,9 +73117,6 @@
 								"schema": {
 									"anyOf": [
 										{
-											"$ref": "#/components/schemas/BearerVaultCredential"
-										},
-										{
 											"$ref": "#/components/schemas/OAuthVaultCredential"
 										},
 										{
@@ -73709,33 +73706,6 @@
 												"properties": {
 													"type": {
 														"type": "string",
-														"enum": ["static_bearer"]
-													},
-													"mcp_server_url": {
-														"type": "string",
-														"maxLength": 2048,
-														"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
-													},
-													"token": {
-														"type": "string",
-														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
-														"format": "password",
-														"writeOnly": true,
-														"x-forge-sensitive": true,
-														"minLength": 8,
-														"maxLength": 16384,
-														"pattern": "^[!-~]+$"
-													}
-												},
-												"required": ["type", "mcp_server_url", "token"],
-												"additionalProperties": false,
-												"description": "A bearer token sent to one MCP server URL"
-											},
-											{
-												"type": "object",
-												"properties": {
-													"type": {
-														"type": "string",
 														"enum": ["mcp_oauth"]
 													},
 													"mcp_server_url": {
@@ -74071,9 +74041,6 @@
 											"type": "array",
 											"items": {
 												"anyOf": [
-													{
-														"$ref": "#/components/schemas/BearerVaultCredential"
-													},
 													{
 														"$ref": "#/components/schemas/OAuthVaultCredential"
 													},
@@ -74496,9 +74463,6 @@
 								"schema": {
 									"anyOf": [
 										{
-											"$ref": "#/components/schemas/BearerVaultCredential"
-										},
-										{
 											"$ref": "#/components/schemas/OAuthVaultCredential"
 										},
 										{
@@ -74901,9 +74865,6 @@
 							"application/json": {
 								"schema": {
 									"anyOf": [
-										{
-											"$ref": "#/components/schemas/BearerVaultCredential"
-										},
 										{
 											"$ref": "#/components/schemas/OAuthVaultCredential"
 										},
@@ -75410,92 +75371,58 @@
 										"description": "Patch metadata. Null values remove keys. A null map clears metadata."
 									},
 									"auth": {
-										"anyOf": [
-											{
-												"type": "object",
-												"properties": {
-													"type": {
-														"type": "string",
-														"enum": ["static_bearer"]
-													},
-													"token": {
-														"anyOf": [
-															{
-																"type": "string",
-																"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
-																"format": "password",
-																"writeOnly": true,
-																"x-forge-sensitive": true,
-																"minLength": 8,
-																"maxLength": 16384,
-																"pattern": "^[!-~]+$"
-															},
-															{
-																"type": "null"
-															}
-														]
-													}
-												},
-												"required": ["type"],
-												"additionalProperties": false,
-												"description": "A replacement bearer token, the same as token",
-												"x-forge-sensitive": true
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["mcp_oauth"]
 											},
-											{
-												"type": "object",
-												"properties": {
-													"type": {
-														"type": "string",
-														"enum": ["mcp_oauth"]
+											"access_token": {
+												"type": "string",
+												"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
+												"format": "password",
+												"writeOnly": true,
+												"x-forge-sensitive": true,
+												"minLength": 8,
+												"maxLength": 16384,
+												"pattern": "^[!-~]+$"
+											},
+											"expires_at": {
+												"anyOf": [
+													{
+														"type": "string"
 													},
-													"access_token": {
-														"type": "string",
-														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
-														"format": "password",
-														"writeOnly": true,
-														"x-forge-sensitive": true,
-														"minLength": 8,
-														"maxLength": 16384,
-														"pattern": "^[!-~]+$"
-													},
-													"expires_at": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														],
-														"description": "When the access token expires. Checkfu refreshes it shortly before this time."
-													},
-													"refresh_token": {
-														"type": "string",
-														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
-														"format": "password",
-														"writeOnly": true,
-														"x-forge-sensitive": true,
-														"minLength": 8,
-														"maxLength": 16384,
-														"pattern": "^[!-~]+$"
-													},
-													"client_secret": {
-														"type": "string",
-														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
-														"format": "password",
-														"writeOnly": true,
-														"x-forge-sensitive": true,
-														"minLength": 8,
-														"maxLength": 16384,
-														"pattern": "^[!-~]+$"
+													{
+														"type": "null"
 													}
-												},
-												"required": ["type", "access_token"],
-												"additionalProperties": false,
-												"description": "Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
-												"x-forge-sensitive": true
+												],
+												"description": "When the access token expires. Checkfu refreshes it shortly before this time."
+											},
+											"refresh_token": {
+												"type": "string",
+												"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
+												"format": "password",
+												"writeOnly": true,
+												"x-forge-sensitive": true,
+												"minLength": 8,
+												"maxLength": 16384,
+												"pattern": "^[!-~]+$"
+											},
+											"client_secret": {
+												"type": "string",
+												"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
+												"format": "password",
+												"writeOnly": true,
+												"x-forge-sensitive": true,
+												"minLength": 8,
+												"maxLength": 16384,
+												"pattern": "^[!-~]+$"
 											}
-										]
+										},
+										"required": ["type", "access_token"],
+										"additionalProperties": false,
+										"description": "Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
+										"x-forge-sensitive": true
 									}
 								},
 								"additionalProperties": false
@@ -75958,9 +75885,6 @@
 							"application/json": {
 								"schema": {
 									"anyOf": [
-										{
-											"$ref": "#/components/schemas/BearerVaultCredential"
-										},
 										{
 											"$ref": "#/components/schemas/OAuthVaultCredential"
 										},
@@ -91144,95 +91068,6 @@
 							}
 						},
 						"required": ["type", "mcp_server_url", "expires_at", "refresh"],
-						"additionalProperties": false
-					},
-					"display_name": {
-						"anyOf": [
-							{
-								"type": "string"
-							},
-							{
-								"type": "null"
-							}
-						]
-					},
-					"metadata": {
-						"type": "object",
-						"additionalProperties": {
-							"type": "string",
-							"maxLength": 512
-						},
-						"propertyNames": {
-							"minLength": 1,
-							"maxLength": 64
-						},
-						"maxProperties": 16
-					},
-					"custody": {
-						"type": "string",
-						"enum": ["storing", "held", "erasing", "erased"],
-						"description": "Where the secret stands: storing until its storage confirms the secret, held while the credential is active, erasing once it is archived or deleted, erased once its storage confirmed the secret is gone"
-					},
-					"created_at": {
-						"type": "string"
-					},
-					"updated_at": {
-						"type": "string"
-					},
-					"archived_at": {
-						"anyOf": [
-							{
-								"type": "string"
-							},
-							{
-								"type": "null"
-							}
-						]
-					}
-				},
-				"required": [
-					"id",
-					"type",
-					"vault_id",
-					"auth",
-					"display_name",
-					"metadata",
-					"custody",
-					"created_at",
-					"updated_at",
-					"archived_at"
-				],
-				"additionalProperties": false
-			},
-			"BearerVaultCredential": {
-				"type": "object",
-				"properties": {
-					"id": {
-						"type": "string",
-						"minLength": 1
-					},
-					"type": {
-						"type": "string",
-						"enum": ["vault_credential"]
-					},
-					"vault_id": {
-						"type": "string",
-						"minLength": 1
-					},
-					"auth": {
-						"type": "object",
-						"properties": {
-							"type": {
-								"type": "string",
-								"enum": ["static_bearer"]
-							},
-							"mcp_server_url": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 2048
-							}
-						},
-						"required": ["type", "mcp_server_url"],
 						"additionalProperties": false
 					},
 					"display_name": {

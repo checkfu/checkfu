@@ -35,7 +35,6 @@ import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
 import type {
-	BearerCredentialAuth,
 	EnvironmentVariableCredentialAuth,
 	OAuthCredentialAuth,
 } from "@checkfu/sdk/CredentialRepresentation"
@@ -61,11 +60,7 @@ interface CredentialBody {
 	readonly id: string
 	readonly type: string
 	readonly vault_id: string
-	readonly auth:
-		| CredentialAuth
-		| BearerCredentialAuth
-		| OAuthCredentialAuth
-		| EnvironmentVariableCredentialAuth
+	readonly auth: CredentialAuth | OAuthCredentialAuth | EnvironmentVariableCredentialAuth
 	readonly display_name: string | null
 	readonly custody: "storing" | "held" | "erasing" | "erased"
 	readonly archived_at: string | null
@@ -257,112 +252,6 @@ it("keeps approved machine credentials on a Session started with one initial mes
 })
 
 describe("Vaults", () => {
-	it("returns exact bearer credentials as static_bearer and every other credential scoped", async () => {
-		const { run, vaults, transcript } = world()
-		await run(({ call }) =>
-			Effect.gen(function* () {
-				const vault = yield* createVault(call)
-				const path = `/v1/vaults/${vault.id}/credentials`
-				const target = "https://mcp.example.test/connector?tenant=original"
-				const bearerAuth = { type: "static_bearer", mcp_server_url: target }
-				const created = yield* call("POST", path, { auth: { ...bearerAuth, token: TOKEN } })
-				expect(created).toMatchObject({ status: 201, body: { auth: bearerAuth, custody: "held" } })
-				const exact = created.body as CredentialBody
-				expect(exact.auth).toEqual(bearerAuth)
-				const exactPath = `${path}/${exact.id}`
-				expect(yield* call("GET", exactPath)).toEqual({ status: 200, body: exact })
-				const short = yield* call("POST", path, {
-					auth: {
-						...bearerAuth,
-						mcp_server_url: "https://short.example.test/mcp",
-						token: "abc123",
-					},
-				})
-				expect(short).toMatchObject({
-					status: 400,
-					body: {
-						error: {
-							message: expect.stringContaining("A credential token has at least 8 characters."),
-						},
-					},
-				})
-				expect(JSON.stringify(short.body)).not.toContain("abc123")
-				const scopedBearer = {
-					auth: {
-						type: "static_secret",
-						scope: { match: "exact", targets: ["https://other.example.test/mcp"] },
-						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-						token: TOKEN,
-					},
-				}
-				expect(yield* call("POST", path, scopedBearer)).toMatchObject({
-					status: 201,
-					body: {
-						auth: { type: "static_bearer", mcp_server_url: "https://other.example.test/mcp" },
-					},
-				})
-				expect(
-					yield* call("POST", exactPath, { auth: { type: "static_bearer", token: ROTATED } }),
-				).toMatchObject({
-					status: 200,
-					body: { id: exact.id, auth: bearerAuth },
-				})
-				expect(vaults.secretOf(exact.id)).toBe(ROTATED)
-				expect(
-					(yield* call("POST", exactPath, {
-						auth: { type: "static_bearer", token: TOKEN },
-						token: TOKEN,
-					})).status,
-				).toBe(400)
-				expect(vaults.secretOf(exact.id)).toBe(ROTATED)
-
-				const prefixAuth = {
-					type: "static_secret",
-					scope: { match: "prefix", targets: ["https://services.example.test/api"] },
-					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-				}
-				const createdPrefix = yield* call("POST", path, { auth: { ...prefixAuth, token: TOKEN } })
-				expect(createdPrefix).toMatchObject({ status: 201, body: { auth: prefixAuth } })
-				const prefix = createdPrefix.body as CredentialBody
-				const headerAuth = {
-					type: "static_secret",
-					scope: { match: "exact", targets: ["https://keyed.example.test/mcp"] },
-					send: { type: "header", name: "X-Api-Key", value: "{token}" },
-				}
-				const createdHeader = yield* call("POST", path, { auth: { ...headerAuth, token: TOKEN } })
-				expect(createdHeader).toMatchObject({ status: 201, body: { auth: headerAuth } })
-				const keyed = createdHeader.body as CredentialBody
-				expect(yield* call("GET", `${path}/${prefix.id}`)).toMatchObject({
-					status: 200,
-					body: { auth: prefixAuth },
-				})
-				const listed = yield* call("GET", path)
-				expect(listed.status).toBe(200)
-				const byId = new Map(
-					(listed.body as { readonly data: ReadonlyArray<CredentialBody> }).data.map(
-						(credential) => [credential.id, credential.auth] as const,
-					),
-				)
-				expect(byId.get(exact.id)).toEqual(bearerAuth)
-				expect(byId.get(prefix.id)).toEqual(prefixAuth)
-				expect(byId.get(keyed.id)).toEqual(headerAuth)
-				expect(yield* call("POST", `${path}/${keyed.id}`, { display_name: "Keyed" })).toMatchObject(
-					{ status: 200, body: { auth: headerAuth } },
-				)
-				expect(yield* call("POST", `${exactPath}/archive`)).toMatchObject({
-					status: 200,
-					body: { id: exact.id, auth: bearerAuth, custody: "erased" },
-				})
-				expect(yield* call("POST", `${path}/${prefix.id}/archive`)).toMatchObject({
-					status: 200,
-					body: { id: prefix.id, auth: prefixAuth },
-				})
-				expect(transcript.join("\n")).not.toContain(TOKEN)
-				expect(transcript.join("\n")).not.toContain(ROTATED)
-			}),
-		)
-	})
-
 	it("stores OAuth tokens for one MCP server write-only, returns their expiry and refresh settings, and replaces them", async () => {
 		const { run, vaults, transcript, logs } = world()
 		const ACCESS = "oauth_access_SECRET_do_not_leak_91b2"
@@ -652,13 +541,17 @@ describe("Vaults", () => {
 				expect(credential).toMatchObject({
 					type: "vault_credential",
 					vault_id: vault.id,
-					auth: { type: "static_bearer", mcp_server_url: GITHUB },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [GITHUB] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: "GitHub (work)",
 					custody: "held",
 					archived_at: null,
 				})
 				expect(credential.id).toMatch(/^vcrd_[0-9a-f]{24}$/u)
-				expect(Object.keys(credential.auth).sort()).toEqual(["mcp_server_url", "type"])
+				expect(Object.keys(credential.auth).sort()).toEqual(["scope", "send", "type"])
 				expect(vaults.secretOf(credential.id)).toBe(TOKEN)
 				expect(yield* vaults.credentialUsable(credential.id)).toBe(true)
 
@@ -760,7 +653,11 @@ describe("Vaults", () => {
 				})
 				expect(created.status).toBe(201)
 				const credential = created.body as CredentialBody
-				expect(credential.auth).toEqual({ type: "static_bearer", mcp_server_url: url })
+				expect(credential.auth).toEqual({
+					type: "static_secret",
+					scope: { match: "exact", targets: [url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				})
 				expect(JSON.stringify(credential)).not.toContain(TOKEN)
 				expect(vaults.secretOf(credential.id)).toBe(TOKEN)
 				const scope = scopedCredentialAuth(credential.auth).scope
@@ -1378,8 +1275,9 @@ describe("Vaults", () => {
 				const created = yield* createCredential(call, vault.id, longest)
 				expect(created.status).toBe(201)
 				expect((created.body as CredentialBody).auth).toEqual({
-					type: "static_bearer",
-					mcp_server_url: longest,
+					type: "static_secret",
+					scope: { match: "exact", targets: [longest] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				})
 				expect((yield* createCredential(call, vault.id, longest)).status).toBe(409)
 				expect((yield* createCredential(call, vault.id, `${longest}a`)).status).toBe(400)

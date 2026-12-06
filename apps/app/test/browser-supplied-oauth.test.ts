@@ -52,8 +52,9 @@ it.skipIf(!required && !chrome)(
 					const staticCredential = await api.createResource<{ readonly id: string }>(collection, {
 						display_name: "Static workspace account",
 						auth: {
-							type: "static_bearer",
-							mcp_server_url: new URL("/other", fixture.provider.server).href,
+							type: "static_secret",
+							scope: { match: "exact", targets: [new URL("/other", fixture.provider.server).href] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							token: crypto.randomUUID(),
 						},
 					})

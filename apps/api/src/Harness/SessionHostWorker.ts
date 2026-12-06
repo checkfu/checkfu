@@ -10,7 +10,6 @@ import { placedStub, placement } from "../Placement.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
 import { makePiModelImageSupport } from "../Pi/PiModelImageSupport.ts"
-import { scopedSecretCall } from "./SessionHostCalls.ts"
 import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
@@ -130,12 +129,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			fetch: yield* sandboxEgress((sessionId, request) =>
 				Effect.orDie(workspace(sessionId).fetch(request)),
 			),
-			putSecret: (...call) =>
-				Effect.sync(() => scopedSecretCall(call)).pipe(
-					Effect.flatMap(([vaultId, credentialId, secret, mode]) =>
-						Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
-					),
-				),
+			putSecret: (vaultId, credentialId, secret, mode) =>
+				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
 			putOAuthSecret: (vaultId, credentialId, auth, grant, mode) =>
 				Effect.orDie(connection(vaultId).putOAuthSecret(credentialId, auth, grant, mode)),
 			oauthSummary: (vaultId, credentialId) =>

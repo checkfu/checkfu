@@ -15,7 +15,6 @@ import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
-import { putSecretArguments } from "./SessionHostCalls.ts"
 
 export const CloudflareDecisionGatewayLive = Layer.effect(
 	CloudflareDecisionGateway,
@@ -84,9 +83,7 @@ export const ConnectionExecutorLive = Layer.effect(
 		return {
 			put: (vaultId, credentialId, secret, mode) =>
 				connectionCall(
-					Effect.suspend(() =>
-						harness.putSecret(...putSecretArguments(vaultId, credentialId, secret, mode)),
-					),
+					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, mode)),
 				).pipe(Effect.withSpan("Connection.put")),
 			putOAuth: (vaultId, credentialId, auth, grant, mode) =>
 				connectionCall(

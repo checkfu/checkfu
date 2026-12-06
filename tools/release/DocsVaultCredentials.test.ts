@@ -52,7 +52,7 @@ const vault = {
 	metadata: {},
 	custody: { storing: 0, held: 0, erasing: 0 },
 }
-const auth = { type: "static_bearer", mcp_server_url: "https://mcp.example.com/mcp" }
+const auth = { type: "static_secret", scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] }, send: { type: "header", name: "Authorization", value: "Bearer {token}" } }
 const credentials = "/v1/vaults/" + vault.id + "/credentials"
 globalThis.fetch = async (input, init) => {
 	const request = new Request(input, init)
