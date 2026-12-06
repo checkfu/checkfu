@@ -3,14 +3,10 @@ import {
 	LISTED,
 	ListingStore,
 	listingCursor,
-	mergeListingChange,
+	mergeListingChanges,
 	parseListingCursor,
 } from "@checkfu/domain/Listing/ListingStore"
-import type {
-	ListingChange,
-	ListingFilter,
-	ListingPosition,
-} from "@checkfu/domain/Listing/ListingStore"
+import type { ListingFilter, ListingPosition } from "@checkfu/domain/Listing/ListingStore"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -25,17 +21,9 @@ interface Row {
 
 const entryOf = ({ id, created_at }: Row) => ({ id, created_at: Number(created_at) })
 
-const merged = (changes: ReadonlyArray<ListingChange>): ReadonlyArray<ListingChange> => {
-	const rows = new Map<string, ListingChange>()
-	for (const change of changes) {
-		const key = `${change.kind}/${change.id}`
-		const row = rows.get(key)
-		rows.set(key, row === undefined ? change : mergeListingChange(row, change))
-	}
-	return [...rows.values()]
-}
-
-const containsPattern = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
+/** Escape a literal substring for a LIKE expression with ESCAPE '!'. */
+export const listingContainsPattern = (text: string): string =>
+	`%${text.replaceAll(/[!%_]/gu, "!$&")}%`
 
 export const listingPage = (
 	sql: SqlClient.SqlClient,
@@ -53,13 +41,19 @@ export const listingPage = (
 			: [sql`session_agent_version = ${filter.agent_version}`]),
 		...(filter.name_contains === undefined
 			? []
-			: [sql`resource_name_search LIKE ${containsPattern(filter.name_contains)} ESCAPE '!'`]),
+			: [
+					sql`resource_name_search LIKE ${listingContainsPattern(filter.name_contains)} ESCAPE '!'`,
+				]),
 		...(filter.title_contains === undefined
 			? []
-			: [sql`session_title_search LIKE ${containsPattern(filter.title_contains)} ESCAPE '!'`]),
+			: [
+					sql`session_title_search LIKE ${listingContainsPattern(filter.title_contains)} ESCAPE '!'`,
+				]),
 		...(filter.filename_contains === undefined
 			? []
-			: [sql`file_name_search LIKE ${containsPattern(filter.filename_contains)} ESCAPE '!'`]),
+			: [
+					sql`file_name_search LIKE ${listingContainsPattern(filter.filename_contains)} ESCAPE '!'`,
+				]),
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
 		...(filter.session_id === undefined ? [] : [sql`file_session_id = ${filter.session_id}`]),
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
@@ -97,7 +91,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 	return ListingStore.of({
 		record: (changes) =>
 			Effect.gen(function* () {
-				const rows = merged(changes)
+				const rows = mergeListingChanges(changes)
 				const mounts = rows.flatMap(({ id, memory_store_ids }) =>
 					(memory_store_ids ?? []).map((memory_store_id) => ({ session_id: id, memory_store_id })),
 				)
