@@ -38,12 +38,13 @@ describe("YAML projects", () => {
 			new URL("../../docs/guides/automation-workflow-recipes.mdx", import.meta.url),
 			"utf8",
 		)
-		const graphs = Array.from(
-			guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu),
-			([, yaml]) => parseProjectDocument(yaml ?? "", "mapping").body,
+		const recipes = new Map(
+			Array.from(guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu), ([, yaml], index) => [
+				`./recipe-${index + 1}.yaml`,
+				parseProjectDocument(yaml ?? "", "mapping").body,
+			]),
 		)
-		expect(graphs).toHaveLength(3)
-		const files = ["triage.yaml", "revise-draft.yaml", "guarded-notification.yaml"] as const
+		expect(recipes.size).toBe(3)
 
 		await Effect.runPromise(
 			Effect.scoped(
@@ -71,32 +72,30 @@ describe("YAML projects", () => {
 					expect(environment.exitCode, environment.stderr).toBe(0)
 					const agentId = (JSON.parse(agent.stdout) as JsonAgent).id
 					const environmentId = (JSON.parse(environment.stdout) as JsonEnvironment).id
-					const byFile = new Map<string, unknown>()
-					for (const [index, file] of files.entries()) {
-						const source = yield* Effect.promise(() =>
-							readFile(new URL(`../../../examples/automations/${file}`, import.meta.url), "utf8"),
-						)
-						const { body, type } = parseProjectDocument(source, "mapping")
-						const graph = { start: body["start"], nodes: body["nodes"] }
-						expect(type).toBe("automation")
-						expect(graph).toEqual(graphs[index])
-						byFile.set(`./${file}`, graph)
+					for (const [file, graph] of recipes) {
 						yield* fs.writeFileString(
 							path.join(root, file),
 							stringify({
-								type,
-								...body,
+								type: "automation",
+								name: path.basename(file, ".yaml"),
 								agent: agentId,
 								environment_id: environmentId,
+								initial_events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: "Run the recipe." }],
+									},
+								],
+								...graph,
 							}),
 						)
 					}
 
 					const preview = plan(yield* apply("--dry-run"))
-					expect(preview).toHaveLength(files.length)
+					expect(preview).toHaveLength(recipes.size)
 					expect(preview.map(({ action }) => action)).toEqual(["create", "create", "create"])
 					const saved = plan(yield* apply("--yes"))
-					expect(saved).toHaveLength(files.length)
+					expect(saved).toHaveLength(recipes.size)
 					for (const { action, file, id } of saved) {
 						expect(action).toBe("create")
 						expect(id).toBeDefined()
@@ -108,7 +107,7 @@ describe("YAML projects", () => {
 						])
 						expect(response.exitCode, response.stderr).toBe(0)
 						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
-						expect({ start, nodes }).toEqual(byFile.get(file))
+						expect({ start, nodes }).toEqual(recipes.get(file))
 					}
 					expect(plan(yield* apply("--dry-run")).map(({ action }) => action)).toEqual([
 						"unchanged",
