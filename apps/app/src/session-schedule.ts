@@ -78,7 +78,12 @@ export const readStartingEvents = async (session_id: string, signal?: AbortSigna
 		})
 		const task = result.data.find((event) => event.type === "user.message")
 		if (task !== undefined) {
-			return [{ type: "user.message" as const, content: task.content }]
+			return [
+				{
+					type: "user.message" as const,
+					content: task.content.flatMap((block) => (block.type === "text" ? [block] : [])),
+				},
+			]
 		}
 		if (result.next_page === null) {
 			return []

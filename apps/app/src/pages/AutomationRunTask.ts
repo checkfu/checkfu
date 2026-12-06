@@ -49,7 +49,7 @@ class ReadTask extends Query.Service<ReadTask>()("dashboard/ReadOriginalAutomati
 					query: { order: "desc", limit: 1, page: String(start.seq), types: ["user.message"] },
 				})
 				return event?.type === "user.message" && event.seq === start.seq - 1
-					? event.content.map(({ text }) => text).join("\n")
+					? event.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
 					: null
 			},
 			catch: collectionError,

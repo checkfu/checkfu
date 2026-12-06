@@ -722,6 +722,43 @@ export const TextBlocks = Schema.Array(TextBlock).check(Schema.isMinLength(1))
 export type TextBlocks = typeof TextBlocks.Type
 export const SystemMessageContent = TextBlocks.check(Schema.isMaxLength(1000))
 
+export const IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const
+export const ImageMediaType = Schema.Literals(IMAGE_MEDIA_TYPES)
+export type ImageMediaType = typeof ImageMediaType.Type
+export const MAX_MESSAGE_IMAGES = 8
+export const MAX_IMAGE_INPUT_BYTES = 1_500_000
+const ImageFileId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
+)
+
+export const ImageBlock = Schema.Struct({
+	type: Schema.Literal("image"),
+	file_id: ImageFileId,
+	media_type: ImageMediaType,
+}).annotate({ description: "An image the agent reads, stored as a File." })
+export type ImageBlock = typeof ImageBlock.Type
+export const ContentBlock = Schema.Union([TextBlock, ImageBlock])
+export type ContentBlock = typeof ContentBlock.Type
+
+export const ImageInputBlock = Schema.Struct({
+	type: Schema.Literal("image"),
+	source: Schema.Union([
+		Schema.Struct({ type: Schema.Literal("file"), file_id: ImageFileId }),
+		Schema.Struct({
+			type: Schema.Literal("base64"),
+			media_type: ImageMediaType,
+			data: Schema.String.check(Schema.isMinLength(1)),
+		}),
+	]),
+}).annotate({
+	description:
+		"An image for the agent: a File ID, or base64 bytes that are saved as a File on receipt.",
+})
+export type ImageInputBlock = typeof ImageInputBlock.Type
+export const InputBlock = Schema.Union([TextBlock, ImageInputBlock])
+export type InputBlock = typeof InputBlock.Type
+
 export const StopReason = Schema.Struct({
 	type: Schema.Literals([
 		"end_turn",
@@ -842,7 +879,7 @@ export type ToolRejection = typeof ToolRejection.Type
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
-		content: TextBlocks,
+		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
 	},
 	"user.interrupt": {},
 	"user.tool_confirmation": {
@@ -852,7 +889,7 @@ export const SessionEventFields = {
 	},
 	"user.custom_tool_result": {
 		custom_tool_use_id: ResourceId,
-		content: Schema.Array(TextBlock),
+		content: Schema.Array(ContentBlock),
 		is_error: Schema.optionalKey(Schema.Boolean),
 	},
 	"session.status_running": {

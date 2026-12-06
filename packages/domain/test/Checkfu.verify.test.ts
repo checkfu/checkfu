@@ -29,6 +29,7 @@ import * as Model from "@alchemy.run/domain/Model"
 import {
 	decodeToolResult,
 	isToolResultJson,
+	toolResultImages,
 	toolResultText,
 } from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
@@ -758,6 +759,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					decodeSystemMessage,
 					decodeToolResult,
 					isToolResultJson,
+					toolResultImages,
 					toolResultText,
 					retainPublishedTurn,
 				],

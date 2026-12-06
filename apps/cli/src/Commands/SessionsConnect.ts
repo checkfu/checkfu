@@ -417,7 +417,9 @@ const renderConnectEvent = (
 		switch (event.type) {
 			case "system.message":
 			case "user.message": {
-				const text = event.content.map((block) => block.text).join("\n")
+				const text = event.content
+					.flatMap((block) => (block.type === "text" ? [block.text] : []))
+					.join("\n")
 				if (!rawStructuredMode && text.length > 0) {
 					yield* writeStdoutLine(
 						`[${event.type === "system.message" ? "system" : "user"}] ${escapeTerminalControlCharacters(text)}`,

@@ -2,7 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import type * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { SessionCreated } from "./CreateSession.command.ts"
-import { decodeInitialMessages } from "./InitialMessages.ts"
+import { decodeInitialMessageImages, decodeInitialMessages } from "./InitialMessages.ts"
 import { RecordInitialMessage } from "./RecordInitialMessage.command.ts"
 import { Session } from "./Session.aggregate.ts"
 import type { SessionId } from "./Session.id.ts"
@@ -14,12 +14,19 @@ export const recordInitialMessages = (
 ) =>
 	Effect.gen(function* () {
 		const messages = decodeInitialMessages(encoded)
-		return yield* Effect.forEach(messages, (content, index) =>
-			sessions.send(
-				new RecordInitialMessage({ session_id, content, remaining: messages.length - index }),
+		const images = decodeInitialMessageImages(encoded)
+		return yield* Effect.forEach(messages, (content, index) => {
+			const attached = images[index]
+			return sessions.send(
+				new RecordInitialMessage({
+					session_id,
+					content,
+					...(attached === undefined ? {} : { images: attached }),
+					remaining: messages.length - index,
+				}),
 				{ commandId: `initial-message:${index}` },
-			),
-		)
+			)
+		})
 	})
 
 export class RecordInitialMessages extends Domain.Policy("RecordInitialMessages", {

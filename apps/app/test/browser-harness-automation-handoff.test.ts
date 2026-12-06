@@ -139,9 +139,9 @@ it.skipIf(!required && !chrome)(
 										const source = body.resources?.find((item) => item.type === "artifact")
 										const memory = body.resources?.find((item) => item.type === "memory_store")
 										const file = body.resources?.find((item) => item.type === "file")
-										const message = body.initial_events?.find(
-											(item) => item.type === "user.message",
-										)?.content[0]?.text
+										const message = body.initial_events
+											?.find((item) => item.type === "user.message")
+											?.content.find((block) => block.type === "text")?.text
 										assert.ok(
 											repository &&
 												skill &&
@@ -248,9 +248,9 @@ it.skipIf(!required && !chrome)(
 												({ type }) => type === "github_repository",
 											),
 										).toMatchObject({ checkout, access: "read_only" })
-										const result = body.events.find(
-											(item) => item.type === "user.custom_tool_result",
-										)?.content[0]?.text
+										const result = body.events
+											.find((item) => item.type === "user.custom_tool_result")
+											?.content.find((block) => block.type === "text")?.text
 										assert.ok(result)
 										await click("Refresh runs")
 										const href = "/sessions/" + session

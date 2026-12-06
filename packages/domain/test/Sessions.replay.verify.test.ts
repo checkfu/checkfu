@@ -21,6 +21,7 @@ import { OutputsSaver } from "../src/Session/OutputsSaver.external.ts"
 import {
 	decodeToolResult,
 	isToolResultJson,
+	toolResultImages,
 	toolResultText,
 } from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
@@ -66,6 +67,7 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						decodeSystemMessage,
 						decodeToolResult,
 						isToolResultJson,
+						toolResultImages,
 						toolResultText,
 						retainPublishedTurn,
 					],

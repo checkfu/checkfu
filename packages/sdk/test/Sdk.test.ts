@@ -780,7 +780,7 @@ describe("Resource responses", () => {
 				const request = toWebRequest(input, init)
 				const body = (await request.json()) as CreateSessionBody
 				const texts = (body.initial_events ?? []).map(({ content }) =>
-					content.map(({ text }) => text).join("\n"),
+					content.map((block) => (block.type === "text" ? block.text : "")).join("\n"),
 				)
 				const bytes = new TextEncoder().encode(JSON.stringify(texts)).byteLength
 				if (bytes > MAX_SESSION_INITIAL_MESSAGES_BYTES) {

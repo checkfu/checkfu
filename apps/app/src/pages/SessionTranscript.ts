@@ -64,8 +64,10 @@ export interface AnswerView<M> {
 	readonly send: (kind: "allow" | "deny" | "result") => M
 }
 
-const textOf = (content: ReadonlyArray<{ readonly text: string }>, separator = "") =>
-	content.map((block) => block.text).join(separator)
+const textOf = (
+	content: ReadonlyArray<{ readonly type: string; readonly text?: string }>,
+	separator = "",
+) => content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join(separator)
 
 export const TranscriptMatchRef = Html.ref("SessionDetail.transcriptMatch", "mark")
 export const LatestTranscriptMessage = Html.ref("SessionDetail.latestMessage", "li")

@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
-import { isMessageLength } from "./SendUserMessage.command.ts"
+import { isMessageLength, MessageImages } from "./SendUserMessage.command.ts"
 import type { UserMessageContent } from "./SendUserMessage.command.ts"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_SESSION_INITIAL_EVENTS, PositiveInt } from "./SessionTypes.ts"
 
@@ -14,7 +14,11 @@ const MessageParts = Schema.Array(
 		isMessageLength(parts.reduce((length, part) => length + part.length + 1, -1)),
 	),
 )
-const Messages = Schema.Array(MessageParts).check(
+const Message = Schema.Union([
+	MessageParts,
+	Schema.Struct({ text: MessageParts, images: MessageImages }),
+])
+const Messages = Schema.Array(Message).check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_SESSION_INITIAL_EVENTS),
 )
@@ -36,8 +40,24 @@ export const InitialMessages = Schema.Struct({
 	),
 )
 
-export const encodeInitialMessages = (messages: ReadonlyArray<UserMessageContent>): string =>
-	encode(messages.map((blocks) => blocks.map((block) => block.text)))
+export const encodeInitialMessages = (
+	messages: ReadonlyArray<UserMessageContent>,
+	images: ReadonlyArray<MessageImages | undefined> = [],
+): string =>
+	encode(
+		messages.map((blocks, index) => {
+			const text = blocks.map((block) => block.text)
+			const attached = images[index]
+			return attached === undefined ? text : { text, images: attached }
+		}),
+	)
+
+const partsOf = (message: typeof Message.Type) => ("text" in message ? message.text : message)
 
 export const decodeInitialMessages = (encoded: string): ReadonlyArray<UserMessageContent> =>
-	decode(encoded).map((parts) => parts.map((text) => ({ type: "text", text })))
+	decode(encoded).map((message) => partsOf(message).map((text) => ({ type: "text", text })))
+
+export const decodeInitialMessageImages = (
+	encoded: string,
+): ReadonlyArray<MessageImages | undefined> =>
+	decode(encoded).map((message) => ("images" in message ? message.images : undefined))

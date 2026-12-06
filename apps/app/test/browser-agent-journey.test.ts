@@ -1763,7 +1763,10 @@ it.skipIf(!required && !chrome)(
 								await until(
 									async () =>
 										(await other.sessions.events.list(session.id)).data.some(
-											(event) => event.type === "user.message" && event.content[0]?.text === task,
+											(event) =>
+												event.type === "user.message" &&
+												JSON.stringify(event.content[0]) ===
+													JSON.stringify({ type: "text", text: task }),
 										),
 									"the original task in the persisted transcript before reload",
 								)

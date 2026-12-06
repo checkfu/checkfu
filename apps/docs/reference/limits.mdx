@@ -62,6 +62,8 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 | Events per send                           | 8                                                                                 |
 | One `user.message`                        | 16,384 UTF-16 code units, text blocks joined with newlines                        |
 | One `user.custom_tool_result`             | 16,384 UTF-16 code units joined with newlines (up to 64 blocks)                   |
+| Images in one message or tool result      | 8; PNG, JPEG, GIF or WebP                                                         |
+| Text and images of one message            | 1,500,000 bytes as JSON with images in base64. Larger returns `400`.              |
 | `system.message`                          | 1,000 blocks per event; 100,000 cumulative JSON chars per Session                 |
 | Event `id`, `Idempotency-Key`             | 1 to 128                                                                          |
 | Queued messages during a turn             | 8. The next returns `429`.                                                        |

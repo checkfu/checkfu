@@ -6,6 +6,7 @@ import {
 	InvalidToolResultContent,
 	isToolResultJson,
 	ReturnCustomToolResult,
+	toolResultImages,
 	toolResultText,
 	UserCustomToolResult,
 } from "./ReturnCustomToolResult.command.ts"
@@ -48,7 +49,11 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 		const content = decodeToolResult(cmd.content_json)
 		const returned = [
 			call.record(
-				new ToolResultReturned({ text: toolResultText(content), is_error: cmd.is_error }),
+				new ToolResultReturned({
+					text: toolResultText(content),
+					images: toolResultImages(content),
+					is_error: cmd.is_error,
+				}),
 			),
 			session.record(
 				new UserCustomToolResult({

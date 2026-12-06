@@ -498,7 +498,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					is_error: false,
 				}),
 			),
-			Story.then(call, new ToolResultReturned({ text: "shipped", is_error: false })),
+			Story.then(call, new ToolResultReturned({ text: "shipped", images: "", is_error: false })),
 			Story.then(
 				session,
 				new UserCustomToolResult({

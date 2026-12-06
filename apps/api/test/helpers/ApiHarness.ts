@@ -382,13 +382,15 @@ export const makePiDurableTestLayer = (
 	): Promise<SessionObject> => {
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
+		const models = makeScriptedPiModels(handler, customProviders)
 		const backend = await createInMemoryPiDurableBackend(
-			makeScriptedPiModels(handler, customProviders),
+			models,
 			undefined,
 			tools.registry ?? registry?.(),
 			(provider) =>
 				checkCatalogProviderCredentials(provider, { env: envOverrides }, customProviders).ok,
 			{
+				model: (provider, modelId) => models.getModel(provider, modelId),
 				...(storage === undefined ? {} : { storage }),
 				...(executionEnv === undefined ? {} : { env: executionEnv }),
 				...(tools.publishMcp === undefined ? {} : { publishMcp: tools.publishMcp }),

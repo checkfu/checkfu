@@ -182,6 +182,7 @@ const HarnessLive = SessionHarnessLive.pipe(
 	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
 	Layer.provide(VaultsLive),
+	Layer.provide(FileStoreLive),
 )
 
 export const ApiWorkerLive = Layer.mergeAll(

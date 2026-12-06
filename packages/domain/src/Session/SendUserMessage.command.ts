@@ -6,6 +6,8 @@ import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
+import { ImageBlock, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MessageText,
@@ -40,10 +42,19 @@ export type UserMessageContent = typeof UserMessageContent.Type
 
 export const messageContent = (text: string): UserMessageContent => [{ type: "text", text }]
 
+export const MessageImage = Schema.Struct(Struct.omit(ImageBlock.fields, ["type"]))
+export type MessageImage = typeof MessageImage.Type
+export const MessageImages = Schema.Array(MessageImage).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MESSAGE_IMAGES),
+)
+export type MessageImages = typeof MessageImages.Type
+
 export class UserMessage extends Domain.Event("user.message", {
 	initial: Schema.optionalKey(Schema.Literal(true)),
 	turn: Schema.optionalKey(PositiveInt),
 	content: UserMessageContent,
+	images: Schema.optionalKey(MessageImages),
 }) {}
 
 export class SessionStatusRunning extends Domain.Event("session.status_running", {
@@ -67,6 +78,7 @@ export class SendUserMessage extends Domain.Command("SendUserMessage", {
 	input: {
 		session_id: SessionId,
 		content: UserMessageContent,
+		images: Schema.optionalKey(MessageImages),
 	},
 	events: [UserMessage, SessionStatusRunning],
 	rejects: [

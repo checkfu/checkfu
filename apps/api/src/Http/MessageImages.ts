@@ -1,0 +1,170 @@
+import type { File } from "@checkfu/domain/File/File.aggregate"
+import { FileId } from "@checkfu/domain/File/File.id"
+import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
+import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
+import type { ProviderSpec } from "@checkfu/harnesses/providers"
+import { IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
+import type { ImageMediaType, InputBlock, TextBlock } from "@checkfu/sdk/Schemas"
+import type * as Context from "effect/Context"
+import type * as Digest from "effect/crypto/Digest"
+import * as Effect from "effect/Effect"
+import * as Base64 from "effect/encoding/Base64"
+import * as Result from "effect/Result"
+import * as Stream from "effect/Stream"
+import type { makeStoreFile } from "../Files/StoreFile.ts"
+import { createPiModels } from "../Pi/PiModels.ts"
+import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
+
+const utf8 = new TextEncoder()
+const IMAGE_OVERHEAD_BYTES = 64
+
+const base64Length = (bytes: number) => 4 * Math.ceil(bytes / 3)
+
+const isImageMediaType = (value: string): value is ImageMediaType =>
+	(IMAGE_MEDIA_TYPES as ReadonlyArray<string>).includes(value)
+
+const EXTENSIONS: Record<ImageMediaType, string> = {
+	"image/png": "png",
+	"image/jpeg": "jpg",
+	"image/gif": "gif",
+	"image/webp": "webp",
+}
+
+const models = new WeakMap<ReadonlyArray<ProviderSpec>, ReturnType<typeof createPiModels>>()
+
+export const modelAcceptsImages = (
+	provider: string,
+	modelId: string,
+	customProviders: ReadonlyArray<ProviderSpec>,
+): boolean => {
+	let registry = models.get(customProviders)
+	if (registry === undefined) {
+		registry = createPiModels({ openai: null, anthropic: null }, undefined, { customProviders })
+		models.set(customProviders, registry)
+	}
+	return registry.getModel(provider, modelId)?.input.includes("image") === true
+}
+
+/** At least the JSON size the harness measures for this text with these images. */
+export const imageInputBytes = (text: string, imageBytes: ReadonlyArray<number>): number =>
+	utf8.encode(JSON.stringify(text)).byteLength +
+	IMAGE_OVERHEAD_BYTES +
+	imageBytes.reduce((sum, size) => sum + base64Length(size) + IMAGE_OVERHEAD_BYTES, 0)
+
+export const tooLargeMessage = (where: string, bytes: number) =>
+	`${where} takes ${bytes} bytes as JSON with its images in base64; at most ${MAX_IMAGE_INPUT_BYTES} fit. Send fewer or smaller images.`
+
+export interface ImageIntake {
+	readonly digest: Digest.Digest["Service"]
+	readonly files: Context.Service.Shape<typeof File>
+	readonly storeFile: Effect.Success<typeof makeStoreFile>
+}
+
+interface PendingImage {
+	readonly media_type: ImageMediaType
+	readonly size: number
+	readonly file_id?: string
+	readonly bytes?: Uint8Array
+}
+
+export const splitImages = Effect.fn("MessageImages.split")(function* (
+	intake: ImageIntake,
+	blocks: ReadonlyArray<InputBlock>,
+	where: string,
+) {
+	const text: Array<TextBlock> = []
+	const pending: Array<PendingImage> = []
+	for (const block of blocks) {
+		if (block.type === "text") {
+			text.push(block)
+			continue
+		}
+		if (pending.length === MAX_MESSAGE_IMAGES) {
+			return yield* reject(400, `${where} has more than ${MAX_MESSAGE_IMAGES} images.`)
+		}
+		const source = block.source
+		if (source.type === "base64") {
+			const decoded = Base64.decode(source.data)
+			if (Result.isFailure(decoded) || decoded.success.byteLength === 0) {
+				return yield* reject(400, `${where} has an image whose data is not valid base64.`)
+			}
+			pending.push({
+				media_type: source.media_type,
+				size: decoded.success.byteLength,
+				bytes: decoded.success,
+			})
+			continue
+		}
+		const state = yield* intake.files.get(FileId.make(source.file_id))
+		if (state.status !== "ready") {
+			return yield* reject(404, `File ${source.file_id} not found.`)
+		}
+		const mediaType = state.content_type.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+		if (!isImageMediaType(mediaType)) {
+			return yield* reject(
+				400,
+				`File ${source.file_id} is ${state.content_type}, not a PNG, JPEG, GIF or WebP image.`,
+			)
+		}
+		pending.push({ media_type: mediaType, size: state.size, file_id: source.file_id })
+	}
+	return { text, pending }
+})
+
+export const checkImageBytes = (
+	where: string,
+	text: string,
+	pending: ReadonlyArray<{ readonly size: number }>,
+) => {
+	const bytes = imageInputBytes(
+		text,
+		pending.map(({ size }) => size),
+	)
+	return bytes > MAX_IMAGE_INPUT_BYTES ? reject(400, tooLargeMessage(where, bytes)) : Effect.void
+}
+
+export const storeImages = Effect.fn("MessageImages.store")(function* (
+	intake: ImageIntake,
+	pending: ReadonlyArray<PendingImage>,
+	scope: ReadonlyArray<unknown>,
+) {
+	const images: Array<MessageImage> = []
+	for (const [index, image] of pending.entries()) {
+		if (image.file_id !== undefined) {
+			images.push({ file_id: image.file_id, media_type: image.media_type })
+			continue
+		}
+		const bytes = image.bytes ?? new Uint8Array()
+		const id = FileId.make(
+			(yield* idempotentId(intake.digest, "file", ["message-image", ...scope, index])).slice(
+				0,
+				"file_".length + 32,
+			),
+		)
+		const outcome = yield* intake
+			.storeFile({
+				id,
+				filename: `image-${index + 1}.${EXTENSIONS[image.media_type]}`,
+				content_type: image.media_type,
+				origin: null,
+				body: Stream.succeed(bytes),
+				size: bytes.byteLength,
+			})
+			.pipe(
+				Effect.catchTag("FileStoreError", (error) =>
+					Effect.andThen(
+						Effect.logError("Image storage failed", error),
+						reject(503, "Image storage is unavailable. Retry the request."),
+					),
+				),
+			)
+		if (outcome._tag === "Taken") {
+			return yield* reusedKey
+		}
+		if (outcome._tag !== "Stored") {
+			return yield* reject(503, "Saving an image took too long; retry the request.")
+		}
+		images.push({ file_id: id, media_type: image.media_type })
+	}
+	return images
+})

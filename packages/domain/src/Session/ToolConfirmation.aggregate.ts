@@ -35,6 +35,7 @@ export class McpToolResultPublished extends Domain.Event(
 
 export class ToolResultReturned extends Domain.Event("tool_confirmation.returned", {
 	text: ToolResultText,
+	images: Schema.String,
 	is_error: Schema.Boolean,
 }) {}
 
@@ -47,6 +48,7 @@ export const ToolConfirmationState = Schema.Struct({
 	deny_message: Schema.String,
 	result_text: Schema.String,
 	result_is_error: Schema.Boolean,
+	result_images: Schema.String,
 	mcp_result_published: Schema.optionalKey(Schema.Boolean),
 })
 export type ToolConfirmationState = typeof ToolConfirmationState.Type
@@ -68,6 +70,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 		deny_message: "",
 		result_text: "",
 		result_is_error: false,
+		result_images: "",
 	},
 	events: [
 		ToolConfirmationRequested,
@@ -149,6 +152,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						status: "returned" as const,
 						result_text: e.text,
 						result_is_error: e.is_error,
+						result_images: e.images,
 					}
 				: state,
 	},
