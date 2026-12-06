@@ -16,6 +16,7 @@ const FIRST_VIEW_CSS = 20_000
 
 const NATIVE_PAGES = new Map<string, string>([
 	["SignIn", "src/pages/SignIn.ts"],
+	["SwitchWorkspace", "src/effect-ui/WorkspaceSwitcher.ts"],
 	["Sessions", "src/pages/Sessions.ts"],
 	["SessionDetail", "src/pages/SessionDetail.ts"],
 	["NewSession", "src/pages/NewSession.ts"],

@@ -3,9 +3,12 @@ import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { Command, Component, UiSchema } from "effect/ui"
+import { Command, Component, Router, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
+import { hasUnsavedAgentCreateDraft } from "../agent-create-draft.ts"
+import { draftDiscardDialog } from "./DraftDiscardDialog.ts"
+import { DashboardRoute } from "./routes.ts"
 import {
 	DEFAULT_WORKSPACE_ID,
 	getActiveWorkspaceId,
@@ -87,6 +90,8 @@ const WorkspaceSwitcherMessage = UiSchema.TaggedEnum({
 	LoadedWorkspaces: { workspaces: Schema.Array(WorkspaceOption) },
 	FailedLoad: { message: Schema.String },
 	SelectedWorkspace: { id: Schema.String, name: Schema.String },
+	CancelledSwitch: {},
+	ConfirmedSwitch: {},
 	OpenedCreate: {},
 	ClosedCreate: {},
 	SubmittedCreate: { name: Schema.String },
@@ -113,16 +118,54 @@ class LoadWorkspaces extends Command.Service<LoadWorkspaces>()("dashboard/LoadWo
 	)
 }
 
+let pendingWorkspace: typeof WorkspaceOption.Type | undefined
+
 class SwitchWorkspace extends Command.Service<SwitchWorkspace>()("dashboard/SwitchWorkspace", {
-	args: { id: Schema.String, name: Schema.String },
+	args: WorkspaceOption.fields,
 }) {
-	static readonly layer = this.toLayer(({ id, name }) =>
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Router.Router,
+			(router) => (workspace) =>
+				Effect.gen(function* () {
+					pendingWorkspace = workspace
+					yield* router.navigate(
+						DashboardRoute.printPath({ _tag: "SwitchWorkspace", params: {}, search: {} }),
+						{
+							replace: true,
+						},
+					)
+				}),
+		),
+	)
+}
+
+class ApplyWorkspace extends Command.Service<ApplyWorkspace>()("dashboard/ApplyWorkspace", {}) {
+	static readonly layer = this.toLayer(() =>
 		Effect.sync(() => {
-			setActiveWorkspaceId(id, name)
-			location.assign("/sessions")
+			const chosen = pendingWorkspace
+			pendingWorkspace = undefined
+			if (chosen !== undefined) {
+				setActiveWorkspaceId(chosen.id, chosen.name)
+			}
+			location.replace("/sessions")
 		}),
 	)
 }
+
+export const WorkspaceTransition = Html.component({
+	name: "WorkspaceTransition",
+	props: Schema.Struct({}),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+})
+	.make({
+		init: ($) => $.set(null).run(ApplyWorkspace.make({})),
+		update: ($) => $.model,
+		view: (h) => h.p.attr("role", "status").children("Switching workspace…"),
+	})
+	.pipe(Component.provide(ApplyWorkspace.layer))
 
 class CreateWorkspace extends Command.Service<CreateWorkspace>()("dashboard/CreateWorkspace", {
 	args: { name: Schema.String },
@@ -155,6 +198,7 @@ export const WorkspaceSwitcher = Html.component({
 		open: Schema.Boolean,
 		creating: Schema.Boolean,
 		workspaces: Schema.Array(WorkspaceOption),
+		confirmSwitch: Schema.NullOr(WorkspaceOption),
 		error: Schema.NullOr(Schema.String),
 	}),
 	message: WorkspaceSwitcherMessage,
@@ -169,6 +213,7 @@ export const WorkspaceSwitcher = Html.component({
 				open: false,
 				creating: false,
 				workspaces: [],
+				confirmSwitch: null,
 				error: null,
 			}
 		},
@@ -187,16 +232,27 @@ export const WorkspaceSwitcher = Html.component({
 				})
 			},
 			FailedLoad: ($, { message }) => $.evolve({ error: message }),
-			SelectedWorkspace: ($, { id, name }) =>
-				id === $.model.current
-					? $.evolve({ open: false, creating: false, currentName: name, error: null })
-					: $.evolve({
-							current: id,
-							currentName: name,
-							open: false,
-							creating: false,
-							error: null,
-						}).run(SwitchWorkspace.make({ id, name })),
+			SelectedWorkspace: ($, workspace) => {
+				const { id, name } = workspace
+				const closed = $.evolve({ open: false, creating: false, error: null })
+				if (id === $.model.current) {
+					return $.evolve({ open: false, creating: false, currentName: name, error: null })
+				}
+				if (location.pathname === "/agents/new" && hasUnsavedAgentCreateDraft()) {
+					return $.evolve({
+						open: false,
+						creating: false,
+						confirmSwitch: { id, name },
+						error: null,
+					})
+				}
+				return closed.run(SwitchWorkspace.make({ id, name }))
+			},
+			CancelledSwitch: ($) => $.evolve({ confirmSwitch: null }),
+			ConfirmedSwitch: ($) =>
+				$.model.confirmSwitch === null
+					? $.model
+					: $.evolve({ confirmSwitch: null }).run(SwitchWorkspace.make($.model.confirmSwitch)),
 			OpenedCreate: ($) => $.evolve({ creating: true, error: null }),
 			ClosedCreate: ($) => $.evolve({ creating: false, error: null }),
 			SubmittedCreate: ($, { name }) => {
@@ -208,7 +264,7 @@ export const WorkspaceSwitcher = Html.component({
 			},
 			FailedCreate: ($, { message }) => $.evolve({ error: message }),
 		},
-		view: (h, { current, currentName, open, creating, workspaces, error }) => {
+		view: (h, { current, currentName, open, creating, workspaces, error, confirmSwitch }) => {
 			const options = [
 				{ id: DEFAULT_WORKSPACE_ID, name: "Default" },
 				...workspaces.filter((item) => item.id !== DEFAULT_WORKSPACE_ID),
@@ -217,6 +273,15 @@ export const WorkspaceSwitcher = Html.component({
 				options.push({ id: current, name: currentName })
 			}
 			return h.div.attrs(sx(styles.wrap)).children(
+				confirmSwitch === null
+					? null
+					: draftDiscardDialog(h, {
+							resource: "agent",
+							closing: false,
+							pending: false,
+							keepEditing: WorkspaceSwitcherMessage.CancelledSwitch(),
+							confirm: WorkspaceSwitcherMessage.ConfirmedSwitch(),
+						}),
 				Button(h, { variant: "outline", size: "sm", style: styles.trigger })
 					.attrs({
 						"aria-label": `Workspace: ${currentName}`,

@@ -609,6 +609,10 @@ it.skipIf(!required && !chrome)(
 								"each navigation icon renders",
 							)
 							await key("Tab", 9)
+							expect(
+								await evaluate<string>("document.activeElement.getAttribute('aria-label')"),
+							).toBe("Workspace: Default")
+							await key("Tab", 9)
 							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
 								"Sessions",
 							)
@@ -629,6 +633,7 @@ it.skipIf(!required && !chrome)(
 										?.getAttribute("aria-expanded") === "true"`),
 								"the compact menu opens again",
 							)
+							await key("Tab", 9)
 							await key("Tab", 9)
 							await key("Tab", 9)
 							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(

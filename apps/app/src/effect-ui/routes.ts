@@ -47,6 +47,7 @@ export const IntegrationCatalogFilters = Schema.Struct({
 
 export const DashboardRoute = Route.union({
 	Home: Route.make("/"),
+	SwitchWorkspace: Route.make("/workspace-switch"),
 	SignIn: Route.make("/sign-in", { search: { redirect: optionalText } }),
 	Sessions: Route.make("/sessions", {
 		search: {

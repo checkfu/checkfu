@@ -53,6 +53,10 @@ export function discardAgentCreateDraft(ticket: number) {
 	}
 }
 
+export function hasUnsavedAgentCreateDraft() {
+	return current !== undefined && (current.draft !== null || current.submission !== null)
+}
+
 export function clearAgentCreateDraftOnSignOut() {
 	current = undefined
 }

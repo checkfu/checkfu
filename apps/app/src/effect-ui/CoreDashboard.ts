@@ -10,6 +10,9 @@ import { hrefWith } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 import type { CoreRoute } from "./routes.ts"
 
+const WorkspaceTransition = Component.lazy("WorkspaceTransition", () =>
+	import("./WorkspaceSwitcher.ts").then(({ WorkspaceTransition }) => WorkspaceTransition),
+)
 const Sessions = Component.lazy("Sessions", () =>
 	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
 )
@@ -175,6 +178,8 @@ export const renderCoreRoute = <M>(
 ) => {
 	const editorEvents = { ChangedEdit: onChangedOperation }
 	switch (route._tag) {
+		case "SwitchWorkspace":
+			return WorkspaceTransition(h, { props: {}, fallback })
 		case "Integrations": {
 			const { view, category, q, setup, ...destination } = route.search
 			return view === "catalog"
