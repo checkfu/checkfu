@@ -137,6 +137,25 @@ Pass `agent: agent.id` when creating a session to pin the latest agent version. 
 
 `stream.tee()` lets both branches read the same events independently. Each open branch buffers events that the other branch has read, and a branch that falls behind can grow its buffer without a fixed limit. Consume both branches as they run. If you no longer need a branch, call `return()` on its iterator, or break out of its `for await` loop to release the buffer. Close the client when you are done with all its streams. To resume later, open a new stream with `after` set to the last committed event sequence you processed.
 
+## Calling from a Cloudflare Worker
+
+A Worker in the same Cloudflare account as a `workers.dev` Checkfu cannot reach it with a plain `fetch`. Use one of these:
+
+- Add `global_fetch_strictly_public` to the calling Worker's `compatibility_flags`, so its requests go out over the public internet.
+- Bind the Checkfu API Worker as a service, for example `"services": [{ "binding": "CHECKFU", "service": "<api-worker>" }]` in `wrangler.jsonc`, and send requests through the binding:
+
+```ts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu({
+	baseURL: "https://<api-worker>.workers.dev",
+	apiKey: env.CHECKFU_API_KEY,
+	fetch: (input, init) => env.CHECKFU.fetch(input, init),
+})
+```
+
+The binding delivers each request straight to the API Worker; `baseURL` still sets the paths. Links in responses, such as artifact viewing links, keep their public addresses.
+
 ## Secrets
 
 Secret request fields such as a vault credential's `auth.token` take a plain string. The SDK keeps

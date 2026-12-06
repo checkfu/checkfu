@@ -923,6 +923,33 @@ describe("A session's outputs", () => {
 				}),
 		))
 
+	it("keeps an unchanged output's ID and first turn, gives changed bytes a new ID, and gives reverted bytes their old ID back", () =>
+		withSessions((_apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession, outputs }) =>
+			Effect.gen(function* () {
+				const session = yield* createSession
+				const files = workspaceFiles(session.id)
+				const capture = (turn: number, a: string) =>
+					Effect.gen(function* () {
+						onTurn(() => {
+							files.set(`${OUTPUTS}/a.txt`, a)
+							files.set(`${OUTPUTS}/b.txt`, "steady")
+						})
+						yield* replyAndSave(session.id, [`Turn ${turn}.`], turn)
+						const recorded = yield* outputs(session.id)
+						return recorded.files.map((file) => [file.origin.path, file.id, file.origin.turn])
+					})
+				const first = yield* capture(1, "one")
+				const second = yield* capture(2, "two")
+				const third = yield* capture(3, "one")
+				const [a1, b1] = first
+				const [a2, b2] = second
+				expect(b2).toEqual(b1)
+				expect(a2?.[1]).not.toBe(a1?.[1])
+				expect(a2?.[2]).toBe(2)
+				expect(third).toEqual(first)
+			}),
+		))
+
 	it("reads the files it lacks in calls that stay within the read budget", () =>
 		withSessions((apiFetch, { replyAndSave, workspaceFiles, outputReads, onTurn, createSession }) =>
 			Effect.gen(function* () {

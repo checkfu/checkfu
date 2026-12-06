@@ -144,11 +144,25 @@ if (outputs.turn === wantedTurn && outputs.status === "saved") {
 ```
 
 - A lower `outputs.turn` means the latest capture attempt precedes the turn you want. Check the turn's stop reason before waiting for a capture.
-- A matching turn with status `saved` lists the currently available Files from that turn's capture. Unchanged files can retain their IDs. The `skipped` array lists individual paths omitted during the capture.
+- A matching turn with status `saved` lists the currently available Files from that turn's capture. The `skipped` array lists individual paths omitted during the capture.
 - A matching turn with status `skipped` has a `reason` for the whole capture. Its File list shows the currently available Files from the last successful capture.
 - A higher `outputs.turn` means the latest record has advanced. Use the Session's output history to find the earlier capture.
 
 Call `client.sessions.outputs.history(session.id, { order: "desc" })` to list captures from newest to oldest. Follow `next_page` until you find the requested `turn` or reach the end. A skipped history entry has a `reason` and an empty File list. The latest record and history both omit Files deleted after capture.
+
+### File IDs across captures
+
+A captured File's ID is fixed by the Session, the path, and the SHA-256 of its bytes. A file left unchanged keeps its ID in every later capture, and its `origin.turn` stays the first turn that saved those bytes. A changed file gets a new ID with the current turn. A file changed back to bytes saved earlier gets the earlier ID back, with that earlier `origin.turn`. If you deleted that earlier File, the path is listed in `skipped` instead, because deleted content is not saved again.
+
+To find what turn N added or changed, take the Files in its capture whose `origin.turn` is N, or compare IDs with the previous capture:
+
+```ts
+const added = outputs.files.filter(
+	(file) => file.origin.type === "session" && file.origin.turn === wantedTurn,
+)
+```
+
+A File in the capture with a lower `origin.turn` was unchanged or reverted to earlier bytes.
 
 To refresh when an outcome is recorded, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
 

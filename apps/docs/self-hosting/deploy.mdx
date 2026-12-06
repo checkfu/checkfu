@@ -28,11 +28,15 @@ The CLI now uses that connection. Sign in to the **Dashboard** and add a model p
 
 ## Update
 
-Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key, and stops with `Update refused` if the plan would delete or replace resources. Run `npm install -g checkfu@latest` when updating the CLI itself.
+Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key ([rotate the key](/self-hosting/configuration#rotate-the-api-key) by editing it in the stage's `.env`), and stops with `Update refused` if the plan would delete or replace resources. Run `npm install -g checkfu@latest` when updating the CLI itself.
 
 Use `--release v1.2.3` to select a specific release. When updating an existing stage, the CLI requires the release manifest to allow the last applied source revision. Use `checkfu deploy --edge --stage staging` to try current `origin/main` on a separate development stage. Use the [source journal](#inspect-the-recorded-source) to inspect the last applied revision. If it lists a pending `candidate`, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another. If the apply finished but readiness failed, the retry checks the same revision before selecting a new release.
 
 A release can declare a verified code rollback to an earlier revision. Run `checkfu deploy --stage <name> --release <previous-tag> --rollback` to use that path if the target was previously verified on the same stage. The plan still checks for resource replacements and deletions. Rollback uses the current stored data.
+
+## Call Checkfu from your own Worker
+
+A Worker in the same Cloudflare account cannot reach a `workers.dev` Checkfu with a plain `fetch`. Either add the `global_fetch_strictly_public` compatibility flag to that Worker, or bind the Checkfu API Worker as a service and pass the binding to the SDK's `fetch` option. See [Calling from a Cloudflare Worker](/reference/typescript-sdk#calling-from-a-cloudflare-worker).
 
 ## Stages
 

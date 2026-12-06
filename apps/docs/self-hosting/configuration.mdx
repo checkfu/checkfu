@@ -14,7 +14,7 @@ checkfu deploy
 
 | Variable                                                                        | Purpose                                                                                                                                            |
 | :------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHECKFU_API_KEY`                                                               | The deployment's single API key. Generated on first deploy if unset; cannot be changed by exporting a different key on a later deploy.             |
+| `CHECKFU_API_KEY`                                                               | The deployment's single API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key).            |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` | Default credentials for built-in model providers and harnesses.                                                                                    |
 | `TYPESAFE_API_KEY`                                                              | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.                  |
 | `CHECKFU_CUSTOM_HARNESS_URL`, `CHECKFU_CUSTOM_HARNESS_TOKEN`                    | [Register a custom harness](/guides/bring-a-custom-harness#deploy-the-example). Supply both settings. The harness holds its own model credentials. |
@@ -32,7 +32,13 @@ checkfu deploy
 
 The CLI saves the API key and provider settings per stage. It does not save jurisdiction, location hint, custom hostnames, publish domain, idle timeout, or webhook egress settings, so export those same values on every deploy.
 
-If you already deployed a stage, exporting a different `CHECKFU_API_KEY` in your shell causes `checkfu deploy` to stop rather than rotate the key. Unset `CHECKFU_API_KEY` or match the saved key when updating.
+If you already deployed a stage, exporting a different `CHECKFU_API_KEY` in your shell causes `checkfu deploy` to stop rather than deploy it. Unset `CHECKFU_API_KEY` or match the saved key when updating.
+
+### Rotate the API key
+
+The saved key is `CHECKFU_API_KEY` in the stage's private `.env`, under `deploy/stages/<stage>/` in your Checkfu config directory. To rotate it, replace that value with a new key, for example from `openssl rand -hex 32`, make sure `CHECKFU_API_KEY` is unset in your shell (or set to the new key), and run `checkfu deploy --stage <name>`. The CLI saves the new key in its connection when the deploy finishes.
+
+The old key stops working as soon as the new one is deployed. Every client, script, and MCP connection that holds it is refused until you give it the new key, and every dashboard sign-in ends, because dashboard sessions are signed with the key.
 
 ## Jurisdiction
 
