@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactVersionView } from "@checkfu/domain/Artifact/ArtifactVersionView.view"
+import { SiteVisibility } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -23,7 +26,8 @@ import {
 } from "../src/Content/ArtifactLinks.ts"
 import { CONTENT_HEADERS, contentRequestOf, serveContent } from "../src/Content/ContentHandler.ts"
 import { keyedArtifactId } from "../src/Http/ArtifactsHandlers.ts"
-import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeApiHandler, makeHostedApiHandler } from "../src/Http/Router.ts"
+import { WorkspaceContext } from "../src/Http/WorkspaceContext.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
 import {
 	AUTH_HEADERS,
@@ -245,6 +249,29 @@ describe("Publishing an artifact", () => {
 				expect(yield* publish(api, id, { version: 1 })).toMatchObject({ url, version: 1 })
 				expect(yield* text(yield* open(url))).toBe("one")
 			}),
+		))
+
+	it("refuses to publish with explicit visibility when the host owns site access", () =>
+		withPublishing(({ api, through }) =>
+			Effect.gen(function* () {
+				const hostApi = through(yield* makeHostedApiHandler)
+				const artifact = yield* createArtifact(api, "Visibility fixture")
+				const path = `/v1/artifacts/${artifact}/publication`
+
+				const refused = yield* hostApi("POST", path, { visibility: "private" })
+				expect(refused.status).toBe(400)
+				const saved = yield* json<ArtifactBody>(yield* api("GET", `/v1/artifacts/${artifact}`))
+				expect(saved.publication).toBeNull()
+
+				const accepted = yield* hostApi("POST", path, { version: "latest" })
+				expect(accepted.status).toBe(200)
+			}).pipe(
+				Effect.updateContext(
+					(context: Context.Context<Effect.Services<typeof makeHostedApiHandler>>) =>
+						Context.omit(SiteVisibility)(context),
+				),
+				Effect.provideService(WorkspaceContext, { workspaceId: DEFAULT_WORKSPACE_ID }),
+			),
 		))
 
 	it("applies a grant only to the reviewed artifact version and publication settings", () =>

@@ -813,6 +813,14 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
 					yield* requireActive(id, workspaceId)
+					const visibility = payload.visibility
+					const siteVisibility = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
+					if (visibility !== undefined && siteVisibility === undefined) {
+						return yield* reject(
+							400,
+							"Set publication visibility through the host's site access controls.",
+						)
+					}
 					const pinned_version =
 						payload.version === undefined || payload.version === "latest" ? 0 : payload.version
 					const access = payload.access ?? KEEP_ACCESS
@@ -877,17 +885,14 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							sendOptions,
 						)
 						.pipe(Effect.catchTag("CommandIdReused", () => Effect.void))
-					if (payload.visibility !== undefined) {
-						const visibilitySvc = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
-						if (visibilitySvc !== undefined) {
-							yield* visibilitySvc.send(
-								new SetSiteVisibility({
-									artifact_id: id,
-									workspace_id: workspaceId,
-									visibility: payload.visibility,
-								}),
-							)
-						}
+					if (visibility !== undefined && siteVisibility !== undefined) {
+						yield* siteVisibility.send(
+							new SetSiteVisibility({
+								artifact_id: id,
+								workspace_id: workspaceId,
+								visibility,
+							}),
+						)
 					}
 					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
 				}).pipe(handled),
