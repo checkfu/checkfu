@@ -62,6 +62,7 @@ import * as Queue from "effect/Queue"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
 import * as PlatformError from "effect/PlatformError"
+import type * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Sink from "effect/Sink"
 import * as Stdio from "effect/Stdio"
@@ -153,7 +154,10 @@ export interface CliRunOptions {
 	readonly checkout?: Partial<Checkout>
 	readonly checkoutResolver?: ResolveCheckout
 	readonly refuseRemove?: (filePath: string) => boolean
-	readonly spawn?: (args: ReadonlyArray<string>) => {
+	readonly spawn?: (
+		args: ReadonlyArray<string>,
+		env: ChildProcess.CommandOptions["env"],
+	) => {
 		readonly exitCode: number
 		readonly stdout?: string | Stream.Stream<Uint8Array>
 	}
@@ -515,6 +519,7 @@ export const makeTestServer = (
 							program.endsWith("alchemy-query.ts")
 								? [program, "query", ...rest]
 								: [program, ...rest],
+							command.options.env,
 						)
 						const stdout =
 							result.stdout === undefined || typeof result.stdout === "string"

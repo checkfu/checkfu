@@ -41,13 +41,14 @@ import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from
 import {
 	DEPLOY_NATIVE_IMAGE,
 	DEPLOY_SANDBOX_IMAGE,
+	DEPLOY_SOURCE_REVISION,
 	SandboxImage,
 	clearRevisions,
 	prepareDestroy,
 	readRevisions,
 } from "../Deployment/Revision.ts"
 import type { Destroy } from "../Deployment/Revision.ts"
-import { RELEASE_TAG, matchesReleaseImages } from "../Deployment/Release.ts"
+import { RELEASE_TAG, REVISION, matchesReleaseImages } from "../Deployment/Release.ts"
 import type { DeploymentRelease } from "../Deployment/Release.ts"
 import {
 	SANDBOX_IMAGE_PROGRESS_PREFIX,
@@ -142,7 +143,34 @@ export interface Checkout {
 	readonly verifyOnly?: boolean
 	readonly confirmReady?: () => Effect.Effect<void, CliFailure>
 	readonly release?: DeploymentRelease
+	readonly sourceRevision?: Effect.Effect<
+		string | undefined,
+		never,
+		ChildProcessSpawner.ChildProcessSpawner
+	>
 }
+
+const cleanSourceRevision = (root: string) =>
+	ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+		spawner.lines(
+			ChildProcess.make("git", ["-C", root, "status", "--porcelain=v2", "--branch"], {
+				stdin: "ignore",
+				stderr: "ignore",
+			}),
+		),
+	).pipe(
+		Effect.map((lines) => {
+			const head = lines
+				.find((line) => line.startsWith("# branch.oid "))
+				?.slice("# branch.oid ".length)
+			return head !== undefined &&
+				REVISION.test(head) &&
+				lines.every((line) => line.startsWith("# "))
+				? head
+				: undefined
+		}),
+		Effect.orElseSucceed(() => undefined),
+	)
 
 export const Checkout = Context.Reference<Checkout>("@checkfu/cli/Checkout", {
 	defaultValue: () => ({
@@ -150,6 +178,7 @@ export const Checkout = Context.Reference<Checkout>("@checkfu/cli/Checkout", {
 		runtime: process.execPath,
 		runtimeEnv: isStandalone ? { BUN_BE_BUN: "1" } : {},
 		readyWithin: "90 seconds",
+		sourceRevision: cleanSourceRevision(checkoutRoot),
 	}),
 })
 
@@ -348,12 +377,14 @@ interface Target {
 	readonly envFile: Option.Option<string>
 	readonly image?: string
 	readonly nativeImage?: string
+	readonly revision?: string
 }
 
 const inCheckout = (target: Target) => ({
 	cwd: target.checkout.root,
 	env: {
 		...target.checkout.environment,
+		...(target.revision === undefined ? {} : { [DEPLOY_SOURCE_REVISION]: target.revision }),
 		...target.checkout.runtimeEnv,
 		...(target.image === undefined ? {} : { [DEPLOY_SANDBOX_IMAGE]: target.image }),
 		...(target.nativeImage === undefined ? {} : { [DEPLOY_NATIVE_IMAGE]: target.nativeImage }),
@@ -1008,7 +1039,15 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 		const accountId = yield* requireAccount(checked, Option.some({ retry }))
 		yield* requireRecordedAccount(record, stage, accountId)
 		const { apiKey, provider } = yield* prepareEnvFile(envFile, retry, checkout.managed)
-		let target: Target = { ...checked, envFile: Option.some(envFile) }
+		const revision =
+			checkout.managed || checkout.sourceRevision === undefined
+				? undefined
+				: yield* checkout.sourceRevision
+		let target: Target = {
+			...checked,
+			envFile: Option.some(envFile),
+			...(revision === undefined ? {} : { revision }),
+		}
 		// Record ownership before the first mutation: failed/partial deploys must be destroyable.
 		const attempt = {
 			stage,
