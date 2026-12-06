@@ -59,7 +59,8 @@ import {
 	openApiServers,
 	resolveMcpServerCredentials,
 } from "@checkfu/domain/Mcp/McpServers"
-import type { CredentialRequest } from "@checkfu/domain/Mcp/McpServers"
+import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp/McpServers"
+import { sessionToolConfiguration } from "@checkfu/domain/Session/SessionRuntime"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
@@ -193,7 +194,73 @@ export const makeSessionInputs = Effect.gen(function* () {
 			return found
 		})
 
-	const credentialsFor = (
+	const mcpCredentialsFor = (request: {
+		readonly servers: ReadonlyArray<McpServer>
+		readonly tools: ReadonlyArray<AgentTool>
+		readonly environment_id: EnvironmentId
+		readonly vault_ids: ReadonlyArray<string> | undefined
+		readonly explicit: ReadonlyArray<{
+			readonly mcp_server_name: string
+			readonly credential_id: string
+		}>
+	}) =>
+		Effect.gen(function* () {
+			const { servers } = request
+			const networking = (yield* environments.get(request.environment_id)).config?.networking
+			const apis = openApiServers(request.tools)
+			for (const server of [...servers, ...apis]) {
+				const { host } = new URL(server.url)
+				if (!mcpHostAllowed(networking, host)) {
+					return yield* reject(
+						400,
+						`${apis.includes(server) ? "openapi_toolset" : "MCP server"} "${server.name}" (${host}) is not allowed by the environment's network rules.`,
+						{ code: ERROR_CODES.mcpServerBlocked },
+					)
+				}
+			}
+			const urls = [...new Set(servers.map((server) => server.url))]
+			const claimed: Array<CredentialRequest["vaults"][number]> = []
+			for (const vaultId of new Set(request.vault_ids)) {
+				const vault = yield* vaults.get(VaultId.make(vaultId))
+				if (vault.status !== "active") {
+					return yield* reject(400, `Vault ${vaultId} is not an active vault.`)
+				}
+				const holders = yield* Effect.forEach(
+					urls,
+					(mcp_server_url) =>
+						credentialUrlClaimId(vaultId, mcp_server_url).pipe(
+							Effect.flatMap((claim) => urlClaims.get(claim)),
+							Effect.map((claim) => ({ credential_id: claim.holder, mcp_server_url })),
+						),
+					{ concurrency: 8 },
+				)
+				claimed.push({
+					id: vaultId,
+					credentials: holders.filter((entry) => entry.credential_id !== ""),
+				})
+			}
+			const explicit = yield* Effect.forEach(request.explicit, (pair) =>
+				Effect.map(placeOf(pair.credential_id), (place) => ({ ...pair, ...place })),
+			)
+			const resolved = resolveMcpServerCredentials({ servers, apis, explicit, vaults: claimed })
+			if (Result.isFailure(resolved)) {
+				const { kind, message } = resolved.failure
+				if (kind === "invalid_credential") {
+					return yield* reject(400, message, { code: ERROR_CODES.mcpServerCredentialInvalid })
+				}
+				if (kind === "ambiguous_credentials") {
+					return yield* reject(400, message, { code: ERROR_CODES.mcpServerCredentialsAmbiguous })
+				}
+				return yield* reject(400, message)
+			}
+			const text = encodeMcpServerCredentials(resolved.success)
+			if (text === undefined) {
+				return yield* reject(400, "The session's MCP server credentials are too long.")
+			}
+			return text
+		})
+
+	const credentialsFor = <E = never, R = never>(
 		agentId: AgentId,
 		agentVersion: number | null,
 		environmentId: EnvironmentId,
@@ -209,6 +276,14 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}>
 			readonly resources?: ReadonlyArray<{ readonly type: string }>
 		},
+		configure?: (version: number) => Effect.Effect<
+			{
+				readonly mcp_servers?: ReadonlyArray<McpServer>
+				readonly tools?: ReadonlyArray<AgentTool>
+			},
+			E,
+			R
+		>,
 	) =>
 		Effect.gen(function* () {
 			const head = yield* agents.get(agentId)
@@ -245,62 +320,25 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (version === null) {
 				return yield* reject(503, `Agent ${agentId} version ${pinned} is not ready yet.`)
 			}
-			const servers = version.mcp_servers
-			const apis = openApiServers(version.tools)
-			const networking = environment.config?.networking
-			for (const server of [...servers, ...apis]) {
-				const { host } = new URL(server.url)
-				if (!mcpHostAllowed(networking, host)) {
-					return yield* reject(
-						400,
-						`${apis.includes(server) ? "openapi_toolset" : "MCP server"} "${server.name}" (${host}) is not allowed by the environment's network rules.`,
-						{ code: ERROR_CODES.mcpServerBlocked },
-					)
-				}
-			}
-			const urls = [...new Set(servers.map((server) => server.url))]
-			const claimed: Array<CredentialRequest["vaults"][number]> = []
-			for (const vaultId of new Set(payload.vault_ids)) {
-				const vault = yield* vaults.get(VaultId.make(vaultId))
-				if (vault.status !== "active") {
-					return yield* reject(400, `Vault ${vaultId} is not an active vault.`)
-				}
-				const holders = yield* Effect.forEach(
-					urls,
-					(mcp_server_url) =>
-						credentialUrlClaimId(vaultId, mcp_server_url).pipe(
-							Effect.flatMap((claim) => urlClaims.get(claim)),
-							Effect.map((claim) => ({ credential_id: claim.holder, mcp_server_url })),
-						),
-					{ concurrency: 8 },
-				)
-				claimed.push({
-					id: vaultId,
-					credentials: holders.filter((entry) => entry.credential_id !== ""),
-				})
-			}
-			const explicit = yield* Effect.forEach(payload.mcp_server_credentials ?? [], (pair) =>
-				Effect.map(placeOf(pair.credential_id), (place) => ({ ...pair, ...place })),
-			)
-			const resolved = resolveMcpServerCredentials({ servers, apis, explicit, vaults: claimed })
-			if (Result.isFailure(resolved)) {
-				const { kind, message } = resolved.failure
-				if (kind === "invalid_credential") {
-					return yield* reject(400, message, { code: ERROR_CODES.mcpServerCredentialInvalid })
-				}
-				if (kind === "ambiguous_credentials") {
-					return yield* reject(400, message, { code: ERROR_CODES.mcpServerCredentialsAmbiguous })
-				}
-				return yield* reject(400, message)
-			}
-			const text = encodeMcpServerCredentials(resolved.success)
-			if (text === undefined) {
-				return yield* reject(400, "The session's MCP server credentials are too long.")
-			}
+			const overrides = configure === undefined ? undefined : yield* configure(pinned)
+			const configured = sessionToolConfiguration(version, overrides)
+			const text = yield* mcpCredentialsFor({
+				servers: configured.mcp_servers,
+				tools: configured.tools,
+				environment_id: environmentId,
+				vault_ids: payload.vault_ids,
+				explicit: payload.mcp_server_credentials ?? [],
+			})
 			const requested = payload.machine_credentials ?? []
 			const implied = (yield* Effect.forEach(new Set(payload.vault_ids), variablesIn)).flat()
 			if (requested.length === 0 && implied.length === 0) {
-				return { agent_version: pinned, text, machine: undefined, skills: version.skills }
+				return {
+					agent_version: pinned,
+					text,
+					machine: undefined,
+					skills: version.skills,
+					overrides,
+				}
 			}
 			if (selfHosted) {
 				return yield* reject(400, SELF_HOSTED_MACHINE_CREDENTIALS)
@@ -322,7 +360,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (machineText === undefined) {
 				return yield* reject(400, "The session's machine credentials are too long.")
 			}
-			return { agent_version: pinned, text, machine: machineText, skills: version.skills }
+			return {
+				agent_version: pinned,
+				text,
+				machine: machineText,
+				skills: version.skills,
+				overrides,
+			}
 		})
 
 	const resolveResource = Effect.fn(function* (
@@ -461,6 +505,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 
 	return {
 		credentialsFor,
+		mcpCredentialsFor,
 		pinnedSkills,
 		requestedResource: (resource: CreateSessionResource) => resolveResource(resource),
 		resolve,

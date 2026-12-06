@@ -5746,7 +5746,7 @@ const sessionsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort or system prompt for this session. (accepts value, JSON/YAML object, or @file)',
+				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
 			),
 			FlagOptional,
 		),
@@ -6190,6 +6190,30 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "mcpServers",
+			flagName: "mcp-servers",
+			wireName: "mcp_servers",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "tools",
+			flagName: "tools",
+			wireName: "tools",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServerCredentials",
+			flagName: "mcp-server-credentials",
+			wireName: "mcp_server_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -6211,11 +6235,32 @@ const sessionsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		mcpServers: FlagString("mcp-servers").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"MCP servers to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		tools: FlagString("tools").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Tool declarations to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session's vaults. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

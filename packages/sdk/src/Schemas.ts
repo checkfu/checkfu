@@ -1397,6 +1397,8 @@ export const SessionAgentOverrides = Schema.Struct({
 	model: Schema.optionalKey(AgentModel),
 	effort: Schema.optionalKey(AgentEffort),
 	system: Schema.optionalKey(Schema.NullOr(AgentSystem)),
+	mcp_servers: Schema.optionalKey(McpServers),
+	tools: Schema.optionalKey(AgentTools),
 })
 export type SessionAgentOverrides = typeof SessionAgentOverrides.Type
 
@@ -1427,7 +1429,7 @@ export const SessionSnapshot = Schema.Struct({
 	overrides: Schema.optionalKey(
 		SessionAgentOverrides.annotate({
 			description:
-				"Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model.",
+				"Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model.",
 		}),
 	),
 	environment_id: Schema.String,

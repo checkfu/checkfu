@@ -97,7 +97,7 @@ import {
 } from "./SessionTypes.ts"
 import type { StopReason, ModelUsage } from "./SessionTypes.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
-import { SessionUpdated, UpdateSession } from "./UpdateSession.command.ts"
+import { SessionToolsBusy, SessionUpdated, UpdateSession } from "./UpdateSession.command.ts"
 import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 
@@ -699,15 +699,28 @@ export class Session extends Domain.Aggregate("Session", {
 			if (!sessionWasAdmitted(state)) {
 				return new SessionNotFound({ session_id: ctx.id })
 			}
-			if (state._tag === "Terminated" && state.archived) {
+			if (state._tag === "Terminated" && (state.archived || changes.configuration !== undefined)) {
 				return new SessionTerminated({ session_id: ctx.id })
 			}
-			return changes.title === undefined && changes.metadata === undefined
+			if (changes.configuration !== undefined) {
+				if (state._tag === "Running") {
+					return new SessionToolsBusy({ session_id: ctx.id })
+				}
+				if (state._tag === "Idle" && (state.initial_messages_remaining ?? 0) > 0) {
+					return new InitialMessagesPending({ session_id: ctx.id })
+				}
+			}
+			return changes.title === undefined &&
+				changes.metadata === undefined &&
+				changes.configuration === undefined
 				? []
 				: [
 						new SessionUpdated({
 							...(changes.title === undefined ? {} : { title: changes.title }),
 							...(changes.metadata === undefined ? {} : { metadata: changes.metadata }),
+							...(changes.configuration === undefined
+								? {}
+								: { configuration: changes.configuration }),
 						}),
 					]
 		},

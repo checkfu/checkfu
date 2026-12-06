@@ -497,6 +497,108 @@ describe("Session agent overrides", () => {
 	})
 })
 
+describe("Session tool overrides", () => {
+	it("runs the tools chosen at create or by an idle update, and refuses an ended session", async () => {
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		const tool = (name: string) => ({
+			type: "custom",
+			name,
+			description: `Runs ${name}`,
+			input_schema: { type: "object", properties: {} },
+		})
+		const toolNames = (request: { readonly tools?: string } | undefined) =>
+			(JSON.parse(request?.tools ?? "[]") as ReadonlyArray<{ readonly name: string }>).map(
+				({ name }) => name,
+			)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const json = (res: Response) =>
+						Effect.promise(
+							() =>
+								res.json() as Promise<{
+									readonly id: string
+									readonly overrides?: object
+									readonly agent?: object
+								}>,
+						)
+					const post = (path: string, body: unknown) =>
+						sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+					const agent = yield* json(
+						yield* post("/v1/agents", {
+							name: "Agent",
+							model: "gpt-4o-mini",
+							tools: [tool("agent_lookup")],
+						}),
+					)
+					const environment = yield* json(yield* post("/v1/environments", { name: "Env" }))
+					const turn = (id: string, text: string, number: number) =>
+						Effect.gen(function* () {
+							expect(
+								(yield* post(`/v1/sessions/${id}/events`, {
+									events: [{ type: "user.message", content: messageContent(text) }],
+								})).ok,
+							).toBe(true)
+							yield* waitForSession(
+								apiFetch,
+								id,
+								(session) => session.status === "idle" && session.turn === number,
+							)
+							return toolNames(requests.at(-1))
+						})
+
+					const created = yield* post("/v1/sessions", {
+						agent: {
+							type: "agent",
+							id: agent.id,
+							overrides: { tools: [tool("session_lookup")] },
+						},
+						environment_id: environment.id,
+					})
+					expect(created.status).toBe(201)
+					const session = yield* json(created)
+					const id = session.id
+					expect(session.overrides).toMatchObject({ tools: [{ name: "session_lookup" }] })
+					expect(session.agent).toMatchObject({ tools: [{ name: "agent_lookup" }] })
+					expect(yield* turn(id, "First", 1)).toEqual(["session_lookup"])
+
+					const missing = yield* post(`/v1/sessions/${id}`, {
+						tools: [{ type: "mcp_toolset", mcp_server_name: "docs" }],
+					})
+					expect(missing.status).toBe(400)
+
+					const servers = yield* post(`/v1/sessions/${id}`, {
+						mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
+						tools: [{ type: "mcp_toolset", mcp_server_name: "docs" }, tool("second_lookup")],
+					})
+					expect(servers.status).toBe(200)
+					expect(yield* json(servers)).toMatchObject({
+						overrides: {
+							mcp_servers: [{ name: "docs", url: "https://docs.example/mcp" }],
+							tools: [{ type: "mcp_toolset" }, { name: "second_lookup" }],
+						},
+						mcp_server_credentials: [],
+					})
+
+					const reverted = yield* post(`/v1/sessions/${id}`, { mcp_servers: null, tools: null })
+					expect(reverted.status).toBe(200)
+					expect((yield* json(reverted)).overrides).toBeUndefined()
+					expect(yield* turn(id, "Second", 2)).toEqual(["agent_lookup"])
+
+					expect((yield* post(`/v1/sessions/${id}/archive`, {})).status).toBe(200)
+					const ended = yield* post(`/v1/sessions/${id}`, { tools: [tool("late_lookup")] })
+					expect(ended.status).toBe(409)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
+
 describe("Session admission fences", () => {
 	it("keeps a never-admitted reservation out of reads, archives, and listing pages", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
