@@ -69,7 +69,7 @@ import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
 import { WebhookListingQueryLive, vaultListingQueriesFrom } from "./Http/Listing.ts"
 import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
-import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
+import { apiWorkerConfiguredProvidersEnv, apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
@@ -242,6 +242,7 @@ export const apiWorkerProps = Effect.gen(function* () {
 		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
 		...(yield* apiCustomHarnessEnv),
 		...customCatalogProps.env,
+		...(yield* apiWorkerConfiguredProvidersEnv),
 		...webhookEgressProps.env,
 		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
 	}

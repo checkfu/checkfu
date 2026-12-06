@@ -19,6 +19,10 @@ Checkfu uses the provider protocol supported by the selected harness. Codex need
 checkfu agents create --name Researcher --model openrouter/anthropic/claude-sonnet-5.5
 ```
 
+## Model suggestions
+
+`GET /v1/models` (`checkfu models list`) lists models this deployment can run with its configured provider keys and saved provider credentials. A provider whose key is not set on the deployment and has no saved credential drops out of the list. Saving a credential for it brings its models back. Agents can still name any model ID; the list only covers what will run now.
+
 ## Model IDs
 
 Write `<provider>/<model-id>`, such as `anthropic/claude-sonnet-5-5`. Bare IDs like `claude-sonnet-5-5` or `gpt-6.2-sol` work for models in the built-in OpenAI and Anthropic catalogs.

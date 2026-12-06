@@ -5024,7 +5024,7 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"models", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -5059,7 +5059,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
+	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -5074,7 +5074,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
+	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -5089,7 +5089,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID. */
+	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential. */
 	retrieve(
 		modelId: PathParam<"models", "get", "model_id">,
 		options: WithResponseRequestOptions<never>,
@@ -9104,7 +9104,7 @@ export class ModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -9128,7 +9128,7 @@ export class ModelsResource {
 		)
 	}
 
-	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID. */
+	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential. */
 	retrieve(
 		modelId: PathParam<"models", "get", "model_id">,
 		options?: PromiseRequestOptions<never>,

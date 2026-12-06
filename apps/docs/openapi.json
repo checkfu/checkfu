@@ -8809,7 +8809,7 @@
 							"type": "string",
 							"maxLength": 2182,
 							"pattern": "^[A-Za-z0-9_-]+$",
-							"description": "Page token returned by a previous list request with the same harness and model search."
+							"description": "Page token returned by a previous list request with the same harness, model search, and available providers."
 						},
 						"required": false
 					},
@@ -9221,7 +9221,7 @@
 						}
 					}
 				},
-				"description": "List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
+				"description": "List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
@@ -9625,7 +9625,7 @@
 						}
 					}
 				},
-				"description": "Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+				"description": "Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
 				"summary": "Retrieve a model",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "retrieve",
