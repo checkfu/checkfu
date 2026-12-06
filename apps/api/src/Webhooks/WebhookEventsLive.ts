@@ -4,7 +4,10 @@ import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingEntry, ListingFilter } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import type {
+	CustomWebhookEventPublication,
+	WebhookEventPublication,
+} from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import {
 	decodeWebhookEventTypes,
@@ -50,9 +53,11 @@ export interface WebhookFanoutWork {
 	readonly retryWebhookIds: ReadonlyArray<WebhookId>
 }
 
+export type AnyWebhookEventPublication = WebhookEventPublication | CustomWebhookEventPublication
+
 export interface WebhookFanoutContinuationService {
 	readonly continueFanout: (
-		event: WebhookEventPublication,
+		event: AnyWebhookEventPublication,
 		work: WebhookFanoutWork,
 	) => Effect.Effect<void, WebhookDeliveryStoreError>
 }
@@ -94,7 +99,7 @@ export const webhookFanoutListingFilter = (
 })
 
 export const enqueueWebhookSubscriber = (
-	event: WebhookEventPublication,
+	event: AnyWebhookEventPublication,
 	webhookId: WebhookId,
 	payloadJson: string,
 	deps: FanoutWebhookPageDeps,
@@ -151,7 +156,7 @@ export const enqueueWebhookSubscriber = (
 	})
 
 export const fanoutWebhookPage = (
-	event: WebhookEventPublication,
+	event: AnyWebhookEventPublication,
 	entries: ReadonlyArray<ListingEntry>,
 	deps: FanoutWebhookPageDeps,
 ): Effect.Effect<FanoutWebhookPageResult> => {
@@ -265,25 +270,27 @@ export const makeWebhookEventsLive = (
 			const digest = yield* Digest.Digest
 			const continuation = yield* WebhookFanoutContinuation
 			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
-			return {
-				publish: (event) =>
-					Effect.gen(function* () {
-						const firstPage = yield* readPage(webhookFanoutListingFilter(event.workspace_id), {
-							take: pageSize,
-							after: undefined,
+			const publishAny = (event: AnyWebhookEventPublication) =>
+				Effect.gen(function* () {
+					const firstPage = yield* readPage(webhookFanoutListingFilter(event.workspace_id), {
+						take: pageSize,
+						after: undefined,
+					})
+					if (firstPage.entries.length === 0) {
+						return
+					}
+					const result = yield* fanoutWebhookPage(event, firstPage.entries, deps)
+					const nextCursor = result.reachedEventTimeBound ? null : firstPage.cursor
+					if (nextCursor !== null || result.failedWebhookIds.length > 0) {
+						yield* continuation.continueFanout(event, {
+							afterCursor: nextCursor,
+							retryWebhookIds: result.failedWebhookIds,
 						})
-						if (firstPage.entries.length === 0) {
-							return
-						}
-						const result = yield* fanoutWebhookPage(event, firstPage.entries, deps)
-						const nextCursor = result.reachedEventTimeBound ? null : firstPage.cursor
-						if (nextCursor !== null || result.failedWebhookIds.length > 0) {
-							yield* continuation.continueFanout(event, {
-								afterCursor: nextCursor,
-								retryWebhookIds: result.failedWebhookIds,
-							})
-						}
-					}).pipe(Effect.orDie),
+					}
+				}).pipe(Effect.orDie)
+			return {
+				publish: publishAny,
+				publishCustom: publishAny,
 			}
 		}),
 	)

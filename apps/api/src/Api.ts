@@ -11,7 +11,7 @@ import {
 	ModelUsageCalls,
 	settleModelUsageInput,
 } from "@checkfu/harnesses/usage"
-import { SessionId } from "@checkfu/sdk/Schemas"
+import { ArtifactPublicationVisibility, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
@@ -24,6 +24,8 @@ export class ArtifactVersionNotReady extends Schema.TaggedError<
 export const ResolvedPublication = Schema.Struct({
 	artifact_id: Schema.String,
 	manifest: Schema.String,
+	visibility: Schema.optionalKey(ArtifactPublicationVisibility),
+	workspace_id: Schema.optionalKey(WorkspaceId),
 })
 export type ResolvedPublication = typeof ResolvedPublication.Type
 
@@ -80,6 +82,10 @@ export const ApiCalls = {
 		args: Schema.Tuple([Schema.String]),
 		result: Schema.NullOr(ResolvedPublication),
 		error: ArtifactVersionNotReady,
+	},
+	authorizePublicationAccess: {
+		args: Schema.Tuple([Schema.String, WorkspaceId]),
+		result: Schema.Boolean,
 	},
 	artifactData: {
 		args: Schema.Tuple([DataAddress, DataCall]),

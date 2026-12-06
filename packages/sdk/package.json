@@ -16,6 +16,7 @@
 		"./Schemas": "./src/Schemas.ts",
 		"./Limits": "./src/Limits.ts",
 		"./Errors": "./src/Errors.ts",
+		"./Security": "./src/Security.ts",
 		"./MachineCredentialEnv": "./src/MachineCredentialEnv.ts",
 		"./Sse": "./src/Sse.ts",
 		"./Transport": "./src/Transport.ts",

@@ -26,6 +26,8 @@ export const ListingKind = Schema.Literals([
 	"webhook",
 	"memory_store",
 	"file",
+	"budget",
+	"erasure_job",
 ])
 export type ListingKind = typeof ListingKind.Type
 

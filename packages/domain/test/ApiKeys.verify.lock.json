@@ -8,7 +8,7 @@
 			},
 			"ApiKey.UncreatedIsEmpty": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"\",\n\t\t\t\t[\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.hint === \"\",\n\t\t\t\t\ts.secret_hash === \"\",\n\t\t\t\t\ts.created_at === 0,\n\t\t\t\t\ts.archived_at === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"\",\n\t\t\t\t[\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.hint === \"\",\n\t\t\t\t\ts.secret_hash === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.created_at === 0,\n\t\t\t\t\ts.archived_at === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"ApiKey.CreatedHoldsHash": {
 				"kind": "invariant",
@@ -33,6 +33,10 @@
 			"ApiKeys.AnApiKeyIsArchived": {
 				"kind": "sometimes",
 				"source": "(m) => m.ApiKey.some((k) => k.state.status === \"archived\")"
+			},
+			"ApiKey.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

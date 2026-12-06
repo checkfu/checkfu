@@ -18,6 +18,7 @@ const STANDING = {
 	"ApiKey.ActiveHasNoArchivedAt": "proved",
 	"ApiKey.ArchivedStaysArchived": "proved",
 	"ApiKey.HashNeverChangesOnceCreated": "proved",
+	"ApiKey.WorkspaceImmutable": "proved",
 	"ApiKeys.AnApiKeyIsCreated": "reached",
 	"ApiKeys.AnApiKeyIsArchived": "reached",
 } as const

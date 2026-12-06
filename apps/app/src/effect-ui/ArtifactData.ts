@@ -6,6 +6,7 @@ import { ListCatalog } from "../pages/Catalog.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 export const ArtifactAccessLevel = Schema.Literals(["view", "read", "write"])
+const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
 const ArtifactDataGrant = Schema.Record(Schema.String, Schema.Literals(["read", "add", "write"]))
 const ArtifactCapabilities = Schema.Struct({
 	database: Schema.optionalKey(
@@ -32,6 +33,7 @@ const Publication = Schema.Struct({
 	version: Schema.NullOr(Schema.Finite),
 	access: ArtifactAccessLevel,
 	grants: ArtifactDataGrant,
+	visibility: Schema.optionalKey(ArtifactPublicationVisibility),
 	published_at: Schema.String,
 })
 export const Artifact = Schema.Struct({
@@ -76,6 +78,7 @@ export const PublicationRequest = UiSchema.TaggedEnum({
 	Publish: {
 		version: Schema.Union([Schema.Finite, Schema.Literal("latest")]),
 		access: Schema.optionalKey(ArtifactAccessLevel),
+		visibility: Schema.optionalKey(ArtifactPublicationVisibility),
 		condition: Condition,
 	},
 	Unpublish: { address: Schema.String },
@@ -212,6 +215,7 @@ export class ChangePublication extends Command.Service<ChangePublication>()(
 								{
 									version: request.version,
 									...(request.access === undefined ? {} : { access: request.access }),
+									...(request.visibility === undefined ? {} : { visibility: request.visibility }),
 									if_current: request.condition,
 								},
 								key,

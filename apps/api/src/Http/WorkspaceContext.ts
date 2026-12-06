@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { WorkspaceScope } from "./Api.ts"
+import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
 import { reject, requestPath } from "./HttpHelpers.ts"
 
 export interface WorkspaceContextService {
@@ -59,6 +60,37 @@ export const WorkspaceScopeLive = Layer.effect(
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const raw = request.headers[WORKSPACE_HEADER]
 				const trimmed = raw?.trim() ?? ""
+				const keyWorkspace = yield* AuthenticatedApiKeyWorkspace
+				if (keyWorkspace !== null) {
+					if (trimmed.length > 0 && trimmed !== keyWorkspace) {
+						return yield* reject(
+							403,
+							`This API key is scoped to workspace ${keyWorkspace} and cannot access ${trimmed}.`,
+						)
+					}
+					if (keyWorkspace === DEFAULT_WORKSPACE_ID) {
+						return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
+					}
+					const state = yield* workspaces.get(keyWorkspace)
+					if (state.status === "" || state.status === "erased") {
+						return yield* reject(404, `Workspace ${keyWorkspace} not found.`)
+					}
+					if (state.status === "erasing") {
+						return yield* reject(409, `Workspace ${keyWorkspace} is being erased.`)
+					}
+					const path = requestPath(request)
+					if (
+						state.status === "archived" &&
+						isMutatingMethod(request.method) &&
+						!isWorkspaceLifecyclePath(path, keyWorkspace)
+					) {
+						return yield* reject(
+							409,
+							`Workspace ${keyWorkspace} is archived and cannot be mutated until restored.`,
+						)
+					}
+					return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
+				}
 				if (trimmed.length === 0) {
 					return yield* Effect.provideService(httpEffect, CurrentWorkspace, DEFAULT_WORKSPACE_ID)
 				}

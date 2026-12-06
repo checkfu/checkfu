@@ -36,7 +36,7 @@ const changeOf = ({
 				kind: "api_key",
 				id,
 				created_at: at,
-				agent_id: null,
+				agent_id: event.workspace_id === "" ? null : event.workspace_id,
 				status: LISTED,
 				resource_created_at: at,
 				resource_name: { search: listingSearchKey(event.name), version: envelope.seq },

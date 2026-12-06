@@ -1,8 +1,11 @@
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { SiteVisibility } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import type { ArtifactVersionNotReady, ResolvedPublication } from "../Api.ts"
 import { parsePublicationAddress } from "../Content/ArtifactLink.ts"
 import { ArtifactManifestAt } from "./ResolveArtifactVersion.ts"
@@ -40,6 +43,7 @@ export const PublishedAt = Effect.gen(function* () {
 export const PublicationResolver = Effect.gen(function* () {
 	const publishedAt = yield* PublishedAt
 	const manifestAt = yield* ArtifactManifestAt
+	const siteVisibility = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
 	return (address: string): Effect.Effect<ResolvedPublication | null, ArtifactVersionNotReady> =>
 		Effect.gen(function* () {
 			const found = yield* publishedAt(address)
@@ -47,6 +51,22 @@ export const PublicationResolver = Effect.gen(function* () {
 				return null
 			}
 			const manifest = yield* manifestAt(found.id, found.state, found.version)
-			return manifest === null ? null : { artifact_id: found.id, manifest }
+			if (manifest === null) {
+				return null
+			}
+			const visibilityState =
+				siteVisibility === undefined ? undefined : yield* Effect.orDie(siteVisibility.get(found.id))
+			const visibility =
+				visibilityState !== undefined &&
+				visibilityState.initialized &&
+				visibilityState.visibility === "private"
+					? ("private" as const)
+					: ("public" as const)
+			return {
+				artifact_id: found.id,
+				manifest,
+				visibility,
+				workspace_id: WorkspaceId.make(found.state.workspace_id),
+			}
 		})
 })

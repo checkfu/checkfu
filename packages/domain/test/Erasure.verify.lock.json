@@ -1,0 +1,51 @@
+{
+	"version": 1,
+	"rules": {
+		"Erasure": {
+			"ErasureJob.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status === \"\",\n\t\t\t\ts.status === \"pending\",\n\t\t\t\ts.status === \"fencing\",\n\t\t\t\ts.status === \"purging_objects\",\n\t\t\t\ts.status === \"purging_storage\",\n\t\t\t\ts.status === \"purging_index\",\n\t\t\t\ts.status === \"completed\",\n\t\t\t\ts.status === \"blocked\",\n\t\t\t].some((ok) => ok)"
+			},
+			"ErasureJob.UncreatedIsEmpty": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"\",\n\t\t\t\t[\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.target_session_id === \"\",\n\t\t\t\t\ts.objects_purged === 0,\n\t\t\t\t\ts.storage_purged === 0,\n\t\t\t\t\ts.index_purged === 0,\n\t\t\t\t\ts.blocked_reason === \"\",\n\t\t\t\t\ts.attempts === 0,\n\t\t\t\t\ts.completed_at === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"ErasureJob.CreatedHasValidScope": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status === \"\",\n\t\t\t\t[\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.attempts >= 1,\n\t\t\t\t\tvalidErasureScope(s.scope_kind, s.target_session_id),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"ErasureJob.BlockedCarriesReason": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"blocked\", s.blocked_reason !== \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"blocked\", s.blocked_reason === \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"ErasureJob.OnlyCompletedHasCompletedAt": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"completed\", s.completed_at === 0].some((ok) => ok)"
+			},
+			"ErasureJob.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
+			"ErasureJob.CompletedNeverReverts": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"completed\", after.status === \"completed\"].some((ok) => ok)"
+			},
+			"ErasureJob.CountsNeverDecrease": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.objects_purged >= before.objects_purged,\n\t\t\t\tafter.storage_purged >= before.storage_purged,\n\t\t\t\tafter.index_purged >= before.index_purged,\n\t\t\t\tafter.attempts >= before.attempts,\n\t\t\t].every((ok) => ok)"
+			},
+			"Erasure.ASessionErasureCompletes": {
+				"kind": "sometimes",
+				"source": "(m) =>\n\t\t\tm.ErasureJob.some((j) => j.state.scope_kind === \"session\" && j.state.status === \"completed\")"
+			},
+			"Erasure.AWorkspaceErasureCompletes": {
+				"kind": "sometimes",
+				"source": "(m) =>\n\t\t\tm.ErasureJob.some(\n\t\t\t\t(j) => j.state.scope_kind === \"workspace\" && j.state.status === \"completed\",\n\t\t\t)"
+			},
+			"Erasure.ABlockedJobIsRetried": {
+				"kind": "sometimes",
+				"source": "(m) => m.ErasureJob.some((j) => j.state.attempts >= 2)"
+			}
+		}
+	}
+}

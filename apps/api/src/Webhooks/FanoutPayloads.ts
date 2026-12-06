@@ -1,7 +1,3 @@
-import {
-	WebhookPublicationEventType,
-	WebhookResourceType,
-} from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
@@ -10,13 +6,14 @@ export const RETRY_SUBSCRIBER_CALLBACK = "retrySubscriber"
 
 const Publication = Schema.Struct({
 	event_id: Schema.String,
-	event_type: WebhookPublicationEventType,
-	resource_type: WebhookResourceType,
+	event_type: Schema.String,
+	resource_type: Schema.String,
 	resource_id: Schema.String,
 	occurred_at: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	workspace_id: Schema.optionalKey(WorkspaceId),
 	vault_id: Schema.optionalKey(Schema.String),
 	automation_id: Schema.optionalKey(Schema.String),
+	data: Schema.optionalKey(Schema.JsonObject),
 })
 
 export const FanoutPagePayload = Schema.Struct({

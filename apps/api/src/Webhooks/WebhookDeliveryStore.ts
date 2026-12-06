@@ -85,8 +85,9 @@ export class WebhookDeliveryStore extends Context.Service<
 export const WEBHOOK_TEST_EVENT_TYPE = "webhook.test"
 
 export const buildWebhookEventEnvelopeJson = (
-	event: Omit<WebhookEventPublication, "event_type"> & {
-		readonly event_type: WebhookEventType
+	event: Omit<WebhookEventPublication, "event_type" | "resource_type"> & {
+		readonly event_type: WebhookEventType | string
+		readonly resource_type: string
 	},
 ): string =>
 	JSON.stringify({
@@ -94,6 +95,7 @@ export const buildWebhookEventEnvelopeJson = (
 		id: event.event_id,
 		created_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurred_at)),
 		data: {
+			...(event.data ?? {}),
 			type: event.event_type,
 			id: event.resource_id,
 			...(event.vault_id === undefined ? {} : { vault_id: event.vault_id }),

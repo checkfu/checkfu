@@ -5,7 +5,14 @@ import * as Struct from "effect/Struct"
 export * from "@checkfu/sdk/Api"
 export { makeCheckfuHttpApiClientWith as makeCheckfuClientWith } from "@checkfu/sdk/Api"
 
-const standaloneGroups = ["workspaces", "api_keys"] as const
+const standaloneGroups = [
+	"workspaces",
+	"api_keys",
+	"budgets",
+	"usage",
+	"audit",
+	"erasure_jobs",
+] as const
 const { health, ...projectGroups } = Struct.omit(CheckfuApi.groups, standaloneGroups)
 type HostedGroup = (typeof CheckfuApi.groups)[Exclude<
 	keyof typeof CheckfuApi.groups,

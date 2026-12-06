@@ -16,6 +16,10 @@ export const WebhookResourceType = Schema.Literals([
 	"vault_credential",
 	"memory_store",
 	"file",
+	"workspace",
+	"api_key",
+	"budget",
+	"erasure_job",
 	"webhook",
 ])
 export type WebhookResourceType = typeof WebhookResourceType.Type
@@ -32,10 +36,24 @@ export interface WebhookEventPublication {
 	readonly workspace_id?: WorkspaceId
 	readonly vault_id?: string
 	readonly automation_id?: string
+	readonly data?: Readonly<Record<string, Schema.Json>>
+}
+
+export interface CustomWebhookEventPublication {
+	readonly event_id: string
+	readonly event_type: string
+	readonly resource_type: string
+	readonly resource_id: string
+	readonly occurred_at: number
+	readonly workspace_id?: WorkspaceId
+	readonly vault_id?: string
+	readonly automation_id?: string
+	readonly data?: Readonly<Record<string, Schema.Json>>
 }
 
 export interface WebhookEventsService {
 	readonly publish: (event: WebhookEventPublication) => Effect.Effect<void>
+	readonly publishCustom?: (event: CustomWebhookEventPublication) => Effect.Effect<void>
 }
 
 export class WebhookEvents extends Context.Service<WebhookEvents, WebhookEventsService>()(
@@ -44,4 +62,5 @@ export class WebhookEvents extends Context.Service<WebhookEvents, WebhookEventsS
 
 export const WebhookEventsNoop: Layer.Layer<WebhookEvents> = Layer.succeed(WebhookEvents, {
 	publish: () => Effect.void,
+	publishCustom: () => Effect.void,
 })

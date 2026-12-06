@@ -302,6 +302,30 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "getVersion">,
 		EndpointJsonBody<"artifacts", "getVersion">
 	>
+	readonly "audit.export": OperationShape<
+		EndpointParams<"audit", "export">,
+		RelaxOptionalProps<EndpointQuery<"audit", "export">>,
+		RequestBody<"audit", "export">,
+		EndpointSuccess<"audit", "export">,
+		EndpointJsonSuccess<"audit", "export">,
+		EndpointJsonBody<"audit", "export">
+	>
+	readonly "audit.list": OperationShape<
+		EndpointParams<"audit", "list">,
+		RelaxOptionalProps<EndpointQuery<"audit", "list">>,
+		RequestBody<"audit", "list">,
+		EndpointSuccess<"audit", "list">,
+		EndpointJsonSuccess<"audit", "list">,
+		EndpointJsonBody<"audit", "list">
+	>
+	readonly "audit.verify": OperationShape<
+		EndpointParams<"audit", "verify">,
+		EndpointQuery<"audit", "verify">,
+		RequestBody<"audit", "verify">,
+		EndpointSuccess<"audit", "verify">,
+		EndpointJsonSuccess<"audit", "verify">,
+		EndpointJsonBody<"audit", "verify">
+	>
 	readonly "automationRuns.cancel": OperationShape<
 		EndpointParams<"automations", "cancelRun">,
 		RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
@@ -502,6 +526,62 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "getRun">,
 		EndpointJsonBody<"automations", "getRun">
 	>
+	readonly "budgets.archive": OperationShape<
+		EndpointParams<"budgets", "archive">,
+		EndpointQuery<"budgets", "archive">,
+		RequestBody<"budgets", "archive">,
+		EndpointSuccess<"budgets", "archive">,
+		EndpointJsonSuccess<"budgets", "archive">,
+		EndpointJsonBody<"budgets", "archive">
+	>
+	readonly "budgets.create": OperationShape<
+		EndpointParams<"budgets", "create">,
+		EndpointQuery<"budgets", "create">,
+		RequestBody<"budgets", "create">,
+		EndpointSuccess<"budgets", "create">,
+		EndpointJsonSuccess<"budgets", "create">,
+		EndpointJsonBody<"budgets", "create">
+	>
+	readonly "budgets.list": OperationShape<
+		EndpointParams<"budgets", "list">,
+		RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
+		RequestBody<"budgets", "list">,
+		EndpointSuccess<"budgets", "list">,
+		EndpointJsonSuccess<"budgets", "list">,
+		EndpointJsonBody<"budgets", "list">
+	>
+	readonly "budgets.pause": OperationShape<
+		EndpointParams<"budgets", "pause">,
+		EndpointQuery<"budgets", "pause">,
+		RequestBody<"budgets", "pause">,
+		EndpointSuccess<"budgets", "pause">,
+		EndpointJsonSuccess<"budgets", "pause">,
+		EndpointJsonBody<"budgets", "pause">
+	>
+	readonly "budgets.resume": OperationShape<
+		EndpointParams<"budgets", "resume">,
+		EndpointQuery<"budgets", "resume">,
+		RequestBody<"budgets", "resume">,
+		EndpointSuccess<"budgets", "resume">,
+		EndpointJsonSuccess<"budgets", "resume">,
+		EndpointJsonBody<"budgets", "resume">
+	>
+	readonly "budgets.retrieve": OperationShape<
+		EndpointParams<"budgets", "get">,
+		EndpointQuery<"budgets", "get">,
+		RequestBody<"budgets", "get">,
+		EndpointSuccess<"budgets", "get">,
+		EndpointJsonSuccess<"budgets", "get">,
+		EndpointJsonBody<"budgets", "get">
+	>
+	readonly "budgets.update": OperationShape<
+		EndpointParams<"budgets", "update">,
+		EndpointQuery<"budgets", "update">,
+		RequestBody<"budgets", "update">,
+		EndpointSuccess<"budgets", "update">,
+		EndpointJsonSuccess<"budgets", "update">,
+		EndpointJsonBody<"budgets", "update">
+	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
@@ -565,6 +645,38 @@ export interface CheckfuOperations {
 		EndpointSuccess<"environments", "update">,
 		EndpointJsonSuccess<"environments", "update">,
 		EndpointJsonBody<"environments", "update">
+	>
+	readonly "erasureJobs.create": OperationShape<
+		EndpointParams<"erasure_jobs", "create">,
+		EndpointQuery<"erasure_jobs", "create">,
+		RequestBody<"erasure_jobs", "create">,
+		EndpointSuccess<"erasure_jobs", "create">,
+		EndpointJsonSuccess<"erasure_jobs", "create">,
+		EndpointJsonBody<"erasure_jobs", "create">
+	>
+	readonly "erasureJobs.list": OperationShape<
+		EndpointParams<"erasure_jobs", "list">,
+		RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
+		RequestBody<"erasure_jobs", "list">,
+		EndpointSuccess<"erasure_jobs", "list">,
+		EndpointJsonSuccess<"erasure_jobs", "list">,
+		EndpointJsonBody<"erasure_jobs", "list">
+	>
+	readonly "erasureJobs.retrieve": OperationShape<
+		EndpointParams<"erasure_jobs", "get">,
+		EndpointQuery<"erasure_jobs", "get">,
+		RequestBody<"erasure_jobs", "get">,
+		EndpointSuccess<"erasure_jobs", "get">,
+		EndpointJsonSuccess<"erasure_jobs", "get">,
+		EndpointJsonBody<"erasure_jobs", "get">
+	>
+	readonly "erasureJobs.retry": OperationShape<
+		EndpointParams<"erasure_jobs", "retry">,
+		EndpointQuery<"erasure_jobs", "retry">,
+		RequestBody<"erasure_jobs", "retry">,
+		EndpointSuccess<"erasure_jobs", "retry">,
+		EndpointJsonSuccess<"erasure_jobs", "retry">,
+		EndpointJsonBody<"erasure_jobs", "retry">
 	>
 	readonly "files.delete": OperationShape<
 		EndpointParams<"files", "delete">,
@@ -957,6 +1069,22 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonBody<"sessions", "listUsageRequests">
+	>
+	readonly "usage.list": OperationShape<
+		EndpointParams<"usage", "list">,
+		RelaxOptionalProps<EndpointQuery<"usage", "list">>,
+		RequestBody<"usage", "list">,
+		EndpointSuccess<"usage", "list">,
+		EndpointJsonSuccess<"usage", "list">,
+		EndpointJsonBody<"usage", "list">
+	>
+	readonly "usage.series": OperationShape<
+		EndpointParams<"usage", "series">,
+		RelaxOptionalProps<EndpointQuery<"usage", "series">>,
+		RequestBody<"usage", "series">,
+		EndpointSuccess<"usage", "series">,
+		EndpointJsonSuccess<"usage", "series">,
+		EndpointJsonBody<"usage", "series">
 	>
 	readonly "vaults.archive": OperationShape<
 		EndpointParams<"vaults", "archive">,
@@ -1640,6 +1768,9 @@ export class EffectApiKeysResource {
 							...(params?.["include_archived"] === undefined
 								? {}
 								: { include_archived: params["include_archived"] }),
+							...(params?.["workspace_id"] === undefined
+								? {}
+								: { workspace_id: params["workspace_id"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -2676,6 +2807,134 @@ export class EffectArtifactsResource {
 								: decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "unpublish" }),
 						),
 					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectAuditResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Export the current workspace's hash-chained audit log in chronological sequence order. */
+	export(
+		params: RelaxOptionalProps<EndpointQuery<"audit", "export">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"audit", "export">>, CheckfuSdkError>
+	export(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "export">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"audit", "export">, CheckfuSdkError>
+	export(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "export">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"audit", "export"> | WithResponse<EndpointSuccess<"audit", "export">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("audit.export", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.audit.export", "idempotent", options, () =>
+					this.#runtime.raw.audit.export({
+						query: params?.["action"] === undefined ? {} : { action: params?.["action"] },
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List hash-chained audit records for the current workspace, newest first. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"audit", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"audit", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"audit", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"audit", "list"> | WithResponse<EndpointSuccess<"audit", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("audit.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.audit.list", "idempotent", options, () =>
+					this.#runtime.raw.audit.list({
+						query: {
+							...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List hash-chained audit records for the current workspace, newest first. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"audit", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List hash-chained audit records for the current workspace, newest first. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"audit", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Recompute every record hash in the current workspace's audit chain and verify continuity against the authoritative chain head. */
+	verify(
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"audit", "verify">>, CheckfuSdkError>
+	verify(
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"audit", "verify">, CheckfuSdkError>
+	verify(
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"audit", "verify"> | WithResponse<EndpointSuccess<"audit", "verify">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("audit.verify", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.audit.verify", "idempotent", options, () =>
+					this.#runtime.raw.audit.verify({
+						responseMode: "decoded-and-response",
+					}),
+				),
 			),
 			options,
 		)
@@ -3899,6 +4158,300 @@ export class EffectAutomationsResource {
 	}
 }
 
+export class EffectBudgetsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a budget permanently. */
+	archive(
+		budgetId: PathParam<"budgets", "archive", "budget_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "archive">>, CheckfuSdkError>
+	archive(
+		budgetId: PathParam<"budgets", "archive", "budget_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "archive">, CheckfuSdkError>
+	archive(
+		budgetId: PathParam<"budgets", "archive", "budget_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "archive"> | WithResponse<EndpointSuccess<"budgets", "archive">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("budgets", "archive", { budget_id: budgetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("budgets.archive", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.budgets.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.budgets.archive({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
+	create(
+		params: RequestBody<"budgets", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"budgets", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"budgets", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "create"> | WithResponse<EndpointSuccess<"budgets", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("budgets.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.budgets.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.budgets.create({
+							payload: requestPayload("budgets", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "budgets", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List budgets in the current workspace in creation order. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"budgets", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "list"> | WithResponse<EndpointSuccess<"budgets", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("budgets.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.budgets.list", "idempotent", options, () =>
+					this.#runtime.raw.budgets.list({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["include_archived"] === undefined
+								? {}
+								: { include_archived: params["include_archived"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List budgets in the current workspace in creation order. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"budgets", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List budgets in the current workspace in creation order. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"budgets", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Pause enforcement for a budget. */
+	pause(
+		budgetId: PathParam<"budgets", "pause", "budget_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "pause">>, CheckfuSdkError>
+	pause(
+		budgetId: PathParam<"budgets", "pause", "budget_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "pause">, CheckfuSdkError>
+	pause(
+		budgetId: PathParam<"budgets", "pause", "budget_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "pause"> | WithResponse<EndpointSuccess<"budgets", "pause">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("budgets", "pause", { budget_id: budgetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("budgets.pause", options), () =>
+						executeWithRetries(this.#runtime, "checkfu.budgets.pause", "idempotent", options, () =>
+							this.#runtime.raw.budgets.pause({
+								params: pathParams,
+								responseMode: "decoded-and-response",
+							}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Resume enforcement for a paused budget. */
+	resume(
+		budgetId: PathParam<"budgets", "resume", "budget_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "resume">>, CheckfuSdkError>
+	resume(
+		budgetId: PathParam<"budgets", "resume", "budget_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "resume">, CheckfuSdkError>
+	resume(
+		budgetId: PathParam<"budgets", "resume", "budget_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "resume"> | WithResponse<EndpointSuccess<"budgets", "resume">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("budgets", "resume", { budget_id: budgetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("budgets.resume", options), () =>
+						executeWithRetries(this.#runtime, "checkfu.budgets.resume", "idempotent", options, () =>
+							this.#runtime.raw.budgets.resume({
+								params: pathParams,
+								responseMode: "decoded-and-response",
+							}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve a budget in the current workspace by ID. */
+	retrieve(
+		budgetId: PathParam<"budgets", "get", "budget_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "get">>, CheckfuSdkError>
+	retrieve(
+		budgetId: PathParam<"budgets", "get", "budget_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "get">, CheckfuSdkError>
+	retrieve(
+		budgetId: PathParam<"budgets", "get", "budget_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "get"> | WithResponse<EndpointSuccess<"budgets", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("budgets", "get", { budget_id: budgetId }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("budgets.retrieve", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.budgets.retrieve", "idempotent", options, () =>
+						this.#runtime.raw.budgets.get({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Update a budget's name, thresholds, or enforcement action. */
+	update(
+		budgetId: PathParam<"budgets", "update", "budget_id">,
+		params: RequestBody<"budgets", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"budgets", "update">>, CheckfuSdkError>
+	update(
+		budgetId: PathParam<"budgets", "update", "budget_id">,
+		params: RequestBody<"budgets", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"budgets", "update">, CheckfuSdkError>
+	update(
+		budgetId: PathParam<"budgets", "update", "budget_id">,
+		params: RequestBody<"budgets", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"budgets", "update"> | WithResponse<EndpointSuccess<"budgets", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("budgets", "update", { budget_id: budgetId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("budgets.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.budgets.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.budgets.update({
+									params: pathParams,
+									payload: requestPayload("budgets", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "budgets", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectEnvironmentsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -4252,6 +4805,194 @@ export class EffectEnvironmentsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "environments", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectErasureJobsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes. */
+	create(
+		params: RequestBody<"erasure_jobs", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"erasure_jobs", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"erasure_jobs", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"erasure_jobs", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"erasure_jobs", "create">
+		| WithResponse<EndpointSuccess<"erasure_jobs", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("erasureJobs.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.erasureJobs.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.erasure_jobs.create({
+							payload: requestPayload("erasure_jobs", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "erasure_jobs", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List physical erasure jobs for the current workspace. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"erasure_jobs", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"erasure_jobs", "list"> | WithResponse<EndpointSuccess<"erasure_jobs", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("erasureJobs.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.erasureJobs.list", "idempotent", options, () =>
+					this.#runtime.raw.erasure_jobs.list({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List physical erasure jobs for the current workspace. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"erasure_jobs", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List physical erasure jobs for the current workspace. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"erasure_jobs", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve an erasure job by ID. */
+	retrieve(
+		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "get">>, CheckfuSdkError>
+	retrieve(
+		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"erasure_jobs", "get">, CheckfuSdkError>
+	retrieve(
+		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"erasure_jobs", "get"> | WithResponse<EndpointSuccess<"erasure_jobs", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("erasure_jobs", "get", { erasure_job_id: erasureJobId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("erasureJobs.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.erasureJobs.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.erasure_jobs.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Re-run physical erasure for a blocked erasure job. */
+	retry(
+		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "retry">>, CheckfuSdkError>
+	retry(
+		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"erasure_jobs", "retry">, CheckfuSdkError>
+	retry(
+		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"erasure_jobs", "retry">
+		| WithResponse<EndpointSuccess<"erasure_jobs", "retry">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("erasure_jobs", "retry", { erasure_job_id: erasureJobId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("erasureJobs.retry", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.erasureJobs.retry",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.erasure_jobs.retry({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -6869,6 +7610,119 @@ export class EffectSessionsResource {
 	}
 }
 
+export class EffectUsageResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List model usage ledger entries and aggregate totals for the current workspace. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"usage", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"usage", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"usage", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"usage", "list"> | WithResponse<EndpointSuccess<"usage", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("usage.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.usage.list", "idempotent", options, () =>
+					this.#runtime.raw.usage.list({
+						query: {
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List model usage ledger entries and aggregate totals for the current workspace. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"usage", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List model usage ledger entries and aggregate totals for the current workspace. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"usage", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Return hourly or daily aggregated token and spend buckets for the current workspace. */
+	series(
+		params: RelaxOptionalProps<EndpointQuery<"usage", "series">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"usage", "series">>, CheckfuSdkError>
+	series(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "series">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"usage", "series">, CheckfuSdkError>
+	series(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "series">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"usage", "series"> | WithResponse<EndpointSuccess<"usage", "series">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("usage.series", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.usage.series", "idempotent", options, () =>
+					this.#runtime.raw.usage.series({
+						query: {
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["granularity"] === undefined
+								? {}
+								: { granularity: params["granularity"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectVaultsCredentialsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -8356,15 +9210,19 @@ export class EffectResources {
 	readonly agents: EffectAgentsResource
 	readonly apiKeys: EffectApiKeysResource
 	readonly artifacts: EffectArtifactsResource
+	readonly audit: EffectAuditResource
 	readonly automationRuns: EffectAutomationRunsResource
 	readonly automations: EffectAutomationsResource
+	readonly budgets: EffectBudgetsResource
 	readonly environments: EffectEnvironmentsResource
+	readonly erasureJobs: EffectErasureJobsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly providerCredentials: EffectProviderCredentialsResource
 	readonly sessions: EffectSessionsResource
+	readonly usage: EffectUsageResource
 	readonly vaults: EffectVaultsResource
 	readonly webhooks: EffectWebhooksResource
 	readonly workspaces: EffectWorkspacesResource
@@ -8373,15 +9231,19 @@ export class EffectResources {
 		this.agents = new EffectAgentsResource(runtime)
 		this.apiKeys = new EffectApiKeysResource(runtime)
 		this.artifacts = new EffectArtifactsResource(runtime)
+		this.audit = new EffectAuditResource(runtime)
 		this.automationRuns = new EffectAutomationRunsResource(runtime)
 		this.automations = new EffectAutomationsResource(runtime)
+		this.budgets = new EffectBudgetsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
+		this.erasureJobs = new EffectErasureJobsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
 		this.sessions = new EffectSessionsResource(runtime)
+		this.usage = new EffectUsageResource(runtime)
 		this.vaults = new EffectVaultsResource(runtime)
 		this.webhooks = new EffectWebhooksResource(runtime)
 		this.workspaces = new EffectWorkspacesResource(runtime)
@@ -8901,6 +9763,57 @@ export class ArtifactsResource {
 	}
 }
 
+export class AuditResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Export the current workspace's hash-chained audit log in chronological sequence order. */
+	export(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "export">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"audit", "export">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAuditResource(effectRuntime).export(params, { ...effectOpts, withResponse: true }),
+		)
+	}
+
+	/** List hash-chained audit records for the current workspace, newest first. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"audit", "list">>>,
+		ItemOf<EndpointJsonSuccess<"audit", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectAuditResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Recompute every record hash in the current workspace's audit chain and verify continuity against the authoritative chain head. */
+	verify(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"audit", "verify">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAuditResource(effectRuntime).verify({ ...effectOpts, withResponse: true }),
+		)
+	}
+}
+
 export class AutomationRunsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -9299,6 +10212,117 @@ export class AutomationsResource {
 	}
 }
 
+export class BudgetsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a budget permanently. */
+	archive(
+		budgetId: PathParam<"budgets", "archive", "budget_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"budgets", "archive">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectBudgetsResource(effectRuntime).archive(budgetId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. */
+	create(
+		params: RequestBody<"budgets", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"budgets", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectBudgetsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List budgets in the current workspace in creation order. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"budgets", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"budgets", "list">>>,
+		ItemOf<EndpointJsonSuccess<"budgets", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectBudgetsResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Pause enforcement for a budget. */
+	pause(
+		budgetId: PathParam<"budgets", "pause", "budget_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"budgets", "pause">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectBudgetsResource(effectRuntime).pause(budgetId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Resume enforcement for a paused budget. */
+	resume(
+		budgetId: PathParam<"budgets", "resume", "budget_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"budgets", "resume">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectBudgetsResource(effectRuntime).resume(budgetId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Retrieve a budget in the current workspace by ID. */
+	retrieve(
+		budgetId: PathParam<"budgets", "get", "budget_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"budgets", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectBudgetsResource(effectRuntime).retrieve(budgetId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Update a budget's name, thresholds, or enforcement action. */
+	update(
+		budgetId: PathParam<"budgets", "update", "budget_id">,
+		params: RequestBody<"budgets", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"budgets", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectBudgetsResource(effectRuntime).update(budgetId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class EnvironmentsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -9417,6 +10441,77 @@ export class EnvironmentsResource {
 	): APIPromise<EndpointJsonResult<"environments", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).update(environmentId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class ErasureJobsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes. */
+	create(
+		params: RequestBody<"erasure_jobs", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"erasure_jobs", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectErasureJobsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List physical erasure jobs for the current workspace. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"erasure_jobs", "list">>>,
+		ItemOf<EndpointJsonSuccess<"erasure_jobs", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectErasureJobsResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve an erasure job by ID. */
+	retrieve(
+		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"erasure_jobs", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectErasureJobsResource(effectRuntime).retrieve(erasureJobId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Re-run physical erasure for a blocked erasure job. */
+	retry(
+		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"erasure_jobs", "retry">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectErasureJobsResource(effectRuntime).retry(erasureJobId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10337,6 +11432,48 @@ export class SessionsResource {
 	}
 }
 
+export class UsageResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List model usage ledger entries and aggregate totals for the current workspace. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"usage", "list">>>,
+		ItemOf<EndpointJsonSuccess<"usage", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectUsageResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Return hourly or daily aggregated token and spend buckets for the current workspace. */
+	series(
+		params?: RelaxOptionalProps<EndpointQuery<"usage", "series">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"usage", "series">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectUsageResource(effectRuntime).series(params, { ...effectOpts, withResponse: true }),
+		)
+	}
+}
+
 export class VaultsCredentialsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -10857,15 +11994,19 @@ export class PromiseResources {
 	readonly agents: AgentsResource
 	readonly apiKeys: ApiKeysResource
 	readonly artifacts: ArtifactsResource
+	readonly audit: AuditResource
 	readonly automationRuns: AutomationRunsResource
 	readonly automations: AutomationsResource
+	readonly budgets: BudgetsResource
 	readonly environments: EnvironmentsResource
+	readonly erasureJobs: ErasureJobsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly providerCredentials: ProviderCredentialsResource
 	readonly sessions: SessionsResource
+	readonly usage: UsageResource
 	readonly vaults: VaultsResource
 	readonly webhooks: WebhooksResource
 	readonly workspaces: WorkspacesResource
@@ -10874,15 +12015,19 @@ export class PromiseResources {
 		this.agents = new AgentsResource(runtime)
 		this.apiKeys = new ApiKeysResource(runtime)
 		this.artifacts = new ArtifactsResource(runtime)
+		this.audit = new AuditResource(runtime)
 		this.automationRuns = new AutomationRunsResource(runtime)
 		this.automations = new AutomationsResource(runtime)
+		this.budgets = new BudgetsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
+		this.erasureJobs = new ErasureJobsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)
 		this.sessions = new SessionsResource(runtime)
+		this.usage = new UsageResource(runtime)
 		this.vaults = new VaultsResource(runtime)
 		this.webhooks = new WebhooksResource(runtime)
 		this.workspaces = new WorkspacesResource(runtime)

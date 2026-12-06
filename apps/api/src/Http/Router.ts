@@ -25,9 +25,12 @@ import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
 import { AuthenticationLive, HostedAuthenticationLive } from "./ApiKeyAuth.ts"
+import { AuditLive } from "./AuditHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
 import { CheckfuApi, HostedCheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
+import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
+import { ErasureJobsLive } from "./ErasureHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
 import { InboundBindingsLive, InboundDeliveriesLive } from "./InboundHandlers.ts"
 import { ArtifactDataLive } from "./ArtifactDataHandlers.ts"
@@ -132,7 +135,15 @@ const ApiMiddlewareLive = Layer.mergeAll(
 )
 
 const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
-	Layer.provide([ProjectHandlersLive, WorkspacesLive, ApiKeysLive]),
+	Layer.provide([
+		ProjectHandlersLive,
+		WorkspacesLive,
+		ApiKeysLive,
+		BudgetsLive,
+		UsageLive,
+		AuditLive,
+		ErasureJobsLive,
+	]),
 	Layer.provide([
 		WorkspaceScopeLive,
 		AuthenticationLive.pipe(Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto])),

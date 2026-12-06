@@ -20,6 +20,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, idempotentCommandId, randomId, reject, sha256Json } from "./HttpHelpers.ts"
 import { WorkspaceListingQuery, byResourceName, hydrateListingPage } from "./Listing.ts"
@@ -154,6 +155,12 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 
 						const state = yield* requireLive(workspaceId)
 						yield* waitForListing(receipt, workspaceId)
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "workspace.created",
+							resource_id: workspaceId,
+							detail: { name },
+						})
 						return workspaceResource(workspaceId, state)
 					}),
 				),

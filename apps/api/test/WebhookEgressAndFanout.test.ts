@@ -54,7 +54,10 @@ import {
 	fanoutWebhookPage,
 	makeWebhookEventsLive,
 } from "../src/Webhooks/WebhookEventsLive.ts"
-import type { WebhookFanoutWork } from "../src/Webhooks/WebhookEventsLive.ts"
+import type {
+	AnyWebhookEventPublication,
+	WebhookFanoutWork,
+} from "../src/Webhooks/WebhookEventsLive.ts"
 import { WEBHOOK_FANOUT_SHARD_COUNT, webhookFanoutShardId } from "../src/Webhooks/WebhookFanout.ts"
 import { WebhookListingQuery, WebhookListingQueryLive } from "../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
@@ -583,7 +586,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				})
 
 				const queuedContinuations: Array<{
-					readonly event: WebhookEventPublication
+					readonly event: AnyWebhookEventPublication
 					readonly work: WebhookFanoutWork
 				}> = []
 				const continuationLayer = Layer.succeed(WebhookFanoutContinuation, {

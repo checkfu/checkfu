@@ -1,0 +1,31 @@
+{
+	"version": 1,
+	"rules": {
+		"Audit": {
+			"AuditChain.GenesisIsEmpty": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.sequence === 0, s.head_hash === \"\", s.last_record_id === \"\"].every((ok) => ok),\n\t\t\t\t[s.sequence >= 1, s.head_hash !== \"\", s.last_record_id !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"AuditChain.SequenceGrowsByOne": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.sequence === before.sequence,\n\t\t\t\tafter.sequence === before.sequence + 1,\n\t\t\t].some((ok) => ok)"
+			},
+			"AuditChain.NonEmptyChainNeverResets": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.sequence === 0, after.sequence >= before.sequence].some((ok) => ok)"
+			},
+			"AuditChain.AppendedEventLinksPreviousHead": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(e) =>\n\t\t\t\t\te.sequence === before.sequence + 1 &&\n\t\t\t\t\te.previous_head_hash === before.head_hash,\n\t\t\t)"
+			},
+			"Audit.AnAuditRecordIsAppended": {
+				"kind": "sometimes",
+				"source": "(m) => m.AuditChain.some((c) => c.state.sequence >= 1)"
+			},
+			"Audit.AChainAdvancesPastGenesis": {
+				"kind": "sometimes",
+				"source": "(m) => m.AuditChain.some((c) => c.state.sequence >= 2)"
+			}
+		}
+	}
+}

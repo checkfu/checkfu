@@ -50,6 +50,10 @@ import * as Schedule from "effect/Schedule"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
+import { Audit, AuditHandlersLive } from "@checkfu/domain/Audit.model"
+import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
+import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
+import { SiteAccess, SiteAccessHandlersLive } from "@checkfu/domain/SiteAccess.model"
 import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
@@ -84,11 +88,15 @@ import {
 	makeInlineWebhookFanoutContinuation,
 	makeWebhookEventsLive,
 } from "../../src/Webhooks/WebhookEventsLive.ts"
+import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
 import {
 	ApiKeyListingQueryLive,
+	BudgetListingQueryLive,
+	ErasureJobListingQueryLive,
 	WebhookListingQueryLive,
 	WorkspaceListingQueryLive,
 } from "../../src/Http/Listing.ts"
+import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
 import { WebhookSigningMasterKeyTest } from "../../src/Webhooks/WebhookSigning.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
@@ -868,10 +876,18 @@ export const makePiDurableTestLayer = (
 	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer
+	const usageStore = makeUsageStoreMemory()
+	const auditStore = makeAuditStoreMemory()
 	const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(listingStore)))
 	const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
 	const ApiKeysLive = ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(listingStore)))
 	const ApiKeyListingLive = ApiKeyListingQueryLive.pipe(Layer.provide(ApiKeysLive))
+	const SiteAccessLive = SiteAccess.layer(SiteAccessHandlersLive)
+	const BudgetsModelLive = Budgets.layer(BudgetsHandlersLive.pipe(Layer.provide(listingStore)))
+	const BudgetListingLive = BudgetListingQueryLive.pipe(Layer.provide(BudgetsModelLive))
+	const AuditModelLive = Audit.layer(AuditHandlersLive)
+	const ErasureModelLive = Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(listingStore)))
+	const ErasureJobListingLive = ErasureJobListingQueryLive.pipe(Layer.provide(ErasureModelLive))
 	const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listingStore)))
 	const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLive))
 	const webhookDeliveries = makeWebhookDeliveryStoreMemory({
@@ -904,6 +920,7 @@ export const makePiDurableTestLayer = (
 							events
 								.publish(event)
 								.pipe(Effect.tap(() => Effect.sync(() => webhookPublicationCompleted(event)))),
+						...(events.publishCustom === undefined ? {} : { publishCustom: events.publishCustom }),
 					})),
 				).pipe(Layer.provide(webhookEvents))
 	const HarnessLive = SessionHarnessLive.pipe(
@@ -977,13 +994,23 @@ export const makePiDurableTestLayer = (
 	)
 	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
 	const base = Layer.mergeAll(
+		listingStore,
+		usageStore.layer,
+		auditStore.layer,
 		WorkspacesLive,
 		WorkspaceListingLive,
 		ApiKeysLive,
 		ApiKeyListingLive,
+		SiteAccessLive,
+		BudgetsModelLive,
+		BudgetListingLive,
+		AuditModelLive,
+		ErasureModelLive,
+		ErasureJobListingLive,
 		WebhooksLive,
 		WebhookListingLive,
 		WebhookDeliveriesLive,
+		WebhookEventsRuntimeLive,
 		WebhookSigningMasterKeyTest,
 		Mac.layerWebCrypto,
 		CheckfuLive,
@@ -1050,6 +1077,8 @@ export const makePiDurableTestLayer = (
 		artifactDatabase,
 		dataThrottle,
 		webhookDeliveries,
+		usageStore,
+		auditStore,
 		recordListing: listingMemory.record,
 		discardedWorkspaces,
 		workspaceFiles,

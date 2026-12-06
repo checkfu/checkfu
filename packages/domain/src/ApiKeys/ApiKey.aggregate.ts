@@ -8,13 +8,14 @@ import { ApiKeyAlreadyExists } from "./ApiKeyAlreadyExists.rejection.ts"
 import { ApiKeyId } from "./ApiKey.id.ts"
 import { ApiKeyNotFound } from "./ApiKeyNotFound.rejection.ts"
 import { ApiKeyArchived, ArchiveApiKey } from "./ArchiveApiKey.command.ts"
-import { ApiKeyCreated, CreateApiKey } from "./CreateApiKey.command.ts"
+import { ApiKeyCreated, CreateApiKey, OptionalApiKeyWorkspaceId } from "./CreateApiKey.command.ts"
 
 export const ApiKeyState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived"]),
 	name: Schema.String,
 	hint: Schema.String,
 	secret_hash: Schema.String,
+	workspace_id: OptionalApiKeyWorkspaceId,
 	created_at: NonNegativeInt,
 	archived_at: NonNegativeInt,
 })
@@ -30,6 +31,7 @@ export class ApiKey extends Domain.Aggregate("ApiKey", {
 		name: "",
 		hint: "",
 		secret_hash: "",
+		workspace_id: "",
 		created_at: 0,
 		archived_at: 0,
 	},
@@ -46,6 +48,7 @@ export class ApiKey extends Domain.Aggregate("ApiKey", {
 					s.name === "",
 					s.hint === "",
 					s.secret_hash === "",
+					s.workspace_id === "",
 					s.created_at === 0,
 					s.archived_at === 0,
 				].every((ok) => ok),
@@ -58,13 +61,22 @@ export class ApiKey extends Domain.Aggregate("ApiKey", {
 			[before.status !== "archived", after.status === "archived"].some((ok) => ok),
 		HashNeverChangesOnceCreated: ({ before, after }) =>
 			[before.status === "", after.secret_hash === before.secret_hash].some((ok) => ok),
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 	},
 	decide: {
 		CreateApiKey: Effect.fn(function* (state, cmd) {
 			if (state.status !== "") {
 				return yield* new ApiKeyAlreadyExists({ api_key_id: cmd.api_key_id })
 			}
-			return [new ApiKeyCreated({ name: cmd.name, hint: cmd.hint, secret_hash: cmd.secret_hash })]
+			return [
+				new ApiKeyCreated({
+					name: cmd.name,
+					hint: cmd.hint,
+					secret_hash: cmd.secret_hash,
+					workspace_id: cmd.workspace_id,
+				}),
+			]
 		}),
 		ArchiveApiKey: Effect.fn(function* (state, cmd) {
 			if (state.status === "") {
@@ -82,6 +94,7 @@ export class ApiKey extends Domain.Aggregate("ApiKey", {
 			name: event.name,
 			hint: event.hint,
 			secret_hash: event.secret_hash,
+			workspace_id: event.workspace_id,
 			created_at: DateTime.toEpochMillis(envelope.at),
 			archived_at: 0,
 		}),

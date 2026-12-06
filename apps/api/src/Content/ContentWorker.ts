@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ApiWorker, ArtifactVersionNotReady, bindApiAs } from "../Api.ts"
 import type { DataAddress, DataCall } from "../Api.ts"
 import { cacheArtifactManifests } from "../Artifacts/ArtifactManifestCache.ts"
@@ -75,6 +76,8 @@ export default ContentWorker.make(
 		const resolveArtifactVersion = (artifactId: string, version: number) =>
 			apiCall(() => api.resolveArtifactVersion(artifactId, version))
 		const resolvePublication = (address: string) => apiCall(() => api.resolvePublication(address))
+		const authorizePrivatePublication = (token: string, workspaceId: WorkspaceId) =>
+			api.authorizePublicationAccess(token, workspaceId).pipe(Effect.orElseSucceed(() => false))
 		const artifactData = (address: DataAddress, call: DataCall) =>
 			apiCall(() => api.artifactData(address, call))
 		const secret = yield* (yield* ArtifactLinkSecret).text
@@ -96,6 +99,7 @@ export default ContentWorker.make(
 					store,
 					resolveArtifactVersion,
 					resolvePublication,
+					authorizePrivatePublication,
 					artifactData,
 					scope,
 					publishDomain: domain,
