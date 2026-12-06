@@ -4,7 +4,7 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Command, Component, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -16,7 +16,8 @@ import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import { hrefWith, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
 	ReloadWorkspaceCredentials,
@@ -181,8 +182,13 @@ const Model = Schema.Struct({
 	recovery: Recovery,
 	review: Schema.NullOr(Schema.Array(Conflict)),
 	error: Schema.NullOr(Schema.String),
+	initialDraft: Schema.NullOr(Schema.String),
+	navigation: Schema.NullOr(Router.Attempt),
+	discardingDraft: Schema.Boolean,
 })
 type Model = typeof Model.Type
+const fingerprint = ({ draft, trigger }: Pick<Model, "draft" | "trigger">) =>
+	canonicalJson({ draft, trigger })
 const ContextSection = Html.ref("AutomationForm.context", "section")
 const SetupTrigger = Html.ref("AutomationForm.setup", "button")
 const queryNames = { agent: "agents", environment: "environments", vault: "vaults" } as const
@@ -268,6 +274,7 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 	)
 }
 
+// Let the navigation guard release and the dialog close before replaying history.
 const submitForm = ({ fields }: Html.SubmitPayload) =>
 	Message.Submit({ confirmReview: fields["confirm-review"] === "yes" })
 
@@ -357,24 +364,31 @@ export const AutomationForm = Html.component({
 							...emptyDraft(localTimezone()),
 							environmentId: props.environmentId ?? "",
 						})
+			const trigger: typeof TriggerMode.Type =
+				props.source !== undefined
+					? "manual"
+					: props.initial !== null
+						? (props.initial.schedule?.type ?? "manual")
+						: props.seed?.draft.onceAt
+							? "once"
+							: props.seed?.draft.expression
+								? "cron"
+								: "manual"
 			const mounted = props.mountSetup
-			return {
-				base: props.initial,
-				trigger:
-					props.source !== undefined
-						? "manual"
-						: props.initial !== null
-							? (props.initial.schedule?.type ?? "manual")
-							: props.seed?.draft.onceAt
-								? "once"
-								: props.seed?.draft.expression
-									? "cron"
-									: "manual",
-				setup: null,
+			const initial = {
+				trigger,
 				draft:
 					mounted === undefined
 						? draft
 						: { ...draft, context: { ...draft.context, resources: [mounted.mount] } },
+			}
+			return {
+				...initial,
+				base: props.initial,
+				setup: null,
+				initialDraft: props.initial === null ? fingerprint(initial) : null,
+				navigation: null,
+				discardingDraft: false,
 				contextOpen: props.initial !== null || mounted !== undefined,
 				choosingFile: false,
 				uploadBlocked: false,
@@ -386,7 +400,28 @@ export const AutomationForm = Html.component({
 				error: null,
 			}
 		},
+		subscriptions: ({ model }) => [
+			!model.discardingDraft &&
+				model.initialDraft !== null &&
+				(model.pending || model.uploadBlocked || model.initialDraft !== fingerprint(model)) &&
+				Router.blocked("automation-draft", (attempt) => Message.ReviewNavigation({ attempt })),
+		],
 		update: {
+			ReviewNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
+			KeepEditing: ($) => $.evolve({ navigation: null }),
+			DiscardDraft: ($) => {
+				const { navigation, pending, uploadBlocked } = $.model
+				return navigation === null || pending || uploadBlocked
+					? $.model
+					: $.evolve({ navigation: null, discardingDraft: true }).run(
+							RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
+								Command.map((outcome) =>
+									outcome === "blocked" ? Message.RetryBlocked() : Component.noop,
+								),
+							),
+						)
+			},
+			RetryBlocked: ($) => $.evolve({ discardingDraft: false }),
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
 			SetTrigger: ($, { trigger }) => {
@@ -584,7 +619,9 @@ export const AutomationForm = Html.component({
 			DiscardAttempt: ($) =>
 				$.model.pending ? $.model : $.evolve({ attempt: null, recovery: null, error: null }),
 			Saved: ($, { id }) =>
-				$.evolve({ pending: false, attempt: null, recovery: null }).emit(Events.Saved({ id })),
+				$.evolve({ pending: false, attempt: null, recovery: null, initialDraft: null }).emit(
+					Events.Saved({ id }),
+				),
 			Review: ($, { latest, draft, conflicts }) =>
 				$.evolve({
 					base: latest,
@@ -635,17 +672,30 @@ export const AutomationForm = Html.component({
 			Cancel: ($) => $.emit(Events.Closed()),
 		},
 		view: (h, model) => {
+			const reviewNavigation =
+				model.navigation === null || model.discardingDraft
+					? null
+					: draftDiscardDialog(h, {
+							resource: "automation",
+							closing: false,
+							pending: model.pending || model.uploadBlocked,
+							keepEditing: Message.KeepEditing(),
+							confirm: Message.DiscardDraft(),
+						})
 			if (model.setup !== null) {
-				return WorkspaceSetup(h, {
-					props: { kind: model.setup, optional: true },
-					onEmit: (event) =>
-						event._tag === "Selected"
-							? Message.CloseSetup({ id: event.choice.id })
-							: event._tag === "Cancelled"
-								? Message.CloseSetup({})
-								: undefined,
-					fallback: () => h.p.attr("role", "status").children("Loading setup…"),
-				})
+				return h.div.children(
+					reviewNavigation,
+					WorkspaceSetup(h, {
+						props: { kind: model.setup, optional: true },
+						onEmit: (event) =>
+							event._tag === "Selected"
+								? Message.CloseSetup({ id: event.choice.id })
+								: event._tag === "Cancelled"
+									? Message.CloseSetup({})
+									: undefined,
+						fallback: () => h.p.attr("role", "status").children("Loading setup…"),
+					}),
+				)
 			}
 			const eventDriven = h.props.source !== undefined
 			const state = formState(model, h.queries)
@@ -792,6 +842,7 @@ export const AutomationForm = Html.component({
 				})
 				.on("submit", submitForm)
 			return h.div.attrs(sx(styles.form)).children(
+				reviewNavigation,
 				needsSignIn ? recovery : null,
 				attachmentSignIn
 					? AttachmentSignIn(h, {
@@ -1064,6 +1115,7 @@ export const AutomationForm = Html.component({
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
 			Save.layer,
+			RetryDiscardedNavigation.layer,
 		]),
 	)
 

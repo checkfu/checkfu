@@ -1,4 +1,4 @@
-import { UiSchema } from "effect/ui"
+import { Router, UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import { Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
@@ -57,5 +57,9 @@ export const Message = UiSchema.TaggedEnum({
 		missing: Schema.Boolean,
 	},
 	Navigate: { href: Schema.String },
+	ReviewNavigation: { attempt: Router.Attempt },
+	KeepEditing: {},
+	DiscardDraft: {},
+	RetryBlocked: {},
 	Cancel: {},
 })

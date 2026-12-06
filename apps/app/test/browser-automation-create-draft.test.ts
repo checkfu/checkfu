@@ -1,0 +1,116 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import {
+	enterDashboardKey,
+	goBackWithHeldRestore,
+	openDashboardLink,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"keeps a new Automation draft when leaving and creates it only after explicit submission",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const agent = await owner.agents.create({ name: "Inventory agent", model: "fixture" })
+						const environment = await owner.environments.create({ name: "Inventory workspace" })
+						const name = "Check auditorium inventory"
+						const task = "Count chairs and report any damaged seats."
+						const draftPath = "/automations/new"
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill } = connectionControls(browser)
+								await send("Page.navigate", { url: origin + "/automations" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDashboardLink(evaluate, draftPath)
+								await fill("#automation-name", name)
+								await fill("#automation-message", task)
+								await openDashboardLink(evaluate, "/sessions")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+										),
+									"the unsaved Automation draft warning",
+									5000,
+								)
+								expect(await evaluate<string>("location.pathname")).toBe(draftPath)
+								await click("Keep editing")
+								await until(
+									() => evaluate<boolean>("document.querySelector('dialog:modal') === null"),
+									"the editor after choosing to keep the draft",
+								)
+								expect(
+									await evaluate<string>(`document.querySelector('#automation-message')?.value`),
+								).toBe(task)
+								expect((await owner.automations.list()).data).toHaveLength(0)
+								const releaseHistory = await goBackWithHeldRestore(evaluate)
+								await click("Discard and leave")
+								await releaseHistory()
+								await until(
+									() => evaluate<boolean>("location.pathname === '/automations'"),
+									"the Automation list after discarding the draft",
+								)
+								await openDashboardLink(evaluate, draftPath)
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('#automation-message')?.value === ''",
+										),
+									"an empty Automation form after discarding",
+								)
+								await fill("#automation-name", name)
+								await fill("#automation-message", task)
+
+								await click("Create automation")
+								const resource = await until(async () => {
+									const [row] = (await owner.automations.list()).data
+									return row
+								}, "the new Automation")
+								expect(await owner.automations.retrieve(resource.id)).toMatchObject({
+									name,
+									environment_id: environment.id,
+									agent: { id: agent.id, version: 1 },
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
+								})
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/automations/" + resource.id)} && !document.querySelector('dialog:modal')`,
+										),
+									"the new Automation detail without a draft warning",
+								)
+							}),
+						)
+					})
+				}),
+			),
+		)
+	},
+)

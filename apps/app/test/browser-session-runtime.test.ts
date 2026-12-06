@@ -154,6 +154,13 @@ it.skipIf(!required && !chrome)(
 									version: pinnedAgent.version,
 								})
 								await journey.persisted(alternateRuntime, 1)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/automations/" + scheduled.id)}`,
+										),
+									"the saved Automation in the dashboard",
+								)
 								await send("Page.navigate", { url: destination })
 								await contains(runtimeTask)
 								await click("Session details")
