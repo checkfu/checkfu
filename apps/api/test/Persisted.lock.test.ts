@@ -226,6 +226,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"listOutputs",
 					"listProviderCredentials",
 					"mcpAuthorizationStatus",
+					"modelAcceptsImages",
 					"oauthSummary",
 					"pauseUsage",
 					"prepareWorkspace",
