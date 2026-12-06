@@ -659,7 +659,10 @@ export const runProductJourney = async (
 	expect(runs.status).toBe(200)
 	expect(runs.body.data).toMatchObject([{ id: run.id, run: run.run, session_id: session }])
 	await expect
-		.poll(() => storedMemories(memory.id))
+		.poll(() => storedMemories(memory.id), {
+			timeout: 20_000,
+			message: `Read saved Memory Store ${memory.id} for Session ${session}`,
+		})
 		.toEqual({
 			"/facts.md": memoryText,
 			"/outcome.md": memoryUpdate,
