@@ -6089,3 +6089,98 @@ describe("client conventions", () => {
 		expect(DEFAULT_TIMEOUT_MS).toBe(600_000)
 	})
 })
+
+describe("requests the SDK sends", () => {
+	const recordingClient = (respond: (request: Request) => Response) => {
+		const requests: Array<Request> = []
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				requests.push(request)
+				return respond(request)
+			},
+		})
+		return { client, requests }
+	}
+
+	it("carry no accept-encoding header", async () => {
+		const { client, requests } = recordingClient((request) =>
+			request.url.includes("/events/stream")
+				? new Response(null, { status: 204 })
+				: request.url.includes("/files/")
+					? new Response(Uint8Array.of(1, 2), {
+							headers: { "content-type": "application/octet-stream" },
+						})
+					: jsonResponse({ data: [], next_page: null }),
+		)
+		try {
+			await client.agents.list()
+			for await (const _ of await client.sessions.events.stream("sess_1")) {
+				break
+			}
+			await client.files.content("file_0123456789abcdef0123456789abcdef")
+			expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+				"/v1/agents",
+				"/v1/sessions/sess_1/events/stream",
+				"/v1/files/file_0123456789abcdef0123456789abcdef/content",
+			])
+			for (const request of requests) {
+				expect(request.headers.get("accept-encoding")).toBeNull()
+			}
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("says when the SDK refused input before sending", async () => {
+		const { client, requests } = recordingClient(() => jsonResponse({}))
+		try {
+			await expect(client.agents.list({ limit: "5" as unknown as number })).rejects.toMatchObject({
+				status: 400,
+				message:
+					'Invalid request parameters (checked before sending): Expected number\n  at ["limit"]',
+			})
+			expect(requests).toEqual([])
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("reports only the openapi_toolset form chosen by its key", async () => {
+		const { client, requests } = recordingClient(() => jsonResponse({}))
+		const create = (source: {
+			readonly operations?: ReadonlyArray<never>
+			readonly document?: Readonly<Record<string, never>>
+			readonly document_url?: string
+		}) =>
+			client.agents.create({
+				name: "Billing",
+				model: "test-model",
+				tools: [{ type: "openapi_toolset", name: "billing", ...source } as never],
+			})
+		try {
+			await expect(create({ document_url: "" })).rejects.toMatchObject({
+				message:
+					'Invalid request parameters (checked before sending): A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at ["tools"][0]["document_url"]',
+			})
+			for (const source of [
+				{},
+				{ document: {}, document_url: "https://billing.example.com/o.json" },
+			]) {
+				await expect(create(source)).rejects.toMatchObject({
+					message:
+						'Invalid request parameters (checked before sending): An openapi_toolset needs exactly one of operations, document or document_url.\n  at ["tools"][0]',
+				})
+			}
+			await expect(create({ operations: [] })).rejects.toMatchObject({
+				message: expect.stringContaining('at ["tools"][0]["operations"]'),
+			})
+			expect(requests).toEqual([])
+		} finally {
+			await client.close()
+		}
+	})
+})

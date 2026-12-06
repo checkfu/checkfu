@@ -767,6 +767,20 @@ describe("OpenAPI toolsets on agents", () => {
 							model: "gpt-4o-mini",
 							tools: [{ type: "openapi_toolset", name: "billing", document_url }],
 						})
+					const empty = yield* create("")
+					expect(empty.status).toBe(400)
+					expect(empty.body.error.message).toBe(
+						'A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at ["tools"][0]["document_url"]',
+					)
+					const sourceless = yield* call("POST", "/v1/agents", {
+						name: "Billing",
+						model: "gpt-4o-mini",
+						tools: [{ type: "openapi_toolset", name: "billing" }],
+					})
+					expect(sourceless.status).toBe(400)
+					expect(sourceless.body.error.message).toBe(
+						'An openapi_toolset needs exactly one of operations, document or document_url.\n  at ["tools"][0]',
+					)
 					const blocked = yield* create("https://documents.internal/openapi.json")
 					expect(blocked.status).toBe(400)
 					expect(blocked.body.error.message).toContain("public HTTPS address")

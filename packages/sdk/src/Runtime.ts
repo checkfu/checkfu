@@ -410,12 +410,21 @@ export const requestPayload = <G extends ApiGroupName, E extends ApiEndpointName
 	return schemas?.length === 1 ? prepareSecretInput(schemas[0].ast, payload) : payload
 }
 
-const unreadErrorResponse = (error: unknown): HttpClientResponse.HttpClientResponse | undefined =>
-	HttpClientError.isHttpClientError(error) &&
-	error.reason._tag === "DecodeError" &&
-	(error.reason.response.status < 200 || error.reason.response.status >= 300)
-		? error.reason.response
-		: undefined
+const unreadErrorResponse = (error: unknown): HttpClientResponse.HttpClientResponse | undefined => {
+	if (!HttpClientError.isHttpClientError(error)) {
+		return undefined
+	}
+	const { reason } = error
+	if (reason._tag === "DecodeError") {
+		const { status } = reason.response
+		return status < 200 || status >= 300 ? reason.response : undefined
+	}
+	if (reason._tag === "StatusCodeError") {
+		const { status } = reason.response
+		return status >= 400 || status < 200 ? reason.response : undefined
+	}
+	return undefined
+}
 
 export const executeWithRetries = <A, E, ReplayError = never>(
 	runtime: EffectSdkRuntime,
@@ -471,7 +480,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 								new BadRequestError({
 									status: 400,
 									errorType: "invalid_request_error",
-									message: `Invalid request parameters: ${error.message}`,
+									message: `Invalid request parameters (checked before sending): ${error.message}`,
 								}),
 							)
 						}
