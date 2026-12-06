@@ -48,6 +48,7 @@ import {
 	childPaths,
 	eachPaths,
 	automationWorkflowMap,
+	focusWorkflowCard,
 	mapTargets,
 	forwardDestinations,
 	revealWorkflowCard,
@@ -273,6 +274,7 @@ const Message = UiSchema.TaggedEnum({
 	Recipe: { id: Schema.Literals(workflowRecipeIds) },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
+	FocusMapCard: { node: Schema.String },
 	Yaml: { text: Schema.String },
 	Sample: { text: Schema.String },
 	Prompt: { text: Schema.String },
@@ -1628,6 +1630,7 @@ const AutomationWorkflow = Html.component({
 			FinishDiscard: ($) => $.emit(Events.Closed()),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 			SelectNode: ($, { node }) => $.evolve({ selected: node, removalReview: null }),
+			FocusMapCard: ($, { node }) => $.run(...focusWorkflowCard(node)),
 			EditActionGuard: ($, { id, draft }) => {
 				const { graph, guardDrafts, busy } = $.model
 				const node = graph.nodes[id]
@@ -2847,7 +2850,10 @@ const AutomationWorkflow = Html.component({
 											...mapTargets(node),
 										})),
 										selected,
-										(node) => Message.SelectNode({ node }),
+										{
+											select: (node) => Message.SelectNode({ node }),
+											focus: (node) => Message.FocusMapCard({ node }),
+										},
 										model.preview?.steps ?? [],
 									),
 									selectedNode === undefined

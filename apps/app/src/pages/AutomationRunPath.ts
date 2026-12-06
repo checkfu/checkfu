@@ -7,7 +7,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"
 import { AutomationRunFiles } from "./AutomationRunFiles.ts"
-import { automationPathMap } from "./AutomationWorkflowMap.ts"
+import { automationPathMap, focusWorkflowCard } from "./AutomationWorkflowMap.ts"
 import { automationTrace, focusWorkflowTraceStep } from "./AutomationWorkflowTrace.ts"
 
 const pathProps = {
@@ -19,7 +19,11 @@ const pathProps = {
 const styles = stylex.create({ stack: { display: "grid", gap: space.lg } })
 const Open = { href: Schema.String }
 const Events = UiSchema.TaggedEnum({ Open })
-const Message = UiSchema.TaggedEnum({ Select: { step: Schema.String }, Open })
+const Message = UiSchema.TaggedEnum({
+	Select: { step: Schema.String },
+	FocusCard: { step: Schema.String },
+	Open,
+})
 
 export const AutomationRunPath = Html.component({
 	name: "AutomationRunPath",
@@ -32,12 +36,16 @@ export const AutomationRunPath = Html.component({
 	init: () => "",
 	update: {
 		Select: ($, { step }) => $.set(step).run(focusWorkflowTraceStep(step)),
+		FocusCard: ($, { step }) => $.run(...focusWorkflowCard(step)),
 		Open: ($, { href }) => $.emit(Events.Open({ href })),
 	},
 	view: (h, selected) => {
 		const { automation, run, runHref, steps } = h.props
 		return h.div.attrs(sx(styles.stack)).children(
-			automationPathMap(h, steps, selected, (step) => Message.Select({ step })),
+			automationPathMap(h, steps, selected, {
+				select: (step) => Message.Select({ step }),
+				focus: (step) => Message.FocusCard({ step }),
+			}),
 			automationTrace(h, steps, { from: runHref, open: (href) => Message.Open({ href }) }),
 			...steps.flatMap((step, index) => {
 				if (
