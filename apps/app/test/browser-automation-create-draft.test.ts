@@ -54,6 +54,10 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(await evaluate<string>("location.pathname")).toBe(draftPath)
 								await click("Keep editing")
+								await until(
+									() => evaluate<boolean>("document.querySelector('dialog:modal') === null"),
+									"the editor after choosing to keep the draft",
+								)
 								expect(
 									await evaluate<string>(`document.querySelector('#automation-message')?.value`),
 								).toBe(task)
