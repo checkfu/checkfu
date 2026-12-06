@@ -169,8 +169,11 @@ describe("the environment CLI subprocesses start with", () => {
 describe("which ways of starting the CLI are accepted", () => {
 	const elsewhere = tmpdir()
 	const pinned = ["--no-env-file", `--config=${join(repoRoot, "apps", "cli", "bunfig.toml")}`]
-	const refusal = (execArgv: ReadonlyArray<string>, cwd: string) =>
-		startupRefusal(execArgv, cwd, { standalone: false, checkout: repoRoot })
+	const refusal = (
+		execArgv: ReadonlyArray<string>,
+		cwd: string,
+		env: Readonly<Record<string, string>> = {},
+	) => startupRefusal(execArgv, cwd, { standalone: false, checkout: repoRoot, env })
 
 	it("accepts exactly the checkfu script's two flags, from anywhere, and the binary", () => {
 		expect(refusal(pinned, repoRoot)).toBeUndefined()
@@ -201,6 +204,17 @@ describe("which ways of starting the CLI are accepted", () => {
 				expect.stringContaining("--no-env-file"),
 			])
 		}
+	})
+
+	it("names the flags it did not expect, and BUN_OPTIONS when that is set", () => {
+		const extra = refusal(["--smol", ...pinned], elsewhere)
+		expect(extra).toContain("Bun was started with `--smol`")
+		expect(extra).not.toContain("BUN_OPTIONS")
+		const fromOptions = refusal([...pinned, "--smol"], elsewhere, { BUN_OPTIONS: " --smol " })
+		expect(fromOptions).toContain("Bun was started with `--smol`")
+		expect(fromOptions).toContain("BUN_OPTIONS is set to `--smol`")
+		expect(fromOptions).toContain("BUN_OPTIONS= bun")
+		expect(refusal([], elsewhere, { BUN_OPTIONS: "--smol" })).not.toContain("BUN_OPTIONS")
 	})
 })
 
@@ -284,6 +298,9 @@ describe.skipIf(process.platform === "win32")("`bun checkfu` in a checkout", () 
 				const nothingExported = await run(checkout, base)
 				expect(nothingExported.status).toBe(USAGE_EXIT_CODE)
 				expect(nothingExported.stderr).toContain("Missing CHECKFU_API_KEY")
+				const withBunOptions = await run(checkout, { ...base, BUN_OPTIONS: "--smol" })
+				expect(withBunOptions.status).toBe(USAGE_EXIT_CODE)
+				expect(withBunOptions.stderr).toContain("Missing CHECKFU_API_KEY")
 				const login = await run(checkout, base, ["login"])
 				expect(login.status).toBe(USAGE_EXIT_CODE)
 				expect(login.stderr).toContain("Pass the deployment URL")
