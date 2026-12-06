@@ -185,7 +185,7 @@ it(
 )
 
 describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"] }, () => {
-	it("refreshes an access token shortly before it expires, and not earlier", async () => {
+	it("refreshes an access token shortly before it expires, uses a fresh short-lived one, and not earlier", async () => {
 		const due = fixture({ expires: 2000 + REFRESH_MARGIN_MS - 1 })
 		expect(await due.credentials.resolve(credential, server)).toMatchObject({
 			held: { token: reply.access_token },
@@ -196,6 +196,14 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			held: { token: original.access_token },
 		})
 		expect(early.sent).toHaveLength(0)
+		const shortLived = fixture({
+			expires: 2500,
+			fetch: async () => Response.json({ ...reply, expires_in: 30 }),
+		})
+		expect(await shortLived.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(shortLived.sent).toHaveLength(1)
 		const unrefreshable = fixture({ expires: 2001, refresh: null })
 		expect(await unrefreshable.credentials.resolve(credential, server)).toMatchObject({
 			held: { token: original.access_token },

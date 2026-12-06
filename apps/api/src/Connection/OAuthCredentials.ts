@@ -131,8 +131,14 @@ export const makeOAuthCredentials = (
 		return promise
 	}
 	const expired = (grant: StoredOAuthGrant): boolean =>
-		grant.expires_at !== null &&
-		grant.expires_at <= options.now() + (grant.refresh_token === null ? 0 : REFRESH_MARGIN_MS)
+		grant.expires_at !== null && grant.expires_at <= options.now()
+	// A token shorter-lived than the margin is due at once; one fresh refresh per request is enough.
+	const due = (grant: StoredOAuthGrant, refreshed: boolean): boolean =>
+		expired(grant) ||
+		(!refreshed &&
+			grant.refresh_token !== null &&
+			grant.expires_at !== null &&
+			grant.expires_at <= options.now() + REFRESH_MARGIN_MS)
 	const resolve: CredentialResolver = async (credentialId, url, signal, expectedAuthorization) => {
 		let seen: StoredOAuthGrant | null = null
 		try {
@@ -184,7 +190,7 @@ export const makeOAuthCredentials = (
 				if (phase !== "ready" && phase !== "refreshing") {
 					return { refused: reauthorize(grant) }
 				}
-				if (phase === "ready" && !expired(grant)) {
+				if (phase === "ready" && !due(grant, refreshed)) {
 					const token = grant.access_token
 					if (token === null) {
 						return { refused: reauthorize(grant) }
