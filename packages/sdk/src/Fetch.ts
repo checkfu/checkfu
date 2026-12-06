@@ -7,7 +7,7 @@ import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
 import { SDK_FETCH_ROUTES, SdkFetchFlags } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
-import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
+import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathSegment.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
 type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
@@ -233,8 +233,8 @@ const urlOf = (binding: ReturnType<typeof bindingOf>, input: RawInput): string =
 		if (typeof value !== "string" && typeof value !== "number") {
 			throw new Error(`Invalid ${name}: must be a string or a number.`)
 		}
-		if (!isSinglePathSegment(String(value))) {
-			throw new Error(`Invalid ${name}: ${SINGLE_PATH_SEGMENT_MESSAGE}.`)
+		if (!isPathParameterValue(name, String(value))) {
+			throw new Error(`Invalid ${name}: ${pathParameterMessage(name)}.`)
 		}
 		return url.replace(`{${name}}`, encodeURIComponent(String(value)))
 	}, binding.path)

@@ -11,6 +11,18 @@ export const isSinglePathSegment = (value: string): boolean =>
 	!value.includes("/") &&
 	!value.includes("\\")
 
+export const SLASHED_PATH_PARAMETERS: ReadonlySet<string> = new Set(["model_id"])
+
+export const PATH_VALUE_MESSAGE = 'must be non-empty and not "." or ".."'
+
+export const isPathParameterValue = (name: string, value: string): boolean =>
+	SLASHED_PATH_PARAMETERS.has(name)
+		? value.length > 0 && value.isWellFormed() && value !== "." && value !== ".."
+		: isSinglePathSegment(value)
+
+export const pathParameterMessage = (name: string): string =>
+	SLASHED_PATH_PARAMETERS.has(name) ? PATH_VALUE_MESSAGE : SINGLE_PATH_SEGMENT_MESSAGE
+
 const PATH_EXCLUDED = String.raw`/\\\u0000-\u001f\u007f-\u009f\u2028\u2029`
 const PATH_SEGMENT = String.raw`(?:[^.${PATH_EXCLUDED}][^${PATH_EXCLUDED}]*|\.[^.${PATH_EXCLUDED}][^${PATH_EXCLUDED}]*|\.\.[^${PATH_EXCLUDED}]+)`
 export const ARTIFACT_PATH = new RegExp(String.raw`^${PATH_SEGMENT}(?:/${PATH_SEGMENT})*$`, "u")

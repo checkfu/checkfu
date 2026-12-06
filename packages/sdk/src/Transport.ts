@@ -27,12 +27,8 @@ import {
 	makeApiStatusError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import {
-	SINGLE_PATH_SEGMENT_MESSAGE,
-	WORKSPACE_HEADER,
-	WorkspaceId,
-	isSinglePathSegment,
-} from "./Schemas.ts"
+import { SINGLE_PATH_SEGMENT_MESSAGE, WORKSPACE_HEADER, WorkspaceId } from "./Schemas.ts"
+import { isPathParameterValue, pathParameterMessage } from "./PathSegment.ts"
 
 export const DEFAULT_API_URL = "http://localhost:1337"
 export const DEFAULT_MAX_RETRIES = 2
@@ -790,5 +786,9 @@ export const computeRetryDelayMs = (
 	return Math.round(base * jitterFactor)
 }
 
-export const validatePathSegment = (value: string, label: string): string | undefined =>
-	isSinglePathSegment(value) ? undefined : `Invalid ${label}: ${SINGLE_PATH_SEGMENT_MESSAGE}.`
+export const validatePathSegment = (
+	value: string,
+	label: string,
+	name: string = label,
+): string | undefined =>
+	isPathParameterValue(name, value) ? undefined : `Invalid ${label}: ${pathParameterMessage(name)}.`

@@ -1,3 +1,4 @@
+import { SLASHED_PATH_PARAMETERS } from "@checkfu/sdk/PathSegment"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
@@ -52,6 +53,11 @@ export const credentialHeaders = (
 export const IDEMPOTENCY_KEY_PATTERN = String.raw`^[!-~](?:[\t -~]*[!-~])?$`
 
 export const PATH_SEGMENT_PATTERN = String.raw`^(?:[^/\\.][^/\\]*|\.[^/\\.][^/\\]*|\.\.[^/\\]+)$`
+
+export const PATH_VALUE_PATTERN = String.raw`^(?:[^.][\s\S]*|\.[^.][\s\S]*|\.\.[\s\S]+)$`
+
+export const pathParameterPattern = (name: string): string =>
+	SLASHED_PATH_PARAMETERS.has(name) ? PATH_VALUE_PATTERN : PATH_SEGMENT_PATTERN
 
 const WellFormedString = Schema.String.check(
 	Schema.makeFilter((value) => (value.isWellFormed() ? undefined : "Expected well-formed Unicode")),
