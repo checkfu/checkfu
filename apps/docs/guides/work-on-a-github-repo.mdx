@@ -111,7 +111,10 @@ if (duplicate !== undefined) {
 		`Session ${sessionId} lists more than one mount for ${repositoryUrl}. Use the intended mount ID.`,
 	)
 }
-await client.sessions.resources.update(sessionId, repository.id, { authorization_token: token })
+await client.sessions.resources.update(repository.id, {
+	session_id: sessionId,
+	authorization_token: token,
+})
 ```
 
 The next git request uses the new token. Archiving the Session discards both the clone and the token, so make sure the agent pushes before you archive.

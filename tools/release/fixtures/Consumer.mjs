@@ -106,7 +106,7 @@ try {
 	const effectCredential = await Effect.runPromise(
 		Effect.gen(function* () {
 			const effectClient = yield* CheckfuClient
-			return yield* effectClient.vaults.credentials.retrieve(vault.id, credential.id)
+			return yield* effectClient.vaults.credentials.retrieve(credential.id, { vault_id: vault.id })
 		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)
 	assert.deepEqual(effectCredential.auth, scopedAuth)
@@ -144,13 +144,16 @@ try {
 		}
 	}
 	assert.ok(listed)
-	const rotated = await client.vaults.credentials.update(vault.id, credential.id, {
+	const rotated = await client.vaults.credentials.update(credential.id, {
+		vault_id: vault.id,
 		display_name: "Installed SDK credential rotated",
 		token: Redacted.make(replacementSecret),
 	})
 	assert.equal(rotated.display_name, "Installed SDK credential rotated")
 	assert.equal(rotated.custody, "held")
-	const archivedCredential = await client.vaults.credentials.archive(vault.id, credential.id)
+	const archivedCredential = await client.vaults.credentials.archive(credential.id, {
+		vault_id: vault.id,
+	})
 	assert.ok(archivedCredential.archived_at)
 	assert.ok(["erasing", "erased"].includes(archivedCredential.custody))
 	for (const entry of [credential, effectCredential, listed, rotated, archivedCredential]) {
