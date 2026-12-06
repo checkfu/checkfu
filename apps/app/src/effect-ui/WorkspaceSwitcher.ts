@@ -1,6 +1,6 @@
 import { Button, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { Command, Component, Router, UiSchema } from "effect/ui"
@@ -26,7 +26,10 @@ const styles = stylex.create({
 		display: "flex",
 		flexDirection: "column",
 		gap: space.xs,
-		paddingInline: space.md,
+		gridColumn: "2",
+		gridRow: "1",
+		minWidth: 0,
+		paddingInline: { default: 0, [screen.md]: space.md },
 	},
 	trigger: {
 		width: "100%",
@@ -47,7 +50,16 @@ const styles = stylex.create({
 		borderWidth: 1,
 		borderStyle: "solid",
 		borderColor: color.border,
-		backgroundColor: color.controlBackground,
+		backgroundColor: { default: color.background, [screen.md]: color.controlBackground },
+		position: { default: "absolute", [screen.md]: "static" },
+		insetBlockStart: "100%",
+		insetInline: 0,
+		zIndex: 1,
+		maxHeight: {
+			default: "calc(100dvh - var(--dashboard-compact-header-height))",
+			[screen.md]: "none",
+		},
+		overflowY: { default: "auto", [screen.md]: "visible" },
 	},
 	list: {
 		display: "flex",
