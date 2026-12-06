@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
@@ -51,7 +52,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (!isUsableGraphText(cmd.graph, cmd.text)) {
 			return new AutomationGraphUnusable()
 		}
-		if (agent.state.status === "") {
+		if (Boolean.some([agent.state.status === "", agent.state.workspace_id !== cmd.workspace_id])) {
 			return new AgentNotFound({ agent_id: agent.id })
 		}
 		if (agent.state.status !== "active") {
@@ -60,7 +61,13 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (cmd.agent_version !== null && cmd.agent_version > agent.state.version) {
 			return new AgentVersionNotFound({ agent_id: agent.id, version: cmd.agent_version })
 		}
-		if (environment.state.status === "" || environment.state.status === "deleted") {
+		if (
+			Boolean.some([
+				environment.state.status === "",
+				environment.state.status === "deleted",
+				environment.state.workspace_id !== cmd.workspace_id,
+			])
+		) {
 			return new EnvironmentNotFound({ environment_id: environment.id })
 		}
 		if (environment.state.status !== "active") {
@@ -69,10 +76,11 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (capacity.state.reserved >= MAX_LIVE_AUTOMATIONS) {
 			return new AutomationLimitReached({ limit: MAX_LIVE_AUTOMATIONS })
 		}
-		const { _tag, automation_id: _automationId, capacity_id, ...creation } = cmd
+		const { _tag, automation_id: _automationId, capacity_id, workspace_id, ...creation } = cmd
 		return [
 			automation.record(
 				new AutomationCreated({
+					workspace_id,
 					...(capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id }),
 					...creation,
 					metadata: creation.metadata ?? EMPTY_RESOURCE_METADATA,
@@ -89,12 +97,15 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 			isUsableAutomationSchedule(command.schedule),
 		AnAdmittedAutomationHasAUsableGraph: ({ command }) =>
 			isUsableGraphText(command.graph, command.text),
-		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after }) =>
+		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after, command }) =>
 			[
 				before.agent.status === "active",
 				before.environment.status === "active",
+				before.agent.workspace_id === command.workspace_id,
+				before.environment.workspace_id === command.workspace_id,
 				before.automation.status === "",
 				after.automation.status === "active",
+				after.automation.workspace_id === command.workspace_id,
 			].every((ok) => ok),
 		PinnedVersionWithinAgentHead: ({ before, command }) =>
 			command.agent_version === null || command.agent_version <= before.agent.version,

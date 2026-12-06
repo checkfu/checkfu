@@ -1,6 +1,7 @@
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import type { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { PinnedArtifact } from "../Artifacts/PinnedArtifact.ts"
 import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
@@ -25,12 +26,18 @@ export const makeArtifactInputs = Effect.gen(function* () {
 	const pinnedArtifact = yield* PinnedArtifact
 	const skills = yield* SkillReader
 
-	const artifactVersion = Effect.fn(function* (wanted: {
-		readonly artifact_id: ArtifactId
-		readonly version?: number
-	}) {
+	const artifactVersion = Effect.fn(function* (
+		wanted: {
+			readonly artifact_id: ArtifactId
+			readonly version?: number
+		},
+		workspaceId?: WorkspaceId,
+	) {
 		const artifact = yield* artifacts.get(wanted.artifact_id)
-		if (artifact.status !== "active") {
+		if (
+			artifact.status !== "active" ||
+			(workspaceId !== undefined && artifact.workspace_id !== workspaceId)
+		) {
 			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
 		}
 		const version = wanted.version ?? artifact.version

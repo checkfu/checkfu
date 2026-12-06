@@ -3,8 +3,8 @@ import { FileId } from "@checkfu/domain/File/File.id"
 import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
-import { IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
-import type { ImageMediaType, InputBlock, TextBlock } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
+import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Context from "effect/Context"
 import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -70,6 +70,7 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 	intake: ImageIntake,
 	blocks: ReadonlyArray<InputBlock>,
 	where: string,
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 ) {
 	const text: Array<TextBlock> = []
 	const pending: Array<PendingImage> = []
@@ -100,7 +101,7 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 			return yield* reject(404, `File ${fileId} not found.`)
 		}
 		const state = yield* intake.files.get(fileId)
-		if (state.status !== "ready") {
+		if (state.status !== "ready" || state.workspace_id !== workspaceId) {
 			return yield* reject(404, `File ${source.file_id} not found.`)
 		}
 		const mediaType = state.content_type.split(";", 1)[0]?.trim().toLowerCase() ?? ""
@@ -131,6 +132,7 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 	intake: ImageIntake,
 	pending: ReadonlyArray<PendingImage>,
 	scope: readonly [sessionId: SessionId, ...coordinates: ReadonlyArray<unknown>],
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 ) {
 	const images: Array<MessageImage> = []
 	for (const [index, image] of pending.entries()) {
@@ -152,6 +154,7 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 		const outcome = yield* intake
 			.storeFile({
 				id,
+				workspace_id: workspaceId,
 				filename: `image-${index + 1}.${EXTENSIONS[image.media_type]}`,
 				content_type: image.media_type,
 				origin: null,

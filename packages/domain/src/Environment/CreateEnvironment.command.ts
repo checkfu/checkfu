@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import {
 	EnvironmentConfig,
 	EnvironmentDescription,
@@ -10,6 +11,7 @@ import {
 import { EnvironmentId } from "./Environment.id.ts"
 
 export class EnvironmentCreated extends Domain.Event("environment.created", {
+	workspace_id: StoredWorkspaceId,
 	version: PositiveInt,
 	name: EnvironmentName,
 	description: Schema.NullOr(EnvironmentDescription),
@@ -26,6 +28,7 @@ export class EnvironmentAlreadyExists extends Domain.Rejection(
 export class CreateEnvironment extends Domain.Command("CreateEnvironment", {
 	input: {
 		environment_id: EnvironmentId,
+		workspace_id: StoredWorkspaceId,
 		name: EnvironmentName,
 		description: Schema.NullOr(EnvironmentDescription),
 		config: EnvironmentConfig,

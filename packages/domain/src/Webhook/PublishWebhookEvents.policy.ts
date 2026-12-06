@@ -1,15 +1,18 @@
 import * as Domain from "@alchemy.run/domain"
 import type * as Policy from "@alchemy.run/domain/Policy"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import { Agent } from "../Agent/Agent.aggregate.ts"
+import { AgentId } from "../Agent/Agent.id.ts"
 import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
 import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AgentUpdated } from "../Agent/UpdateAgent.command.ts"
 import { ArtifactVersionAdded } from "../Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
+import { ArtifactId } from "../Artifact/Artifact.id.ts"
 import { ArtifactCreated } from "../Artifact/CreateArtifact.command.ts"
 import { ArtifactDeleted } from "../Artifact/DeleteArtifact.command.ts"
 import { ArtifactPublished } from "../Artifact/PublishArtifact.command.ts"
@@ -18,7 +21,7 @@ import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
 import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
 import { AutomationRunWaitOpened } from "../Automation/AutomationRunWait.command.ts"
-import { automationRunId } from "../Automation/Automation.id.ts"
+import { AutomationId, automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { makePlatformAutomationDispatch } from "../Automation/DispatchPlatformAutomations.ts"
 import { AutomationPaused } from "../Automation/PauseAutomation.command.ts"
@@ -36,8 +39,10 @@ import { EnvironmentArchived } from "../Environment/ArchiveEnvironment.command.t
 import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
+import { EnvironmentId } from "../Environment/Environment.id.ts"
 import { EnvironmentUpdated } from "../Environment/UpdateEnvironment.command.ts"
 import { File } from "../File/File.aggregate.ts"
+import { FileId } from "../File/File.id.ts"
 import { FileCreated } from "../File/CreateFile.command.ts"
 import { FileDeleted } from "../File/DeleteFile.command.ts"
 import { ListingStore } from "../Listing/ListingStore.ts"
@@ -45,13 +50,15 @@ import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
 import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
 import { MemoryStore } from "../Memory/MemoryStore.aggregate.ts"
+import { MemoryStoreId } from "../Memory/MemoryStore.id.ts"
 import { SessionOutputsSaved } from "../Outputs/RecordSessionOutputs.command.ts"
 import { SessionOutputs } from "../Outputs/SessionOutputs.aggregate.ts"
 import { SessionOutputsSkipped } from "../Outputs/SkipSessionOutputs.command.ts"
 import { SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
 import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
 import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
-import { Session } from "../Session/Session.aggregate.ts"
+import { Session, sessionWasAdmitted } from "../Session/Session.aggregate.ts"
+import { SessionId } from "../Session/Session.id.ts"
 import { WebhookEvents } from "./WebhookEvents.external.ts"
 import type { WebhookPublicationEventType, WebhookResourceType } from "./WebhookEvents.external.ts"
 
@@ -216,12 +223,71 @@ export const notificationOf = ({
 	}
 }
 
+const nonEmptyWorkspaceId = (value: string): WorkspaceId =>
+	value === "" ? DEFAULT_WORKSPACE_ID : WorkspaceId.make(value)
+
 export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 	Effect.gen(function* () {
 		const events = yield* WebhookEvents
+		const agents = yield* Agent
+		const environments = yield* Environment
+		const sessions = yield* Session
+		const automations = yield* Automation
+		const artifacts = yield* Artifact
+		const files = yield* File
+		const memoryStores = yield* MemoryStore
 		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 		const dispatch =
 			listing === undefined ? undefined : yield* makePlatformAutomationDispatch(listing)
+
+		const workspaceOf = Effect.fnUntraced(function* (
+			trigger: Policy.TriggerOf<typeof PublishWebhookEvents>,
+			notification: WebhookNotification,
+		) {
+			if ("workspace_id" in trigger.event && typeof trigger.event.workspace_id === "string") {
+				return nonEmptyWorkspaceId(trigger.event.workspace_id)
+			}
+			switch (notification.resource_type) {
+				case "agent":
+					return nonEmptyWorkspaceId(
+						(yield* agents.get(AgentId.make(notification.resource_id))).workspace_id,
+					)
+				case "environment":
+					return nonEmptyWorkspaceId(
+						(yield* environments.get(EnvironmentId.make(notification.resource_id))).workspace_id,
+					)
+				case "session": {
+					const state = yield* sessions.get(SessionId.make(notification.resource_id))
+					return sessionWasAdmitted(state) ? state.workspace_id : DEFAULT_WORKSPACE_ID
+				}
+				case "automation":
+					return nonEmptyWorkspaceId(
+						(yield* automations.get(AutomationId.make(notification.resource_id))).workspace_id,
+					)
+				case "automation_run":
+					return notification.automation_id === undefined
+						? DEFAULT_WORKSPACE_ID
+						: nonEmptyWorkspaceId(
+								(yield* automations.get(AutomationId.make(notification.automation_id)))
+									.workspace_id,
+							)
+				case "artifact":
+					return nonEmptyWorkspaceId(
+						(yield* artifacts.get(ArtifactId.make(notification.resource_id))).workspace_id,
+					)
+				case "file":
+					return nonEmptyWorkspaceId(
+						(yield* files.get(FileId.make(notification.resource_id))).workspace_id,
+					)
+				case "memory_store":
+					return nonEmptyWorkspaceId(
+						(yield* memoryStores.get(MemoryStoreId.make(notification.resource_id))).workspace_id,
+					)
+				default:
+					return DEFAULT_WORKSPACE_ID
+			}
+		})
+
 		return Effect.fn(function* (trigger) {
 			if (
 				(trigger.event._tag === "file.created" || trigger.event._tag === "file.deleted") &&
@@ -233,9 +299,11 @@ export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 			if (notification === undefined) {
 				return
 			}
+			const workspace_id = yield* workspaceOf(trigger, notification)
 			const { stream = notification.resource_type, ...details } = notification
 			const publication = {
 				event_id: `evt_${stream}_${trigger.source.id}_${trigger.envelope.seq}`,
+				workspace_id,
 				...details,
 				occurred_at: DateTime.toEpochMillis(trigger.envelope.at),
 			}

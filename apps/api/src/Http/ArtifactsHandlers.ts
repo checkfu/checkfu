@@ -33,9 +33,11 @@ import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import {
 	ARTIFACT_DECLARATION_FILE,
+	DEFAULT_WORKSPACE_ID,
 	MAX_ARTIFACT_DECLARATION_BYTES,
 	PublicationAddress,
 } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { decodeGrant, encodeGrant, grantAt } from "@checkfu/domain/Artifact/ArtifactAccess"
 import type {
 	ArtifactAccessLevel,
@@ -67,6 +69,7 @@ import {
 import { ArtifactLinks } from "../Content/ArtifactLinks.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { CheckfuApi } from "./Api.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { ArtifactReadWaitTimeout, stored } from "./ArtifactReadSupport.ts"
 import { byResourceName, hydratePage, listPage, makeLister } from "./Listing.ts"
@@ -84,9 +87,20 @@ import {
 	sha256Json,
 } from "./HttpHelpers.ts"
 
-export const keyedArtifactId = (digest: Digest.Digest["Service"], idempotencyKey: string) =>
-	Effect.map(idempotentId(digest, "art", ["create", "artifact", "id", idempotencyKey]), (id) =>
-		ArtifactId.make(id.slice(0, "art_".length + 32)),
+export const keyedArtifactId = (
+	digest: Digest.Digest["Service"],
+	idempotencyKey: string,
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+) =>
+	Effect.map(
+		idempotentId(digest, "art", [
+			"create",
+			"artifact",
+			"id",
+			...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
+			idempotencyKey,
+		]),
+		(id) => ArtifactId.make(id.slice(0, "art_".length + 32)),
 	)
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
@@ -193,10 +207,12 @@ export const artifactReads = Effect.gen(function* () {
 	const store = yield* ArtifactStore
 	const links = yield* ArtifactLinks
 
-	const requireActive = (id: ArtifactId) =>
+	const requireActive = (id: ArtifactId, workspaceId?: WorkspaceId) =>
 		artifacts.get(id).pipe(
 			Effect.filterOrElse(
-				(state) => state.status === "active",
+				(state) =>
+					state.status === "active" &&
+					(workspaceId === undefined || state.workspace_id === workspaceId),
 				() => reject(404, `Artifact ${id} not found.`),
 			),
 		)
@@ -241,8 +257,8 @@ export const artifactReads = Effect.gen(function* () {
 			)
 		})
 
-	const retrieve = (id: ArtifactId) =>
-		Effect.flatMap(requireActive(id), (state) => readArtifact(id, state))
+	const retrieve = (id: ArtifactId, workspaceId?: WorkspaceId) =>
+		Effect.flatMap(requireActive(id, workspaceId), (state) => readArtifact(id, state))
 
 	return { requireActive, missingBytes, loadManifest, publicationOf, readArtifact, retrieve }
 })
@@ -308,10 +324,15 @@ export const startedFrom = (from: ArtifactId, manifest: ArtifactManifest, own: R
 export const resolveFiles = (
 	entries: ReadonlyArray<ArtifactVersionFileInput>,
 	states: ReadonlyMap<FileId, FileState>,
+	workspaceId?: WorkspaceId,
 ) =>
 	Effect.gen(function* () {
 		const resolved: Array<ArtifactVersionEntry> = []
-		const unavailable = Array.from(states).find(([, file]) => file.status === "deleted")?.[0]
+		const unavailable = Array.from(states).find(
+			([, file]) =>
+				file.status === "deleted" &&
+				(workspaceId === undefined || file.workspace_id === workspaceId),
+		)?.[0]
 		const sources = new Map<string, FileSource>()
 		for (const entry of entries) {
 			if (!("file_id" in entry)) {
@@ -319,7 +340,11 @@ export const resolveFiles = (
 				continue
 			}
 			const file = states.get(entry.file_id)
-			if (file === undefined || file.status === "") {
+			if (
+				file === undefined ||
+				file.status === "" ||
+				(workspaceId !== undefined && file.workspace_id !== workspaceId)
+			) {
 				return yield* reject(404, `File ${entry.file_id} not found.`)
 			}
 			sources.set(file.sha256, {
@@ -359,9 +384,9 @@ export const artifactWrites = Effect.gen(function* () {
 			)
 		})
 
-	const fromFiles = (entries: ReadonlyArray<ArtifactVersionFileInput>) =>
+	const fromFiles = (entries: ReadonlyArray<ArtifactVersionFileInput>, workspaceId?: WorkspaceId) =>
 		loadFiles(entries.flatMap((entry) => ("file_id" in entry ? [entry.file_id] : []))).pipe(
-			Effect.flatMap((states) => resolveFiles(entries, states)),
+			Effect.flatMap((states) => resolveFiles(entries, states, workspaceId)),
 		)
 
 	const copyIn = (
@@ -595,7 +620,11 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				return found
 			})
 
-		const startingFrom = (source: MadeFrom | undefined, own: ResolvedFiles) =>
+		const startingFrom = (
+			source: MadeFrom | undefined,
+			own: ResolvedFiles,
+			workspaceId: WorkspaceId,
+		) =>
 			Effect.gen(function* () {
 				if (source === undefined) {
 					return own.files.length === 0
@@ -606,16 +635,25 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						: { ...own, made_from: "" }
 				}
 				const from = source.artifact_id
-				const found = yield* locateVersion(from, yield* requireActive(from), source.version)
+				const found = yield* locateVersion(
+					from,
+					yield* requireActive(from, workspaceId),
+					source.version,
+				)
 				return {
 					...(yield* startedFrom(from, yield* loadManifest(from, found.manifest), own)),
 					made_from: encodeMadeFrom(source),
 				}
 			})
 
-		const loadVersion = (id: ArtifactId, version: number, built?: BuiltArtifactVersion) =>
+		const loadVersion = (
+			id: ArtifactId,
+			version: number,
+			workspaceId: WorkspaceId,
+			built?: BuiltArtifactVersion,
+		) =>
 			Effect.gen(function* () {
-				const found = yield* locateVersion(id, yield* requireActive(id), version)
+				const found = yield* locateVersion(id, yield* requireActive(id, workspaceId), version)
 				return { found, manifest: yield* manifestOf(id, found.manifest, built) }
 			})
 
@@ -656,22 +694,24 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const idempotencyKey = headers["idempotency-key"]
 					const id =
 						idempotencyKey === undefined
 							? ArtifactId.make(yield* randomId(random, "art"))
-							: yield* keyedArtifactId(digest, idempotencyKey)
+							: yield* keyedArtifactId(digest, idempotencyKey, workspaceId)
 					const request = idempotencyKey === undefined ? "" : yield* writeRequest(payload)
 					const existing = yield* artifacts.get(id)
 					if (idempotencyKey !== undefined && existing.status !== "") {
-						if (existing.creation_request !== request) {
+						if (existing.creation_request !== request || existing.workspace_id !== workspaceId) {
 							return yield* reusedKey
 						}
 						return yield* createdArtifact(id, existing).pipe(orCommitted(notReadable(id)))
 					}
 					const resolved = yield* startingFrom(
 						payload.made_from,
-						yield* fromFiles(payload.files ?? []),
+						yield* fromFiles(payload.files ?? [], workspaceId),
+						workspaceId,
 					)
 					const built = yield* build(resolved.files)
 					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
@@ -688,7 +728,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						}
 					}
 					const replayed = Effect.flatMap(artifacts.get(id), (current) =>
-						idempotencyKey !== undefined && current.creation_request === request
+						idempotencyKey !== undefined &&
+						current.creation_request === request &&
+						current.workspace_id === workspaceId
 							? Effect.void
 							: reusedKey,
 					)
@@ -696,6 +738,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						.send(
 							new CreateArtifact({
 								artifact_id: id,
+								workspace_id: workspaceId,
 								name: payload.name,
 								manifest: built.manifest_hash,
 								file_count: built.file_count,
@@ -723,24 +766,37 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				),
 			)
 			.handle("list", ({ query }) =>
-				list("artifact", byResourceName(query), (id) =>
-					Effect.gen(function* () {
-						const artifactId = ArtifactId.make(id)
-						const state = yield* requireActive(artifactId)
-						return artifactSummary(artifactId, state, yield* publicationOf(artifactId, state))
-					}),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* list(
+						"artifact",
+						{ ...byResourceName(query), workspace_id: workspaceId },
+						(id) =>
+							Effect.gen(function* () {
+								const artifactId = ArtifactId.make(id)
+								const state = yield* requireActive(artifactId, workspaceId)
+								return artifactSummary(artifactId, state, yield* publicationOf(artifactId, state))
+							}),
+					)
+				}).pipe(handled),
+			)
+			.handle("get", ({ params }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					retrieve(params.artifact_id, workspaceId),
 				).pipe(handled),
 			)
-			.handle("get", ({ params }) => retrieve(params.artifact_id).pipe(handled))
 			.handle("inspectSkill", ({ params, query }) =>
 				Effect.gen(function* () {
-					const pinned = yield* artifactVersion({ ...params, ...query })
+					const workspaceId = yield* CurrentWorkspace
+					const pinned = yield* artifactVersion({ ...params, ...query }, workspaceId)
 					return { ...(yield* inspectSkill(pinned)), version: pinned.version }
 				}).pipe(handled),
 			)
 			.handle("publish", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
+					yield* requireActive(id, workspaceId)
 					const pinned_version =
 						payload.version === undefined || payload.version === "latest" ? 0 : payload.version
 					const access = payload.access ?? KEEP_ACCESS
@@ -778,7 +834,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						access,
 						...precondition,
 					})
-					const state = yield* requireActive(id)
+					const state = yield* requireActive(id, workspaceId)
 					const served = pinned_version === 0 ? state.version : pinned_version
 					if (served > state.version) {
 						return yield* new ArtifactVersionNotFound({ artifact_id: id, version: served })
@@ -805,12 +861,14 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							sendOptions,
 						)
 						.pipe(Effect.catchTag("CommandIdReused", () => Effect.void))
-					return yield* readArtifact(id, yield* requireActive(id))
+					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
 				}).pipe(handled),
 			)
 			.handle("unpublish", ({ params, query, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
+					yield* requireActive(id, workspaceId)
 					const expected = query.if_current
 					const address = expected === undefined ? undefined : parsePublicationAddress(expected)
 					if (expected !== undefined && address?.artifactId !== id) {
@@ -825,14 +883,15 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						new UnpublishArtifact({ artifact_id: id, ...condition }),
 						sendOptions,
 					)
-					return yield* readArtifact(id, yield* requireActive(id))
+					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
 					const state = yield* artifacts.get(id)
-					if (state.status === "") {
+					if (state.status === "" || state.workspace_id !== workspaceId) {
 						return yield* reject(404, `Artifact ${id} not found.`)
 					}
 					if (state.status !== "deleted") {
@@ -852,13 +911,14 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			)
 			.handle("createVersion", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
-					const state = yield* requireActive(id)
+					const state = yield* requireActive(id, workspaceId)
 					const sent = payload.files ?? []
 					const request = yield* writeRequest(payload)
 					if (state.version !== payload.version) {
 						if (state.version === payload.version + 1 && state.version_request === request) {
-							const replay = yield* loadVersion(id, state.version).pipe(
+							const replay = yield* loadVersion(id, state.version, workspaceId).pipe(
 								orCommitted(notReadable(id)),
 							)
 							return versionResource(id, replay.found, replay.manifest)
@@ -868,7 +928,11 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							`Artifact ${id} is at version ${state.version}, not ${payload.version}.`,
 						)
 					}
-					const resolved = yield* startingFrom(payload.made_from, yield* fromFiles(sent))
+					const resolved = yield* startingFrom(
+						payload.made_from,
+						yield* fromFiles(sent, workspaceId),
+						workspaceId,
+					)
 					const built = yield* build(resolved.files, yield* keptIn(id, sent, state.manifest))
 					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					yield* copyIn(id, resolved, null)
@@ -893,7 +957,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						},
 					)
 					const version = receipt.reply.version
-					const result = yield* loadVersion(id, version, built).pipe(orCommitted(notReadable(id)))
+					const result = yield* loadVersion(id, version, workspaceId, built).pipe(
+						orCommitted(notReadable(id)),
+					)
 					return versionResource(id, result.found, result.manifest)
 				}).pipe(
 					Effect.catchTag("ArtifactReservationStale", () => interrupted),
@@ -929,15 +995,21 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			)
 			.handle("getVersion", ({ params }) =>
 				Effect.gen(function* () {
-					const { found, manifest } = yield* loadVersion(params.artifact_id, params.version)
+					const workspaceId = yield* CurrentWorkspace
+					const { found, manifest } = yield* loadVersion(
+						params.artifact_id,
+						params.version,
+						workspaceId,
+					)
 					return versionResource(params.artifact_id, found, manifest)
 				}).pipe(handled),
 			)
 			.handle("createLink", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
 					const { version } = params
-					if (version > (yield* requireActive(id)).version) {
+					if (version > (yield* requireActive(id, workspaceId)).version) {
 						return yield* reject(404, `Artifact ${id} has no version ${version}.`)
 					}
 					const expiresAt =
@@ -957,8 +1029,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			)
 			.handleRaw("getFileContent", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
-					const { manifest } = yield* loadVersion(id, params.version)
+					const { manifest } = yield* loadVersion(id, params.version, workspaceId)
 					const file = manifest.files.find((entry) => entry.path === query.file)
 					if (file === undefined) {
 						return yield* reject(
@@ -982,8 +1055,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			)
 			.handle("getFile", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
-					const { manifest } = yield* loadVersion(id, params.version)
+					const { manifest } = yield* loadVersion(id, params.version, workspaceId)
 					const file = manifest.files.find((entry) => entry.path === query.file)
 					if (file === undefined) {
 						return yield* reject(

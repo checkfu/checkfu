@@ -1,3 +1,4 @@
+import * as Boolean from "effect/Boolean"
 import type { AgentState } from "../Agent/Agent.aggregate.ts"
 import type { AgentId } from "../Agent/Agent.id.ts"
 import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
@@ -12,8 +13,9 @@ import { AgentVersionNotFound } from "./AdmitSession.command.ts"
 export const agentRefusal = (
 	agent: { readonly id: AgentId; readonly state: AgentState },
 	pinned: number,
+	workspaceId: string,
 ) => {
-	if (agent.state.status === "") {
+	if (Boolean.some([agent.state.status === "", agent.state.workspace_id !== workspaceId])) {
 		return new AgentNotFound({ agent_id: agent.id })
 	}
 	if (agent.state.status !== "active") {
@@ -25,11 +27,20 @@ export const agentRefusal = (
 	return undefined
 }
 
-export const environmentRefusal = (environment: {
-	readonly id: EnvironmentId
-	readonly state: EnvironmentState
-}) => {
-	if (environment.state.status === "" || environment.state.status === "deleted") {
+export const environmentRefusal = (
+	environment: {
+		readonly id: EnvironmentId
+		readonly state: EnvironmentState
+	},
+	workspaceId: string,
+) => {
+	if (
+		Boolean.some([
+			environment.state.status === "",
+			environment.state.status === "deleted",
+			environment.state.workspace_id !== workspaceId,
+		])
+	) {
 		return new EnvironmentNotFound({ environment_id: environment.id })
 	}
 	if (environment.state.status !== "active") {
@@ -46,9 +57,10 @@ export const admissionRefusal = (
 		readonly machine_credentials?: string | undefined
 		readonly repository_tokens?: true | undefined
 	},
+	workspaceId: string,
 ) =>
-	agentRefusal(agent, pinned) ??
-	environmentRefusal(environment) ??
+	agentRefusal(agent, pinned, workspaceId) ??
+	environmentRefusal(environment, workspaceId) ??
 	(environment.state.config !== null &&
 	environment.state.config.type === "self_hosted" &&
 	(inputs.machine_credentials !== undefined || inputs.repository_tokens === true)

@@ -1,5 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
@@ -61,6 +63,9 @@ import { automationScheduleFields } from "./Schedule.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	status: Schema.Literals(["", "active", "paused", "archived"]),
 	runs: NonNegativeInt,
 	reported: NonNegativeInt,
@@ -233,6 +238,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 	id: AutomationId,
 	state: AutomationStateSnapshot,
 	initial: {
+		workspace_id: "",
 		status: "",
 		runs: 0,
 		reported: 0,
@@ -288,11 +294,13 @@ export class Automation extends Domain.Aggregate("Automation", {
 		ReportedNeverExceedsRuns: (s) => s.reported <= s.runs,
 		RevisedExactlyWhenCreated: (s) =>
 			[
-				[s.status === "", s.revision === 0].every((ok) => ok),
-				[s.status !== "", s.revision > 0].every((ok) => ok),
+				[s.status === "", s.workspace_id === "", s.revision === 0].every((ok) => ok),
+				[s.status !== "", s.workspace_id !== "", s.revision > 0].every((ok) => ok),
 			].some((ok) => ok),
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		CreatedAutomationNeverReturnsToUninitialized: ({ before, after }) =>
 			[before.status === "", after.status !== ""].some((ok) => ok),
 		ArchivedAutomationStaysArchived: ({ before, after }) =>
@@ -395,12 +403,13 @@ export class Automation extends Domain.Aggregate("Automation", {
 			].every((ok) => ok),
 	},
 	decide: {
-		CreateAutomation: (state, { _tag, automation_id, ...creation }, ctx) => {
+		CreateAutomation: (state, { _tag, automation_id, workspace_id, ...creation }, ctx) => {
 			if (state.status !== "") {
 				return new AutomationAlreadyExists({ automation_id: ctx.id })
 			}
 			return [
 				new AutomationCreated({
+					workspace_id: workspace_id ?? DEFAULT_WORKSPACE_ID,
 					...creation,
 					metadata: creation.metadata ?? EMPTY_RESOURCE_METADATA,
 				}),
@@ -598,6 +607,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			state.status === ""
 				? {
 						...state,
+						workspace_id: e.workspace_id,
 						created_at: millisOf(envelope),
 						updated_at: millisOf(envelope),
 						archived_at: null,

@@ -81,16 +81,23 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 			return new SessionAlreadyExists({ session_id: session.id })
 		}
 		const pinned = cmd.agent_version ?? agent.state.version
-		const refused = admissionRefusal(agent, environment, pinned, cmd)
+		const refused = admissionRefusal(agent, environment, pinned, cmd, cmd.workspace_id)
 		if (refused !== undefined) {
 			return refused
 		}
-		const mountError = mountedRefusal(cmd.resources, files, artifacts, memoryStores)
+		const mountError = mountedRefusal(
+			cmd.resources,
+			files,
+			artifacts,
+			memoryStores,
+			cmd.workspace_id,
+		)
 		if (mountError !== undefined) {
 			return mountError
 		}
 		const created = session.record(
 			new SessionCreated({
+				workspace_id: cmd.workspace_id,
 				agent_id: agent.id,
 				agent_version: pinned,
 				environment_id: environment.id,
@@ -141,6 +148,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 					return (
 						mount !== undefined &&
 						file.status === "ready" &&
+						file.workspace_id === command.workspace_id &&
 						file.size === mount.size &&
 						file.sha256 === mount.sha256
 					)
@@ -156,6 +164,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 					return (
 						mount !== undefined &&
 						artifact.status === "active" &&
+						artifact.workspace_id === command.workspace_id &&
 						mount.version >= 1 &&
 						mount.version <= artifact.version
 					)
@@ -164,6 +173,8 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 		},
 		EveryMountedMemoryStoreIsActive: ({ before, command }) =>
 			before.memoryStores.length === memoryStoresOf(command.resources).length &&
-			before.memoryStores.every((store) => store.status === "active"),
+			before.memoryStores.every(
+				(store) => store.status === "active" && store.workspace_id === command.workspace_id,
+			),
 	},
 }) {}

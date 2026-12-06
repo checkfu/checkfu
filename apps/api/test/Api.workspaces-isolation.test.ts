@@ -394,36 +394,56 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 					(yield* call("DELETE", `/v1/provider_credentials/${pcrdA}`, undefined, headersB)).status,
 				).toBe(404)
 
-				const agentRes = yield* call("POST", "/v1/agents", {
-					name: "Auto Agent",
-					model: "gpt-4o-mini",
-					system: "Helpful",
-				})
-				expect(agentRes.status).toBe(201)
-				const agentId = decodeId(agentRes.body).id
+				const createAutomationIn = (headers: Readonly<Record<string, string>>, label: string) =>
+					Effect.gen(function* () {
+						const agentRes = yield* call(
+							"POST",
+							"/v1/agents",
+							{ name: `${label} Agent`, model: "gpt-4o-mini", system: "Helpful" },
+							headers,
+						)
+						expect(agentRes.status).toBe(201)
+						const envRes = yield* call(
+							"POST",
+							"/v1/environments",
+							{ name: `${label} Env`, config: { type: "cloud" } },
+							headers,
+						)
+						expect(envRes.status).toBe(201)
+						const autoRes = yield* call(
+							"POST",
+							"/v1/automations",
+							{
+								name: `${label} Inbound Automation`,
+								agent: decodeId(agentRes.body).id,
+								environment_id: decodeId(envRes.body).id,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Handle event." }] },
+								],
+							},
+							headers,
+						)
+						expect(autoRes.status).toBe(201)
+						return decodeId(autoRes.body).id
+					})
 
-				const envRes = yield* call("POST", "/v1/environments", {
-					name: "Auto Env",
-					config: { type: "cloud" },
-				})
-				expect(envRes.status).toBe(201)
-				const envId = decodeId(envRes.body).id
+				const automationA = yield* createAutomationIn(headersA, "Alpha")
+				const automationB = yield* createAutomationIn(headersB, "Beta")
 
-				const autoRes = yield* call("POST", "/v1/automations", {
-					name: "Inbound Automation",
-					agent: agentId,
-					environment_id: envId,
-					initial_events: [
-						{ type: "user.message", content: [{ type: "text", text: "Handle event." }] },
-					],
-				})
-				expect(autoRes.status).toBe(201)
-				const automationId = decodeId(autoRes.body).id
+				// Cross-workspace inbound binding to another workspace's automation is refused.
+				expect(
+					(yield* call(
+						"POST",
+						"/v1/inbound_bindings",
+						{ type: "webhook", automation_id: automationA },
+						headersB,
+					)).status,
+				).toBe(404)
 
 				const inbARes = yield* call(
 					"POST",
 					"/v1/inbound_bindings",
-					{ type: "webhook", automation_id: automationId },
+					{ type: "webhook", automation_id: automationA },
 					headersA,
 				)
 				expect(inbARes.status).toBe(201)
@@ -432,7 +452,7 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 				const inbBRes = yield* call(
 					"POST",
 					"/v1/inbound_bindings",
-					{ type: "webhook", automation_id: automationId },
+					{ type: "webhook", automation_id: automationB },
 					headersB,
 				)
 				expect(inbBRes.status).toBe(201)

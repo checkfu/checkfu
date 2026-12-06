@@ -10,7 +10,8 @@ import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
-import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
@@ -146,14 +147,18 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const credentials = yield* Credential
 	const urlClaims = yield* CredentialUrlClaim
 
-	const placeOf = (credentialId: string) =>
+	const placeOf = (credentialId: string, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
 			const credential = yield* credentials.get(CredentialId.make(credentialId))
-			if (credential.status !== "active" || credential.auth === "") {
+			if (
+				credential.status !== "active" ||
+				credential.workspace_id !== workspaceId ||
+				credential.auth === ""
+			) {
 				return { vault_id: null, match: "exact" as const, targets: null }
 			}
 			const vault = yield* vaults.get(VaultId.make(credential.vault_id))
-			if (vault.status !== "active") {
+			if (vault.status !== "active" || vault.workspace_id !== workspaceId) {
 				return { vault_id: null, match: "exact" as const, targets: null }
 			}
 			const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
@@ -164,18 +169,21 @@ export const makeSessionInputs = Effect.gen(function* () {
 			return { vault_id: credential.vault_id, match: binding.match, targets: binding.targets }
 		})
 
-	const variablesIn = (vaultId: string) =>
+	const variablesIn = (vaultId: string, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
 			const vault = yield* vaults.get(VaultId.make(vaultId))
 			const found: Array<{
 				readonly asked: RequestedMachineCredential
 				readonly place: MachineCredentialPlace
 			}> = []
-			let remaining = vault.status === "active" ? vault.held + vault.storing : 0
+			let remaining =
+				vault.status === "active" && vault.workspace_id === workspaceId
+					? vault.held + vault.storing
+					: 0
 			let next = vault.last_attached
 			while (remaining > 0 && next !== "") {
 				const credential = yield* credentials.get(CredentialId.make(next))
-				if (credential.status === "active") {
+				if (credential.status === "active" && credential.workspace_id === workspaceId) {
 					remaining -= 1
 					const kind = Option.getOrNull(decodeStoredCredentialAuth(credential.auth))
 					if (kind?.type === "environment_variable") {
@@ -203,8 +211,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 			readonly mcp_server_name: string
 			readonly credential_id: string
 		}>
+		readonly workspace_id?: WorkspaceId
 	}) =>
 		Effect.gen(function* () {
+			const workspaceId = request.workspace_id ?? DEFAULT_WORKSPACE_ID
 			const { servers } = request
 			const networking = (yield* environments.get(request.environment_id)).config?.networking
 			const apis = openApiServers(request.tools)
@@ -222,7 +232,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const claimed: Array<CredentialRequest["vaults"][number]> = []
 			for (const vaultId of new Set(request.vault_ids)) {
 				const vault = yield* vaults.get(VaultId.make(vaultId))
-				if (vault.status !== "active") {
+				if (vault.status !== "active" || vault.workspace_id !== workspaceId) {
 					return yield* reject(400, `Vault ${vaultId} is not an active vault.`)
 				}
 				const holders = yield* Effect.forEach(
@@ -240,7 +250,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				})
 			}
 			const explicit = yield* Effect.forEach(request.explicit, (pair) =>
-				Effect.map(placeOf(pair.credential_id), (place) => ({ ...pair, ...place })),
+				Effect.map(placeOf(pair.credential_id, workspaceId), (place) => ({ ...pair, ...place })),
 			)
 			const resolved = resolveMcpServerCredentials({ servers, apis, explicit, vaults: claimed })
 			if (Result.isFailure(resolved)) {
@@ -276,6 +286,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}>
 			readonly resources?: ReadonlyArray<{ readonly type: string }>
 		},
+		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 		configure?: (version: number) => Effect.Effect<
 			{
 				readonly mcp_servers?: ReadonlyArray<McpServer>
@@ -294,6 +305,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				{ id: environmentId, state: environment },
 				pinned,
 				{},
+				workspaceId,
 			)
 			if (refusal !== undefined) {
 				return yield* refusal
@@ -328,9 +340,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 				environment_id: environmentId,
 				vault_ids: payload.vault_ids,
 				explicit: payload.mcp_server_credentials ?? [],
+				workspace_id: workspaceId,
 			})
 			const requested = payload.machine_credentials ?? []
-			const implied = (yield* Effect.forEach(new Set(payload.vault_ids), variablesIn)).flat()
+			const implied = (yield* Effect.forEach(new Set(payload.vault_ids), (vaultId) =>
+				variablesIn(vaultId, workspaceId),
+			)).flat()
 			if (requested.length === 0 && implied.length === 0) {
 				return {
 					agent_version: pinned,
@@ -344,7 +359,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				return yield* reject(400, SELF_HOSTED_MACHINE_CREDENTIALS)
 			}
 			const places = [
-				...(yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))),
+				...(yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id, workspaceId))),
 				...implied.map((entry) => entry.place),
 			]
 			const machine = resolveMachineCredentials({
@@ -372,6 +387,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const resolveResource = Effect.fn(function* (
 		resource: CreateSessionResource,
 		purpose?: "automation-create",
+		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 	) {
 		if (resource.type === "github_repository") {
 			return {
@@ -384,10 +400,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		if (resource.type === "artifact") {
-			const pinned = yield* artifactVersion({
-				...resource,
-				artifact_id: ArtifactId.make(resource.artifact_id),
-			})
+			const pinned = yield* artifactVersion(
+				{
+					...resource,
+					artifact_id: ArtifactId.make(resource.artifact_id),
+				},
+				workspaceId,
+			)
 			return {
 				...pinned,
 				type: resource.type,
@@ -399,7 +418,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 		}
 		if (resource.type === "file") {
 			const file = yield* files.get(resource.file_id)
-			if (file.status !== "ready" || file.internal) {
+			if (file.status !== "ready" || file.internal || file.workspace_id !== workspaceId) {
 				return yield* reject(404, `File ${resource.file_id} not found.`)
 			}
 			const path = relativeFileMountPath(resource.file_id, resource.mount_path)
@@ -416,10 +435,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		if (resource.type === "skill") {
-			const pinned = yield* artifactVersion({
-				...resource,
-				artifact_id: ArtifactId.make(resource.artifact_id),
-			})
+			const pinned = yield* artifactVersion(
+				{
+					...resource,
+					artifact_id: ArtifactId.make(resource.artifact_id),
+				},
+				workspaceId,
+			)
 			const reading = yield* inspectSkill(pinned)
 			if (!reading.ok) {
 				return yield* reject(
@@ -438,7 +460,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 		}
 		const storeId = MemoryStoreId.make(resource.memory_store_id)
 		const store = yield* memoryStores.get(storeId)
-		if (store.status === "" || store.status === "deleted") {
+		if (store.status === "" || store.status === "deleted" || store.workspace_id !== workspaceId) {
 			return yield* reject(404, `Memory store ${storeId} not found.`)
 		}
 		if (store.status !== "active") {
@@ -468,12 +490,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 		environmentId: EnvironmentId,
 		inputs: AutomationSessionInputs,
 		purpose?: "automation-create",
+		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 	) =>
 		Effect.gen(function* () {
-			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs)
+			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs, workspaceId)
 			const resources = yield* Effect.forEach(
 				withAgentSkills(inputs.resources, given.skills),
-				(resource) => resolveResource(resource, purpose),
+				(resource) => resolveResource(resource, purpose, workspaceId),
 			)
 			const placed = yield* Effect.forEach(resources, (resource, index) =>
 				Effect.map(idempotentId(digest, "sesrsc", ["automation", ownerId, index]), (id) => ({
@@ -507,7 +530,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 		credentialsFor,
 		mcpCredentialsFor,
 		pinnedSkills,
-		requestedResource: (resource: CreateSessionResource) => resolveResource(resource),
+		requestedResource: (
+			resource: CreateSessionResource,
+			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+		) => resolveResource(resource, undefined, workspaceId),
 		resolve,
 	}
 })
@@ -542,6 +568,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							"The automation's stored session inputs cannot be read.",
 						)
 					}
+					const workspaceId = args.workspace_id ?? DEFAULT_WORKSPACE_ID
 					const wasAdmitted = Effect.map(sessions.get(args.session_id), sessionWasAdmitted)
 					const replay = { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS, resources: [] }
 					const given = (yield* wasAdmitted)
@@ -553,6 +580,8 @@ export const SessionInputsLive = SessionInputs.toLayer(
 									args.agent_version,
 									EnvironmentId.make(args.environment_id),
 									asked,
+									undefined,
+									workspaceId,
 								)
 								.pipe(
 									Effect.catch((error) =>
@@ -564,6 +593,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 					const receipt = yield* admit.send(
 						new AdmitMountedSession({
 							session_id: args.session_id,
+							workspace_id: workspaceId,
 							automation_id: args.automation_id,
 							...(args.automation_run === undefined ? {} : { automation_run: args.automation_run }),
 							...(asked.custom_tools === "wait" ? { custom_tools: "wait" as const } : {}),

@@ -3,6 +3,8 @@ import { File } from "@checkfu/domain/File/File.aggregate"
 import type { FileState } from "@checkfu/domain/File/File.aggregate"
 import type { FileId } from "@checkfu/domain/File/File.id"
 import { ReserveFile } from "@checkfu/domain/File/ReserveFile.command"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import { FileStore } from "./FileStore.ts"
@@ -16,6 +18,7 @@ export interface FileOrigin {
 
 export interface NewFile {
 	readonly id: FileId
+	readonly workspace_id?: WorkspaceId
 	readonly filename: string
 	readonly content_type: string
 	readonly origin: FileOrigin | null
@@ -91,10 +94,12 @@ export const makeStoreFile = Effect.gen(function* () {
 		}
 		if (reservation !== null) {
 			yield* options?.beforeCommit ?? Effect.void
+			const workspaceId = file.workspace_id ?? DEFAULT_WORKSPACE_ID
 			const created = yield* files
 				.send(
 					new CreateFile({
 						file_id: id,
+						workspace_id: workspaceId,
 						filename: file.filename,
 						content_type: file.content_type,
 						size: bytes.size,
@@ -122,8 +127,10 @@ export const makeStoreFile = Effect.gen(function* () {
 			}
 		}
 		const state = yield* files.get(id)
+		const expectedWorkspaceId = file.workspace_id ?? DEFAULT_WORKSPACE_ID
 		if (
 			state.status !== "ready" ||
+			state.workspace_id !== expectedWorkspaceId ||
 			state.sha256 !== bytes.sha256 ||
 			state.filename !== file.filename ||
 			state.content_type !== file.content_type ||

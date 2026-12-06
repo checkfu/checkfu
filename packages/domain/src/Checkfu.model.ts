@@ -609,6 +609,15 @@ export class Checkfu extends Domain.Model("Checkfu", {
 					store.state.status !== "",
 				].some((ok) => ok),
 		}),
+		EveryPresentMemoryMatchesItsStoreWorkspace: Domain.Relation({
+			over: { memory: Memory, store: MemoryStore },
+			holds: ({ memory, store }) =>
+				[
+					memory.state.status !== "present",
+					memory.state.memory_store_id !== store.id,
+					memory.state.workspace_id === store.state.workspace_id,
+				].some((ok) => ok),
+		}),
 	},
 	sometimes: {
 		ASessionIsAdmitted: (m) => m.Session.some((s) => s.state._tag === "Idle"),

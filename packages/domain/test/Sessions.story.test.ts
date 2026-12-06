@@ -4,6 +4,7 @@ import {
 	TurnAbandoned,
 } from "../src/Session/AbandonTurn.command.ts"
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Story } from "@alchemy.run/domain/Story"
 import { describe, expect, it } from "@effect/vitest"
@@ -3758,6 +3759,7 @@ describe("Sessions", () => {
 		const decode = Schema.decodeUnknownSync(SessionStateSnapshot)
 		const running = {
 			_tag: "Running" as const,
+			workspace_id: DEFAULT_WORKSPACE_ID,
 			turn: 1,
 			open_model_request_id: "req_1",
 			model_requests_started: 1,
@@ -3777,6 +3779,7 @@ describe("Sessions", () => {
 		expect(() => decode({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: untimed })).toThrow()
 		const terminated = {
 			_tag: "Terminated" as const,
+			workspace_id: DEFAULT_WORKSPACE_ID,
 			archived: true,
 			...EMPTY_RESOURCE_TIMESTAMPS,
 		}

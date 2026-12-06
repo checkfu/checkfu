@@ -42,6 +42,7 @@ const STANDING = {
 	"Artifact.ReservationsAreNumberedInOrder": "proved",
 	"Artifact.CreatingTakesTheOpenReservation": "proved",
 	"Artifact.ClaimingAKeyChangesNoState": "proved",
+	"Artifact.WorkspaceImmutable": "proved",
 	"Artifacts.EveryArtifactVersionIsWithinItsArtifactsHead": "checked",
 	"Artifacts.EveryArtifactVersionIsRecorded": "checked",
 	"Artifacts.NoReservationStaysOpen": "checked",

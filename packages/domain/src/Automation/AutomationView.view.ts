@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationPollSettled } from "./AutomationPoll.command.ts"
@@ -27,6 +28,7 @@ import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
 export const AutomationViewState = Schema.Struct({
 	...PublicAutomationSnapshot.fields,
+	workspace_id: StoredWorkspaceId,
 	schedule: Schema.NullOr(AutomationSchedule),
 	delivery_erasure_revision: Schema.optionalKey(NonNegativeInt),
 	last_scheduled_run_at: Schema.optionalKey(Schema.DateTimeUtc),
@@ -59,7 +61,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 18,
+	version: 19,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -83,6 +85,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 				: {
 						id: ctx.key.id,
 						type: "automation" as const,
+						workspace_id: e.workspace_id,
 						name: e.name,
 						description: e.description,
 						agent_id: e.agent_id,

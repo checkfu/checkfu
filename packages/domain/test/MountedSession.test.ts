@@ -42,18 +42,18 @@ const artifactMount = (id: string, version: number) => ({
 	mount_path: artifactMountPath(id, id),
 })
 const fileCases = (id: string, size: number) => [
-	{ status: "ready", size, sha256: id },
-	{ status: "", size: 0, sha256: "" },
-	{ status: "deleted", size, sha256: id },
-	{ status: "ready", size: size + 1, sha256: id },
-	{ status: "ready", size, sha256: "wrong" },
+	{ status: "ready", workspace_id: "ws_default", size, sha256: id },
+	{ status: "", workspace_id: "", size: 0, sha256: "" },
+	{ status: "deleted", workspace_id: "ws_default", size, sha256: id },
+	{ status: "ready", workspace_id: "ws_default", size: size + 1, sha256: id },
+	{ status: "ready", workspace_id: "ws_default", size, sha256: "wrong" },
 ]
 const artifactCases = (pin: number) => [
-	{ status: "active", version: pin },
-	{ status: "active", version: pin + 1 },
-	{ status: "", version: 0 },
-	{ status: "deleted", version: pin },
-	{ status: "active", version: pin - 1 },
+	{ status: "active", workspace_id: "ws_default", version: pin },
+	{ status: "active", workspace_id: "ws_default", version: pin + 1 },
+	{ status: "", workspace_id: "", version: 0 },
+	{ status: "deleted", workspace_id: "ws_default", version: pin },
+	{ status: "active", workspace_id: "ws_default", version: pin - 1 },
 ]
 
 const decision = AdmitMountedSessionDecision.definition
@@ -63,10 +63,17 @@ const session = {
 	state: { _tag: "Uninitialized" },
 	record: (event: unknown) => event,
 }
-const agent = { id: AgentId.make("agent_mounted"), state: { status: "active", version: 1 } }
+const agent = {
+	id: AgentId.make("agent_mounted"),
+	state: { status: "active", workspace_id: "ws_default", version: 1 },
+}
 const environment = {
 	id: EnvironmentId.make("env_mounted"),
-	state: { status: "active", config: { type: "cloud", networking: { type: "unrestricted" } } },
+	state: {
+		status: "active",
+		workspace_id: "ws_default",
+		config: { type: "cloud", networking: { type: "unrestricted" } },
+	},
 }
 const initialModes = [
 	{ type: "idle" },
@@ -232,8 +239,23 @@ it("checks two memory owners among file and artifact mounts in every admission m
 	const file = fileMount("file_a", 7)
 	const artifact = artifactMount("art_a", 2)
 	const ownerStates = {
-		files: [{ id: "file_a", state: { status: "ready", sha256: file.sha256, size: file.size } }],
-		artifacts: [{ id: "art_a", state: { status: "active", version: artifact.version } }],
+		files: [
+			{
+				id: "file_a",
+				state: {
+					status: "ready",
+					workspace_id: "ws_default",
+					sha256: file.sha256,
+					size: file.size,
+				},
+			},
+		],
+		artifacts: [
+			{
+				id: "art_a",
+				state: { status: "active", workspace_id: "ws_default", version: artifact.version },
+			},
+		],
 	}
 	for (const initial of initialModes) {
 		const command = new AdmitMountedSession({
@@ -250,8 +272,14 @@ it("checks two memory owners among file and artifact mounts in every admission m
 		for (const left of statuses) {
 			for (const right of statuses) {
 				const memoryStores = [
-					{ id: MemoryStoreId.make(names[0]), state: { status: left } },
-					{ id: MemoryStoreId.make(names[1]), state: { status: right } },
+					{
+						id: MemoryStoreId.make(names[0]),
+						state: { status: left, workspace_id: left === "" ? "" : "ws_default" },
+					},
+					{
+						id: MemoryStoreId.make(names[1]),
+						state: { status: right, workspace_id: right === "" ? "" : "ws_default" },
+					},
 				]
 				const before = {
 					session: session.state,
@@ -342,15 +370,15 @@ it(
 		const owners = {
 			files: files.map(({ file_id, sha256, size }) => ({
 				id: file_id,
-				state: { status: "ready", sha256, size },
+				state: { status: "ready", workspace_id: "ws_default", sha256, size },
 			})),
 			artifacts: [...artifacts, ...skills].map(({ artifact_id, version }) => ({
 				id: artifact_id,
-				state: { status: "active", version: version + 1 },
+				state: { status: "active", workspace_id: "ws_default", version: version + 1 },
 			})),
 			memoryStores: memory.map(({ memory_store_id }) => ({
 				id: MemoryStoreId.make(memory_store_id),
-				state: { status: "active" },
+				state: { status: "active", workspace_id: "ws_default" },
 			})),
 		}
 		const writes: Array<unknown> = []
@@ -418,7 +446,9 @@ it(
 			}
 			for (const { id } of owners.artifacts) {
 				const stale = owners.artifacts.map((owner) =>
-					owner.id === id ? { id, state: { status: "active", version: 1 } } : owner,
+					owner.id === id
+						? { id, state: { status: "active", workspace_id: "ws_default", version: 1 } }
+						: owner,
 				)
 				expect(admit({ ...owners, artifacts: stale }), id).toMatchObject({
 					_tag: "ArtifactVersionNotFound",

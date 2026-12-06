@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { MessageText, ResourceId } from "../Session/SessionTypes.ts"
+import { StoredWorkspaceId, WorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
 import { AutomationId } from "./Automation.id.ts"
 import {
@@ -31,6 +32,7 @@ export const AutomationCreationFields = {
 }
 
 export class AutomationCreated extends Domain.Event("automation.created", {
+	workspace_id: StoredWorkspaceId,
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
 	...AutomationCreationFields,
 	metadata: StoredResourceMetadata,
@@ -45,6 +47,7 @@ export class AutomationAlreadyExists extends Domain.Rejection(
 export class CreateAutomation extends Domain.Command("CreateAutomation", {
 	input: {
 		automation_id: AutomationId,
+		workspace_id: Schema.optionalKey(WorkspaceId),
 		...AutomationCreationFields,
 	},
 	events: [AutomationCreated],

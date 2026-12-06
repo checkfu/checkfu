@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { AutomationId, WorkflowSessionLink } from "./Automation.id.ts"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -27,6 +28,7 @@ export class SessionInputs extends Domain.ExternalSystem("SessionInputs", {
 	open: {
 		args: {
 			session_id: SessionId,
+			workspace_id: Schema.optionalKey(WorkspaceId),
 			automation_id: AutomationId,
 			automation_run: Schema.optionalKey(WorkflowSessionLink),
 			agent_id: ResourceId,

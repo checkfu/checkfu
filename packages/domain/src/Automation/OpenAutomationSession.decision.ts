@@ -26,6 +26,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 		const {
 			_tag: _command,
 			session_id: _sessionId,
+			workspace_id,
 			agent_id: _agentId,
 			environment_id: _environmentId,
 			agent_version,
@@ -35,7 +36,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			...creation
 		} = cmd
 		const pinnedVersion = agent_version ?? agent.state.version
-		const refused = admissionRefusal(agent, environment, pinnedVersion, cmd)
+		const refused = admissionRefusal(agent, environment, pinnedVersion, cmd, workspace_id)
 		if (refused !== undefined) {
 			return refused
 		}
@@ -43,6 +44,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			session.record(
 				new SessionCreated({
 					...creation,
+					workspace_id,
 					agent_id: agent.id,
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
@@ -60,12 +62,14 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 		]
 	},
 	transitions: {
-		OnlyActiveAgentAndEnvironmentOpenAnAutomationSession: ({ before, after }) =>
+		OnlyActiveAgentAndEnvironmentOpenAnAutomationSession: ({ before, after, command }) =>
 			[
 				before.agent.status === "active",
 				before.environment.status === "active",
+				before.agent.workspace_id === command.workspace_id,
+				before.environment.workspace_id === command.workspace_id,
 				before.session._tag === "Uninitialized",
-				after.session._tag === "Running",
+				after.session._tag === "Running" && after.session.workspace_id === command.workspace_id,
 			].every((ok) => ok),
 		AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued: ({ after, command, events }) =>
 			after.session._tag === "Running" &&

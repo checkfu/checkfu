@@ -33,6 +33,7 @@ export const STANDING = {
 	"Session.OnlyTheLastInitialMessageStartsTheTurn": "proved",
 	"Session.TerminatedSessionStaysTerminated": "proved",
 	"Session.ArchivedSessionStaysArchived": "proved",
+	"Session.WorkspaceImmutable": "proved",
 	"Session.FencingClosesAnUninitializedSessionBeforeItCanAdmit": "proved",
 	"Session.AdmittedSessionStaysAdmitted": "proved",
 	"Session.FencedAdmissionStaysClosed": "proved",

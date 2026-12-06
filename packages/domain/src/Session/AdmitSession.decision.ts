@@ -19,13 +19,14 @@ export class AdmitSessionDecision extends Domain.Decision(AdmitSession, {
 			return new SessionAlreadyExists({ session_id: session.id })
 		}
 		const pinnedVersion = cmd.agent_version ?? agent.state.version
-		const refused = admissionRefusal(agent, environment, pinnedVersion, cmd)
+		const refused = admissionRefusal(agent, environment, pinnedVersion, cmd, cmd.workspace_id)
 		if (refused !== undefined) {
 			return refused
 		}
 		return [
 			session.record(
 				new SessionCreated({
+					workspace_id: cmd.workspace_id,
 					agent_id: agent.id,
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
@@ -42,12 +43,17 @@ export class AdmitSessionDecision extends Domain.Decision(AdmitSession, {
 		]
 	},
 	transitions: {
-		OnlyActiveAgentAndEnvironmentAdmitSession: ({ before, after }) =>
-			before.agent.status === "active" &&
-			before.environment.status === "active" &&
-			before.session._tag === "Uninitialized" &&
-			after.session._tag === "Idle" &&
-			after.session.turn === 0,
+		OnlyActiveAgentAndEnvironmentAdmitSession: ({ before, after, command }) =>
+			[
+				before.agent.status === "active",
+				before.environment.status === "active",
+				before.agent.workspace_id === command.workspace_id,
+				before.environment.workspace_id === command.workspace_id,
+				before.session._tag === "Uninitialized",
+				after.session._tag === "Idle" &&
+					after.session.workspace_id === command.workspace_id &&
+					after.session.turn === 0,
+			].every((ok) => ok),
 		PinnedVersionWithinAgentHead: ({ before, command, events }) => {
 			const pinned = command.agent_version ?? before.agent.version
 			return (

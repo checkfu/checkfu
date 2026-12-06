@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { Memory } from "./Memory.aggregate.ts"
 import { MemoryStore } from "./MemoryStore.aggregate.ts"
 import { MemoryStoreArchivedError } from "./MemoryStoreArchived.rejection.ts"
@@ -29,9 +30,11 @@ export class WriteMemoryDecision extends Domain.Decision(WriteMemory, {
 		if (
 			[
 				memory.state.status !== "",
-				[memory.state.memory_store_id !== cmd.memory_store_id, memory.state.path !== cmd.path].some(
-					(differs) => differs,
-				),
+				[
+					memory.state.workspace_id !== store.state.workspace_id,
+					memory.state.memory_store_id !== cmd.memory_store_id,
+					memory.state.path !== cmd.path,
+				].some((differs) => differs),
 			].every((ok) => ok)
 		) {
 			return new MemoryPlacedElsewhere({ memory_id: memory.id })
@@ -82,6 +85,7 @@ export class WriteMemoryDecision extends Domain.Decision(WriteMemory, {
 		}
 		const written = memory.record(
 			new MemoryWritten({
+				workspace_id: WorkspaceId.make(store.state.workspace_id),
 				memory_store_id: store.id,
 				path: cmd.path,
 				content: cmd.content,

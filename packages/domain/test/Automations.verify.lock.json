@@ -16,7 +16,7 @@
 			},
 			"Automation.RevisedExactlyWhenCreated": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Automation.CreatedAutomationNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -177,6 +177,10 @@
 			"Automations.AnAutomationIsArchived": {
 				"kind": "sometimes",
 				"source": "(m) => m.Automation.some((a) => a.state.status === \"archived\")"
+			},
+			"Automation.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

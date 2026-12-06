@@ -8,7 +8,7 @@
 			},
 			"Agent.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.current_version_id === \"\",\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.harness === \"pi\",\n\t\t\t\t\ts.model_id === \"\",\n\t\t\t\t\ts.provider_credential_id === \"\",\n\t\t\t\t\ts.model_effort === \"\",\n\t\t\t\t\t!s.has_system,\n\t\t\t\t\ts.system === \"\",\n\t\t\t\t\t!s.has_description,\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.current_version_id !== \"\",\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.model_id !== \"\",\n\t\t\t\t\t[s.has_system, s.system === \"\"].some((ok) => ok),\n\t\t\t\t\t[s.has_description, s.description === \"\"].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.current_version_id === \"\",\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.harness === \"pi\",\n\t\t\t\t\ts.model_id === \"\",\n\t\t\t\t\ts.provider_credential_id === \"\",\n\t\t\t\t\ts.model_effort === \"\",\n\t\t\t\t\t!s.has_system,\n\t\t\t\t\ts.system === \"\",\n\t\t\t\t\t!s.has_description,\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.current_version_id !== \"\",\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.model_id !== \"\",\n\t\t\t\t\t[s.has_system, s.system === \"\"].some((ok) => ok),\n\t\t\t\t\t[s.has_description, s.description === \"\"].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Agent.CreatedAgentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -89,6 +89,10 @@
 			"CreateAgent.NewAgentKeepsItsDeclaredSkills": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.skills === command.skills"
+			},
+			"Agent.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

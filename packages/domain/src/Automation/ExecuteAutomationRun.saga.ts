@@ -15,7 +15,7 @@ import {
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationNode, AutomationRunStep } from "@checkfu/sdk/Schemas"
+import type { AutomationNode, AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { FenceSessionAdmission } from "../Session/ArchiveSession.command.ts"
 import { SendUserInterrupt } from "../Session/SendUserInterrupt.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
@@ -272,6 +272,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		}
 		const runChild = Effect.fn(function* (
 			key: string,
+			workspaceId: WorkspaceId,
 			ancestors: ReadonlyArray<AutomationId>,
 			id: string,
 			request: RenderedAutomationChild,
@@ -294,6 +295,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					.send(
 						new StartWorkflowChild({
 							automation_id: request.automation_id,
+							workspace_id: workspaceId,
 							position,
 							delivery: { source: "manual", body: request.body },
 							parent: { run_id: key, activity: id, ancestors },
@@ -689,6 +691,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					child: (id, request, position) =>
 						runChild(
 							key,
+							snapshot.workspace_id,
 							[...(firing.parent?.ancestors ?? []), automation_id],
 							id,
 							request,

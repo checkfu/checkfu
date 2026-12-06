@@ -27,6 +27,9 @@ import { DashboardRoute } from "./routes.ts"
 const SignIn = Component.lazy("SignIn", () =>
 	import("../pages/SignIn.ts").then(({ SignIn }) => SignIn),
 )
+const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
+	import("./WorkspaceSwitcher.ts").then(({ WorkspaceSwitcher }) => WorkspaceSwitcher),
+)
 
 const Theme = Schema.Literals(["light", "dark"])
 const SessionCheck = Schema.Struct({ visit: Schema.Int, signedIn: Schema.Boolean })
@@ -362,6 +365,12 @@ export const Dashboard = Html.component({
 								.on("click", DashboardMessage.ToggledNavigation())
 								.children("Menu"),
 						),
+						ready
+							? WorkspaceSwitcher(h, {
+									key: "workspace-switcher",
+									props: {},
+								})
+							: null,
 						h.nav
 							.attrs({
 								id: "dashboard-navigation",

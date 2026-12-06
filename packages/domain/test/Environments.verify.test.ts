@@ -22,6 +22,7 @@ const STANDING = {
 	"Environment.ArchivedNeverReactivates": "proved",
 	"Environment.DeletedStaysDeleted": "proved",
 	"Environment.VersionGrowsByOneOrNotAtAll": "proved",
+	"Environment.WorkspaceImmutable": "proved",
 	"Environments.EnvironmentViewMatchesEnvironment": "checked",
 	"Environments.AnEnvironmentIsUpdated": "reached",
 	"Environments.AnEnvironmentIsArchived": "reached",

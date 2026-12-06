@@ -194,6 +194,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 					.send(
 						new OpenAutomationSession({
 							session_id,
+							workspace_id: state.workspace_id,
 							automation_id: source.id,
 							...(link === undefined ? {} : { automation_run: link }),
 							agent_id: BoundedAgentId.make(agent_id),
@@ -229,6 +230,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			: sessionInputs
 					.open({
 						session_id,
+						workspace_id: state.workspace_id,
 						automation_id: source.id,
 						...(link === undefined ? {} : { automation_run: link }),
 						agent_id,

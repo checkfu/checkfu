@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { FileId } from "./File.id.ts"
 import { FileReservationLapsed } from "./FileReservationLapsed.rejection.ts"
 import {
@@ -13,6 +14,7 @@ import {
 } from "./FileTypes.ts"
 
 const Described = {
+	workspace_id: StoredWorkspaceId,
 	filename: FileName,
 	content_type: FileContentType,
 	size: NonNegativeInt,

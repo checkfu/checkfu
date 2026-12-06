@@ -1,5 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	EMPTY_RESOURCE_METADATA,
@@ -32,6 +34,9 @@ import { MemoryAdded } from "./WriteMemory.command.ts"
 
 export const MemoryStoreState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	name: Schema.String,
 	description: Schema.String,
 	metadata: StoredResourceMetadata,
@@ -54,6 +59,7 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 	state: MemoryStoreStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		name: "",
 		description: "",
 		metadata: EMPTY_RESOURCE_METADATA,
@@ -75,16 +81,22 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 			].some((ok) => ok),
 		NamedExactlyWhenCreated: (s) =>
 			[
-				[s.status === "", s.name === "", s.description === "", s.memory_count === 0].every(
-					(ok) => ok,
-				),
-				[s.status !== "", s.name !== ""].every((ok) => ok),
+				[
+					s.status === "",
+					s.workspace_id === "",
+					s.name === "",
+					s.description === "",
+					s.memory_count === 0,
+				].every((ok) => ok),
+				[s.status !== "", s.workspace_id !== "", s.name !== ""].every((ok) => ok),
 			].some((ok) => ok),
 		HoldsNoMoreThanItsLimit: (s) =>
 			[s.memory_count >= 0, s.memory_count <= MAX_MEMORIES_PER_STORE].every((ok) => ok),
 		EveryHeldMemoryChangedTheLayout: (s) => s.layout_version >= s.memory_count,
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		OnlyAConfigurationUpdateAdvancesItsVersion: ({ before, after, command, events }) =>
 			after.configuration_version ===
 			before.configuration_version +
@@ -157,6 +169,7 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 			}
 			return [
 				new MemoryStoreCreated({
+					workspace_id: cmd.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					name: cmd.name,
 					description: cmd.description,
 					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
@@ -212,6 +225,7 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 			state.status === ""
 				? {
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						name: e.name,
 						description: e.description,
 						metadata: e.metadata,

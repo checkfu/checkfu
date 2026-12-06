@@ -1,6 +1,7 @@
-import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
+import { AGENT_HARNESSES, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Domain from "@alchemy.run/domain"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import {
@@ -24,6 +25,9 @@ import { AgentUpdated } from "./UpdateAgent.command.ts"
 
 export const AgentState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived"]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
@@ -58,6 +62,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 	state: AgentStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		version: 0,
 		current_version_id: "",
 		name: "",
@@ -89,6 +94,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 			[
 				[
 					s.status === "",
+					s.workspace_id === "",
 					s.version === 0,
 					s.current_version_id === "",
 					s.name === "",
@@ -103,6 +109,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 				].every((ok) => ok),
 				[
 					s.status !== "",
+					s.workspace_id !== "",
 					s.version >= 1,
 					s.current_version_id !== "",
 					s.name !== "",
@@ -113,6 +120,8 @@ export class Agent extends Domain.Aggregate("Agent", {
 			].some((ok) => ok),
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		VersionChangesUseAnAvailableHarness: ({ before, after }) =>
 			[
 				before.version === after.version,
@@ -195,6 +204,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 			state.status === ""
 				? {
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						version: e.version,
 						current_version_id: e.version_id,
 						name: e.name,

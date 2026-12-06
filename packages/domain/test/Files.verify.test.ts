@@ -19,6 +19,7 @@ const STANDING = {
 	"File.ContentNeverChanges": "proved",
 	"File.ReservationsAreNumberedInOrder": "proved",
 	"File.CreatingTakesTheOpenReservation": "proved",
+	"File.WorkspaceImmutable": "proved",
 	"SessionOutputs.OutcomeIsKnown": "proved",
 	"SessionOutputs.AnOutcomeIsRecordedExactlyWhenATurnIs": "proved",
 	"SessionOutputs.AReasonIsGivenExactlyWhenTheTurnWasSkipped": "proved",

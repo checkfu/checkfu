@@ -13,6 +13,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 		return [
 			agent.record(
 				new AgentCreated({
+					workspace_id: cmd.workspace_id,
 					version: 1,
 					version_id: cmd.version_id,
 					name: cmd.name,

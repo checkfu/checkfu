@@ -1,6 +1,8 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	AddArtifactVersion,
@@ -32,6 +34,9 @@ import { ArtifactUnpublished, UnpublishArtifact } from "./UnpublishArtifact.comm
 
 export const ArtifactState = Schema.Struct({
 	status: Schema.Literals(["", "active", "deleted"]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	version: NonNegativeInt,
 	name: Schema.String,
 	manifest: Schema.String,
@@ -65,6 +70,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 	state: ArtifactStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		version: 0,
 		name: "",
 		manifest: "",
@@ -100,8 +106,20 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 			[s.status === "", s.status === "active", s.status === "deleted"].some((ok) => ok),
 		CreatedExactlyWhenVersioned: (s) =>
 			[
-				[s.status === "", s.version === 0, s.name === "", s.manifest === ""].every((ok) => ok),
-				[s.status !== "", s.version >= 1, s.name !== "", s.manifest !== ""].every((ok) => ok),
+				[
+					s.status === "",
+					s.workspace_id === "",
+					s.version === 0,
+					s.name === "",
+					s.manifest === "",
+				].every((ok) => ok),
+				[
+					s.status !== "",
+					s.workspace_id !== "",
+					s.version >= 1,
+					s.name !== "",
+					s.manifest !== "",
+				].every((ok) => ok),
 			].some((ok) => ok),
 		ADeletedArtifactIsNotPublished: (s) =>
 			[s.status !== "deleted", s.publication_token === ""].some((ok) => ok),
@@ -129,6 +147,8 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 			[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok),
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		AWriteRecordsItsRequest: ({ before, after, command }) => {
 			if (command._tag === "CreateArtifact") {
 				return [after.version === before.version, after.creation_request === command.request].some(
@@ -375,6 +395,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 			}
 			return [
 				new ArtifactCreated({
+					workspace_id: cmd.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					version: 1,
 					name: cmd.name,
 					manifest: cmd.manifest,
@@ -492,6 +513,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 				? {
 						...state,
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						open_reservation: 0,
 						version: e.version,
 						name: e.name,

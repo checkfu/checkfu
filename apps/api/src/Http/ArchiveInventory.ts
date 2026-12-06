@@ -9,6 +9,8 @@ import type { AutomationReference } from "@checkfu/domain/Automation/GuardedArch
 import { decodeGraph } from "@checkfu/domain/Automation/Graph"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
@@ -57,6 +59,7 @@ export const withArchiveInventory = <A, E, R>(
 		inventory: ReadonlyArray<AutomationReference>,
 		capacityId: AutomationCapacityId,
 	) => Effect.Effect<A, E, R>,
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* AutomationCapacityScope
@@ -74,13 +77,18 @@ export const withArchiveInventory = <A, E, R>(
 				),
 			}
 		}
-		const page = yield* list("automation", { limit: MAX_LIVE_AUTOMATIONS }, (id) =>
-			readAutomationSnapshot(views, id, resource),
+		const page = yield* list(
+			"automation",
+			{ limit: MAX_LIVE_AUTOMATIONS, workspace_id: workspaceId },
+			(id) => readAutomationSnapshot(views, id, resource),
 		)
 		if (page.next_page !== null) {
 			return yield* reject(503, inventoryUnavailable)
 		}
-		return { capacityId: AUTOMATION_CAPACITY, inventory: page.data }
+		return {
+			capacityId: workspaceId === DEFAULT_WORKSPACE_ID ? AUTOMATION_CAPACITY : workspaceId,
+			inventory: page.data,
+		}
 	}).pipe(
 		Effect.flatMap(({ capacityId, inventory }) =>
 			send(

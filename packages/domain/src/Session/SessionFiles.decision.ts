@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Boolean from "effect/Boolean"
 import { File } from "../File/File.aggregate.ts"
 import { FileId } from "../File/File.id.ts"
 import { FileNotFound } from "../File/FileNotFound.rejection.ts"
@@ -18,10 +19,13 @@ export class AddSessionFileDecision extends Domain.Decision(AddSessionFile, {
 			return new SessionTerminated({ session_id: session.id })
 		}
 		if (
-			file.state.status !== "ready" ||
-			file.state.internal ||
-			file.state.sha256 !== cmd.resource.sha256 ||
-			file.state.size !== cmd.resource.size
+			Boolean.some([
+				file.state.status !== "ready",
+				file.state.workspace_id !== session.state.workspace_id,
+				file.state.internal,
+				file.state.sha256 !== cmd.resource.sha256,
+				file.state.size !== cmd.resource.size,
+			])
 		) {
 			return new FileNotFound({ file_id: file.id })
 		}

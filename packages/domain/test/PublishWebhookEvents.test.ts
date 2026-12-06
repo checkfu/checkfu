@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
 import { encodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
@@ -247,6 +248,7 @@ describe("PublishWebhookEvents policy", () => {
 							event_type: event._tag,
 							resource_type: event._tag.split(".")[0],
 							resource_id: id,
+							workspace_id: "ws_default",
 							occurred_at: at,
 						})),
 					),
@@ -327,6 +329,7 @@ describe("PublishWebhookEvents policy", () => {
 					skills: NO_AGENT_SKILLS,
 					subagents: "",
 					agent_id: agentId,
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					version_id: AgentVersionId.make("aver_pub_1"),
 					name: "Publisher Agent",
 					model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
@@ -335,12 +338,14 @@ describe("PublishWebhookEvents policy", () => {
 				})
 				yield* domain.CreateEnvironment({
 					environment_id: envId,
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					name: "Publisher Env",
 					description: null,
 					config: { type: "cloud", networking: { type: "unrestricted" } },
 				})
 				yield* domain.AdmitSession({
 					session_id: sessionId,
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					agent_id: BoundedAgentId.make(agentId),
 					agent_version: 1,
 					environment_id: BoundedEnvironmentId.make(envId),
@@ -393,6 +398,7 @@ describe("PublishWebhookEvents policy", () => {
 				})
 				yield* domain.AdmitAutomation({
 					automation_id: automationId,
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					capacity_id: AUTOMATION_CAPACITY,
 					name: "Daily report",
 					description: null,

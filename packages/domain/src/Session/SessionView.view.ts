@@ -34,6 +34,7 @@ import { SessionOverridesText } from "./SessionRuntime.ts"
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { withAddedResource, withoutResource } from "./SessionFiles.command.ts"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 
 const SessionPreviewState = Schema.Struct({
 	request_id: Schema.NullOr(Schema.String),
@@ -45,6 +46,7 @@ type SessionPreviewState = typeof SessionPreviewState.Type
 
 export const SessionViewSnapshot = Schema.Struct({
 	...SessionSnapshot.fields,
+	workspace_id: StoredWorkspaceId,
 	overrides: Schema.optionalKey(SessionOverridesText),
 	metadata: StoredResourceMetadata,
 	preview: SessionPreviewState,
@@ -83,7 +85,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 21,
+	version: 22,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -145,6 +147,7 @@ export class SessionView extends Domain.View("SessionView", {
 				: {
 						id: ctx.key.id,
 						type: "session" as const,
+						workspace_id: e.workspace_id,
 						status: "idle" as const,
 						requires_action: false,
 						agent_id: e.agent_id,

@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
@@ -70,6 +71,7 @@ describe("ListResources", () => {
 					skills: NO_AGENT_SKILLS,
 					subagents: "",
 					agent_id: AgentId.make(`agent_list_${n}`),
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					version_id: AgentVersionId.make(`aver_list_${n}`),
 					name: `Agent ${n}`,
 					model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
@@ -80,6 +82,7 @@ describe("ListResources", () => {
 			for (const n of [1, 2, 3]) {
 				yield* domain.CreateEnvironment({
 					environment_id: EnvironmentId.make(`env_list_${n}`),
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					name: `Env ${n}`,
 					description: null,
 					config,
@@ -93,6 +96,7 @@ describe("ListResources", () => {
 			for (const [session, agent] of sessions) {
 				yield* domain.AdmitSession({
 					session_id: SessionId.make(session),
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					agent_id: BoundedAgentId.make(agent),
 					agent_version: null,
 					environment_id: BoundedEnvironmentId.make("env_list_1"),
@@ -111,6 +115,7 @@ describe("ListResources", () => {
 			for (const [automation, agent] of automations) {
 				yield* domain.AdmitAutomation({
 					automation_id: AutomationId.make(automation),
+					workspace_id: DEFAULT_WORKSPACE_ID,
 					capacity_id: AUTOMATION_CAPACITY,
 					name: automation,
 					description: null,

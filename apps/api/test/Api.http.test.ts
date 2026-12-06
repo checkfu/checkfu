@@ -1323,30 +1323,45 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const realAgentViews = yield* AgentView
+					let broken = false
 					const brokenAgentViews = {
 						...realAgentViews,
-						get: () =>
-							Effect.succeedSome({
-								id: "agent_broken",
-								type: "agent",
-								version: 0,
-								name: "Broken",
-								model: { id: "gpt-4o-mini" },
-								system: null,
-								description: null,
-								created_at: "2026-01-01T00:00:00.000Z",
-								updated_at: "2026-01-01T00:00:00.000Z",
-								archived_at: null,
-								current_version_id: "aver_broken",
-							} as unknown as never),
+						get: (
+							ref: Parameters<typeof realAgentViews.get>[0],
+							options?: Parameters<typeof realAgentViews.get>[1],
+						) =>
+							broken
+								? Effect.succeedSome({
+										id: ref.id,
+										type: "agent",
+										version: 0,
+										name: "Broken",
+										model: { id: "gpt-4o-mini" },
+										system: null,
+										description: null,
+										created_at: "2026-01-01T00:00:00.000Z",
+										updated_at: "2026-01-01T00:00:00.000Z",
+										archived_at: null,
+										current_version_id: "aver_broken",
+									} as unknown as never)
+								: realAgentViews.get(ref, options),
 					} as unknown as typeof realAgentViews
 
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(AgentView, brokenAgentViews),
 					)
+					const createdRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Broken", model: "gpt-4o-mini" },
+					})
+					expect(createdRes.status).toBe(201)
+					const created = (yield* Effect.promise(() => createdRes.json())) as { id: string }
+					broken = true
 					const res = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_broken",
+						path: `/v1/agents/${created.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(res.status).toBe(500)
@@ -1659,10 +1674,19 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					}
 					expect(badMediaBody.request_id).toBe(badMediaId)
 
+					const boomCreateRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Boom Agent", model: "gpt-4o-mini" },
+					})
+					expect(boomCreateRes.status).toBe(201)
+					const boomAgent = (yield* Effect.promise(() => boomCreateRes.json())) as { id: string }
+
 					failMode = "defect"
 					const defectRes = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_boom",
+						path: `/v1/agents/${boomAgent.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(defectRes.status).toBe(500)
@@ -1675,7 +1699,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					failMode = "error"
 					const errorRes = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_boom",
+						path: `/v1/agents/${boomAgent.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(errorRes.status).toBe(500)
@@ -1787,11 +1811,22 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						Effect.annotateLogs({ service: "checkfu-api", request_id: "req_build_stale" }),
 					)
 
+					const targetCreateRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Instrumented Agent", model: "gpt-4o-mini" },
+					})
+					expect(targetCreateRes.status).toBe(201)
+					const targetAgent = (yield* Effect.promise(() => targetCreateRes.json())) as {
+						id: string
+					}
+
 					mode = "router-defect"
 					logs.length = 0
 					const routerCrash = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_crash",
+						path: `/v1/agents/${targetAgent.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(routerCrash.status).toBe(500)
@@ -1813,7 +1848,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					logs.length = 0
 					const handlerCrash = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_err",
+						path: `/v1/agents/${targetAgent.id}`,
 						headers: AUTH_HEADERS,
 					}).pipe(Effect.annotateLogs({ caller: "edge", request_id: "req_caller_stale" }))
 					expect(handlerCrash.status).toBe(500)
@@ -1836,7 +1871,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					mode = "conflict-without-request-id"
 					const conflictRes = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_conflict",
+						path: `/v1/agents/${targetAgent.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(conflictRes.status).toBe(409)
@@ -1851,7 +1886,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					mode = "conflict-with-stale-request-id"
 					const staleConflictRes = yield* sendRequest(apiFetch, {
 						method: "GET",
-						path: "/v1/agents/agent_conflict_stale",
+						path: `/v1/agents/${targetAgent.id}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(staleConflictRes.status).toBe(409)
