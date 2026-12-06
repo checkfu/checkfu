@@ -397,7 +397,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"recovers the signed-in destination after a route script fails to load",
+	"reloads once when a dropped route script fails, and offers a reload when another fails soon after",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the page recovery journey.")
@@ -428,33 +428,71 @@ it.skipIf(!required && !chrome)(
 									),
 								"the signed-in Sessions page",
 							)
-							const originalDocument = await evaluate<number>("performance.timeOrigin")
-							let blockedScript = false
-							browser.onEvent("Network.loadingFailed", (params) => {
-								const failure = params as { type?: string; blockedReason?: string }
-								if (failure.type === "Script" && failure.blockedReason === "inspector") {
-									blockedScript = true
+							const documentOf = () => evaluate<number>("performance.timeOrigin")
+							// Chrome fails a script the way a network change drops it: "once" fails the first
+							// script the page asks for next, "always" fails that script on every request.
+							let failing: "off" | "once" | "always" = "once"
+							let target: string | undefined
+							let failures = 0
+							browser.onEvent("Fetch.requestPaused", (params) => {
+								const { requestId, request } = params as {
+									requestId: string
+									request: { url: string }
 								}
+								const fails =
+									failing !== "off" &&
+									(target === undefined || request.url === target) &&
+									(failing === "always" || failures === 0)
+								if (fails) {
+									target ??= request.url
+									failures++
+								}
+								void send(
+									fails ? "Fetch.failRequest" : "Fetch.continueRequest",
+									fails ? { requestId, errorReason: "InternetDisconnected" } : { requestId },
+								)
 							})
-							await send("Network.setBlockedURLs", { urls: [origin + "/assets/*.js"] })
+							await send("Fetch.enable", {
+								patterns: [{ urlPattern: `${origin}/assets/*.js`, requestStage: "Request" }],
+							})
 							try {
+								const signedIn = await documentOf()
 								await evaluate(
 									`document.querySelector('nav[aria-label="Main"] a[href="/vaults"]').click()`,
 								)
-								await until(() => blockedScript, "Chrome to block a route script")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`performance.timeOrigin !== ${signedIn} &&
+												document.querySelector("main h1")?.textContent === "Vaults" &&
+												document.querySelector('main a[href="/vaults/${vault.id}"]')?.textContent.trim() === ${JSON.stringify(vault.display_name)}`,
+										),
+									"the saved Vault in a fresh document after one dropped script",
+								)
+								expect(failures).toBe(1)
+								expect(await evaluate<string>("location.pathname")).toBe("/vaults")
+
+								const recovered = await documentOf()
+								failing = "always"
+								target = undefined
+								failures = 0
+								await evaluate(
+									`document.querySelector('nav[aria-label="Main"] a[href="/agents"]').click()`,
+								)
 								await until(
 									() =>
 										evaluate<boolean>(
 											`document.querySelector("main")?.textContent.includes("Could not load this page")`,
 										),
-									"the route load failure in the dashboard",
+									"the route load failure without a second automatic reload",
 								)
+								expect(await documentOf()).toBe(recovered)
+								expect(failures).toBe(1)
+								expect(await evaluate<string>("location.pathname")).toBe("/agents")
 							} finally {
-								await send("Network.setBlockedURLs", { urls: [] })
+								failing = "off"
 							}
-							expect(await evaluate<string>("location.pathname")).toBe("/vaults")
-							const failedUrl = await evaluate<string>("location.href")
-							expect(await evaluate<number>("performance.timeOrigin")).toBe(originalDocument)
+							const failedDocument = await documentOf()
 							expect(
 								await evaluate<boolean>(`(() => {
 								const button = [...document.querySelectorAll("main button")].find(button => button.textContent.trim() === "Reload page")
@@ -473,18 +511,18 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(
-										`performance.timeOrigin !== ${originalDocument} &&
-											document.querySelector("main h1")?.textContent === "Vaults" &&
-											document.querySelector('main a[href="/vaults/${vault.id}"]')?.textContent.trim() === ${JSON.stringify(vault.display_name)}`,
+										`performance.timeOrigin !== ${failedDocument} &&
+											document.querySelector("main h1")?.textContent === "Agents"`,
 									),
-								"the saved Vault in the signed-in page of a fresh document",
+								"the Agents page in a fresh document",
 							)
-							expect(await evaluate<string>("location.href")).toBe(failedUrl)
+							await send("Fetch.disable")
+							expect(await evaluate<string>("location.pathname")).toBe("/agents")
 							expect(
 								await evaluate<string>(
 									`document.querySelector('nav [aria-current="page"]')?.textContent.trim()`,
 								),
-							).toBe("Vaults")
+							).toBe("Agents")
 						}),
 					),
 				)
