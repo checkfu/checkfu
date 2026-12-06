@@ -78,6 +78,7 @@ const FilePreviewInput = Schema.Struct({
 const FileEntry = Schema.Struct({
 	...FilePreviewInput.fields,
 	filename: Schema.String,
+	expires_at: Schema.NullOr(Schema.String),
 	origin: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("upload") }),
 		Schema.Struct({
@@ -571,6 +572,15 @@ export const FileLibrary = Html.component({
 														"Source",
 														source === undefined ? ["Upload"] : [link(source.href, source.label)],
 													),
+													...(file.expires_at !== null
+														? Description(h, "Expires", [
+																h.time
+																	.attr("datetime", file.expires_at)
+																	.children(new Date(file.expires_at).toLocaleString()),
+															])
+														: file.origin.type === "upload"
+															? Description(h, "Retention", ["Until deleted"])
+															: []),
 												]),
 												previewKind(file) === undefined
 													? h.p.attrs(sx(ui.caption)).children("Download this file to open it.")
