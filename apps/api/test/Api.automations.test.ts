@@ -6443,7 +6443,7 @@ describe("Automations API", () => {
 							agent_version: 1,
 							environment_id: BoundedEnvironmentId.make(environmentId),
 							title: "Morning report",
-							text: "Write the morning report.",
+							content: [{ type: "text", text: "Write the morning report." }],
 						}),
 						{ commandId: sessionId },
 					),

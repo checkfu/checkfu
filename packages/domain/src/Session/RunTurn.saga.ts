@@ -257,8 +257,7 @@ export const RunTurnLive = RunTurn.toLayer(
 							...(generated.response_started_at === undefined
 								? {}
 								: { response_started_at: generated.response_started_at }),
-							text: generated.text,
-							...(generated.content === undefined ? {} : { content: generated.content }),
+							content: generated.content ?? [{ type: "text", text: generated.text }],
 							truncated: generated.truncated,
 							model_usage: usageOf(generated),
 							stop_reason: generated.stop_reason,
