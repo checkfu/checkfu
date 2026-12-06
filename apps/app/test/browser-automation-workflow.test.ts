@@ -1175,6 +1175,40 @@ it.skipIf(!required && !chrome)(
 							await chooseField("workflow-run-add-automation", review.id)
 							await fill("workflow-run-add-input", '{"subject":"Delegated review"}')
 							await click("Insert step")
+							await fill("workflow-run_1-input", "{")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const step = document.querySelector('[aria-label="Workflow map"] button[title="done"]');
+									if (!step) return false;
+									step.click();
+									return true;
+								})()`),
+								"leaving the uncorrected child input to review the result step",
+							)
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const error = [...document.querySelectorAll('[role="alert"]')].find(alert =>
+										alert.textContent.includes('Complete the step configuration before saving or testing.'));
+									const button = error?.querySelector('button');
+									if (!button) return false;
+									button.focus();
+									return document.activeElement === button;
+								})()`),
+								"keyboard focus on the incomplete step action",
+							)
+							await enterPath()
+							await until(
+								() =>
+									evaluate<boolean>(`document.activeElement?.matches('[aria-label="Selected workflow node"] h3') === true &&
+									document.activeElement.textContent.trim() === 'run_1' &&
+									document.getElementById('workflow-run_1-input')?.value === '{'`),
+								"focus reaches the incomplete step with its invalid input retained",
+								4000,
+							)
+							expect((await client.automations.retrieve(parent.id)).revision).toBe(parent.revision)
+							await fill("workflow-run_1-input", '{"subject":"Delegated review"}')
 							await click("Test workflow")
 							await see("Would run another Automation")
 							expect(

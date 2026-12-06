@@ -129,6 +129,48 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 										await enterDashboardKey(browser, TEST_API_KEY)
 										await click("Sign in")
 										await click("Edit workflow")
+										const openGuardError = async (
+											field: "question" | "confidence",
+											draft: string,
+										) => {
+											await until(
+												() =>
+													evaluate<boolean>(`(() => {
+													const step = document.querySelector('[aria-label="Workflow map"] button[title="publish"]');
+													if (!step) return false;
+													step.click();
+													return true;
+												})()`),
+												"opening a different step",
+											)
+											await until(
+												() =>
+													evaluate<boolean>(`(() => {
+													const error = [...document.querySelectorAll('[role="alert"]')].find(alert =>
+														alert.textContent.includes('Complete the decision guard before saving or testing.'));
+													const button = error?.querySelector('button');
+													if (!button) return false;
+													button.focus();
+													return document.activeElement === button;
+												})()`),
+												"keyboard focus on the decision guard error action",
+											)
+											const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+											await send("Input.dispatchKeyEvent", {
+												type: "keyDown",
+												...enter,
+												text: "\r",
+											})
+											await send("Input.dispatchKeyEvent", { type: "keyUp", ...enter })
+											await until(
+												() =>
+													evaluate<boolean>(`document.activeElement?.id === 'workflow-review-guard-${field}' &&
+													document.activeElement.getAttribute('aria-invalid') === 'true' &&
+													document.activeElement.value === ${JSON.stringify(draft)}`),
+												`the invalid decision guard ${field} receives focus with its draft intact`,
+												4000,
+											)
+										}
 										await click("Add decision guard")
 										await text("Enter a decision question before saving.")
 										expect(
@@ -137,6 +179,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											return section.scrollWidth <= section.clientWidth + 1 && section.getBoundingClientRect().right <= innerWidth;
 										})()`),
 										).toBe(true)
+										await openGuardError("question", "")
 										await fill("#workflow-review-guard-question", "May this catalog entry be sent?")
 										await fill("#workflow-review-guard-confidence", "110")
 										await text("Enter a percentage above 0 and up to 100.")
@@ -146,6 +189,10 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 													`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Save workflow' && button.disabled)`,
 												),
 											"blocking an invalid guard",
+										)
+										await openGuardError("confidence", "110")
+										expect((await sdk.automations.retrieve(automation.id)).revision).toBe(
+											automation.revision,
 										)
 										await fill("#workflow-review-guard-confidence", "80")
 										await choose("workflow-review-refused", "rejected")

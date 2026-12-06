@@ -17,6 +17,7 @@ export const canGuard = (node: Node | undefined): node is GuardedAction =>
 	node?.type === "code" || node?.type === "http" || node?.type === "tool"
 
 export const GuardQuestion = Html.ref("WorkflowActionGuard.question", "textarea")
+export const GuardConfidence = Html.ref("WorkflowActionGuard.confidence", "input")
 export const ActionGuardDraft = Schema.Struct({
 	ask: Schema.String,
 	confidence: Schema.String,
@@ -138,6 +139,7 @@ export function actionGuardFields<M>(
 			},
 			(attrs) => [
 				Input(h, { invalid: badConfidence })
+					.ref(GuardConfidence.at(id))
 					.attrs({ ...attrs, inputmode: "decimal" })
 					.value(draft.confidence)
 					.disabled(busy)
