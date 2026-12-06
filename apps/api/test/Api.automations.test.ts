@@ -1231,7 +1231,7 @@ it(
 	},
 )
 
-it("finishes later firings while an earlier approval is waiting", { timeout: 60_000 }, () =>
+it("reads out-of-order run results", { timeout: 60_000, tags: ["acceptance"] }, () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
@@ -1266,7 +1266,9 @@ it("finishes later firings while an earlier approval is waiting", { timeout: 60_
 			expect(saved.status).toBe(201)
 			const automation = `/v1/automations/${saved.body.id}`
 			const start = (name: string, review: boolean) =>
-				call<RunBody>(apiFetch, "POST", `${automation}/run_with_input`, { input: { name, review } })
+				call<RunBody>(apiFetch, "POST", `${automation}/run_with_input`, {
+					input: { name, review },
+				})
 			const get = (id: string) => call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${id}`)
 			const first = yield* start("first", true)
 			expect((yield* get(first.body.id)).body).toMatchObject({
@@ -1274,18 +1276,20 @@ it("finishes later firings while an earlier approval is waiting", { timeout: 60_
 				wait: { node: "review" },
 			})
 			const second = yield* start("second", false)
-			expect((yield* get(second.body.id)).body).toMatchObject({
-				status: "succeeded",
-				result: "second",
-				run: 2,
-			})
 			const history = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
 				apiFetch,
 				"GET",
 				`${automation}/runs?order=desc&limit=1`,
+			).pipe(
+				Effect.repeat({
+					schedule: Schedule.spaced("10 millis"),
+					times: 100,
+					until: ({ body }) => body.data?.[0]?.status === "succeeded",
+				}),
 			)
+			expect(history.status).toBe(200)
 			expect(history.body).toMatchObject({
-				data: [{ run: 2, status: "succeeded" }],
+				data: [{ id: second.body.id, run: 2, status: "succeeded", result: "second" }],
 				next_page: "2",
 			})
 			const waiting = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
@@ -1293,7 +1297,14 @@ it("finishes later firings while an earlier approval is waiting", { timeout: 60_
 				"GET",
 				`${automation}/runs?order=desc&page=2`,
 			)
-			expect(waiting.body).toMatchObject({ data: [{ run: 1, status: "waiting" }], next_page: null })
+			expect(waiting.body).toMatchObject({
+				data: [{ run: 1, status: "waiting" }],
+				next_page: null,
+			})
+			const settled = yield* get(second.body.id)
+			expect(settled.status).toBe(200)
+			expect(settled.body).toEqual(history.body.data[0])
+			expect(yield* call<RunBody>(apiFetch, "GET", `${automation}/runs/2`)).toEqual(settled)
 			const resolved = yield* call(
 				apiFetch,
 				"POST",
