@@ -64,6 +64,13 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: `${origin}/vaults/${vault.id}` })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await text("No credentials in this vault.")
+								expect(
+									await evaluate<boolean>(
+										`document.getElementById('vault-credential-create') === null`,
+									),
+								).toBe(true)
+								await click("Add a credential", "summary")
 								await choose("vault-new-scope", "environment")
 								await fill("#vault-new-name", "Catalog command line key")
 								await fill("#vault-new-variable", "PATH")

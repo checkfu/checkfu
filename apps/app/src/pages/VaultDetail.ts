@@ -13,7 +13,6 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
 import { VaultCredentialActions } from "../effect-ui/VaultCredentialActions.ts"
-import { VaultCredentialForm } from "../effect-ui/VaultCredentialForm.ts"
 import {
 	credentialErasing,
 	Custody,
@@ -38,6 +37,12 @@ const ConnectionAgentPicker = Component.lazy("ConnectionAgentPicker", () =>
 	import("./ConnectionAgentPicker.ts").then(({ ConnectionAgentPicker }) => ConnectionAgentPicker),
 )
 
+const VaultCredentialForm = Component.lazy("VaultCredentialForm", () =>
+	import("../effect-ui/VaultCredentialForm.ts").then(
+		({ VaultCredentialForm }) => VaultCredentialForm,
+	),
+)
+
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
 const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
 const Watch = Schema.Struct({ before: Schema.String, receipts: Schema.Int })
@@ -51,6 +56,7 @@ const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Observed: { signedOut: Schema.Boolean },
 	Refresh: {},
+	CredentialFormToggled: { open: Schema.Boolean },
 	Changes: { custody: Schema.NullOr(Custody), before: Schema.String },
 	LoadMore: {},
 	Inspect: Inspection.fields,
@@ -190,6 +196,7 @@ export const VaultDetail = Html.component({
 		removed: Schema.NullOr(Vault),
 		error: Schema.NullOr(Schema.String),
 		inspection: Schema.NullOr(Inspection),
+		credentialForm: Schema.Literals(["unopened", "open", "collapsed"]),
 	}),
 	message: Message,
 	restore: false,
@@ -216,7 +223,7 @@ export const VaultDetail = Html.component({
 				? []
 				: [Head.title(`${vault.display_name} · Checkfu`)]
 		},
-		init: () => ({
+		init: ({ props }) => ({
 			watch: null,
 			before: "",
 			pending: null,
@@ -224,6 +231,8 @@ export const VaultDetail = Html.component({
 			removed: null,
 			error: null,
 			inspection: null,
+			credentialForm:
+				props.connector !== undefined || props.server !== undefined ? "open" : "unopened",
 		}),
 		subscriptions: ({ model, queries }) => {
 			const vault = valueOf(queries.vault)
@@ -250,6 +259,14 @@ export const VaultDetail = Html.component({
 					Command.map((result) => Message.Written({ result })),
 				)
 			switch (message._tag) {
+				case "CredentialFormToggled":
+					return $.evolve({
+						credentialForm: message.open
+							? "open"
+							: $.model.credentialForm === "open"
+								? "collapsed"
+								: $.model.credentialForm,
+					})
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
 				case "Observed":
@@ -334,7 +351,7 @@ export const VaultDetail = Html.component({
 				}
 			}
 		},
-		view: (h, { pending, confirming, watch, removed, error, inspection }) => {
+		view: (h, { pending, confirming, watch, removed, error, inspection, credentialForm }) => {
 			const vault = removed ?? valueOf(h.queries.vault)
 			const readError = errorOf(h.queries.vault)
 			const listed = valueOf(h.queries.credentials)
@@ -596,10 +613,26 @@ export const VaultDetail = Html.component({
 							})
 						: null,
 					writable
-						? VaultCredentialForm(h, {
-								props: setupProps,
-								onEmit: { ChangedVault: () => refresh },
-							})
+						? h.details
+								.open(credentialForm === "open")
+								.on("toggle", ({ open }) => Message.CredentialFormToggled({ open }))
+								.children(
+									h.summary.attrs(sx(styles.disclosure, ui.medium)).children("Add a credential"),
+									credentialForm === "unopened"
+										? null
+										: VaultCredentialForm(h, {
+												props: setupProps,
+												onEmit: { ChangedVault: () => refresh },
+												fallback: (result) =>
+													h.p
+														.attr("role", "status")
+														.children(
+															result._tag === "Failure"
+																? "Could not load the credential form."
+																: "Loading credential form…",
+														),
+											}),
+								)
 						: null,
 				),
 			)

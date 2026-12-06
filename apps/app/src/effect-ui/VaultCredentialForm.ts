@@ -243,6 +243,7 @@ export const VaultCredentialForm = Html.component({
 					],
 				)
 			return h.form
+				.attr("id", "vault-credential-create")
 				.attrs(sx(styles.form))
 				.on("submit", ({ fields }) =>
 					Message.Submitted({
@@ -254,7 +255,6 @@ export const VaultCredentialForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
-							h.h3.attrs(sx(ui.label)).children("Add a credential"),
 							field("name", "Name"),
 							Field(h, { id: "vault-new-scope", label: "Credential type" }, (attrs) => [
 								Select(h)

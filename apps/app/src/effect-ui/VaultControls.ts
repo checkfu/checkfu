@@ -27,6 +27,7 @@ export const styles = stylex.create({
 		textAlign: "left",
 	},
 	standalone: { alignSelf: "flex-start" },
+	disclosure: { cursor: "pointer", marginBlockEnd: space.lg },
 })
 
 export const SecretField = <M>(
