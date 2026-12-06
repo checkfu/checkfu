@@ -707,7 +707,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				(await listAllEvents(ran.session_id)).findLast(
 					(event) => event.type === "session.status_idle",
 				)?.stop_reason?.type
-			await expect.poll(stopOf, { timeout: 20_000 }).toBe("requires_action")
+			await expect.poll(stopOf, { timeout: 20_000 }).toBe("requires_action").catch(async (e) => { console.log("DEBUGEVENTS", JSON.stringify(await listAllEvents(ran.session_id)).slice(0, 30000)); console.log("DEBUGLISTS", JSON.stringify(mcp.lists), JSON.stringify(mcp.calls)); console.log("DEBUGOPENAI", JSON.stringify(fakeOpenAI.requests.slice(-2).map((r) => ({ tools: r.toolNames, outputs: r.toolOutputs })))); throw e })
 			const pending = (await listAllEvents(ran.session_id)).find(
 				(event) => event.type === "agent.mcp_tool_use",
 			)

@@ -1,0 +1,21 @@
+name: Diag tmp
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pi-session-one:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          machine-images: "true"
+      - run: bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts -t "always_ask MCP"
+        timeout-minutes: 20
+        env:
+          CHECKFU_PROVE: "1"
+          CHECKFU_LOG_DOCKER_READINESS: "1"
