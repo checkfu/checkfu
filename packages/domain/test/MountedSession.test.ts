@@ -101,7 +101,7 @@ it("rejects initial content that would exceed the joined turn input bound before
 				initial: { type: "queue", plan: { count: 1, messages } },
 			}),
 	).toThrow()
-	expect(() => new OpenAutomationSession({ ...admission, content })).toThrow()
+	expect(() => new OpenAutomationSession({ ...admission, text: `${full}\n` })).toThrow()
 	expect(
 		() => new AdmitMountedSession({ ...admission, initial: { type: "start", content } }),
 	).toThrow()
