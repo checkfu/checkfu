@@ -672,11 +672,16 @@ describe("PiSession real Durable Object under workerd", () => {
 				model: "gpt-4o-mini",
 				mcp_servers: [{ type: "url", name: "docs", url: mcp.url }],
 			})
-			fakeOpenAI.setHandler((request) =>
-				request.toolOutputs.length === 0
-					? { kind: "tool_call", name: "mcp__docs__echo", arguments: { text: "approved" } }
-					: { kind: "reply", text: `Used ${request.toolOutputs.join(" | ")}.` },
-			)
+			fakeOpenAI.setHandler((request) => {
+				switch (request.toolOutputs.length) {
+					case 0:
+						return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+					case 1:
+						return { kind: "tool_call", name: "mcp__docs__echo", arguments: { text: "approved" } }
+					default:
+						return { kind: "reply", text: `Used ${request.toolOutputs.join(" | ")}.` }
+				}
+			})
 			const automation = await apiJson<{ readonly id: string; readonly approvals: string }>(
 				"/v1/automations",
 				{
@@ -709,7 +714,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				)?.stop_reason?.type
 			await expect.poll(stopOf, { timeout: 20_000 }).toBe("requires_action")
 			const pending = (await listAllEvents(ran.session_id)).find(
-				(event) => event.type === "agent.mcp_tool_use",
+				(event) => event.type === "agent.mcp_tool_use" && event.name === "echo",
 			)
 			if (pending?.tool_use_id === undefined) {
 				throw new Error("No pending MCP call")
