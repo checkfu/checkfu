@@ -224,6 +224,34 @@ const inboundObject = Effect.gen(function* () {
 	const network = yield* DiscordNetwork
 	const secrets = yield* InboundSecrets
 
+	const firedBy = Effect.fnUntraced(function* (
+		id: InboundBinding["automation_id"],
+		commandId: string,
+	) {
+		const ref = Automation.ref(id)
+		const { runs } = yield* automations.get(id)
+		yield* automationViews
+			.waitFor(ref, { runs: { gte: runs } }, { timeout: "5 seconds" })
+			.pipe(Effect.orDie)
+		let after: number | null = null
+		do {
+			const page: Effect.Success<ReturnType<typeof automationViews.list>> =
+				yield* automationViews.list(ref, {
+					where: { _tag: "automation.fired" },
+					order: "desc",
+					take: 32,
+					...(after === null ? {} : { after }),
+				})
+			for (const { envelope, event } of page.entries) {
+				if (envelope.commandId === commandId && event._tag === "automation.fired") {
+					return { number: event.run, session: event.session_id } satisfies RunRef
+				}
+			}
+			after = page.cursor
+		} while (after !== null)
+		return null
+	})
+
 	const start = Effect.fnUntraced(function* (
 		id: InboundBinding["automation_id"],
 		bindingId: string,
@@ -249,6 +277,7 @@ const inboundObject = Effect.gen(function* () {
 				Effect.catchTag(["AutomationNotFound", "AutomationArchivedError"], () =>
 					Effect.succeed(null),
 				),
+				Effect.catchTag("CommandIdReused", () => firedBy(id, commandId)),
 			)
 	})
 
