@@ -312,60 +312,6 @@ export const verifyIdempotencyClaim = (
 		? Effect.void
 		: conflict
 
-const createCommandId = (
-	digest: Digest.Digest["Service"],
-	resource: WriteResourceType,
-	resourceId: string,
-	payload: unknown,
-) =>
-	idempotentCommandId(digest, `create-${resource}`, [
-		"create",
-		resource,
-		resourceId,
-		canonicalJson(
-			payload !== null && typeof payload === "object" && !Array.isArray(payload)
-				? Object.fromEntries(
-						Object.entries(payload).filter(
-							([, value]) => !(Array.isArray(value) && value.length === 0),
-						),
-					)
-				: payload,
-		),
-	])
-
-export const createIdentity = (
-	digest: Digest.Digest["Service"],
-	random: SecureRandom.SecureRandom["Service"],
-	create: {
-		readonly resource: WriteResourceType
-		readonly prefix: string
-		readonly key: string | undefined
-		readonly body: unknown
-		readonly scope?: ReadonlyArray<string>
-	},
-): Effect.Effect<{
-	readonly id: string
-	readonly options: { readonly commandId: string } | undefined
-}> =>
-	Effect.gen(function* () {
-		if (create.key === undefined) {
-			return { id: yield* randomId(random, create.prefix), options: undefined }
-		}
-		const id = yield* idempotentId(digest, create.prefix, [
-			"create",
-			create.resource,
-			"id",
-			...(create.scope ?? []),
-			create.key,
-		])
-		return {
-			id,
-			options: {
-				commandId: yield* createCommandId(digest, create.resource, id, create.body),
-			},
-		}
-	})
-
 export const readExisting = <S, E1, R1, E2, R2, E3, R3>(options: {
 	readonly current: Effect.Effect<Option.Option<S | null>, E1, R1>
 	readonly missing: Effect.Effect<void, E2, R2>

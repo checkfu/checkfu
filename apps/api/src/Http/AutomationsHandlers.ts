@@ -185,7 +185,6 @@ import { containsListingTime, parseListingCursor } from "@checkfu/domain/Listing
 import {
 	reusedKey,
 	commitForStream,
-	createIdentity,
 	handled,
 	idempotentCommandId,
 	orCommitted,
@@ -194,6 +193,7 @@ import {
 	reject,
 	retryAfterCommit,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
@@ -1750,9 +1750,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const identity = yield* createIdentity(digest, random, {
 				resource: "automation",
-				prefix: "auto",
+
 				key: idempotencyKey,
-				...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
+				scope: workspaceCreationScope(workspaceId),
 				body: command,
 			})
 			const id = AutomationId.make(identity.id)

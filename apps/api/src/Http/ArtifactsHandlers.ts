@@ -38,7 +38,6 @@ import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import {
 	ARTIFACT_DECLARATION_FILE,
-	DEFAULT_WORKSPACE_ID,
 	MAX_ARTIFACT_DECLARATION_BYTES,
 	PublicationAddress,
 } from "@checkfu/sdk/Schemas"
@@ -84,29 +83,12 @@ import {
 	canonicalJsonDigest,
 	handled,
 	idempotentCommandId,
-	idempotentId,
 	orCommitted,
 	retryAfterCommit,
-	randomId,
 	reject,
 	sha256Json,
 } from "./HttpHelpers.ts"
-
-export const keyedArtifactId = (
-	digest: Digest.Digest["Service"],
-	idempotencyKey: string,
-	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
-) =>
-	Effect.map(
-		idempotentId(digest, "art", [
-			"create",
-			"artifact",
-			"id",
-			...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
-			idempotencyKey,
-		]),
-		(id) => ArtifactId.make(id.slice(0, "art_".length + 32)),
-	)
+import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
@@ -714,8 +696,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const idempotencyKey = headers["idempotency-key"]
 					const id =
 						idempotencyKey === undefined
-							? ArtifactId.make(yield* randomId(random, "art"))
-							: yield* keyedArtifactId(digest, idempotencyKey, workspaceId)
+							? ArtifactId.make(yield* randomCreationId(random, "artifact"))
+							: ArtifactId.make(
+									yield* keyedWorkspaceCreationId(digest, "artifact", idempotencyKey, workspaceId),
+								)
 					const request = idempotencyKey === undefined ? "" : yield* writeRequest(payload)
 					const existing = yield* artifacts.get(id)
 					if (idempotencyKey !== undefined && existing.status !== "") {

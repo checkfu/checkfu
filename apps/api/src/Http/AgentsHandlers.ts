@@ -1,4 +1,4 @@
-import { AgentEffort, DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
@@ -83,7 +83,6 @@ import {
 	reusedKey,
 	archiveAndRead,
 	commitForStream,
-	createIdentity,
 	handled,
 	idempotentId,
 	orCommitted,
@@ -93,6 +92,7 @@ import {
 	readExisting,
 	reject,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
 export const AgentVersionWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AgentVersionWaitTimeout",
@@ -601,13 +601,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
-					const workspaceScope =
-						workspaceId === DEFAULT_WORKSPACE_ID ? undefined : ([workspaceId] as const)
+					const workspaceScope = workspaceCreationScope(workspaceId)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "agent",
-						prefix: "agent",
+
 						key: idempotencyKey,
-						...(workspaceScope === undefined ? {} : { scope: workspaceScope }),
+						scope: workspaceScope,
 						body: {
 							name,
 							harness,
@@ -630,7 +629,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									"create",
 									"agent",
 									"version",
-									...(workspaceScope ?? []),
+									...workspaceScope,
 									idempotencyKey,
 								]),
 					)

@@ -7,7 +7,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { ArtifactContentType, DEFAULT_WORKSPACE_ID, FileName } from "@checkfu/sdk/Schemas"
+import { ArtifactContentType, FileName } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Multipart from "effect/http/Multipart"
@@ -22,26 +22,11 @@ import { makeStoreFile } from "../Files/StoreFile.ts"
 import { CheckfuApi, ERRORS, FileResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { makeLister } from "./Listing.ts"
-import { errorResponse, handled, idempotentId, randomId, reject, reusedKey } from "./HttpHelpers.ts"
+import { errorResponse, handled, reject, reusedKey } from "./HttpHelpers.ts"
+import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream"
-
-export const keyedFileId = (
-	digest: Digest.Digest["Service"],
-	idempotencyKey: string,
-	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
-) =>
-	Effect.map(
-		idempotentId(digest, "file", [
-			"upload",
-			"file",
-			"id",
-			...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
-			idempotencyKey,
-		]),
-		(id) => FileId.make(id.slice(0, "file_".length + 32)),
-	)
 
 const stored = <A, E extends { readonly _tag: string }, R>(
 	effect: Effect.Effect<A, E | FileStoreError, R>,
@@ -185,8 +170,10 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					const idempotencyKey = headers["idempotency-key"]
 					const id =
 						idempotencyKey === undefined
-							? FileId.make(yield* randomId(random, "file"))
-							: yield* keyedFileId(digest, idempotencyKey, workspaceId)
+							? FileId.make(yield* randomCreationId(random, "file"))
+							: FileId.make(
+									yield* keyedWorkspaceCreationId(digest, "file", idempotencyKey, workspaceId),
+								)
 					const outcome = yield* stored(
 						storeFile({
 							id,
