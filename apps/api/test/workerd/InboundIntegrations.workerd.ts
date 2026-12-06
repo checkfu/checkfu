@@ -1199,6 +1199,51 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(JSON.stringify(await api.listAllEvents(connectedRun.session_id))).not.toContain(
 				connectorToken,
 			)
+
+			const connectedLinear = await consumers.createInboundBinding("sdk", {
+				type: "linear",
+				automation_id: connectedAutomation.id,
+				organization_id: account,
+				event: "Issue.create",
+			})
+			await consumers.setInboundSigningSecret("sdk", connectedLinear.id, token)
+			const incomingIssue = crypto.randomUUID()
+			const delivered = await signedPost(
+				connectedLinear.path,
+				{
+					type: "Issue",
+					action: "create",
+					webhookTimestamp: Date.now(),
+					organizationId: account,
+					data: { id: incomingIssue, description: privateIssueText },
+				},
+				token,
+				"linear-signature",
+				"",
+			)
+			expect(delivered.status, await delivered.clone().text()).toBe(200)
+			const { session_id: contextualSession } = (await delivered.json()) as { session_id: string }
+			await api.waitForSession(
+				contextualSession,
+				(state) => state.status === "idle" && state.turn === 1,
+			)
+			expect((await api.apiJson(`/v1/sessions/${contextualSession}`)).body).toMatchObject({
+				vault_ids: [vault.id],
+				mcp_server_credentials: [{ mcp_server_name: "issues", credential_id: credential.id }],
+			})
+			const expectedIssueContext = `Linear issue ID: ${incomingIssue}`
+			const contextualHistory = await api.listAllEvents(contextualSession)
+			expect(
+				contextualHistory
+					.filter((event) => event.type === "user.message")
+					.map((event) => event.content?.map(({ text }) => text).join("\n")),
+			).toEqual([
+				expect.stringContaining(expectedIssueContext),
+				`Read issue ${openedIssue.number}.`,
+			])
+			expect(JSON.stringify(contextualHistory)).not.toContain(privateIssueText)
+			expect(provider.requests.at(-1)?.lastUserText).toContain(expectedIssueContext)
+			expect(provider.requests.at(-1)?.lastUserText).not.toContain(privateIssueText)
 		} finally {
 			githubReply.resolve()
 			await installed?.close()
