@@ -778,11 +778,13 @@ export class Session extends Domain.Aggregate("Session", {
 				return running
 			}
 			const { call } = cmd
+			const subagent = call.subagent_id === undefined ? {} : { subagent_id: call.subagent_id }
 			const use = {
 				tool_use_id: call.tool_use_id,
 				name: call.name,
 				input: call.input,
 				...(call.input_truncated === true ? { truncated: true as const } : {}),
+				...subagent,
 			}
 			const result = {
 				tool_use_id: call.tool_use_id,
@@ -791,6 +793,7 @@ export class Session extends Domain.Aggregate("Session", {
 				...(call.result_truncated === true ? { truncated: true as const } : {}),
 				...(call.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(call.rejected === undefined ? {} : { rejected: call.rejected }),
+				...subagent,
 			}
 			return call.mcp_server_name === undefined
 				? [new AgentToolUse(use), new AgentToolResult(result)]
@@ -821,6 +824,7 @@ export class Session extends Domain.Aggregate("Session", {
 				...(cmd.result.truncated === true ? { truncated: true as const } : {}),
 				...(cmd.result.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(cmd.result.rejected === undefined ? {} : { rejected: cmd.result.rejected }),
+				...(cmd.result.subagent_id === undefined ? {} : { subagent_id: cmd.result.subagent_id }),
 			}
 			return [new AgentMcpToolResult(result)]
 		},

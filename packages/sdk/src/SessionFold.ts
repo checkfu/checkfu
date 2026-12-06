@@ -47,6 +47,7 @@ export interface ToolCall {
 	readonly kind: "tool" | "mcp" | "custom"
 	readonly name: string
 	readonly server: string | undefined
+	readonly subagentId: string | undefined
 	readonly input: Use["input"]
 	readonly inputTruncated: boolean
 	readonly askedFirst: boolean
@@ -251,6 +252,7 @@ export const foldSessionEvents = (
 								: "tool",
 					name: event.name,
 					server: event.type === "agent.mcp_tool_use" ? event.mcp_server_name : undefined,
+					subagentId: event.subagent_id,
 					input: event.input,
 					inputTruncated: "truncated" in event && event.truncated === true,
 					askedFirst:

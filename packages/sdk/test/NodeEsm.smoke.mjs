@@ -42,6 +42,7 @@ const client = new Checkfu({
 				mcp_servers: [],
 				tools: [],
 				skills: [],
+				subagents: null,
 				metadata: {},
 				version: 1,
 				name: "Node Smoke",

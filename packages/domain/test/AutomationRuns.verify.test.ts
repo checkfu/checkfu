@@ -3,6 +3,7 @@ import {
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
+import { decodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import { AUTOMATION_CAPACITY } from "../src/Automation/AutomationCapacity.id.ts"
 import { AutomationArchived } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AutomationSlotReleased } from "../src/Automation/ReleaseAutomationSlot.command.ts"
@@ -251,6 +252,7 @@ describe("Automation runs Z3 formal verification", () => {
 						decodeMcpServerCredentials,
 						decodeAgentTools,
 						decodeAgentSkills,
+						decodeAgentSubagents,
 						appendSkillHistory,
 						pinnedAgentSkills,
 						addToolUseId,

@@ -24,6 +24,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 					mcp_servers: cmd.mcp_servers,
 					tools: cmd.tools,
 					skills: cmd.skills,
+					subagents: cmd.subagents,
 					metadata: cmd.metadata,
 				}),
 			),

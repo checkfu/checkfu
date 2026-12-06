@@ -392,6 +392,7 @@ describe("Automation alarms", () => {
 				mcp_servers: NO_MCP_SERVERS,
 				tools: NO_AGENT_TOOLS,
 				skills: NO_AGENT_SKILLS,
+				subagents: "",
 				agent_id: AgentId.make("agent_alarm"),
 				version_id: AgentVersionId.make("aver_alarm"),
 				name: "Reporter",

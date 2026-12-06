@@ -884,6 +884,50 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							maxItems: 16,
 						},
+						subagents: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										max_concurrent: {
+											type: "integer",
+											minimum: 1,
+											maximum: 8,
+											description: "How many subagents may run at once",
+										},
+										agents: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													agent_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to use (default: the current version)",
+													},
+												},
+												required: ["agent_id"],
+												additionalProperties: false,
+											},
+											maxItems: 8,
+										},
+									},
+									required: ["max_concurrent"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off).",
+						},
 					},
 					required: ["name", "model"],
 					additionalProperties: false,
@@ -1911,6 +1955,49 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								additionalProperties: false,
 							},
 							maxItems: 16,
+						},
+						subagents: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										max_concurrent: {
+											type: "integer",
+											minimum: 1,
+											maximum: 8,
+											description: "How many subagents may run at once",
+										},
+										agents: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													agent_id: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													version: {
+														type: "integer",
+														minimum: 1,
+														maximum: 9007199254740991,
+														description: "Version to use (default: the current version)",
+													},
+												},
+												required: ["agent_id"],
+												additionalProperties: false,
+											},
+											maxItems: 8,
+										},
+									},
+									required: ["max_concurrent"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Replacement subagent settings. null turns subagents off.",
 						},
 					},
 					additionalProperties: false,

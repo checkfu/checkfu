@@ -2019,4 +2019,139 @@ describe("custom tools", () => {
 			}),
 		)
 	}, 30_000)
+
+	it("turns subagents on for a pi agent's turns", async () => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const coordinator = yield* call("POST", "/v1/agents", {
+					name: "Coordinator",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 2 },
+				})
+				expect(coordinator.status).toBe(201)
+				expect(coordinator.body.subagents).toEqual({ max_concurrent: 2 })
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: coordinator.body.id,
+					environment_id: env.body.id,
+				})
+				yield* send(call, created.body.id, [message("hello")])
+				yield* until(call, created.body.id, ended, "turn did not end")
+				expect(harness.requests.at(-1)?.subagents).toEqual({ maxConcurrent: 2 })
+			}),
+		)
+	}, 30_000)
+
+	it("checks listed subagents and pins their versions", async () => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				const toolset = { type: "agent_toolset", configs: [{ name: "bash", enabled: false }] }
+				const researcher = yield* call("POST", "/v1/agents", {
+					name: "Researcher",
+					description: "Finds things",
+					system: "Research carefully.",
+					model: { id: "gpt-4o-mini", effort: "high" },
+					tools: [toolset],
+				})
+				expect(researcher.status).toBe(201)
+				const connected = yield* call("POST", "/v1/agents", {
+					name: "Connected",
+					model: "gpt-4o-mini",
+					mcp_servers: [DOCS],
+				})
+				const quiet = yield* call("POST", "/v1/agents", {
+					name: "Quiet",
+					model: "gpt-4o-mini",
+					replies_only: true,
+				})
+				interface Body {
+					readonly harness?: string
+					readonly model?: string
+					readonly replies_only?: boolean
+					readonly tools?: ReadonlyArray<unknown>
+					readonly subagents?: {
+						readonly max_concurrent: number
+						readonly agents?: ReadonlyArray<{ readonly agent_id: string }>
+					}
+				}
+				const create = (body: Body) =>
+					call("POST", "/v1/agents", { name: "Lead", model: "gpt-4o-mini", ...body })
+				const refused = (body: Body, text: string) =>
+					Effect.gen(function* () {
+						const result = yield* create(body)
+						expect(result.status).toBe(400)
+						expect(JSON.stringify(result.body)).toContain(text)
+					})
+				yield* refused(
+					{
+						harness: "opencode",
+						model: "anthropic/claude-sonnet-5-5",
+						subagents: { max_concurrent: 1 },
+					},
+					"pi harness",
+				)
+				yield* refused({ replies_only: true, subagents: { max_concurrent: 1 } }, "replies_only")
+				yield* refused(
+					{ subagents: { max_concurrent: 1, agents: [{ agent_id: connected.body.id }] } },
+					"only built-in tools",
+				)
+				yield* refused(
+					{ subagents: { max_concurrent: 1, agents: [{ agent_id: quiet.body.id }] } },
+					"replies_only",
+				)
+				yield* refused(
+					{ subagents: { max_concurrent: 1, agents: [{ agent_id: "agent_missing" }] } },
+					"not an active agent",
+				)
+				yield* refused({ subagents: { max_concurrent: 9 } }, "max_concurrent")
+				yield* refused({ tools: [{ ...LOOKUP, name: "subagent" }] }, "taken by a built-in tool")
+
+				const lead = yield* create({
+					subagents: { max_concurrent: 3, agents: [{ agent_id: researcher.body.id }] },
+				})
+				expect(lead.status).toBe(201)
+				expect(lead.body.subagents).toEqual({
+					max_concurrent: 3,
+					agents: [{ agent_id: researcher.body.id, version: 1 }],
+				})
+				const renamed = yield* call("POST", `/v1/agents/${researcher.body.id}`, {
+					name: "Renamed",
+				})
+				expect(renamed.body.version).toBe(2)
+
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: lead.body.id,
+					environment_id: env.body.id,
+				})
+				yield* send(call, created.body.id, [message("hello")])
+				yield* until(call, created.body.id, ended, "turn did not end")
+				expect(harness.requests.at(-1)?.subagents).toMatchObject({
+					maxConcurrent: 3,
+					agents: [
+						{
+							name: "Researcher",
+							description: "Finds things",
+							system: "Research carefully.",
+							effort: "high",
+							builtins: { tools: { bash: { enabled: false } } },
+						},
+					],
+				})
+
+				const off = yield* call("POST", `/v1/agents/${lead.body.id}`, { subagents: null })
+				expect(off.status).toBe(200)
+				expect(off.body.subagents).toBeNull()
+				const moved = yield* call("POST", `/v1/agents/${lead.body.id}`, {
+					subagents: { max_concurrent: 1 },
+				})
+				expect(moved.body.subagents).toEqual({ max_concurrent: 1 })
+				const away = yield* call("POST", `/v1/agents/${lead.body.id}`, {
+					harness: "opencode",
+					model: "anthropic/claude-sonnet-5-5",
+				})
+				expect(away.status).toBe(400)
+			}),
+		)
+	}, 30_000)
 })

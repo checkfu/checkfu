@@ -31,6 +31,7 @@ export const normalizeAgentCreateBody = ({
 	mcp_servers,
 	tools,
 	skills,
+	subagents,
 }: CreateAgentBody) => ({
 	name,
 	harness: harness ?? DEFAULT_AGENT_HARNESS,
@@ -42,4 +43,5 @@ export const normalizeAgentCreateBody = ({
 	...(mcp_servers?.length ? { mcp_servers } : {}),
 	...(tools?.length ? { tools } : {}),
 	...(skills?.length ? { skills } : {}),
+	...(subagents ? { subagents } : {}),
 })

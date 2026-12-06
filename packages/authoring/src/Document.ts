@@ -100,6 +100,7 @@ export const agentDefinitionYaml = ({
 	mcp_servers,
 	tools,
 	skills,
+	subagents,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -118,6 +119,7 @@ export const agentDefinitionYaml = ({
 			...(mcp_servers?.length ? { mcp_servers } : {}),
 			...(tools?.length ? { tools } : {}),
 			...(skills?.length ? { skills } : {}),
+			...(subagents ? { subagents } : {}),
 		},
 		{ lineWidth: 0 },
 	)

@@ -150,6 +150,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "subagents",
+			flagName: "subagents",
+			wireName: "subagents",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -219,6 +227,13 @@ const agentsCreateCommand = CommandMake(
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field skills (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		subagents: FlagString("subagents").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -470,6 +485,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "subagents",
+			flagName: "subagents",
+			wireName: "subagents",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -538,6 +561,13 @@ const agentsUpdateCommand = CommandMake(
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field skills (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		subagents: FlagString("subagents").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replacement subagent settings. null turns subagents off. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},

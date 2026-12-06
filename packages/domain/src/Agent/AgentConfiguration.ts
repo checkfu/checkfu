@@ -10,6 +10,7 @@ import {
 } from "./AgentTypes.ts"
 import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
 import { AgentSkillsText } from "./AgentSkills.ts"
+import { AgentSubagentsText } from "./AgentSubagents.ts"
 
 export const agentConfigurationFields = {
 	name: AgentName,
@@ -21,6 +22,7 @@ export const agentConfigurationFields = {
 	mcp_servers: McpServersText,
 	tools: AgentToolsText,
 	skills: AgentSkillsText,
+	subagents: AgentSubagentsText,
 	metadata: AgentMetadata,
 }
 

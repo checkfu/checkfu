@@ -74,6 +74,8 @@ A `system.message` affects turns that start after it in the event history. Each 
 
 On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `invalid_arguments`, or `blocked`. `truncated: true` marks shortened text or tool inputs.
 
+Tool events that a [subagent](/concepts/agents#subagents) made carry `subagent_id`: the `tool_use_id` of the `subagent` call that started it. The `subagent` call itself is an ordinary `agent.tool_use`, and its `agent.tool_result` holds the subagent's answer. Subagents publish no `agent.message` or `agent.thinking` events.
+
 MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result still carries `tool_use_id` with the same value for existing clients. When reading sessions from an older server, use `tool_use_id` if `mcp_tool_use_id` is absent.
 
 ## Session and span events

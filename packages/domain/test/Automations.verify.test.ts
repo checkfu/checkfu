@@ -3,6 +3,7 @@ import {
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
+import { decodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import * as Domain from "@alchemy.run/domain"
 import {
 	decodeAgentTools,
@@ -113,6 +114,7 @@ describe("Automations Z3 formal verification", () => {
 						decodeMcpServerCredentials,
 						decodeAgentTools,
 						decodeAgentSkills,
+						decodeAgentSubagents,
 						appendSkillHistory,
 						pinnedAgentSkills,
 					],

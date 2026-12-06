@@ -559,6 +559,33 @@ export const AgentSkills = Schema.Array(SkillMountParams).check(
 )
 export type AgentSkills = typeof AgentSkills.Type
 
+export const MAX_CONCURRENT_SUBAGENTS = 8
+export const MAX_SUBAGENT_AGENTS = 8
+
+export const AgentSubagents = Schema.Struct({
+	max_concurrent: Schema.Int.check(
+		Schema.isBetween({ minimum: 1, maximum: MAX_CONCURRENT_SUBAGENTS }),
+	).annotate({ description: "How many subagents may run at once" }),
+	agents: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				agent_id: ResourceId.check(SinglePathSegmentCheck),
+				version: Schema.optionalKey(
+					PositiveInt.annotate({ description: "Version to use (default: the current version)" }),
+				),
+			}),
+		).check(
+			Schema.isMaxLength(MAX_SUBAGENT_AGENTS),
+			Schema.makeFilter(
+				(agents) =>
+					new Set(agents.map((agent) => agent.agent_id)).size === agents.length ||
+					"Each agent can be listed once.",
+			),
+		),
+	),
+})
+export type AgentSubagents = typeof AgentSubagents.Type
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -573,6 +600,7 @@ export const AgentSnapshot = Schema.Struct({
 	mcp_servers: McpServers,
 	tools: AgentTools,
 	skills: AgentSkills,
+	subagents: Schema.NullOr(AgentSubagents),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
@@ -876,6 +904,13 @@ export type SessionStatus = typeof SessionStatus.Type
 export const ToolRejection = Schema.Literals(["unavailable", "invalid_arguments", "blocked"])
 export type ToolRejection = typeof ToolRejection.Type
 
+const SubagentId = Schema.optionalKey(
+	ResourceId.annotate({
+		description:
+			"Set on calls a subagent made: the tool_use_id of the subagent call that started it.",
+	}),
+)
+
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
@@ -906,6 +941,7 @@ export const SessionEventFields = {
 		}),
 		input: Schema.JsonObject,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
+		subagent_id: SubagentId,
 	},
 	"agent.tool_result": {
 		tool_use_id: ResourceId,
@@ -919,6 +955,7 @@ export const SessionEventFields = {
 					"The remote operation may have taken effect. Check provider state before retrying.",
 			}),
 		),
+		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_use": {
 		tool_use_id: ResourceId,
@@ -931,6 +968,7 @@ export const SessionEventFields = {
 			}),
 		),
 		truncated: Schema.optionalKey(Schema.Literal(true)),
+		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_result": {
 		tool_use_id: ResourceId,
@@ -944,11 +982,13 @@ export const SessionEventFields = {
 					"The remote operation may have taken effect. Check provider state before retrying.",
 			}),
 		),
+		subagent_id: SubagentId,
 	},
 	"agent.custom_tool_use": {
 		tool_use_id: ResourceId,
 		name: ResourceId,
 		input: Schema.JsonObject,
+		subagent_id: SubagentId,
 	},
 	"agent.thinking": {},
 	"agent.message": {

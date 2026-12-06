@@ -579,6 +579,9 @@ export const serializeSessionEvent = (
 				...(event.truncated === true ? { truncated: true as const } : {}),
 				...(event.rejected === undefined ? {} : { rejected: event.rejected }),
 				...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
+				...(event.subagent_id === undefined
+					? {}
+					: { subagent_id: toolUseEventId(id, event.subagent_id) }),
 			}
 		}
 		default: {
@@ -592,6 +595,9 @@ export const serializeSessionEvent = (
 				) {
 					payload.id = payload.tool_use_id
 				}
+			}
+			if ("subagent_id" in payload && payload.subagent_id !== undefined) {
+				payload.subagent_id = toolUseEventId(id, payload.subagent_id)
 			}
 			if ("custom_tool_use_id" in payload) {
 				payload.custom_tool_use_id = toolUseEventId(id, payload.custom_tool_use_id)

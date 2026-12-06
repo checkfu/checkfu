@@ -246,6 +246,7 @@ const run = <A, E, R>(
 			mcp_servers: NO_MCP_SERVERS,
 			tools: NO_AGENT_TOOLS,
 			skills: NO_AGENT_SKILLS,
+			subagents: "",
 			agent_id: AgentId.make("agent_ensure"),
 			version_id: AgentVersionId.make("aver_ensure"),
 			name: "Agent",

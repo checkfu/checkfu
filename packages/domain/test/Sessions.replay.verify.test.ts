@@ -3,6 +3,7 @@ import {
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
+import { decodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
 import { Story } from "@alchemy.run/domain/Story"
@@ -60,6 +61,7 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						decodeMachineCredentials,
 						decodeAgentTools,
 						decodeAgentSkills,
+						decodeAgentSubagents,
 						appendSkillHistory,
 						pinnedAgentSkills,
 						addToolUseId,

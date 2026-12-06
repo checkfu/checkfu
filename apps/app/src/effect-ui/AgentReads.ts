@@ -122,6 +122,16 @@ export const Agent = Schema.Struct({
 			version: Schema.optionalKey(Schema.Finite),
 		}),
 	),
+	subagents: Schema.NullOr(
+		Schema.Struct({
+			max_concurrent: Schema.Finite,
+			agents: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({ agent_id: Schema.String, version: Schema.optionalKey(Schema.Finite) }),
+				),
+			),
+		}),
+	),
 	metadata: ResourceMetadata,
 	created_at: Schema.String,
 	updated_at: Schema.String,
