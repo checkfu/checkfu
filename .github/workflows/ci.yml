@@ -136,9 +136,30 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: domain-${{ matrix.shard.name }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: packages/domain/.z3-answers
+          key: z3-answers-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: z3-answers-${{ matrix.shard.name }}-
       - run: bun x turbo run test $TURBO_AFFECTED --filter=@checkfu/domain -- ${{ matrix.shard.args }}
         env:
           CHECKFU_PROVE: "1"
+      - if: ${{ !cancelled() }}
+        id: z3-answers
+        name: Keep only the Z3 answers this run used
+        run: |
+          cd packages/domain/.z3-answers 2>/dev/null || exit 0
+          if [ -d next ]; then
+            find . -maxdepth 1 -name '*.json' -delete
+            mv next/*.json .
+            rmdir next
+            echo "used=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !cancelled() && steps.z3-answers.outputs.used == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: packages/domain/.z3-answers
+          key: z3-answers-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
@@ -165,9 +186,30 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: domain-checkfu
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: packages/domain/.z3-answers
+          key: z3-answers-checkfu-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: z3-answers-checkfu-
       - run: bun x turbo run test $TURBO_AFFECTED --filter=@checkfu/domain -- test/Checkfu.verify.test.ts test/Checkfu.story.test.ts test/EnsureTurnStarted.test.ts
         env:
           CHECKFU_PROVE: "1"
+      - if: ${{ !cancelled() }}
+        id: z3-answers
+        name: Keep only the Z3 answers this run used
+        run: |
+          cd packages/domain/.z3-answers 2>/dev/null || exit 0
+          if [ -d next ]; then
+            find . -maxdepth 1 -name '*.json' -delete
+            mv next/*.json .
+            rmdir next
+            echo "used=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !cancelled() && steps.z3-answers.outputs.used == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: packages/domain/.z3-answers
+          key: z3-answers-checkfu-${{ github.run_id }}-${{ github.run_attempt }}
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
