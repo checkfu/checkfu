@@ -67,6 +67,7 @@ import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
 import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { isUsableGraphText, isUsableGraphUpdate } from "../src/Automation/Graph.ts"
+import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -462,7 +463,7 @@ const HOSTED_TURN_WITNESSES = new Set([
 	"Checkfu.ASessionGetsAReply",
 ])
 const INTERRUPT_POLICY = "EnsureTurnStopped"
-const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents", "SignalAutomationAgent"] } as const
+const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents"] } as const
 
 const PROVED = Object.entries(STANDING)
 	.filter(([, standing]) => standing === "proved")
@@ -737,6 +738,10 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 25_000,
+				decisionPathLimits: new Map<Domain.Decision.Any, number>([
+					[UpdateAutomationDecision, 16_384],
+					[OpenAutomationSessionDecision, 16_384],
+				]),
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
