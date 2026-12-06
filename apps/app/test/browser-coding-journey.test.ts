@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, it } from "vitest"
+import { beforeEach, expect, it } from "vitest"
+import "../../api/test/workerd/FailureOutput.ts"
 import { pinnedMountJourney } from "../../api/test/workerd/PinnedMountJourney.ts"
 import { codingJourney } from "../../api/test/workerd/CodingJourney.ts"
 import type { CodingDriver } from "../../api/test/workerd/CodingJourney.ts"
@@ -15,19 +16,30 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
+let stack: Awaited<ReturnType<typeof startPiSessionStack>>
+
+beforeEach(async ({ signal }) => {
+	const started = await startPiSessionStack({ signal })
+	stack = started
+	return async () => {
+		await Promise.all([
+			started.worker.stop(),
+			started.fakeOpenAI.close(),
+			started.fakeGitHub.close(),
+		])
+	}
+}, 360_000)
+
 it.skipIf(!required && !chrome)(
 	"fixes a mounted coding project in Chrome and independently runs both downloaded versions",
 	{
 		timeout: 240_000,
 		tags: ["acceptance"],
 	},
-	async ({ task, signal }) => {
+	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser coding journey")
 		const directory = await mkdtemp(join(tmpdir(), "browser-coding-"))
-		const logs: Array<string> = []
-		let stack: Awaited<ReturnType<typeof startPiSessionStack>> | undefined
 		try {
-			stack = await startPiSessionStack({ signal, logs })
 			const { worker, agentId, environmentId, fakeOpenAI } = stack
 			const { apiJson, apiFetch, listAllEvents, waitForSession } = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
@@ -342,9 +354,6 @@ it.skipIf(!required && !chrome)(
 				TEST_API_KEY,
 			)
 		} finally {
-			await stack?.worker.stop()
-			await stack?.fakeOpenAI.close()
-			await stack?.fakeGitHub.close()
 			await rm(directory, { recursive: true, force: true })
 		}
 	},
@@ -353,60 +362,54 @@ it.skipIf(!required && !chrome)(
 it.skipIf(!required && !chrome)(
 	"pins older artifact and skill versions in Chrome and reads the current versions in a new session",
 	{ timeout: 240_000, tags: ["acceptance"] },
-	async ({ task, signal }) => {
+	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH to verify artifact and skill mounts in Chrome")
-		const logs: Array<string> = []
-		const { worker, agentId, environmentId, fakeOpenAI, fakeGitHub } = await startPiSessionStack({
-			signal,
-			logs,
-		})
-		try {
-			await withDashboard(
-				(input, init) => {
-					const request = new Request(input, init)
-					const url = new URL(request.url)
-					return fetch(new Request(worker.baseUrl + url.pathname + url.search, request))
-				},
-				(origin) =>
-					withChrome(chrome, async ({ send, evaluate }) => {
-						const click = (name: string) =>
-							until(
-								() =>
-									evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
+		const { worker, agentId, environmentId, fakeOpenAI } = stack
+		await withDashboard(
+			(input, init) => {
+				const request = new Request(input, init)
+				const url = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + url.pathname + url.search, request))
+			},
+			(origin) =>
+				withChrome(chrome, async ({ send, evaluate }) => {
+					const click = (name: string) =>
+						until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
 							if (button.textContent.trim() !== ${JSON.stringify(name)} || button.disabled) return false
 							button.click()
 							return true
 						})`),
-								name,
-							)
-						const contains = async (text: string) => {
-							await until(
-								() =>
-									evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
-								text,
-							)
-						}
-						const navigateNew = () => send("Page.navigate", { url: origin + "/sessions/new" })
-						await navigateNew()
-						await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
-						await click("Sign in")
-						await contains("New session")
-						await pinnedMountJourney({
-							baseUrl: worker.baseUrl,
-							agentId,
-							environmentId,
-							model: fakeOpenAI,
-							signal,
-							driver: {
-								create: async (resources) => {
-									await navigateNew()
-									await contains("New session")
-									for (const resource of resources) {
-										await click(resource.type === "artifact" ? "Artifact files" : "Skill")
-										const label = resource.type === "artifact" ? "Artifact" : "Skill"
-										await until(
-											() =>
-												evaluate<boolean>(`(() => {
+							name,
+						)
+					const contains = async (text: string) => {
+						await until(
+							() => evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
+							text,
+						)
+					}
+					const navigateNew = () => send("Page.navigate", { url: origin + "/sessions/new" })
+					await navigateNew()
+					await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
+					await click("Sign in")
+					await contains("New session")
+					await pinnedMountJourney({
+						baseUrl: worker.baseUrl,
+						agentId,
+						environmentId,
+						model: fakeOpenAI,
+						signal,
+						driver: {
+							create: async (resources) => {
+								await navigateNew()
+								await contains("New session")
+								for (const resource of resources) {
+									await click(resource.type === "artifact" ? "Artifact files" : "Skill")
+									const label = resource.type === "artifact" ? "Artifact" : "Skill"
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
 											const picker = [...document.querySelectorAll("label")]
 												.find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control
 											const value = ${JSON.stringify(resource.artifact_id)}
@@ -415,65 +418,60 @@ it.skipIf(!required && !chrome)(
 											picker.dispatchEvent(new Event("change", { bubbles: true }))
 											return true
 										})()`),
-											`the ${label} in the resource picker`,
-										)
-										if (resource.version !== undefined) {
-											await until(
-												() =>
-													evaluate<boolean>(`(() => {
+										`the ${label} in the resource picker`,
+									)
+									if (resource.version !== undefined) {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
 											const field = [...document.querySelectorAll("label")]
 												.filter(label => label.textContent.trim() === "Version").at(-1)?.control
 											if (!field) return false
 											field.focus()
 											return document.activeElement === field
 										})()`),
-												`the ${label} version input`,
-											)
-											await send("Input.insertText", { text: String(resource.version) })
-										}
+											`the ${label} version input`,
+										)
+										await send("Input.insertText", { text: String(resource.version) })
 									}
-									await click("Start session")
-									const id = await until(async () => {
-										const pathname = await evaluate<string>("location.pathname")
-										return pathname.startsWith("/sessions/sess_")
-											? pathname.split("/").at(-1)
-											: undefined
-									}, "the admitted session")
-									return { id }
-								},
-								send: async (_id, text) => {
-									await until(
-										() =>
-											evaluate<boolean>(`(() => {
+								}
+								await click("Start session")
+								const id = await until(async () => {
+									const pathname = await evaluate<string>("location.pathname")
+									return pathname.startsWith("/sessions/sess_")
+										? pathname.split("/").at(-1)
+										: undefined
+								}, "the admitted session")
+								return { id }
+							},
+							send: async (_id, text) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
 									const field = document.querySelector('textarea[aria-label="Message"]')
 									if (!field) return false
 									field.focus()
 									return document.activeElement === field
 								})()`),
-										"the session message box",
-									)
-									await send("Input.insertText", { text })
-									await click("Send")
-								},
-								visibleReply: async (snippets) => {
-									await until(
-										() =>
-											evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session transcript"] > li')]
+									"the session message box",
+								)
+								await send("Input.insertText", { text })
+								await click("Send")
+							},
+							visibleReply: async (snippets) => {
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session transcript"] > li')]
 											.some(row => row.firstElementChild?.firstElementChild?.textContent === "Agent"
 												&& ${JSON.stringify(snippets)}.every(snippet => row.innerText.includes(snippet)))`),
-										"the agent reply with both mounted versions",
-									)
-								},
+									"the agent reply with both mounted versions",
+								)
 							},
-						})
-					}),
-				TEST_API_KEY,
-				worker.baseUrl,
-			)
-		} finally {
-			await worker.stop()
-			await fakeOpenAI.close()
-			await fakeGitHub.close()
-		}
+						},
+					})
+				}),
+			TEST_API_KEY,
+			worker.baseUrl,
+		)
 	},
 )
