@@ -44,7 +44,7 @@ const SOURCES = [
 	{ name: "EnvironmentView", version: 3, from: ["Environment"] },
 	{ name: "EnvironmentView", version: 4, from: ["Environment"] },
 	{ name: "EnvironmentView", version: 5, from: ["Environment"] },
-	{ name: "EnvironmentView", version: 6, from: ["Environment"] },
+	{ name: "EnvironmentView", version: 7, from: ["Environment"] },
 	{ name: "SessionView", version: 2, from: ["Session"] },
 	{ name: "SessionView", version: 3, from: ["Session"] },
 	{ name: "SessionView", version: 4, from: ["Session"] },

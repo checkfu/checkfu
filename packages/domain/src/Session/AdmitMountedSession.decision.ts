@@ -80,7 +80,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 			return new SessionAlreadyExists({ session_id: session.id })
 		}
 		const pinned = cmd.agent_version ?? agent.state.version
-		const refused = admissionRefusal(agent, environment, pinned)
+		const refused = admissionRefusal(agent, environment, pinned, cmd)
 		if (refused !== undefined) {
 			return refused
 		}

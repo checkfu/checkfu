@@ -77,12 +77,13 @@ Downloads refuse to overwrite an existing file and verify size and SHA-256 befor
 
 ## Agents as code and deploy
 
-| Command                | Description                                                                                                                                         |
-| :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent info <file>`    | Validate an agent file offline.                                                                                                                     |
-| `apply [<path>...]`    | Reconcile local files with the deployment. `--dry-run`, `--yes`, `--force`, `--prune`, `--lock-file`. See [Agents as code](/guides/agents-as-code). |
-| `deploy`               | Deploy or update Checkfu in your Cloudflare account. `--stage NAME`, `--yes`. See [Deploy](/self-hosting/deploy).                                   |
-| `destroy --stage NAME` | Delete a deployment and its data. Prompts unless `--yes` is passed.                                                                                 |
+| Command                   | Description                                                                                                                                                                                                             |
+| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent info <file>`       | Validate an agent file offline.                                                                                                                                                                                         |
+| `apply [<path>...]`       | Reconcile local files with the deployment. `--dry-run`, `--yes`, `--force`, `--prune`, `--lock-file`. See [Agents as code](/guides/agents-as-code).                                                                     |
+| `deploy`                  | Deploy or update Checkfu in your Cloudflare account. `--stage NAME`, `--yes`. See [Deploy](/self-hosting/deploy).                                                                                                       |
+| `destroy --stage NAME`    | Delete a deployment and its data. Prompts unless `--yes` is passed.                                                                                                                                                     |
+| `runner --environment ID` | Run a `self_hosted` environment's machines in Docker on this host. Reads `CHECKFU_RUNNER_KEY`; `--image`, `--capacity`, `--runner-id`. See [Self-hosted environments](/concepts/environments#self-hosted-environments). |
 
 For an interrupted Automation create, `--dry-run` and **Show details** display a `recovery` object. For example, `replay.agent.version` may be `1` while `reconcile_if_needed.agent.version` is `2`. Before applying the planned revision, the CLI confirms that the Automation still matches the original create. If the Agent pin depends on a project reference that apply has yet to resolve, the preview shows the authored `reference` with `deferred: true`.
 

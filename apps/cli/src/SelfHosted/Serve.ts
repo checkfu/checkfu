@@ -1,0 +1,170 @@
+import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
+import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Base64 from "effect/encoding/Base64"
+import * as Fiber from "effect/Fiber"
+import * as Result from "effect/Result"
+import { AUTH_EXIT_CODE, NOT_FOUND_EXIT_CODE } from "../Errors.ts"
+import type { CliFailure } from "../Errors.ts"
+import type { Machines, Ran } from "./Docker.ts"
+import type { WorkClient } from "./Work.ts"
+
+export const INLINE_WORK_BYTES = 1024 * 1024
+const STDERR_KEPT_BYTES = 256 * 1024
+const LEASE_WAIT_SECONDS = 25
+const REPORT_TIMEOUT = Duration.seconds(10)
+const CLEANUP_TIMEOUT = Duration.seconds(60)
+
+export const STOPPED = "The runner stopped before the work finished."
+
+export interface ServeOptions {
+	readonly work: WorkClient
+	readonly machines: Machines
+	readonly capacity: number
+	readonly heartbeatEvery: Duration.Input
+	readonly retryAfter: Duration.Input
+	readonly stop: Effect.Effect<void>
+	readonly log: (line: string) => Effect.Effect<void>
+}
+
+const text = new TextDecoder()
+
+const fatal = (error: CliFailure) =>
+	error.exitCode === AUTH_EXIT_CODE || error.exitCode === NOT_FOUND_EXIT_CODE
+
+const tail = (bytes: Uint8Array) =>
+	bytes.byteLength <= STDERR_KEPT_BYTES
+		? bytes
+		: bytes.subarray(bytes.byteLength - STDERR_KEPT_BYTES)
+
+export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
+	Effect.gen(function* () {
+		const { work, machines, log } = options
+		const running = new Map<string, Fiber.Fiber<void> | null>()
+		let stopping = false
+		let freed = Deferred.makeUnsafe<void>()
+		const free = () => {
+			Deferred.doneUnsafe(freed, Effect.void)
+			freed = Deferred.makeUnsafe<void>()
+		}
+
+		const answer = (item: RunnerWorkItem, ran: Ran) =>
+			Effect.gen(function* () {
+				const stderr = text.decode(tail(ran.stderr))
+				if (ran.stdout.byteLength > MAX_WORK_BODY_BYTES) {
+					return {
+						error: `The command wrote ${ran.stdout.byteLength} bytes to stdout; a runner returns at most ${MAX_WORK_BODY_BYTES}.`,
+					}
+				}
+				if (ran.stdout.byteLength + ran.stderr.byteLength <= INLINE_WORK_BYTES) {
+					return { exit_code: ran.exitCode, stdout: text.decode(ran.stdout), stderr }
+				}
+				const stdout_file = yield* work.output(item.id, ran.stdout)
+				return { exit_code: ran.exitCode, stdout_file, stderr }
+			})
+
+		const stdinOf = (item: RunnerWorkItem) =>
+			item.stdin_base64 !== null
+				? Effect.fromResult(Base64.decode(item.stdin_base64))
+				: item.stdin_file !== null
+					? work.input(item.id)
+					: Effect.undefined
+
+		const perform = (item: RunnerWorkItem): Effect.Effect<RunnerWorkResult> =>
+			Effect.gen(function* () {
+				const ran =
+					item.op === "start"
+						? yield* machines.start(item.session_id)
+						: item.op === "remove"
+							? yield* machines.remove(item.session_id)
+							: yield* machines.exec(item.session_id, {
+									argv: item.argv,
+									cwd: item.cwd,
+									env: item.env,
+									stdin: yield* stdinOf(item),
+								})
+				return yield* answer(item, ran)
+			}).pipe(Effect.catch((error) => Effect.succeed({ error: error.message })))
+
+		const report = (item: RunnerWorkItem, result: RunnerWorkResult) =>
+			work.report(item.id, result).pipe(
+				Effect.timeout(REPORT_TIMEOUT),
+				Effect.catch((error) => log(`Could not report work ${item.id}: ${error.message}`)),
+			)
+
+		const handle = (item: RunnerWorkItem) =>
+			Effect.flatMap(perform(item), (result) => report(item, result)).pipe(
+				Effect.onInterrupt(() => (stopping ? report(item, { error: STOPPED }) : Effect.void)),
+				Effect.ensuring(
+					Effect.sync(() => {
+						running.delete(item.id)
+						free()
+					}),
+				),
+			)
+
+		const leaseLoop = Effect.gen(function* () {
+			while (true) {
+				const room = options.capacity - running.size
+				if (room <= 0) {
+					yield* Deferred.await(freed)
+					continue
+				}
+				const leased = yield* Effect.result(work.lease(room, LEASE_WAIT_SECONDS))
+				if (Result.isFailure(leased)) {
+					if (fatal(leased.failure)) {
+						return yield* leased.failure
+					}
+					yield* log(`Could not lease work: ${leased.failure.message}`)
+					yield* Effect.sleep(options.retryAfter)
+					continue
+				}
+				for (const item of leased.success) {
+					running.set(item.id, null)
+					const fiber = yield* Effect.forkDetach(handle(item))
+					if (running.has(item.id)) {
+						running.set(item.id, fiber)
+					}
+				}
+			}
+		})
+
+		const stopItems = (ids: ReadonlyArray<string>) =>
+			Effect.forEach(
+				ids,
+				(id) => {
+					const fiber = running.get(id)
+					return fiber === null || fiber === undefined ? Effect.void : Fiber.interrupt(fiber)
+				},
+				{ discard: true },
+			)
+
+		const heartbeatLoop = Effect.forever(
+			Effect.gen(function* () {
+				yield* Effect.sleep(options.heartbeatEvery)
+				const beat = yield* Effect.result(work.heartbeat([...running.keys()]))
+				if (Result.isFailure(beat)) {
+					if (fatal(beat.failure)) {
+						return yield* beat.failure
+					}
+					yield* log(`Could not send a heartbeat: ${beat.failure.message}`)
+					return
+				}
+				yield* stopItems([...beat.success.cancel, ...beat.success.expired])
+			}),
+		)
+
+		const cleanup = Effect.gen(function* () {
+			stopping = true
+			yield* stopItems([...running.keys()])
+			yield* machines.removeAll.pipe(
+				Effect.catch((error) => log(`Could not remove this runner's machines: ${error.message}`)),
+			)
+		}).pipe(Effect.timeout(CLEANUP_TIMEOUT), Effect.ignore)
+
+		yield* Effect.raceFirst(Effect.raceFirst(leaseLoop, heartbeatLoop), options.stop).pipe(
+			Effect.ensuring(cleanup),
+		)
+	})
