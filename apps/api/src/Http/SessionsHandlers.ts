@@ -18,7 +18,11 @@ import {
 } from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
-import { conversationName, subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
+import {
+	conversationName,
+	harnessAcceptsImages,
+	subagentCredentialConflict,
+} from "@checkfu/harnesses/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
@@ -769,12 +773,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return yield* waitForPinnedAgentVersion(agentId, version, timeout)
 			})
 
-		const requireImageInput = (harness: string, modelId: string) =>
+		type ImageSource = Parameters<typeof harnessAcceptsImages>[1]
+		const requireImageInput = (harness: string, modelId: string, source: ImageSource) =>
 			Effect.gen(function* () {
-				if (harness !== "pi") {
+				if (!harnessAcceptsImages(harness, source)) {
+					const input = source === "user_message" ? "user messages" : "custom tool results"
 					return yield* reject(
 						400,
-						`The ${harness} harness cannot pass images to its model. Use an agent on the Pi harness or send text only.`,
+						`The ${harness} harness does not accept images in ${input}. Send text or choose a harness that supports image input there.`,
 					)
 				}
 				const resolved = resolveCatalogModel(modelId, customProviders)
@@ -792,7 +798,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const requireSessionImageInput = (id: SessionId) =>
+		const requireSessionImageInput = (id: SessionId, source: ImageSource) =>
 			Effect.gen(function* () {
 				const session = yield* existing(id)
 				const pinned = yield* resolvePinnedAgent(session.agent_id, session.agent_version)
@@ -800,7 +806,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					session.runtime?.model.id ??
 					decodeSessionOverrides(session.overrides)?.model?.id ??
 					pinned.model.id
-				return yield* requireImageInput(session.runtime?.harness ?? pinned.harness, modelId)
+				return yield* requireImageInput(session.runtime?.harness ?? pinned.harness, modelId, source)
 			})
 
 		const checkQueuedImages = Effect.fn("Sessions.checkQueuedImages")(function* (
@@ -1088,7 +1094,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (imageCount > 0) {
 						if (!replay && givenVersion !== null) {
 							const pinned = yield* resolvePinnedAgent(agentId, givenVersion)
-							yield* requireImageInput(pinned.harness, overrideModel?.id ?? pinned.model.id)
+							yield* requireImageInput(
+								pinned.harness,
+								overrideModel?.id ?? pinned.model.id,
+								"user_message",
+							)
 						}
 						yield* checkImageBytes(
 							"initial_events",
@@ -1735,7 +1745,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const images = yield* intakeImages(
 								split,
 								`events[${index}]`,
-								requireSessionImageInput(id),
+								requireSessionImageInput(id, "custom_tool_result"),
 								[id, commandId],
 							)
 							const text = split.text
@@ -1781,7 +1791,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const images = yield* intakeImages(
 							split,
 							`events[${index}]`,
-							requireSessionImageInput(id),
+							requireSessionImageInput(id, "user_message"),
 							[id, commandId],
 						)
 						prepared.push({
