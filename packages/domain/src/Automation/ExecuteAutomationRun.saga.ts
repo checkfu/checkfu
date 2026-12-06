@@ -18,7 +18,6 @@ import {
 import type { AutomationNode, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { FenceSessionAdmission } from "../Session/ArchiveSession.command.ts"
 import { SendUserInterrupt } from "../Session/SendUserInterrupt.command.ts"
-import { messageContent } from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
 import { criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
@@ -577,7 +576,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 								position,
 								session_id,
 								previous_turn: turn,
-								content: messageContent(message),
+								message,
 							}),
 							{
 								commandId: `workflow-revision/${key}/${activity}/${attempt}`,
