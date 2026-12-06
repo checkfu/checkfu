@@ -716,6 +716,11 @@ export const AgentForm = Html.component({
 			const review = needsReview(model, h.props.current)
 			const unavailable = draft.harness === ""
 			const suggestions = valueOf(h.queries.models)
+			const emptyModelCatalog =
+				draft.model.trim() === "" &&
+				!h.queries.models.waiting &&
+				suggestions?.items.length === 0 &&
+				suggestions.more._tag === "End"
 			const keys = (valueOf(h.queries.keys) ?? []).filter(({ provider }) => provider !== "typesafe")
 			const keysError = errorOf(h.queries.keys)
 			const section = (title: string, ...fields: ReadonlyArray<View.Input<Message>>) =>
@@ -837,6 +842,13 @@ export const AgentForm = Html.component({
 														h.option.key(id).attr("value", id).children(id),
 													),
 												),
+											emptyModelCatalog
+												? h.p
+														.attrs({ role: "status", ...sx(ui.controlHint) })
+														.children(
+															"No model suggestions are available for this harness. Enter a model ID or choose another harness.",
+														)
+												: null,
 											errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
 												? Callout(h, "error", [
 														"Could not load model suggestions. ",
