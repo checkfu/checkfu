@@ -473,7 +473,7 @@ const HOSTED_TURN_WITNESSES = new Set([
 	"Checkfu.ASessionGetsAReply",
 ])
 const INTERRUPT_POLICY = "EnsureTurnStopped"
-const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents"] } as const
+const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents", "SignalAutomationAgent"] } as const
 
 const PROVED = Object.entries(STANDING)
 	.filter(([, standing]) => standing === "proved")
