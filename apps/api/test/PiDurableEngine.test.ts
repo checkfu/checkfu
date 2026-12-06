@@ -19,22 +19,13 @@ import * as Exit from "effect/Exit"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
-import { HarnessTurnReply } from "@checkfu/harnesses/internal/Harness/TurnContract"
+import { mapAssistantMessageToOutcome } from "@checkfu/harnesses/testing/pi"
 import {
-	PROVIDER_FAILURE_MESSAGE,
-	mapAssistantMessageToOutcome,
-} from "@checkfu/harnesses/internal/Pi/PiRefusals"
-import {
+	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 	parseCustomProvidersManifest,
 	serializeCustomProviderCatalog,
 } from "@checkfu/harnesses/providers"
-import { PI_HARNESS_SETTINGS } from "@checkfu/harnesses/internal/Pi/PiContextBudget"
-import {
-	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
-	packAlchemyConfigEnvValue,
-	utf8ByteLength,
-} from "@checkfu/harnesses/internal/Providers/Catalog"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	CUSTOM_PROVIDERS_ENV,
@@ -60,6 +51,7 @@ import {
 import { makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
 import {
 	AUTH_HEADERS,
+	EXPECTED_PROVIDER_FAILURE_MESSAGE,
 	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -497,10 +489,10 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 			[CUSTOM_PROVIDERS_ENV]: manifest,
 		})
 		expect(Exit.isSuccess(validPlanProps)).toBe(true)
-		expect(packAlchemyConfigEnvValue(manifest)).toBe(packEnvValue(Redacted.make(manifest)))
 
 		// Manifest under 5,120 raw bytes with a tiny API catalog projection, whose Alchemy-packed
 		// Redacted config binding exceeds 5,120 UTF-8 bytes due to JSON wrapper + quote escaping.
+		const utf8ByteLength = (value: string): number => new TextEncoder().encode(value).byteLength
 		const packedOverflowManifest = JSON.stringify({
 			acme: {
 				format: "openai-responses",
@@ -732,7 +724,16 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		const rest = "\uDE00" + "y".repeat(MAX_MESSAGE_TEXT_LENGTH * 3)
 		const firstThought = "t".repeat(MAX_THINKING_TEXT_LENGTH - 1)
 		const nextThought = "u".repeat(MAX_THINKING_TEXT_LENGTH * 3)
-		const asWire = Schema.decodeSync(Schema.fromJsonString(Schema.toCodecJson(HarnessTurnReply)))
+		const decodeOutcome = Schema.decodeSync(
+			Schema.fromJsonString(Schema.toCodecJson(SessionHostCalls.runTurn.result)),
+		)
+		const asWire = (reply: unknown) => {
+			const outcome = decodeOutcome(JSON.stringify({ ok: true, reply }))
+			if (outcome.ok !== true) {
+				throw new Error("Expected a successful turn.")
+			}
+			return outcome.reply
+		}
 		const oversized = mapAssistantMessageToOutcome(
 			{
 				...okMsg,
@@ -759,13 +760,13 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		if (!oversized.ok) {
 			throw new Error("Expected the clipped assistant reply.")
 		}
-		expect(asWire(JSON.stringify(oversized.reply))).toEqual(expected)
+		expect(asWire(oversized.reply)).toEqual(expected)
 		expect(await Effect.runPromise(clampHarnessReply(oversized.reply))).toEqual(expected)
 		expect(oversized.reply.text).toBe(boundary)
 		expect(oversized.reply.truncated).toBe(true)
 		expect(oversized.reply.thinking).toBe(firstThought + "\n")
-		expect(() => asWire(JSON.stringify(full))).toThrow()
-		expect(() => asWire(JSON.stringify({ ...full, text: "short" }))).toThrow()
+		expect(() => asWire(full)).toThrow()
+		expect(() => asWire({ ...full, text: "short" })).toThrow()
 
 		const exact = mapAssistantMessageToOutcome(
 			{
@@ -801,7 +802,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		if (!manyBlocks.ok) {
 			throw new Error("Expected the bounded multi-block reply.")
 		}
-		const manyBlocksReply = asWire(JSON.stringify(manyBlocks.reply))
+		const manyBlocksReply = asWire(manyBlocks.reply)
 		expect(manyBlocksReply.text).toBe("a".repeat(MAX_MESSAGE_TEXT_LENGTH))
 		expect(manyBlocksReply.text_block_lengths).toEqual(
 			Array.from({ length: MAX_MESSAGE_TEXT_LENGTH }, () => 1),
@@ -836,7 +837,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 			error: {
 				_tag: "TurnFailed",
 				error_type: "model_request_failed_error",
-				message: PROVIDER_FAILURE_MESSAGE,
+				message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 				terminal: false,
 				model_usage: usage,
 			},
@@ -858,7 +859,6 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		expect(resolveCatalogModel("gpt-4")).toBeNull()
 		expect(resolveCatalogModel("openai/gpt-4")).toBeNull()
 		expect(resolveCatalogModel("gpt-4o-mini")).not.toBeNull()
-		expect("modelOverrides" in PI_HARNESS_SETTINGS.compaction).toBe(false)
 	})
 })
 

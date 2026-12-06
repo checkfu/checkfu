@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest"
 import { getCurrentTools } from "@earendil-works/pi-ai"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
-import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import {
 	MAX_INLINE_IMAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
@@ -18,7 +17,11 @@ import {
 	makeAssistantReply,
 	makeScriptedPiModels,
 } from "./helpers/ApiHarness.ts"
-import { createInMemoryPiDurableBackend, runPiDurableTurn } from "@checkfu/harnesses/testing/pi"
+import {
+	createPiTestRegistry,
+	createInMemoryPiDurableBackend,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
 
 const unused = () => Promise.reject(new Error("not used by read"))
 
@@ -53,7 +56,7 @@ describe("workspace tool output", () => {
 	it.each([false, true])(
 		"matches the Pi workspace prompt to its tool inventory with repliesOnly=%s",
 		async (repliesOnly) => {
-			const registry = createCheckfuRegistry()
+			const registry = createPiTestRegistry()
 			registry.install(
 				workspaceExtension(await workspaceToolDeclarations(), () =>
 					Promise.reject(new Error("No tool call expected")),
@@ -110,7 +113,7 @@ describe("workspace tool output", () => {
 			...WORKSPACE_TOOL_OPTIONS,
 			workspace: { fs: oneFile("/workspace/big.txt", bytes) },
 		})
-		const registry = createCheckfuRegistry()
+		const registry = createPiTestRegistry()
 		registry.install(
 			workspaceExtension(await workspaceToolDeclarations(), async (call) => {
 				const { content, isError } = await execute(call, {})

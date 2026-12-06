@@ -17,8 +17,7 @@ import type * as Schema from "effect/Schema"
 import { LIST_PAGE_BYTES } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
-import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
-import { blockAtGate } from "@checkfu/harnesses/internal/Pi/PiRejection"
+import { blockAtGate, createPiTestRegistry } from "@checkfu/harnesses/testing/pi"
 import { recordSettledToolEvents } from "../src/Harness/SessionHarness.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import {
@@ -34,7 +33,7 @@ import {
 const LONG_OUTPUT = "x".repeat(MAX_TOOL_RESULT_TEXT_LENGTH + 100)
 
 const registryWithTools = () => {
-	const registry = createCheckfuRegistry()
+	const registry = createPiTestRegistry()
 	registry.install({
 		name: "probe",
 		tools: [
@@ -255,7 +254,7 @@ describe("Tool calls on the session log", () => {
 			},
 			{
 				registry: () => {
-					const registry = createCheckfuRegistry()
+					const registry = createPiTestRegistry()
 					registry.install({
 						name: "history",
 						tools: [

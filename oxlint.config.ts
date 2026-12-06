@@ -5,9 +5,9 @@ import type { OxlintConfig } from "oxlint"
 
 const OWNED = [
 	{
-		owner: "@checkfu/harnesses/internal/Pi/PiDocRegistry",
+		owner: "checkfu/harnesses/src/Pi/PiDocRegistry.ts",
 		message:
-			"Declare Checkfu Pi documents and document families in @checkfu/harnesses/internal/Pi/PiDocRegistry so they are covered by Persisted.lock.json.",
+			"Declare Pi documents and document families in the Harnesses PiDocRegistry so Persisted.lock.json covers them.",
 		imports: [
 			{ name: "@earendil-works/pi-durable", importNames: ["defineDoc", "defineDocFamily"] },
 		],

@@ -14,6 +14,7 @@ import {
 	validateCustomProviderCredentials,
 } from "@checkfu/harnesses/providers"
 import type { ProviderSpec } from "@checkfu/harnesses/providers"
+import { packEnvValue } from "alchemy/RuntimeContext"
 import { createHash } from "node:crypto"
 import * as Command from "effect/cli/Command"
 import * as Hex from "effect/encoding/Hex"
@@ -29,6 +30,7 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -532,6 +534,8 @@ const syncEnvEntry = (
 		return { contents, value }
 	})
 
+const encodeWorkerSecret = (value: string) => packEnvValue(Redacted.make(value))
+
 const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 	Effect.gen(function* () {
 		const original = Option.getOrElse(yield* readIfPresent(envFile), () => "")
@@ -669,9 +673,11 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 			}
 			yield* Effect.try({
 				try: () => {
-					assertCloudflareWorkerEnvByteLimit(CUSTOM_PROVIDERS_ENV, deployedManifest, {
-						packedConfigBinding: true,
-					})
+					assertCloudflareWorkerEnvByteLimit(
+						CUSTOM_PROVIDERS_ENV,
+						encodeWorkerSecret(deployedManifest),
+						{ alreadyEncoded: true },
+					)
 					if (customProviders.length > 0) {
 						assertCloudflareWorkerEnvByteLimit(
 							CUSTOM_PROVIDER_CATALOG_ENV,
@@ -708,7 +714,11 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 				}
 			}
 			const customEnv = Object.fromEntries(customSecretEntries)
-			const credentialCheck = validateCustomProviderCredentials(customProviders, customEnv)
+			const credentialCheck = validateCustomProviderCredentials(
+				customProviders,
+				customEnv,
+				encodeWorkerSecret,
+			)
 			if (credentialCheck.invalidCredentialErrors.length > 0) {
 				return yield* configError(
 					`${credentialCheck.invalidCredentialErrors.join(" ")} Nothing was deployed.`,

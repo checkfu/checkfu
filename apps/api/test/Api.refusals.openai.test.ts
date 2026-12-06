@@ -19,14 +19,12 @@ import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.externa
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
-import {
-	DEFAULT_REFUSAL_TEXT,
-	PROVIDER_FAILURE_MESSAGE,
-} from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
 import {
+	EXPECTED_PROVIDER_FAILURE_MESSAGE,
+	EXPECTED_REFUSAL_TEXT,
 	AUTH_HEADERS,
 	checkfuWithHarness,
 	extractLastUserText,
@@ -870,7 +868,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: PROVIDER_FAILURE_MESSAGE,
+					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					terminal: false,
 				},
 			})
@@ -1128,7 +1126,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: PROVIDER_FAILURE_MESSAGE,
+					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					terminal: false,
 				},
 			})
@@ -1287,7 +1285,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				ok: true,
 				reply: {
 					thinking: null,
-					text: DEFAULT_REFUSAL_TEXT,
+					text: EXPECTED_REFUSAL_TEXT,
 					stop_reason: { type: "refusal" },
 				},
 			})
@@ -1305,7 +1303,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 			)
 			expect(turn2).toMatchObject({ ok: true, reply: { text: "Safe follow-up" } })
 			const turn2Payload = JSON.stringify(filteredSentBodies.at(-1))
-			expect(turn2Payload).toContain(DEFAULT_REFUSAL_TEXT)
+			expect(turn2Payload).toContain(EXPECTED_REFUSAL_TEXT)
 			expect(turn2Payload).not.toContain("Response incomplete: content_filter")
 			expect(turn2Payload).not.toContain("PARTIAL_FILTERED_LEAK_SHOULD_NOT_PUBLISH")
 		} finally {
@@ -1552,7 +1550,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 							data: ReadonlyArray<{ type: string; content?: unknown; stop_reason?: unknown }>
 						}
 						expect(listed.data.find((e) => e.type === "agent.message")?.content).toEqual([
-							{ type: "text", text: DEFAULT_REFUSAL_TEXT },
+							{ type: "text", text: EXPECTED_REFUSAL_TEXT },
 						])
 						expect(listed.data.at(-1)).toMatchObject({
 							type: "session.status_idle",
@@ -1640,7 +1638,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					}
 					expect(compactionCalls).toBe(1)
 					expect(listed.data.find((e) => e.type === "session.error")?.error?.message).toBe(
-						PROVIDER_FAILURE_MESSAGE,
+						EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					)
 					expect(JSON.stringify(listed.data)).not.toContain(secretDetail)
 				}).pipe(Effect.scoped, Effect.provide(compactionHarness.layer)),
@@ -1772,7 +1770,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 						data: ReadonlyArray<{ type: string; content?: unknown; stop_reason?: unknown }>
 					}
 					expect(listed.data.find((e) => e.type === "agent.message")?.content).toEqual([
-						{ type: "text", text: DEFAULT_REFUSAL_TEXT },
+						{ type: "text", text: EXPECTED_REFUSAL_TEXT },
 					])
 					expect(listed.data.at(-1)).toMatchObject({
 						type: "session.status_idle",
