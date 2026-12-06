@@ -1411,19 +1411,33 @@ it.skipIf(!required && !chrome)(
 							)
 							await evaluate(`${repliesOnly}.labels[0].click()`)
 							await send("Emulation.clearDeviceMetricsOverride")
-							selectedHarness = await until(
-								() =>
-									evaluate<string | undefined>(`(() => {
-									const select = document.getElementById("agent-harness")
-									const alternative = [...select.options].find(({ value, disabled }) => value && value !== select.value && !disabled)
-									if (!alternative) return undefined
-									select.value = alternative.value
-									select.dispatchEvent(new Event("change", { bubbles: true }))
-									return alternative.value
-								})()`),
-								"a different harness with Replies only enabled",
-							)
+							const selectHarness = (harness: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const select = document.getElementById("agent-harness")
+											const option = [...select.options].find(({ value }) => value === ${JSON.stringify(harness)})
+											if (!option || option.disabled) return false
+											select.value = option.value
+											select.dispatchEvent(new Event("change", { bubbles: true }))
+											return true
+										})()`),
+									`a selectable ${harness} harness`,
+								)
+							await selectHarness("deepseek")
 							await fill("agent-model", "")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const model = document.getElementById("agent-model")
+										const status = [...document.querySelectorAll('main [role="status"]')]
+										return model.value === "" && !model.disabled &&
+											status.some((element) => element.textContent.includes("No model suggestions are available for this harness."))
+									})()`),
+								"guidance after choosing a harness with no configured provider",
+							)
+							selectedHarness = "opencode"
+							await selectHarness(selectedHarness)
 							selectedModel = await until(
 								() =>
 									evaluate<string | undefined>(
