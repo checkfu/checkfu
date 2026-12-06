@@ -16,6 +16,7 @@ export const defaultWorkspacePackDir = join(workspaceRepoRoot, "dist", "workspac
 interface WorkspacePackageSpec {
 	readonly dir: string
 	readonly rootDir: string
+	readonly compiler?: "tsrs"
 	readonly include: ReadonlyArray<string>
 	readonly extraAssets?: ReadonlyArray<string>
 	readonly extraExports?: Readonly<Record<string, string>>
@@ -27,7 +28,8 @@ interface WorkspacePackageSpec {
  * dependents are packed.
  */
 export const WORKSPACE_PACKAGE_SPECS: ReadonlyArray<WorkspacePackageSpec> = [
-	{ dir: "packages/sdk", rootDir: "src", include: ["src"] },
+	// TypeScript 7.0.2 can reorder the SDK’s declared HTTP unions between builds.
+	{ dir: "packages/sdk", rootDir: "src", include: ["src"], compiler: "tsrs" },
 	{ dir: "packages/snapshots", rootDir: "src", include: ["src"] },
 	{ dir: "packages/ui", rootDir: "src", include: ["src"] },
 	{ dir: "packages/authoring", rootDir: "src", include: ["src"] },
@@ -245,11 +247,6 @@ export const packWorkspacePackages = async (
 	)
 	const catalog = rootManifest.workspaces?.catalog ?? {}
 	const namedCatalogs = rootManifest.workspaces?.catalogs ?? {}
-	const tscBin = join(sourceRoot, "node_modules", ".bin", "tsc")
-	if (!existsSync(tscBin)) {
-		throw new Error(`Missing TypeScript compiler at ${tscBin}. Run bun install first.`)
-	}
-
 	await rm(outDir, { recursive: true, force: true })
 	await mkdir(outDir, { recursive: true })
 	const stageRoot = await mkdtemp(join(tmpdir(), "checkfu-pack-workspace-"))
@@ -260,6 +257,10 @@ export const packWorkspacePackages = async (
 	try {
 		for (const spec of WORKSPACE_PACKAGE_SPECS) {
 			const pkgSrcDir = join(sourceRoot, spec.dir)
+			const compilerBin = join(sourceRoot, "node_modules", ".bin", spec.compiler ?? "tsc")
+			if (!existsSync(compilerBin)) {
+				throw new Error(`Missing compiler at ${compilerBin}. Run bun install first.`)
+			}
 			const pkg = Schema.decodeSync(PackageManifest)(
 				await readFile(join(pkgSrcDir, "package.json"), "utf8"),
 			)
@@ -281,6 +282,8 @@ export const packWorkspacePackages = async (
 						compilerOptions: {
 							noEmit: false,
 							declaration: true,
+							// Declaration bytes are part of the package URL.
+							stableTypeOrdering: true,
 							rewriteRelativeImportExtensions: true,
 							rootDir: join(pkgSrcDir, spec.rootDir),
 							outDir: distDir,
@@ -302,7 +305,9 @@ export const packWorkspacePackages = async (
 				),
 			)
 
-			execFileSync(tscBin, ["-p", buildTsconfigPath], {
+			const [command, ...args] =
+				spec.compiler === "tsrs" ? [process.execPath, compilerBin] : [compilerBin]
+			execFileSync(command, [...args, "-p", buildTsconfigPath], {
 				cwd: sourceRoot,
 				stdio: "pipe",
 				timeout: 120_000,
