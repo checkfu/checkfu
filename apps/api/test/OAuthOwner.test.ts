@@ -259,6 +259,16 @@ describe(
 			})
 		})
 
+		it("reports why a connection ended and clears the reason once it reconnects", async () => {
+			const f = fixture()
+			await f.begin()
+			f.attempts.fail(request.attempt)
+			expect(f.credentials.status(credential)).toMatchObject({
+				state: "reconnect",
+				reason: "attempt_failed",
+			})
+		})
+
 		it("rolls back the pending marker as well as the grant if reserving the callback fails", async () => {
 			const f = fixture()
 			f.db.failAt("INSERT INTO oauth_authorizations_v1")

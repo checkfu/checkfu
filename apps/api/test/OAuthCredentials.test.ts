@@ -937,38 +937,76 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 	const tokenError = (status: number, body: unknown, headers?: HeadersInit) => () =>
 		Response.json(body, { status, ...(headers === undefined ? {} : { headers }) })
 	it.each([
-		["permission escalation", "ended", () => Response.json({ ...reply, scope: "admin" })],
-		["invalid token type", "ended", () => Response.json({ ...reply, token_type: "Other" })],
-		["expired response", "ended", () => Response.json({ ...reply, expires_in: 0 })],
+		[
+			"permission escalation",
+			"ended",
+			"grant_changed",
+			() => Response.json({ ...reply, scope: "admin" }),
+		],
+		[
+			"invalid token type",
+			"ended",
+			"grant_changed",
+			() => Response.json({ ...reply, token_type: "Other" }),
+		],
+		[
+			"expired response",
+			"ended",
+			"grant_changed",
+			() => Response.json({ ...reply, expires_in: 0 }),
+		],
 		[
 			"reflected private error",
 			"ended",
+			"invalid_grant",
 			tokenError(400, { error: "invalid_grant", error_description: original.refresh_token }),
 		],
-		["200 dead-token error", "ended", tokenError(200, { error: "bad_refresh_token" })],
-		["401 revoked token", "ended", tokenError(401, { error: "token_revoked" })],
-		["503 invalid_grant", "retry", tokenError(503, { error: "invalid_grant" })],
+		[
+			"200 dead-token error",
+			"ended",
+			"bad_refresh_token",
+			tokenError(200, { error: "bad_refresh_token" }),
+		],
+		["401 revoked token", "ended", "token_revoked", tokenError(401, { error: "token_revoked" })],
+		["503 invalid_grant", "retry", "server_error", tokenError(503, { error: "invalid_grant" })],
 		[
 			"429 with Retry-After",
 			"retry",
+			"rate_limited",
 			tokenError(429, { error: "invalid_grant" }, { "retry-after": "5" }),
 		],
-		["408", "retry", () => new Response(null, { status: 408 })],
-		["401 invalid_client", "retry", tokenError(401, { error: "invalid_client" })],
-		["400 temporarily_unavailable", "retry", tokenError(400, { error: "temporarily_unavailable" })],
-		["400 without a body", "retry", () => new Response(null, { status: 400 })],
-		["200 without an access token", "retry", () => Response.json({ token_type: "Bearer" })],
+		["408", "retry", "timeout", () => new Response(null, { status: 408 })],
+		[
+			"401 invalid_client",
+			"retry",
+			"client_rejected",
+			tokenError(401, { error: "invalid_client" }),
+		],
+		[
+			"400 temporarily_unavailable",
+			"retry",
+			"unrecognised",
+			tokenError(400, { error: "temporarily_unavailable" }),
+		],
+		["400 without a body", "retry", "unrecognised", () => new Response(null, { status: 400 })],
+		[
+			"200 without an access token",
+			"retry",
+			"network",
+			() => Response.json({ token_type: "Bearer" }),
+		],
 		[
 			"redirect",
 			"retry",
+			"network",
 			() =>
 				new Response(null, { status: 307, headers: { location: "https://other.example/token" } }),
 		],
-		["oversized response", "retry", () => new Response("x".repeat(128 * 1024 + 1))],
-		["network failure", "retry", () => Promise.reject(new TypeError("fetch failed"))],
+		["oversized response", "retry", "network", () => new Response("x".repeat(128 * 1024 + 1))],
+		["network failure", "retry", "network", () => Promise.reject(new TypeError("fetch failed"))],
 	] as const)(
-		"%s %s the grant without replaying or exposing provider errors",
-		async (_, outcome, response) => {
+		"%s %s the grant as %s without replaying or exposing provider errors",
+		async (_, outcome, reason, response) => {
 			let now = 2000
 			const f = fixture({ fetch: async () => response(), now: () => now })
 			const first = await f.credentials.resolve(credential, server)
@@ -982,6 +1020,13 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 				expect(JSON.stringify(result)).not.toContain(profile.client_secret)
 			}
 			expect(f.sent).toHaveLength(1)
+			expect(f.credentials.status(credential)).toMatchObject({
+				state: outcome === "ended" ? "reconnect" : "connected",
+				reason,
+			})
+			expect(f.grants.read(credential)).toMatchObject({
+				grant: { last_failure: { reason, at: 2000, ended: outcome === "ended" } },
+			})
 			expect(f.grants.read(credential)).toMatchObject(
 				outcome === "ended"
 					? {

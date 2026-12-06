@@ -210,7 +210,7 @@ export const makeVaultsTestLayer = (
 			const grants = vaultId === undefined ? undefined : open(vaultId).grants
 			const read = grants?.read(credentialId)
 			return read?.type === "held" && grants !== undefined
-				? grants.lose(credentialId, read.grant.lifecycle.epoch)
+				? grants.lose(credentialId, read.grant.lifecycle.epoch, { reason: "invalid_grant", at: 0 })
 				: false
 		},
 		grantOf: (credentialId: string) => {

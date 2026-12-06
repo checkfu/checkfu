@@ -1,5 +1,6 @@
 import { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { OAuthFailureReason } from "./OAuthRefreshOutcome.ts"
 
 const Text = Schema.String.check(Schema.isMaxLength(65_536))
 const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
@@ -63,6 +64,7 @@ export const OAuthStatus = Schema.Struct({
 	expires_at: Schema.NullOr(Schema.Int),
 	issuer: Schema.NullOr(Text),
 	server_url: Schema.NullOr(Text),
+	reason: Schema.optionalKey(OAuthFailureReason),
 })
 export type OAuthStatus = typeof OAuthStatus.Type
 const OwnerOAuthStatus = Schema.Struct({

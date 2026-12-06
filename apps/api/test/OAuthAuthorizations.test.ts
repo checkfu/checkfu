@@ -378,7 +378,9 @@ describe("durable owner authorization claims", { tags: ["acceptance"] }, () => {
 					access_token: "opaque-late-refresh",
 				}),
 			).toBe(false)
-			expect(f.grants.lose(credential, refreshing.lifecycle.epoch)).toBe(false)
+			expect(
+				f.grants.lose(credential, refreshing.lifecycle.epoch, { reason: "invalid_grant", at: 0 }),
+			).toBe(false)
 			expect(await f.token()).toBe(replacement.access_token)
 		})
 
@@ -387,9 +389,10 @@ describe("durable owner authorization claims", { tags: ["acceptance"] }, () => {
 			const epoch = f.begin()
 			await f.stage()
 			f.claim()
-			expect(f.grants.lose(credential, f.epoch)).toBe(true)
+			expect(f.grants.lose(credential, f.epoch, { reason: "invalid_grant", at: 0 })).toBe(true)
 			expect(f.attempts.complete("attempt", credential, epoch, replacement)).toBe(true)
 			expect(await f.token()).toBe(replacement.access_token)
+			expect(f.credentials.status(credential)).not.toHaveProperty("reason")
 		})
 
 		it("lets only the newest reconnect complete", async () => {

@@ -181,7 +181,9 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 		}
 		const reopened = makeOAuthGrantStore(db.sql, custody)
 		expect(reopened.beginRefresh(credential, original, 0)).toBeNull()
-		expect(reopened.lose(credential, inFlight.lifecycle.epoch)).toBe(true)
+		expect(
+			reopened.lose(credential, inFlight.lifecycle.epoch, { reason: "invalid_grant", at: 0 }),
+		).toBe(true)
 		expect(grants.commitRefresh(credential, inFlight.lifecycle.epoch, rotated)).toBe(false)
 		expect(reopened.read(credential)).toMatchObject({
 			type: "held",
