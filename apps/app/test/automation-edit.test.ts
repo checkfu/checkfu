@@ -54,6 +54,7 @@ const automation: JsonAutomation = {
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	custom_tools: "refuse" as const,
+	approvals: "refuse" as const,
 	run_count: 0,
 	revision: 1,
 	upcoming_runs_at: [],

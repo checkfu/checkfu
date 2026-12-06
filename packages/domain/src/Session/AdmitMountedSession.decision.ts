@@ -37,6 +37,7 @@ export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
 		automation_id: Schema.optionalKey(AutomationId),
 		automation_run: Schema.optionalKey(WorkflowSessionLink),
 		custom_tools: Schema.optionalKey(Schema.Literal("wait")),
+		approvals: Schema.optionalKey(Schema.Literal("wait")),
 		overrides: Schema.optionalKey(SessionOverridesText),
 		resources: SessionResources,
 		initial: Schema.Union([
@@ -97,7 +98,10 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 					? {}
 					: {
 							automation_id: cmd.automation_id,
-							unattended: { custom_tools: cmd.custom_tools ?? ("refuse" as const) },
+							unattended: {
+								custom_tools: cmd.custom_tools ?? ("refuse" as const),
+								...(cmd.approvals === undefined ? {} : { approvals: cmd.approvals }),
+							},
 						}),
 				...(cmd.automation_run === undefined ? {} : { automation_run: cmd.automation_run }),
 				title: cmd.title,

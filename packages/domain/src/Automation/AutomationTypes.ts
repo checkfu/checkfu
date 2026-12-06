@@ -48,6 +48,7 @@ export const NO_SESSION_INPUTS: AutomationSessionInputs = {
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	custom_tools: "refuse",
+	approvals: "refuse",
 }
 
 export const overrideAutomationSessionInputs = (
@@ -59,6 +60,7 @@ export const overrideAutomationSessionInputs = (
 	mcp_server_credentials: override.mcp_server_credentials ?? defaults.mcp_server_credentials,
 	machine_credentials: override.machine_credentials ?? defaults.machine_credentials,
 	custom_tools: override.custom_tools ?? defaults.custom_tools,
+	approvals: override.approvals ?? defaults.approvals,
 })
 
 export const hasAutomationSessionInputs = (override: Partial<AutomationSessionInputs>): boolean =>
@@ -82,6 +84,9 @@ const storedSessionInputsJson = Schema.fromJsonString(
 		...AutomationSessionInputs.fields,
 		machine_credentials: AutomationSessionInputs.fields.machine_credentials.pipe(
 			Schema.withDecodingDefaultKey(Effect.succeed([])),
+		),
+		approvals: AutomationSessionInputs.fields.approvals.pipe(
+			Schema.withDecodingDefaultKey(Effect.succeed("refuse" as const)),
 		),
 	}),
 )

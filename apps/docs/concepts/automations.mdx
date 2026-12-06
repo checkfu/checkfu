@@ -56,7 +56,9 @@ Passing an Agent ID pins its latest version. To move to a newer version, update 
 
 Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in an Automation cannot include `authorization_token`.
 
-By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. MCP tools that need a person's approval are refused in Automation Sessions. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
+By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
+
+Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-ins, are refused in Automation Sessions by default: the agent is told nobody will approve the call. Set `approvals: "wait"` to pause the Session with `stop_reason.type` equal to `requires_action` instead, until your application sends `user.tool_confirmation`. A paused run Session waits like one you started yourself.
 
 ### Model spend limits
 
@@ -87,7 +89,7 @@ Reference delivery fields with `{{trigger.body.path}}`, earlier decisions with `
 
 An `agent` node can supply its own `prompt`. With `then` exits, the workflow waits for the session's first turn. Use `done` for a normal reply, `needs_action` for a turn that asks for input, and `error` for a refusal, interruption, or timeout. Subsequent nodes can read the reply through `{{nodes.<id>.output.text}}`.
 
-On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, and `custom_tools`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default agent.
+On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, and `approvals`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default agent.
 
 Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt.
 

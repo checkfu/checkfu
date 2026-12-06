@@ -40,6 +40,7 @@ const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 			: {}),
 		...(edited("machine_credentials") ? { machine_credentials: after.machine_credentials } : {}),
 		...(edited("custom_tools") ? { custom_tools: after.custom_tools } : {}),
+		...(edited("approvals") ? { approvals: after.approvals } : {}),
 	}
 }
 
@@ -63,6 +64,7 @@ export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => {
 			? {}
 			: { machine_credentials: contextBody(draft.context).machine_credentials }),
 		...(draft.context.customTools === "refuse" ? {} : { custom_tools: draft.context.customTools }),
+		...(draft.context.approvals === "refuse" ? {} : { approvals: draft.context.approvals }),
 	}
 }
 
@@ -163,6 +165,7 @@ export const conflictsOf = (
 			canonicalJson(current.machine_credentials),
 		],
 		["Application tools", changes.custom_tools, base.custom_tools, current.custom_tools],
+		["Approvals", changes.approvals, base.approvals, current.approvals],
 	] as const
 	return [
 		...fields.flatMap(([label, edit, opened, newest]) =>
@@ -217,6 +220,8 @@ export const rebaseDraft = (
 				: { forMachine: draft.context.forMachine, machine: draft.context.machine }),
 			customTools:
 				inputs.custom_tools === undefined ? latest.context.customTools : draft.context.customTools,
+			approvals:
+				inputs.approvals === undefined ? latest.context.approvals : draft.context.approvals,
 		},
 	}
 }

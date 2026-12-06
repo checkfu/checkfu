@@ -14,6 +14,7 @@ import {
 	measureBundle,
 } from "./BundleBudget.ts"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { authoredProjectJourney } from "./UserJourneys.ts"
 import { asInitialEvents, mixedInitialMessagesAt } from "../helpers/SessionInitialMessages.ts"
@@ -661,6 +662,73 @@ describe("PiSession real Durable Object under workerd", () => {
 			.toBe("end_turn")
 		const events = await listAllEvents(ran.session_id)
 		expect(events.some((event) => event.type === "agent.message")).toBe(true)
+	}, 60_000)
+
+	it("waits for approval of an always_ask MCP tool when the automation asks it to", async () => {
+		const mcp = await startFakeMcpServer(null, { modern: true })
+		try {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Approved reporter",
+				model: "gpt-4o-mini",
+				mcp_servers: [{ type: "url", name: "docs", url: mcp.url }],
+			})
+			fakeOpenAI.setHandler((request) =>
+				request.toolOutputs.length === 0
+					? { kind: "tool_call", name: "mcp__docs__echo", arguments: { text: "approved" } }
+					: { kind: "reply", text: `Used ${request.toolOutputs.join(" | ")}.` },
+			)
+			const automation = await apiJson<{ readonly id: string; readonly approvals: string }>(
+				"/v1/automations",
+				{
+					method: "POST",
+					headers: { "idempotency-key": "waiting-approval" },
+					body: {
+						name: "Approved report",
+						agent: agent.id,
+						environment_id: environmentId,
+						initial_events: [userMessage("Echo once.")],
+						schedule: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
+						approvals: "wait",
+					},
+				},
+			)
+			expect([201, 202]).toContain(automation.status)
+			const automationPath = `/v1/automations/${automation.body.id}`
+			await pollResourceReady(automationPath)
+			const queued = await apiJson<{ readonly run: number }>(`${automationPath}/run`, {
+				method: "POST",
+			})
+			expect(queued.status).toBe(201)
+			const ran = await pollResourceReady<{ readonly session_id: string }>(
+				`${automationPath}/runs/${queued.body.run}`,
+				(row) => typeof row.session_id === "string",
+			)
+			const stopOf = async () =>
+				(await listAllEvents(ran.session_id)).findLast(
+					(event) => event.type === "session.status_idle",
+				)?.stop_reason?.type
+			await expect.poll(stopOf, { timeout: 20_000 }).toBe("requires_action")
+			const pending = (await listAllEvents(ran.session_id)).find(
+				(event) => event.type === "agent.mcp_tool_use",
+			)
+			if (pending?.tool_use_id === undefined) {
+				throw new Error("No pending MCP call")
+			}
+			expect(mcp.calls).toEqual([])
+			const confirmed = await apiJson(`/v1/sessions/${ran.session_id}/events`, {
+				method: "POST",
+				body: {
+					events: [
+						{ type: "user.tool_confirmation", tool_use_id: pending.tool_use_id, result: "allow" },
+					],
+				},
+			})
+			expect(confirmed.status).toBe(200)
+			await expect.poll(stopOf, { timeout: 20_000 }).toBe("end_turn")
+			expect(mcp.calls.map(({ tool }) => tool)).toEqual(["echo"])
+		} finally {
+			await mcp.close()
+		}
 	}, 60_000)
 
 	it("isolates pending custom tools across parallel sessions, including archived and repeated answers", async () => {

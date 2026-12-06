@@ -4032,7 +4032,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							enum: ["refuse", "wait"],
 							description:
-								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
+						},
+						approvals: {
+							type: "string",
+							enum: ["refuse", "wait"],
+							description:
+								"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
 						},
 						metadata: {
 							type: "object",
@@ -4458,6 +4464,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									maxItems: 16,
 								},
 								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								approvals: {
 									type: "string",
 									enum: ["refuse", "wait"],
 								},
@@ -6467,6 +6477,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "string",
 									enum: ["refuse", "wait"],
 								},
+								approvals: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
 								prompt: {
 									type: "string",
 									maxLength: 4096,
@@ -8112,6 +8126,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									maxItems: 16,
 								},
 								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								approvals: {
 									type: "string",
 									enum: ["refuse", "wait"],
 								},
@@ -9913,7 +9931,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							enum: ["refuse", "wait"],
 							description:
-								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
+						},
+						approvals: {
+							type: "string",
+							enum: ["refuse", "wait"],
+							description:
+								"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
 						},
 						metadata: {
 							anyOf: [
@@ -10344,6 +10368,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									maxItems: 16,
 								},
 								custom_tools: {
+									type: "string",
+									enum: ["refuse", "wait"],
+								},
+								approvals: {
 									type: "string",
 									enum: ["refuse", "wait"],
 								},

@@ -204,6 +204,11 @@ export const AutomationInputs = Html.component({
 								? "Wait for my application to respond."
 								: "Refuse tools that need an application response.",
 						]),
+						...Description(h, "Approvals", [
+							automation.approvals === "wait"
+								? "Wait for approval."
+								: "Refuse tools that need approval.",
+						]),
 					]),
 				)
 		},

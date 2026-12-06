@@ -4,7 +4,7 @@ import { sx } from "@checkfu/ui/sx"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { Agent } from "../effect-ui/AgentReads.ts"
-import { CustomTools } from "../effect-ui/AutomationData.ts"
+import { Approvals, CustomTools } from "../effect-ui/AutomationData.ts"
 import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import { MountStatus, Workspace, WorkspaceItem } from "../effect-ui/WorkspaceData.ts"
 import { AttachmentRecovery } from "./attachment-recovery.ts"
@@ -27,6 +27,7 @@ export const AutomationContextEditor = Html.component({
 		unused: Schema.Array(Schema.String),
 		checkingCredentials: Schema.Boolean,
 		customTools: CustomTools,
+		approvals: Approvals,
 		choosingFile: Schema.Boolean,
 		attachmentRecovery: AttachmentRecovery,
 		vaultOptions: Schema.Struct({ ...VaultOptions.fields, items: Schema.Array(WorkspaceItem) }),
@@ -49,6 +50,7 @@ export const AutomationContextEditor = Html.component({
 			unused,
 			checkingCredentials,
 			customTools,
+			approvals,
 			choosingFile,
 			attachmentRecovery,
 			vaultOptions,
@@ -112,7 +114,6 @@ export const AutomationContextEditor = Html.component({
 				{
 					id: "automation-tools",
 					label: "Application tools",
-					description: "Tools that need human approval are refused in scheduled runs.",
 				},
 				(attrs) => [
 					Select(h)
@@ -126,6 +127,27 @@ export const AutomationContextEditor = Html.component({
 								.attr("value", "refuse")
 								.children("Refuse tools that need an application response"),
 							h.option.attr("value", "wait").children("Wait for my application to respond"),
+						),
+				],
+			),
+			Field(
+				h,
+				{
+					id: "automation-approvals",
+					label: "Approvals",
+					description:
+						"Tools set to always ask: MCP, OpenAPI or built-in. A waiting run pauses until your application sends user.tool_confirmation.",
+				},
+				(attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(approvals)
+						.on("change", ({ value }) =>
+							Message.ChangeApprovals({ value: value === "wait" ? "wait" : "refuse" }),
+						)
+						.children(
+							h.option.attr("value", "refuse").children("Refuse tools that need approval"),
+							h.option.attr("value", "wait").children("Wait for approval"),
 						),
 				],
 			),

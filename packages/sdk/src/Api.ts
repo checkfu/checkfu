@@ -226,6 +226,7 @@ import {
 	AutomationSessionResource,
 	AutomationSessionResourceInput,
 	AutomationCustomTools,
+	AutomationApprovals,
 	AutomationSessionInputs,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
@@ -1120,7 +1121,11 @@ const automationSessionFields = {
 	}),
 	custom_tools: AutomationCustomTools.annotate({
 		description:
-			"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+			"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
+	}),
+	approvals: AutomationApprovals.annotate({
+		description:
+			"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
 	}),
 }
 
@@ -1288,6 +1293,7 @@ export const CreateAutomationBody = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
 	machine_credentials: Schema.optionalKey(automationSessionFields.machine_credentials),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
+	approvals: Schema.optionalKey(automationSessionFields.approvals),
 	metadata: Schema.optionalKey(
 		ResourceMetadata.annotate({ description: "Key-value metadata for the automation." }),
 	),
@@ -1358,6 +1364,7 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
+	approvals: Schema.optionalKey(automationSessionFields.approvals),
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
 			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
@@ -6420,5 +6427,6 @@ export {
 	AutomationRepositoryParams,
 	AutomationSessionResource,
 	AutomationCustomTools,
+	AutomationApprovals,
 	AutomationSessionInputs,
 }

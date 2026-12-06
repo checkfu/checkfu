@@ -21,6 +21,7 @@ export interface AutomationContext {
 	readonly forMachine: boolean
 	readonly machine: MachineChoices
 	readonly customTools: Automation["custom_tools"]
+	readonly approvals: Automation["approvals"]
 }
 
 export const emptyContext = (): AutomationContext => ({
@@ -30,6 +31,7 @@ export const emptyContext = (): AutomationContext => ({
 	forMachine: false,
 	machine: {},
 	customTools: "refuse",
+	approvals: "refuse",
 })
 
 const draftFor = (resource: ResourceInput): ResourceDraft => {
@@ -89,6 +91,7 @@ export const contextOf = (automation: Automation): AutomationContext => ({
 		automation.machine_credentials.map(({ credential_id, env }) => [credential_id, env ?? ""]),
 	),
 	customTools: automation.custom_tools,
+	approvals: automation.approvals,
 })
 
 const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
@@ -114,4 +117,5 @@ export const contextBody = (context: AutomationContext) => ({
 		}),
 	),
 	custom_tools: context.customTools,
+	approvals: context.approvals,
 })
