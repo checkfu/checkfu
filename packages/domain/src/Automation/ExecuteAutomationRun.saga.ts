@@ -771,10 +771,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			const record = Effect.gen(function* () {
-				const legacySteps = stop === "finished" && "steps" in outcome ? outcome.steps : undefined
-				const steps =
-					legacySteps ??
-					(yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0).pipe(Effect.orDie))
+				const steps = yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0).pipe(
+					Effect.orDie,
+				)
 				const final =
 					stop === "cancelled" ? cancelledRun : stop === "timed_out" ? expiredRun : outcome
 				yield* execution.execute(trigger, { ...final, steps })

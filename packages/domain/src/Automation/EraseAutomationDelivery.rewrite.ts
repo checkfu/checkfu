@@ -18,8 +18,6 @@ export class EraseAutomationDelivery extends Domain.Rewrite("EraseAutomationDeli
 			return new AutomationFired({
 				...firing,
 				delivery_erased: true,
-				// Erasures recorded before the replay fence leave the revision unchanged.
-				delivery_replay_fenced: true,
 			})
 		},
 	},

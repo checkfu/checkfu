@@ -102,6 +102,7 @@ const SOURCES = [
 	{ name: "AutomationView", version: 17, from: ["Automation"] },
 	{ name: "AutomationView", version: 18, from: ["Automation"] },
 	{ name: "AutomationView", version: 19, from: ["Automation"] },
+	{ name: "AutomationView", version: 20, from: ["Automation"] },
 	{ name: "AutomationRunView", version: 1, from: ["Automation"] },
 	{ name: "AutomationRunView", version: 2, from: ["Automation"] },
 	{ name: "AutomationRunView", version: 3, from: ["Automation"] },

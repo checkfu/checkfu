@@ -2,7 +2,6 @@ import * as Domain from "@alchemy.run/domain"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 import * as Struct from "effect/Struct"
@@ -23,7 +22,7 @@ import {
 	RequestAutomationPoll,
 	SettleAutomationPoll,
 } from "./AutomationPoll.command.ts"
-import { NonNegativeInt, PAUSED_MANUALLY, PositiveInt } from "./AutomationTypes.ts"
+import { NonNegativeInt, PAUSED_MANUALLY } from "./AutomationTypes.ts"
 import {
 	AutomationAlreadyExists,
 	AutomationCreated,
@@ -74,16 +73,8 @@ export const AutomationState = Schema.Struct({
 	firing_window_start: NonNegativeInt,
 	firing_window_count: NonNegativeInt,
 	last_scheduled_at: NonNegativeInt,
-	// Zero means no retry is pending, including in snapshots written before retries.
-	schedule_retry_at: Schema.optionalKey(PositiveInt).pipe(
-		Schema.decodeTo(
-			NonNegativeInt,
-			SchemaTransformation.transformOptional({
-				decode: Option.orElseSome(() => 0),
-				encode: Option.filter((at) => at > 0),
-			}),
-		),
-	),
+	// Zero means no retry is pending.
+	schedule_retry_at: NonNegativeInt,
 	activation: NonNegativeInt,
 	revision: NonNegativeInt,
 	agent_id: Schema.String,
@@ -669,7 +660,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			...state,
 			runs: e.run,
 			updated_at: millisOf(envelope),
-			...(e.delivery_replay_fenced === true
+			...(e.delivery_erased === true
 				? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
 				: {}),
 			...recordAutomationFiring(state, millisOf(envelope)),

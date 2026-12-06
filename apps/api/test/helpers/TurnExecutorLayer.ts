@@ -7,8 +7,8 @@ import { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import type { SessionWorkspacesService } from "../../src/Workspace/SessionWorkspaces.ts"
 
 const NO_WORKSPACES: SessionWorkspacesService = {
-	prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
-		Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
+	prepareWorkspace: (_sessionId, _token, _repositories, config) =>
+		Effect.succeed({ ok: true, environment_config: config, machine_credentials: [] }),
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
 	checkpointWorkspace: () => Effect.void,
