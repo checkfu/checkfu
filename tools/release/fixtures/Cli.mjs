@@ -224,6 +224,12 @@ assert.equal(
 	(await run(["artifacts:versions", "retrieve", ...artifactId, "--at-version", "2"])).files.length,
 	1,
 )
+assert.deepEqual(
+	(await run(["artifacts:versions", "list", ...artifactId, "--limit", "1"])).data.map(
+		(version) => version.version,
+	),
+	[2],
+)
 const link = await run(["artifacts:versions", "link", ...artifactId, "--at-version", "2"], {})
 assert.equal(link.artifact_id, artifact.id)
 assert.equal(link.version, 2)
