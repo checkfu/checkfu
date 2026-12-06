@@ -1,16 +1,17 @@
-import { spawn, spawnSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
-import { join } from "node:path"
+import { randomUUID } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import * as Effect from "effect/Effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { installCodingClients } from "./CodingClients.ts"
 import { buildImage } from "./DockerSandboxPlatform.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
-import { REPO_ROOT, sleep, userMessage, waitForDocker } from "./WorkerdStack.ts"
+import { sleep, userMessage, waitForDocker } from "./WorkerdStack.ts"
 
 const IMAGE = fileURLToPath(new URL("../../src/Sandbox/image", import.meta.url))
-const RUNNER_ID = "workerd-self-hosted"
+const RUNNER_ID = `workerd-self-hosted-${randomUUID()}`
 
 const exited = (child: ChildProcess) =>
 	new Promise<number | null>((resolve) => {
@@ -37,6 +38,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 	let key: string
 	let image: string
 	let runner: ChildProcess | undefined
+	let installed: Awaited<ReturnType<typeof installCodingClients>>
 	const runnerLogs: Array<string> = []
 
 	const helpers = piSessionHelpers({
@@ -46,10 +48,10 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 	})
 
 	const startRunner = () => {
-		const child = spawn(
-			"bun",
+		const child = installed.startCli(
 			[
-				join(REPO_ROOT, "apps/cli/src/main.ts"),
+				"--base-url",
+				baseUrl,
 				"runner",
 				"--environment",
 				environmentId,
@@ -58,11 +60,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 				"--runner-id",
 				RUNNER_ID,
 			],
-			{
-				cwd: REPO_ROOT,
-				env: { ...process.env, CHECKFU_BASE_URL: baseUrl, CHECKFU_RUNNER_KEY: key },
-				stdio: ["ignore", "pipe", "pipe"],
-			},
+			{ CHECKFU_RUNNER_KEY: key },
 		)
 		child.stdout?.on("data", (chunk: Buffer) => runnerLogs.push(chunk.toString("utf8")))
 		child.stderr?.on("data", (chunk: Buffer) => runnerLogs.push(chunk.toString("utf8")))
@@ -99,6 +97,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 
 	beforeAll(async () => {
 		await waitForDocker()
+		installed = await installCodingClients()
 		image = await Effect.runPromise(buildImage(IMAGE))
 		const started = await startPiSessionStack()
 		fakeOpenAI = started.fakeOpenAI
@@ -114,14 +113,12 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			config: { type: "self_hosted" },
 		})
 		environmentId = environment.id
-		const minted = await helpers.apiJson<{ readonly key: string }>(
-			`/v1/environments/${environmentId}/runner_key`,
-			{ method: "POST" },
-		)
-		if (minted.status !== 201) {
-			throw new Error(`The runner key was not created: ${JSON.stringify(minted.body)}`)
+		const clients = await installed.connect(baseUrl, agentId, environmentId)
+		const minted = await clients.createRunnerKey()
+		if (minted.environment_id !== environmentId) {
+			throw new Error("The installed CLI created a key for a different environment.")
 		}
-		key = minted.body.key
+		key = minted.key
 	}, 600_000)
 
 	afterAll(async () => {
@@ -131,12 +128,14 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			spawnSync("docker", ["rm", "-f", ...left])
 		}
 		await stop?.()
+		await installed?.close()
 	}, 60_000)
 
 	it(
-		"runs bash and file tools, replaces a removed machine, survives a runner crash and cleans up on Ctrl-C",
+		"runs bash and file tools through the installed CLI, recovers after a crash and cleans up on Ctrl-C",
 		{
 			timeout: 600_000,
+			tags: ["acceptance"],
 		},
 		async () => {
 			const crashing = startRunner()
@@ -158,15 +157,34 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(first.join("\n")).toContain("Linux")
 			expect(first.join("\n")).toContain("self-hosted")
 			expect(containers()).toHaveLength(1)
+			await expect.poll(containers, { timeout: 90_000, interval: 250 }).toEqual([])
+			const readSavedFiles = {
+				kind: "tool_call",
+				name: "bash",
+				arguments: {
+					command:
+						"test ! -e /workspace/replacement-sentinel && cat /workspace/note.txt && cat /mnt/session/outputs/report.md",
+				},
+			} satisfies FakeOpenAIAction
+			const saved = "self-hosted\nfrom the runner"
+			expect(await turn(session.id, 2, "Wake the machine.", [readSavedFiles])).toEqual([saved])
 
-			spawnSync("docker", ["rm", "-f", ...containers()])
-			const replaced = await turn(session.id, 2, "Check the machine.", [
-				{ kind: "tool_call", name: "bash", arguments: { command: "echo still-here" } },
+			const runningMachines = containers()
+			expect(runningMachines).toHaveLength(1)
+			expect(spawnSync("docker", ["rm", "-f", ...runningMachines]).status).toBe(0)
+			const replaced = await turn(session.id, 3, "Check the machine.", [
+				{
+					kind: "tool_call",
+					name: "bash",
+					arguments: { command: "touch /workspace/replacement-sentinel" },
+				},
+				readSavedFiles,
 			])
-			expect(replaced.join("\n")).toContain("machine was replaced")
-			expect(replaced.join("\n")).toContain("still-here")
+			expect(replaced).toHaveLength(2)
+			expect(replaced[0]).toContain("machine was replaced")
+			expect(replaced[1]).toBe(saved)
 
-			const crashed = turn(session.id, 3, "Run a slow command.", [
+			const crashed = turn(session.id, 4, "Run a slow command.", [
 				{ kind: "tool_call", name: "bash", arguments: { command: "sleep 60; echo late" } },
 			])
 			const deadline = Date.now() + 60_000
@@ -183,7 +201,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(slow.join("\n")).not.toContain("late")
 
 			const stopping = startRunner()
-			const recovered = await turn(session.id, 4, "Try again.", [
+			const recovered = await turn(session.id, 5, "Try again.", [
 				{ kind: "tool_call", name: "bash", arguments: { command: "echo recovered" } },
 			])
 			expect(recovered.join("\n")).toContain("recovered")

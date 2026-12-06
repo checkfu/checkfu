@@ -70,6 +70,7 @@ export const dockerMachines = (options: {
 				Effect.gen(function* () {
 					const handle = yield* spawner.spawn(
 						ChildProcess.make("docker", [...args], {
+							extendEnv: true,
 							env: { CHECKFU_RUNNER_KEY: undefined, CHECKFU_API_KEY: undefined },
 							stdin: stdin === undefined ? "ignore" : Stream.succeed(stdin),
 							stdout: "pipe",

@@ -22,6 +22,7 @@ import type {
 	ListFilesResponse,
 	ListSessionEventsResponse,
 	ListSessionsResponse,
+	RunnerKeyCreated,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
 	TestAutomationBody,
@@ -88,6 +89,12 @@ export const installCodingClients = async () => {
 		const binary = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 		return {
 			root,
+			startCli: (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
+				spawn(process.execPath, [binary, ...args], {
+					cwd: consumer,
+					env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config, ...env }),
+					stdio: ["ignore", "pipe", "pipe"],
+				}),
 			evidence: JSON.parse(await readFile(candidate.recordPath, "utf8")) as unknown,
 			candidateIntegrity: candidate.integrity,
 			close: () => rm(root, { recursive: true, force: true }),
@@ -266,6 +273,13 @@ export const installCodingClients = async () => {
 				}
 				return {
 					sdk: sdkDriver,
+					createRunnerKey: () =>
+						cli<typeof RunnerKeyCreated.Encoded>([
+							"environments",
+							"create-runner-key",
+							"--environment-id",
+							environment_id,
+						]),
 					resumeApplicationTools: (
 						id: string,
 						directory: string,

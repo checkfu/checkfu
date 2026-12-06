@@ -36,6 +36,7 @@ import {
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
+import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -833,8 +834,140 @@ const withTestApi = (
 		}).pipe(Effect.scoped),
 	)
 
+it(
+	"reads existing Automations through the installed CLI and SDK when the server omits approvals",
+	{ timeout: 30_000, tags: ["acceptance"] },
+	async () => {
+		let legacyId: string | undefined
+		let legacyReads = 0
+		await withTestApi(
+			async (url) => {
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+				try {
+					const agent = await owner.agents.create({ name: "Report reviewer", model: "gpt-4o-mini" })
+					const environment = await owner.environments.create({ name: "Review workspace" })
+					const input = {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [
+							{
+								type: "user.message" as const,
+								content: [{ type: "text" as const, text: "Review a report." }],
+							},
+						],
+					}
+					const legacy = await owner.automations.create({
+						...input,
+						name: "Existing report review",
+					})
+					legacyId = legacy.id
+					const waiting = await owner.automations.create({
+						...input,
+						name: "Review with approval",
+						approvals: "wait",
+					})
+					const sdkRead = `
+						import { Checkfu } from '@checkfu/sdk'
+						const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
+						try { console.log(JSON.stringify(await client.automations.retrieve(process.argv[1]))) }
+						finally { await client.close() }
+					`
+					const options = {
+						cwd: consumer,
+						env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
+						timeout: 10_000,
+					}
+					for (const { id, name, approvals } of [legacy, waiting]) {
+						for (const args of [
+							["--input-type=module", "--eval", sdkRead, id],
+							[cli, "--format", "json", "automations", "retrieve", "--automation-id", id],
+						]) {
+							const { stdout } = await execute(consumerNode, args, options)
+							expect(JSON.parse(stdout)).toMatchObject({ id, name, approvals })
+						}
+					}
+					expect(legacy.approvals).toBe("refuse")
+					expect(waiting.approvals).toBe("wait")
+					expect(legacyReads).toBe(2)
+				} finally {
+					await owner.close()
+				}
+			},
+			async (request, apiFetch) => {
+				const response = await apiFetch(request)
+				if (
+					!response.ok ||
+					request.method !== "GET" ||
+					new URL(request.url).pathname !== `/v1/automations/${legacyId}`
+				) {
+					return response
+				}
+				const { approvals, ...previous } = Schema.decodeUnknownSync(
+					Schema.Record(Schema.String, Schema.Unknown),
+				)(await response.json())
+				expect(approvals).toBe("refuse")
+				legacyReads++
+				return Response.json(previous, { status: response.status })
+			},
+		)
+	},
+)
+
 const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
 	withTestApi(use, undefined, makeRuntimeSelectionTestServer)
+
+it(
+	"starts the installed runner with the packaged default image from an empty project",
+	{ timeout: 25_000, tags: ["acceptance"] },
+	async () => {
+		const environmentId = `env_${"a".repeat(24)}`
+		const key = "ckr_package_fixture"
+		const leased = Promise.withResolvers<Request>()
+		await withTestApi(
+			async (url) => {
+				const runner = execute(
+					consumerNode,
+					[
+						cli,
+						"--base-url",
+						url,
+						"runner",
+						"--environment",
+						environmentId,
+						"--runner-id",
+						"package-fixture",
+					],
+					{ cwd: consumer, env: env({ CHECKFU_RUNNER_KEY: key }), timeout: 12_000 },
+				)
+				try {
+					const request = await Promise.race([
+						leased.promise,
+						runner.then(() => {
+							throw new Error("The installed runner exited before leasing work")
+						}),
+					])
+					expect(request.method).toBe("POST")
+					expect(new URL(request.url).pathname).toBe(`/v1/environments/${environmentId}/work/lease`)
+					expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
+					expect(await request.json()).toMatchObject({ runner_id: "package-fixture", capacity: 16 })
+					runner.child.kill("SIGINT")
+					const { stderr } = await runner
+					expect(stderr).toContain(`ghcr.io/checkfu/sandbox:${await workspaceImageTag()}`)
+					expect(stderr).not.toContain(key)
+				} finally {
+					if (runner.child.exitCode === null && runner.child.signalCode === null) {
+						runner.child.kill("SIGKILL")
+						await runner.catch(() => undefined)
+					}
+				}
+			},
+			(request) => {
+				leased.resolve(request)
+				return Promise.resolve(Response.json({ type: "work_lease", items: [] }))
+			},
+		)
+	},
+)
 
 for (const surface of ["cli", "yaml"] as const) {
 	it(

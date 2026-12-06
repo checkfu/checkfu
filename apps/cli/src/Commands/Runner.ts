@@ -9,13 +9,13 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import { EnvironmentId } from "@checkfu/sdk/Schemas"
-import { workspaceImageTag } from "../SelfHosted/SandboxImage.ts"
 import { isSendableApiKey, resolveBaseUrl } from "../Client.ts"
 import { configError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import { dockerMachines } from "../SelfHosted/Docker.ts"
+import { workspaceImageTag } from "../SelfHosted/SandboxImage.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { makeWorkClient } from "../SelfHosted/Work.ts"
 import { withSigintHandler } from "../Signals.ts"
@@ -23,6 +23,8 @@ import { escapeTerminalControlCharacters, writeStderrLine } from "../TerminalOut
 
 export const RUNNER_KEY_ENV = "CHECKFU_RUNNER_KEY"
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/checkfu/sandbox"
+
+declare const CHECKFU_RUNNER_IMAGE_TAG: string | undefined
 
 const runnerKey = Effect.gen(function* () {
 	const key = yield* Config.option(Config.Redacted(RUNNER_KEY_ENV)).pipe(
@@ -41,7 +43,8 @@ const runnerKey = Effect.gen(function* () {
 })
 
 const defaultImage = Effect.tryPromise({
-	try: () => workspaceImageTag(),
+	try: async () =>
+		typeof CHECKFU_RUNNER_IMAGE_TAG === "string" ? CHECKFU_RUNNER_IMAGE_TAG : workspaceImageTag(),
 	catch: () => configError("This build of the CLI cannot name the sandbox image; pass --image."),
 }).pipe(Effect.map((tag) => `${SANDBOX_IMAGE_REPOSITORY}:${tag}`))
 
