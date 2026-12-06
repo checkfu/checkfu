@@ -26,6 +26,9 @@ env:
   TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
   TURBO_TELEMETRY_DISABLED: 1
 
+# The summary jobs below skip in a cancelled run: a cancelled pull request run is replaced by a
+# newer one, which waits for this run to end, and a summary job waiting for a runner held it there
+# for 4 minutes on median and 12 at p90.
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 # Pull requests run the fast gates: static, the package tests and the affected domain proofs. The
@@ -97,7 +100,7 @@ jobs:
 
   test:
     needs: [test-packages, journeys]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -142,7 +145,7 @@ jobs:
 
   domain:
     needs: domain-proofs
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -275,13 +278,12 @@ jobs:
 
   workerd:
     needs: workerd-tests
-    if: ${{ always() }}
+    if: ${{ github.event_name == 'push' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$RESULT" = success || { test "$EVENT" = pull_request && test "$RESULT" = skipped; }
+      - run: test "$RESULT" = success
         env:
-          EVENT: ${{ github.event_name }}
           RESULT: ${{ needs.workerd-tests.result }}
 
   journeys:
