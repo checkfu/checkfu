@@ -12,6 +12,8 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
+import { ProviderCredentialRegistry } from "../../apps/api/src/Connection/ProviderCredentialRegistry.ts"
+import { makeProviderCredentialTestStore } from "../../apps/api/test/helpers/ProviderCredentialTestStore.ts"
 import {
 	alternateRuntime,
 	incompatibleRuntime,
@@ -1598,7 +1600,15 @@ it(
 		await withTestApi(
 			exercise,
 			forward,
-			makeTestServer.pipe(
+			Effect.gen(function* () {
+				const { registry } = yield* Effect.acquireRelease(
+					Effect.sync(makeProviderCredentialTestStore),
+					({ close }) => Effect.sync(close),
+				)
+				return yield* makeTestServer.pipe(
+					Effect.provideService(ProviderCredentialRegistry, registry),
+				)
+			}).pipe(
 				Effect.provideService(JudgmentNetworkInTest, async () =>
 					Response.json({
 						answers: { answer: { type: "noul", noul: 0.93 } },

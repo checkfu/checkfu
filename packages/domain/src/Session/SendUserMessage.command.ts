@@ -23,12 +23,14 @@ const MessageBlock = Schema.Struct({
 	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 })
 
+const MultipleMessageBlocks = Schema.Array(MessageBlock).check(
+	Schema.isMinLength(2),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+)
+
 export const UserMessageContent = Schema.Union([
 	Schema.Tuple([Schema.Struct({ ...MessageBlock.fields, text: MessageText })]),
-	Schema.Array(MessageBlock).check(
-		Schema.isMinLength(2),
-		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
-	),
+	MultipleMessageBlocks,
 ]).check(
 	Schema.makeFilter(
 		(blocks) =>
@@ -44,10 +46,7 @@ export const MessageLineText = Schema.String.check(Schema.isMaxLength(MAX_MESSAG
 
 export const UserMessageBlocks = Schema.Union([
 	Schema.Tuple([MessageBlock]),
-	Schema.Array(MessageBlock).check(
-		Schema.isMinLength(2),
-		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
-	),
+	MultipleMessageBlocks,
 ]).check(
 	Schema.makeFilter(
 		(blocks) =>

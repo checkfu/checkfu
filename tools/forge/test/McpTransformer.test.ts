@@ -127,6 +127,7 @@ describe("MCP tool projection", () => {
 			"files_deleteFile",
 			"memoryStores_archiveMemoryStore",
 			"memoryStores_deleteMemoryStore",
+			"providerCredentials_deleteProviderCredential",
 			"sessions_archiveSession",
 			"sessions_deleteSession",
 			"vaults_archiveCredential",

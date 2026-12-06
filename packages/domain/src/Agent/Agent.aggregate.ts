@@ -11,7 +11,12 @@ import {
 } from "../ResourceTimestamps.ts"
 import { AgentMetadata, NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
-import { NO_AGENT_SKILLS, NO_SKILL_HISTORY, appendSkillHistory } from "./AgentSkills.ts"
+import {
+	NO_AGENT_SKILLS,
+	NO_SKILL_HISTORY,
+	MAX_AGENT_SKILLS_TEXT_LENGTH,
+	appendSkillHistory,
+} from "./AgentSkills.ts"
 import { NO_AGENT_SUBAGENTS } from "./AgentSubagents.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
@@ -82,6 +87,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		StatusIsKnown: (s) =>
 			[s.status === "", s.status === "active", s.status === "archived"].some((ok) => ok),
 		HarnessIsNamed: (s) => s.harness.length > 0,
+		StoredSkillsFitInSession: (s) => s.skills.length <= MAX_AGENT_SKILLS_TEXT_LENGTH,
 		CreatedExactlyWhenVersioned: (s) =>
 			[
 				[

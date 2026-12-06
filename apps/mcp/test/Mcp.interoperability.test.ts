@@ -250,7 +250,7 @@ it.live(
 					).toEqual({ data: [], next_page: null })
 					const refused = await client.callTool({
 						name: "sessions_listUsageRequests",
-						arguments: { path: { session_id: session.id }, query: { limit: 11 } },
+						arguments: { path: { session_id: session.id }, query: { limit: 101 } },
 					})
 					expect(refused.isError).toBe(true)
 					expect(await owner.sessions.usage.retrieve(session.id)).toEqual(summary)

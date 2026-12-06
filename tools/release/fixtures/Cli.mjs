@@ -412,7 +412,7 @@ assert.deepEqual(await run(["sessions:usage:requests", "list", ...sessionId, "--
 	data: [],
 	next_page: null,
 })
-await fails(["sessions:usage:requests", "list", ...sessionId, "--limit", "11"], 2, /limit/)
+await fails(["sessions:usage:requests", "list", ...sessionId, "--limit", "101"], 2, /limit/)
 assert.deepEqual(await run(["sessions", "delete", ...sessionId]), {
 	id: session.id,
 	type: "session_deleted",
