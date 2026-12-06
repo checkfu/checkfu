@@ -76,7 +76,7 @@ const styles = stylex.create({
 
 const Packages = Schema.Array(Schema.String)
 const EnvironmentConfig = Schema.Struct({
-	type: Schema.Literal("cloud"),
+	type: Schema.Literals(["cloud", "self_hosted"]),
 	networking: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("unrestricted") }),
 		Schema.Struct({

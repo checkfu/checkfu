@@ -8,7 +8,7 @@ export const DEFAULT_ENVIRONMENT_CONFIG: EnvironmentConfig = {
 export const materializeEnvironmentConfig = (
 	config?: EnvironmentConfigInput,
 ): EnvironmentConfig => ({
-	type: "cloud",
+	type: config?.type ?? "cloud",
 	networking: config?.networking ?? DEFAULT_ENVIRONMENT_CONFIG.networking,
 	...(config?.packages === undefined ? {} : { packages: config.packages }),
 	...(config?.setup === undefined ? {} : { setup: config.setup }),

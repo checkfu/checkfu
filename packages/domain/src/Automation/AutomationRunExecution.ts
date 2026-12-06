@@ -217,10 +217,12 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 						Effect.catchTag(["AgentNotFound", "AgentArchivedError", "AgentVersionNotFound"], () =>
 							Effect.succeed(refused(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, true)),
 						),
-						Effect.catchTag(["EnvironmentNotFound", "EnvironmentArchivedError"], () =>
-							Effect.succeed(
-								refused(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE, true),
-							),
+						Effect.catchTag(
+							["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedRunnersUnavailable"],
+							() =>
+								Effect.succeed(
+									refused(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE, true),
+								),
 						),
 					)
 			: sessionInputs

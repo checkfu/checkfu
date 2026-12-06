@@ -96,6 +96,26 @@ const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
 export const repositoryName = (url: string): string => url.slice(url.lastIndexOf("/") + 1)
 
+const selfHostedProblem = (payload: {
+	readonly machine_credentials?: ReadonlyArray<unknown>
+	readonly resources?: ReadonlyArray<{ readonly type: string }>
+}) => {
+	if ((payload.machine_credentials ?? []).length > 0) {
+		return "Machine credentials are not available on self_hosted environments yet: their secret values stay inside Checkfu."
+	}
+	if (
+		(payload.resources ?? []).some(
+			(resource) =>
+				resource.type === "github_repository" &&
+				"authorization_token" in resource &&
+				resource.authorization_token !== undefined,
+		)
+	) {
+		return "Repositories with an authorization_token are not available on self_hosted environments yet: the token stays inside Checkfu."
+	}
+	return undefined
+}
+
 export const withAgentSkills = (
 	resources: ReadonlyArray<CreateSessionResource>,
 	skills: AgentSkills,
@@ -180,6 +200,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				readonly credential_id: string
 				readonly env?: string | undefined
 			}>
+			readonly resources?: ReadonlyArray<{ readonly type: string }>
 		},
 	) =>
 		Effect.gen(function* () {
@@ -192,7 +213,9 @@ export const makeSessionInputs = Effect.gen(function* () {
 				pinned,
 			)
 			if (refusal !== undefined) {
-				return yield* refusal
+				const problem =
+					refusal._tag === "SelfHostedRunnersUnavailable" ? selfHostedProblem(payload) : undefined
+				return yield* problem === undefined ? refusal : reject(400, problem)
 			}
 			const version =
 				pinned === head.version
@@ -517,8 +540,9 @@ export const SessionInputsLive = SessionInputs.toLayer(
 					Effect.catchTag(["AgentNotFound", "AgentArchivedError", "AgentVersionNotFound"], () =>
 						refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE),
 					),
-					Effect.catchTag(["EnvironmentNotFound", "EnvironmentArchivedError"], () =>
-						refusal(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE),
+					Effect.catchTag(
+						["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedRunnersUnavailable"],
+						() => refusal(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE),
 					),
 					Effect.catchTag(
 						[

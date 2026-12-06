@@ -23,6 +23,7 @@ import { EnvironmentArchivedError } from "../src/Environment/EnvironmentArchived
 import { EnvironmentNotFound } from "../src/Environment/EnvironmentNotFound.rejection.ts"
 import { EnvironmentView } from "../src/Environment/EnvironmentView.view.ts"
 import {
+	EnvironmentTypeChange,
 	EnvironmentUpdated,
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
@@ -524,6 +525,32 @@ describe("Environments", () => {
 				}),
 			),
 			Story.rejected(new EnvironmentNotFound({ environment_id: env.id })),
+		)
+	})
+
+	it.effect("keeps the type an environment was created with", () => {
+		const env = Environment.ref("env_self_hosted")
+		const selfHosted = { ...unrestrictedConfig, type: "self_hosted" as const }
+		return story(
+			Story.clock(t0),
+			Story.given(
+				env,
+				new EnvironmentCreated({
+					version: 1,
+					name: "Runner",
+					description: null,
+					config: selfHosted,
+				}),
+			),
+			Story.when(
+				new UpdateEnvironment({
+					environment_id: env.id,
+					expected_version: 1,
+					changes: { config: unrestrictedConfig },
+				}),
+			),
+			Story.rejected(new EnvironmentTypeChange({ environment_id: env.id })),
+			Story.state(env, { status: "active", version: 1, config: selfHosted }),
 		)
 	})
 

@@ -34,6 +34,8 @@ checkfu environments create --name default
 
 On create, omitting `config` or passing `config: { type: "cloud" }` selects the existing unrestricted networking default. On update, omitting `networking` keeps the current policy. Responses always include the effective networking policy.
 
+`type` is fixed when the environment is created. `self_hosted` is for machines on a runner you operate. Self-hosted runners are not available yet: such an environment can be created, with `unrestricted` networking only, but creating a Session on it returns `400`.
+
 ## Networking
 
 `unrestricted` lets the machine reach any public host. `limited` allows only `allowed_hosts`, plus common package registries when `allow_package_managers` is `true`, and every MCP server when `allow_mcp_servers` is `true` (otherwise only MCP servers whose host is in `allowed_hosts`). See [Create an environment](/api-reference/environments/create-an-environment) for the full host-matching rules and registry list.

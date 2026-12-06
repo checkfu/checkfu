@@ -44,8 +44,14 @@ import {
 	retryAfterCommit,
 } from "./HttpHelpers.ts"
 
-const refuseUnreachableSetup = (config: EnvironmentConfig) => {
-	const problem = setupNetworkingProblem(config)
+const SELF_HOSTED_NETWORKING =
+	"A self_hosted environment needs unrestricted networking: its runner reaches the network from your own infrastructure."
+
+const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
+	const problem =
+		config.type === "self_hosted" && config.networking.type !== "unrestricted"
+			? SELF_HOSTED_NETWORKING
+			: setupNetworkingProblem(config)
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
 
@@ -151,7 +157,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const idempotencyKey = headers["idempotency-key"]
 					const description = payload.description ?? null
 					const config = materializeEnvironmentConfig(payload.config)
-					yield* refuseUnreachableSetup(config)
+					yield* refuseUnsupportedConfig(config)
 					const metadata = encodeResourceMetadata(environmentMetadata(payload.metadata))
 					const metadataFields = resourceMetadataFields(metadata)
 					const identity = yield* createIdentity(digest, random, {
@@ -260,6 +266,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						if (input !== undefined && config === undefined && head.config !== null) {
 							config = {
 								...head.config,
+								type: input.type,
 								...(input.packages === undefined ? {} : { packages: input.packages }),
 								...(input.setup === undefined ? {} : { setup: input.setup }),
 							}
@@ -269,7 +276,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						}
 					}
 					if (config !== undefined) {
-						yield* refuseUnreachableSetup(config)
+						yield* refuseUnsupportedConfig(config)
 					}
 					const receipt = yield* environments.send(
 						new UpdateEnvironment({

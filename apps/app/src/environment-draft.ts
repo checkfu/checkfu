@@ -70,8 +70,9 @@ const sameSetup = (left: SetupInput | undefined, right: SetupInput | undefined) 
 export const configInput = (
 	networking: EnvironmentNetworking,
 	setup: SetupInput | undefined,
+	type: EnvironmentConfig["type"] = "cloud",
 ): EnvironmentConfig => ({
-	type: "cloud",
+	type,
 	networking,
 	...setup,
 })
@@ -224,6 +225,8 @@ export const changesOf = (
 		version: base.version,
 		...(name === base.name ? {} : { name }),
 		...(description === base.description ? {} : { description }),
-		...(policyChanged || setupChanged ? { config: configInput(policy, setup) } : {}),
+		...(policyChanged || setupChanged
+			? { config: configInput(policy, setup, base.config.type) }
+			: {}),
 	}
 }

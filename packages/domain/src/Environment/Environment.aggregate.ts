@@ -19,6 +19,7 @@ import { EnvironmentId } from "./Environment.id.ts"
 import { EnvironmentArchivedError } from "./EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "./EnvironmentNotFound.rejection.ts"
 import {
+	EnvironmentTypeChange,
 	EnvironmentUpdated,
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
@@ -100,6 +101,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 						? before.description
 						: command.changes.description),
 				after.metadata === (command.changes.metadata ?? before.metadata),
+				after.config.type === before.config.type,
 				kept.type === asked.type,
 				kept.type !== "limited" ||
 					asked.type !== "limited" ||
@@ -183,6 +185,9 @@ export class Environment extends Domain.Aggregate("Environment", {
 					expected_version: cmd.expected_version,
 					current_version: state.version,
 				})
+			}
+			if (cmd.changes.config !== undefined && cmd.changes.config.type !== state.config.type) {
+				return new EnvironmentTypeChange({ environment_id: ctx.id })
 			}
 			return [
 				new EnvironmentUpdated({

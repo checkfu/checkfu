@@ -29,6 +29,16 @@ export class EnvironmentVersionConflict extends Domain.Rejection(
 	{ httpApiStatus: 409, description: "Environment version does not match." },
 ) {}
 
+export class EnvironmentTypeChange extends Domain.Rejection(
+	"EnvironmentTypeChange",
+	{ environment_id: EnvironmentId },
+	{
+		httpApiStatus: 400,
+		description:
+			"An environment's type cannot change after it is created; create a new environment instead.",
+	},
+) {}
+
 export class UpdateEnvironment extends Domain.Command("UpdateEnvironment", {
 	input: {
 		environment_id: EnvironmentId,
@@ -41,7 +51,12 @@ export class UpdateEnvironment extends Domain.Command("UpdateEnvironment", {
 		}),
 	},
 	events: [EnvironmentUpdated],
-	rejects: [EnvironmentNotFound, EnvironmentArchivedError, EnvironmentVersionConflict],
+	rejects: [
+		EnvironmentNotFound,
+		EnvironmentArchivedError,
+		EnvironmentVersionConflict,
+		EnvironmentTypeChange,
+	],
 	reply: {
 		version: PositiveInt,
 	},

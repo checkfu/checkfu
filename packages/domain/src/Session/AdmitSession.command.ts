@@ -6,6 +6,7 @@ import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
+import { SelfHostedRunnersUnavailable } from "../Environment/SelfHostedRunnersUnavailable.rejection.ts"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
 import { SessionAlreadyExists, SessionCreated, sessionTagFields } from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
@@ -59,6 +60,7 @@ export const admissionRejections = [
 	AgentVersionNotFound,
 	EnvironmentNotFound,
 	EnvironmentArchivedError,
+	SelfHostedRunnersUnavailable,
 	SessionAlreadyExists,
 ] as const
 
