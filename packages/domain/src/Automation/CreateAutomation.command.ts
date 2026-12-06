@@ -14,7 +14,7 @@ import {
 } from "./AutomationTypes.ts"
 import { AutomationGraphText } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
-import { AutomationPollingText } from "./Polling.ts"
+import { AutomationPollingSetting } from "./Polling.ts"
 
 export const AutomationCreationFields = {
 	name: AutomationName,
@@ -28,7 +28,7 @@ export const AutomationCreationFields = {
 	metadata: Schema.optionalKey(Schema.String),
 	graph: Schema.optionalKey(AutomationGraphText),
 	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
-	polling: Schema.optionalKey(AutomationPollingText),
+	polling: AutomationPollingSetting,
 }
 
 export class AutomationCreated extends Domain.Event("automation.created", {

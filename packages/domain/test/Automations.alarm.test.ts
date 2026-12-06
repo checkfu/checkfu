@@ -409,6 +409,7 @@ describe("Automation alarms", () => {
 				config: { type: "cloud", networking: { type: "unrestricted" } },
 			})
 			yield* domain.AdmitAutomation({
+				polling: "",
 				automation_id: id,
 				workspace_id: DEFAULT_WORKSPACE_ID,
 				capacity_id: AUTOMATION_CAPACITY,

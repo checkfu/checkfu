@@ -83,7 +83,7 @@ export const AutomationState = Schema.Struct({
 	schedule_expression: Schema.String,
 	schedule_timezone: Schema.String,
 	schedule_once_at: Schema.optionalKey(NonNegativeInt),
-	polling: Schema.optionalKey(AutomationPollingText),
+	polling: AutomationPollingText,
 	poll_cursor: Schema.optionalKey(Schema.NullOr(AutomationPollCursor)),
 	poll_requested_at: Schema.optionalKey(NonNegativeInt),
 	poll_settled_at: Schema.optionalKey(NonNegativeInt),
@@ -245,6 +245,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		environment_id: "",
 		schedule_expression: "",
 		schedule_timezone: "",
+		polling: "",
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [
@@ -507,7 +508,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
-				state.polling === undefined ||
+				state.polling === "" ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
 				cmd.scheduled_at <= (state.poll_requested_at ?? 0) ||
@@ -605,7 +606,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 						status: "active" as const,
 						revision: 1,
 						...(e.capacity_id === undefined ? {} : { capacity_id: e.capacity_id }),
-						...(e.polling === undefined ? {} : { polling: e.polling }),
+						polling: e.polling,
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
@@ -630,13 +631,12 @@ export class Automation extends Domain.Aggregate("Automation", {
 			if (![state.status === "active", state.status === "paused"].some((live) => live)) {
 				return state
 			}
-			const { polling, ...current } = state
 			return {
-				...current,
+				...state,
 				updated_at: millisOf(envelope),
 				...(e.rescheduled ? { schedule_retry_at: 0 } : {}),
-				...(e.polling === undefined ? {} : { polling: e.polling }),
-				...(e.polling === polling
+				polling: e.polling,
+				...(e.polling === state.polling
 					? {}
 					: { poll_cursor: null, poll_requested_at: 0, poll_settled_at: 0 }),
 				revision: e.revision,
