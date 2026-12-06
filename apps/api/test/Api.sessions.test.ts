@@ -4788,7 +4788,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						readSseUntil(singleStream, (event) => event.type === "session.status_idle"),
 					)
 					expect(frames.find(({ event }) => event === "user.message")?.data).toMatchObject({
-						content: [{ type: "text", text: "first\n\nlast" }],
+						content: [
+							{ type: "text", text: "first" },
+							{ type: "text", text: "" },
+							{ type: "text", text: "last" },
+						],
 					})
 					expect(frames.find(({ event }) => event === "agent.message")?.data).toMatchObject({
 						content: [{ type: "text", text: "first\n\nlast" }],
