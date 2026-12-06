@@ -1320,6 +1320,29 @@ it.skipIf(!required && !chrome)(
 										button.textContent.trim() === ${JSON.stringify(label)} && !button.disabled)
 								`)
 							await until(() => buttonEnabled("Form"), "the valid YAML draft")
+							await send("Page.bringToFront")
+							await send("Browser.grantPermissions", {
+								origin,
+								permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const copy = document.querySelector('button[aria-label="Copy draft definition"]');
+										if (!copy || !copy.getClientRects().length) return false;
+										copy.click();
+										return true;
+									})()`),
+								"the unsaved Agent definition's copy action",
+								3000,
+							)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`navigator.clipboard.readText().then(text => text === ${JSON.stringify(source)})`,
+									),
+								"the exact draft, including its comment, in Chrome’s clipboard",
+							)
 							const invalid = source.replace(title, "Discarded name") + "\nunknown_field: true"
 							await fill("agent-definition", invalid)
 							await until(
@@ -1330,6 +1353,11 @@ it.skipIf(!required && !chrome)(
 								`),
 								"the YAML validation error",
 							)
+							expect(
+								await evaluate<boolean>(
+									`document.querySelector('button[aria-label="Copy draft definition"], button[aria-label="Copied"]') === null`,
+								),
+							).toBe(true)
 							expect(await buttonEnabled("Create agent")).toBe(false)
 							expect(
 								await evaluate<string>('document.getElementById("agent-definition").value'),

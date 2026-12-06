@@ -765,7 +765,14 @@ export const AgentForm = Html.component({
 										? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading YAML…")
 										: Callout(h, "error", [yamlError])
 									: DefinitionEditor(h, {
-											props: { text: source.text, error: source.error },
+											props: {
+												text: source.text,
+												error: source.error,
+												copyable:
+													!sourceInvalid(source) &&
+													draft.name.trim() !== "" &&
+													draft.model.trim() !== "",
+											},
 											onEmit: {
 												Changed: Message.ChangedYaml,
 												Discarded: () => Message.DiscardInvalidYaml(),
