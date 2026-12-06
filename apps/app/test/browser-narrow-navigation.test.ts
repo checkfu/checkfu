@@ -585,11 +585,18 @@ it.skipIf(!required && !chrome)(
 									return !!bounds && !!rect && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
 										button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
 								})()`)
+							const clickMenu = () =>
+								evaluate(`document.querySelector(${JSON.stringify(menuButton)}).click()`)
 							await viewport(320)
 							await until(
-								compactWorkspace,
-								"the workspace switcher is reachable inside the compact header",
+								() =>
+									evaluate<boolean>(
+										`document.querySelector(${JSON.stringify(workspaceButton)})?.getClientRects().length === 0`,
+									),
+								"the workspace switcher is hidden while the phone menu is closed",
 							)
+							await clickMenu()
+							await until(compactWorkspace, "the workspace switcher is reachable in the open menu")
 							await evaluate(`document.querySelector(${JSON.stringify(workspaceButton)}).click()`)
 							await until(
 								() =>
@@ -606,11 +613,9 @@ it.skipIf(!required && !chrome)(
 								"workspace options open below the compact header",
 							)
 							await evaluate(`document.querySelector(${JSON.stringify(workspaceButton)}).click()`)
+							await clickMenu()
+							await collapsed()
 							await viewport(390)
-							await until(
-								compactWorkspace,
-								"the workspace switcher stays within the wider phone header",
-							)
 							await evaluate(`document.querySelector(${JSON.stringify(menuButton)}).focus()`)
 							const key = async (code: string, virtualCode: number) => {
 								await send("Input.dispatchKeyEvent", {
@@ -633,6 +638,10 @@ it.skipIf(!required && !chrome)(
 									evaluate<boolean>(`document.querySelector(${JSON.stringify(menuButton)})
 									?.getAttribute("aria-expanded") === "true"`),
 								"the keyboard opens main navigation",
+							)
+							await until(
+								compactWorkspace,
+								"the workspace switcher stays within the wider phone header",
 							)
 							await until(
 								() =>
