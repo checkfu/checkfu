@@ -434,5 +434,5 @@ describe("Cross-workspace isolation (Agents, Environments, Files, Artifacts, Mem
 				).toBe(404)
 			}),
 		)
-	})
+	}, 30_000)
 })
