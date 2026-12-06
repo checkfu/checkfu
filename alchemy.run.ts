@@ -10,7 +10,12 @@ import { PUBLISH_DOMAIN_ENV, customDomains, publishDomain } from "./apps/api/src
 import { ContentWorker } from "./apps/api/src/Content/Content.ts"
 import ContentWorkerLive from "./apps/api/src/Content/ContentWorker.ts"
 import { SessionHostWorker } from "./apps/api/src/Harness/SessionHost.ts"
-import { PRODUCTION_STAGE, protectInProduction } from "./apps/api/src/Protection.ts"
+import {
+	PRODUCTION_STAGE,
+	RETIRED_DURABLE_OBJECTS,
+	keepDurableObjects,
+	protectInProduction,
+} from "./apps/api/src/Protection.ts"
 import SessionHostWorkerLive from "./apps/api/src/Harness/SessionHostWorker.ts"
 import * as Alchemy from "alchemy"
 import * as Output from "alchemy/Output"
@@ -108,6 +113,7 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 				dev: { port: 1338 },
 			})
 			const app = yield* dashboard
+			yield* forRetainedStage(keepDurableObjects(RETIRED_DURABLE_OBJECTS))
 			return {
 				api: api.url.as<string>(),
 				content: content.url.as<string>(),
