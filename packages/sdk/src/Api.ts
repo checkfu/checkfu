@@ -14,6 +14,7 @@ import type { JsonSchema } from "effect/JsonSchema"
 import type * as Redacted from "effect/Redacted"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
 import { AutomationRunIncoming } from "./AutomationRuns.ts"
 import { EndpointWebhookSource } from "./InboundSources.ts"
@@ -208,6 +209,7 @@ import {
 	MAX_OPENAPI_TOOLSETS,
 	McpServerName,
 	OpenApiBaseUrl,
+	OpenApiDocumentUrl,
 	OpenApiSelection,
 	OpenApiOperation,
 	MAX_OPENAPI_OPERATIONS,
@@ -676,43 +678,93 @@ const OpenApiImportFields = {
 	configs: openApiConfigs,
 }
 
-const OpenApiToolsetInput = Schema.Union([
-	Schema.Struct({
-		...OpenApiToolset.fields,
-		name: OpenApiName,
-		operations: Schema.Array(
-			Schema.Struct({
-				...OpenApiOperation.fields,
-				input_schema: Schema.optionalKey(
-					Schema.JsonObject.annotate({
-						description:
-							"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
-					}),
+const routingKey = (issue: SchemaIssue.Issue): readonly [PropertyKey, string] | undefined => {
+	switch (issue._tag) {
+		case "Composite":
+			return issue.issues[0] === undefined ? undefined : routingKey(issue.issues[0])
+		case "Encoding":
+			return routingKey(issue.issue)
+		case "Pointer":
+			return issue.path.length === 1 && issue.path[0] !== undefined
+				? [issue.path[0], issue.issue._tag]
+				: undefined
+		default:
+			return undefined
+	}
+}
+
+const formatIssue = SchemaIssue.makeFormatterDefault()
+
+const keyedUnion = <const Members extends ReadonlyArray<Schema.Top>>(
+	keys: { readonly [K in keyof Members]: string },
+	members: Members,
+	refusal: string,
+) => {
+	const route = (issue: SchemaIssue.Issue): SchemaIssue.Issue => {
+		if (issue._tag !== "AnyOf" || issue.issues.length !== keys.length) {
+			return issue
+		}
+		const chosen = issue.issues.filter((member, index) => {
+			const found = routingKey(member)
+			return !(
+				(found?.[1] === "MissingKey" && found[0] === keys[index]) ||
+				(found?.[1] === "UnexpectedKey" && keys.some((key) => key === found[0]))
+			)
+		})
+		const [first] = chosen
+		return first !== undefined &&
+			chosen.every((member) => formatIssue(member) === formatIssue(first))
+			? first
+			: new SchemaIssue.InvalidValue({ message: refusal })
+	}
+	return Schema.Union(members).pipe(
+		Schema.middlewareDecoding((decoded) => Effect.mapError(decoded, route)),
+		Schema.middlewareEncoding((encoded) => Effect.mapError(encoded, route)),
+	)
+}
+
+const OpenApiToolsetInput = keyedUnion(
+	["operations", "document", "document_url"],
+	[
+		Schema.Struct({
+			operations: Schema.Array(
+				Schema.Struct({
+					...OpenApiOperation.fields,
+					input_schema: Schema.optionalKey(
+						Schema.JsonObject.annotate({
+							description:
+								"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
+						}),
+					),
+				}),
+			).check(
+				Schema.isMinLength(1),
+				Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+				distinct(
+					(operation: { readonly name: string }) => operation.name,
+					(name) => `An openapi_toolset has two operations named "${name}".`,
 				),
-			}),
-		).check(
-			Schema.isMinLength(1),
-			Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
-			distinct(
-				(operation: { readonly name: string }) => operation.name,
-				(name) => `An openapi_toolset has two operations named "${name}".`,
 			),
-		),
-		configs: openApiConfigs,
-	}),
-	Schema.Struct({
-		...OpenApiImportFields,
-		document: Schema.JsonObject.annotate({
-			description: "The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+			...Struct.omit(OpenApiToolset.fields, ["operations"]),
+			name: OpenApiName,
+			configs: openApiConfigs,
 		}),
-	}),
-	Schema.Struct({
-		...OpenApiImportFields,
-		document_url: OpenApiBaseUrl.annotate({
-			description: `An https URL serving the API's OpenAPI 3.0 or 3.1 document as JSON, at most ${MAX_OPENAPI_DOCUMENT_BYTES} bytes. It is read once when the version is created.`,
+		Schema.Struct({
+			document: Schema.JsonObject.annotate({
+				description:
+					"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+			}),
+			...OpenApiImportFields,
 		}),
-	}),
-])
+		Schema.Struct({
+			document_url: OpenApiDocumentUrl.annotate({
+				description: `An https URL serving the API's OpenAPI 3.0 or 3.1 document as JSON, at most ${MAX_OPENAPI_DOCUMENT_BYTES} bytes. It is read once when the version is created.`,
+			}),
+			...OpenApiImportFields,
+		}),
+	],
+	"An openapi_toolset needs exactly one of operations, document or document_url.",
+)
 
 const AgentToolsetInput = Schema.Struct({
 	...AgentToolset.fields,

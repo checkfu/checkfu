@@ -166,3 +166,110 @@ describe("errors for a non-2xx response", () => {
 		expect(new NotFoundError({ ...fields, status: 404 })).not.toBeInstanceOf(BadRequestError)
 	})
 })
+
+describe("errors for a declared status whose body is not an error envelope", () => {
+	const failWith = async (
+		response: () => Response,
+		request: (client: Checkfu) => PromiseLike<object> = (client) => client.agents.list(),
+		maxRetries = 0,
+	) => {
+		let calls = 0
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries,
+			fetch: async () => {
+				calls++
+				return response()
+			},
+		})
+		try {
+			const error = await request(client).then(
+				() => undefined,
+				(error_: unknown) => (error_ instanceof Error ? error_ : undefined),
+			)
+			return { calls, error }
+		} finally {
+			await client.close()
+		}
+	}
+
+	it("reports the text of a 503", async () => {
+		const { error } = await failWith(() => new Response("no healthy upstream", { status: 503 }))
+		expect(error).toBeInstanceOf(ServiceUnavailableError)
+		expect(error).toMatchObject({
+			status: 503,
+			message: "HTTP 503: no healthy upstream",
+			body: "no healthy upstream",
+		})
+	})
+
+	it("reports the first line of an HTML 500 and keeps the whole page in body", async () => {
+		const page = `<h1>Internal error</h1>\n<p>${"x".repeat(400)}</p>`
+		const { error } = await failWith(
+			() => new Response(page, { status: 500, headers: { "content-type": "text/html" } }),
+		)
+		expect(error).toBeInstanceOf(InternalServerError)
+		expect(error).toMatchObject({ message: "HTTP 500: <h1>Internal error</h1>", body: page })
+		const long = await failWith(() => new Response("y".repeat(500), { status: 500 }))
+		expect(long.error).toMatchObject({ message: `HTTP 500: ${"y".repeat(300)}` })
+	})
+
+	it("reports a 404 whose body is an empty object", async () => {
+		const { error } = await failWith(
+			() => Response.json({}, { status: 404 }),
+			(client) => client.agents.retrieve("agent_1"),
+		)
+		expect(error).toBeInstanceOf(NotFoundError)
+		expect(error).toMatchObject({ status: 404, message: "HTTP 404: {}", body: "{}" })
+	})
+
+	it("still prefers an error envelope", async () => {
+		const envelope = {
+			type: "error",
+			error: { type: "not_found_error", message: "Agent agent_1 not found." },
+			request_id: "req_1",
+		}
+		const { error } = await failWith(
+			() => Response.json(envelope, { status: 404 }),
+			(client) => client.agents.retrieve("agent_1"),
+		)
+		expect(error).toMatchObject({ status: 404, message: envelope.error.message })
+	})
+
+	it("keeps an error for an empty 503 and retries it", async () => {
+		const { calls, error } = await failWith(
+			() => new Response(null, { status: 503, headers: { "retry-after-ms": "0" } }),
+			undefined,
+			2,
+		)
+		expect(calls).toBe(3)
+		expect(error).toBeInstanceOf(ServiceUnavailableError)
+		expect(error).toMatchObject({ status: 503 })
+	})
+
+	it("retries a 503 with text and reports the last text", async () => {
+		let attempt = 0
+		const { calls, error } = await failWith(
+			() => {
+				attempt++
+				return new Response(`upstream ${attempt}`, {
+					status: 503,
+					headers: { "retry-after-ms": "0" },
+				})
+			},
+			undefined,
+			1,
+		)
+		expect(calls).toBe(2)
+		expect(error).toMatchObject({ message: "HTTP 503: upstream 2" })
+	})
+
+	it("keeps the redirect message", async () => {
+		const { error } = await failWith(
+			() => new Response(null, { status: 307, headers: { location: "https://elsewhere.test" } }),
+		)
+		expect(error).toMatchObject({ status: 307 })
+		expect(String(error)).toContain("redirects are not followed")
+	})
+})

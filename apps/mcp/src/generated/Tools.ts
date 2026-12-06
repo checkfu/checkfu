@@ -304,6 +304,96 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									{
 										type: "object",
 										properties: {
+											operations: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														name: {
+															type: "string",
+															maxLength: 64,
+															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+														},
+														description: {
+															type: "string",
+															maxLength: 1024,
+														},
+														method: {
+															type: "string",
+															enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+														},
+														path: {
+															type: "string",
+															maxLength: 2048,
+															pattern: "^\\/[^?#]*$",
+														},
+														parameters: {
+															type: "array",
+															items: {
+																type: "object",
+																properties: {
+																	name: {
+																		type: "string",
+																		minLength: 1,
+																		maxLength: 256,
+																	},
+																	in: {
+																		type: "string",
+																		enum: ["path", "query", "header"],
+																	},
+																	required: {
+																		type: "boolean",
+																	},
+																	style: {
+																		type: "string",
+																		enum: [
+																			"simple",
+																			"form",
+																			"spaceDelimited",
+																			"pipeDelimited",
+																			"deepObject",
+																			"json",
+																		],
+																	},
+																	explode: {
+																		type: "boolean",
+																	},
+																},
+																required: ["name", "in", "required", "style", "explode"],
+																additionalProperties: false,
+															},
+															maxItems: 64,
+														},
+														body: {
+															type: "object",
+															properties: {
+																content_type: {
+																	type: "string",
+																	minLength: 1,
+																	maxLength: 256,
+																},
+																required: {
+																	type: "boolean",
+																},
+															},
+															required: ["content_type", "required"],
+															additionalProperties: false,
+														},
+														input_schema: {
+															type: "object",
+															description:
+																"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
+														},
+														output_schema: {
+															type: "object",
+														},
+													},
+													required: ["name", "description", "method", "path", "parameters"],
+													additionalProperties: false,
+												},
+												minItems: 1,
+												maxItems: 256,
+											},
 											type: {
 												type: "string",
 												enum: ["openapi_toolset"],
@@ -406,96 +496,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												description:
 													"What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave.",
 											},
-											operations: {
-												type: "array",
-												items: {
-													type: "object",
-													properties: {
-														name: {
-															type: "string",
-															maxLength: 64,
-															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
-														},
-														description: {
-															type: "string",
-															maxLength: 1024,
-														},
-														method: {
-															type: "string",
-															enum: ["get", "put", "post", "delete", "options", "head", "patch"],
-														},
-														path: {
-															type: "string",
-															maxLength: 2048,
-															pattern: "^\\/[^?#]*$",
-														},
-														parameters: {
-															type: "array",
-															items: {
-																type: "object",
-																properties: {
-																	name: {
-																		type: "string",
-																		minLength: 1,
-																		maxLength: 256,
-																	},
-																	in: {
-																		type: "string",
-																		enum: ["path", "query", "header"],
-																	},
-																	required: {
-																		type: "boolean",
-																	},
-																	style: {
-																		type: "string",
-																		enum: [
-																			"simple",
-																			"form",
-																			"spaceDelimited",
-																			"pipeDelimited",
-																			"deepObject",
-																			"json",
-																		],
-																	},
-																	explode: {
-																		type: "boolean",
-																	},
-																},
-																required: ["name", "in", "required", "style", "explode"],
-																additionalProperties: false,
-															},
-															maxItems: 64,
-														},
-														body: {
-															type: "object",
-															properties: {
-																content_type: {
-																	type: "string",
-																	minLength: 1,
-																	maxLength: 256,
-																},
-																required: {
-																	type: "boolean",
-																},
-															},
-															required: ["content_type", "required"],
-															additionalProperties: false,
-														},
-														input_schema: {
-															type: "object",
-															description:
-																"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
-														},
-														output_schema: {
-															type: "object",
-														},
-													},
-													required: ["name", "description", "method", "path", "parameters"],
-													additionalProperties: false,
-												},
-												minItems: 1,
-												maxItems: 256,
-											},
 											default_config: {
 												type: "object",
 												properties: {
@@ -553,120 +553,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												maxItems: 128,
 											},
 										},
-										required: ["type", "name", "base_url", "operations"],
+										required: ["operations", "type", "name", "base_url"],
 										additionalProperties: false,
 									},
 									{
 										type: "object",
 										properties: {
-											type: {
-												type: "string",
-												enum: ["openapi_toolset"],
-											},
-											name: {
-												type: "string",
-												minLength: 1,
-												maxLength: 32,
-												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
-											},
-											base_url: {
-												type: "string",
-												maxLength: 2048,
-											},
-											include: {
-												type: "object",
-												properties: {
-													operations: {
-														type: "array",
-														items: {
-															type: "string",
-															maxLength: 64,
-															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
-														},
-														maxItems: 256,
-													},
-													tags: {
-														type: "array",
-														items: {
-															type: "string",
-															minLength: 1,
-															maxLength: 128,
-														},
-														maxItems: 64,
-													},
-												},
-												additionalProperties: false,
-												description:
-													"Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags.",
-											},
-											default_config: {
-												type: "object",
-												properties: {
-													enabled: {
-														type: "boolean",
-														description:
-															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
-													},
-													permission_policy: {
-														type: "object",
-														properties: {
-															type: {
-																type: "string",
-																enum: ["always_allow", "always_ask"],
-															},
-														},
-														required: ["type"],
-														additionalProperties: false,
-													},
-												},
-												additionalProperties: false,
-												description:
-													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
-											},
-											configs: {
-												type: "array",
-												items: {
-													type: "object",
-													properties: {
-														name: {
-															type: "string",
-															minLength: 1,
-															maxLength: 128,
-														},
-														enabled: {
-															type: "boolean",
-															description:
-																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
-														},
-														permission_policy: {
-															type: "object",
-															properties: {
-																type: {
-																	type: "string",
-																	enum: ["always_allow", "always_ask"],
-																},
-															},
-															required: ["type"],
-															additionalProperties: false,
-														},
-													},
-													required: ["name"],
-													additionalProperties: false,
-												},
-												maxItems: 128,
-											},
 											document: {
 												type: "object",
 												description:
 													"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
 											},
-										},
-										required: ["type", "name", "document"],
-										additionalProperties: false,
-									},
-									{
-										type: "object",
-										properties: {
 											type: {
 												type: "string",
 												enum: ["openapi_toolset"],
@@ -763,12 +660,115 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												maxItems: 128,
 											},
+										},
+										required: ["document", "type", "name"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
 											document_url: {
 												type: "string",
 												maxLength: 2048,
 											},
+											type: {
+												type: "string",
+												enum: ["openapi_toolset"],
+											},
+											name: {
+												type: "string",
+												minLength: 1,
+												maxLength: 32,
+												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+											},
+											base_url: {
+												type: "string",
+												maxLength: 2048,
+											},
+											include: {
+												type: "object",
+												properties: {
+													operations: {
+														type: "array",
+														items: {
+															type: "string",
+															maxLength: 64,
+															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+														},
+														maxItems: 256,
+													},
+													tags: {
+														type: "array",
+														items: {
+															type: "string",
+															minLength: 1,
+															maxLength: 128,
+														},
+														maxItems: 64,
+													},
+												},
+												additionalProperties: false,
+												description:
+													"Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags.",
+											},
+											default_config: {
+												type: "object",
+												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
+													permission_policy: {
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["always_allow", "always_ask"],
+															},
+														},
+														required: ["type"],
+														additionalProperties: false,
+													},
+												},
+												additionalProperties: false,
+												description:
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
+											},
+											configs: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														name: {
+															type: "string",
+															minLength: 1,
+															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+														},
+														permission_policy: {
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["always_allow", "always_ask"],
+																},
+															},
+															required: ["type"],
+															additionalProperties: false,
+														},
+													},
+													required: ["name"],
+													additionalProperties: false,
+												},
+												maxItems: 128,
+											},
 										},
-										required: ["type", "name", "document_url"],
+										required: ["document_url", "type", "name"],
 										additionalProperties: false,
 									},
 									{
@@ -1377,6 +1377,96 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									{
 										type: "object",
 										properties: {
+											operations: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														name: {
+															type: "string",
+															maxLength: 64,
+															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+														},
+														description: {
+															type: "string",
+															maxLength: 1024,
+														},
+														method: {
+															type: "string",
+															enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+														},
+														path: {
+															type: "string",
+															maxLength: 2048,
+															pattern: "^\\/[^?#]*$",
+														},
+														parameters: {
+															type: "array",
+															items: {
+																type: "object",
+																properties: {
+																	name: {
+																		type: "string",
+																		minLength: 1,
+																		maxLength: 256,
+																	},
+																	in: {
+																		type: "string",
+																		enum: ["path", "query", "header"],
+																	},
+																	required: {
+																		type: "boolean",
+																	},
+																	style: {
+																		type: "string",
+																		enum: [
+																			"simple",
+																			"form",
+																			"spaceDelimited",
+																			"pipeDelimited",
+																			"deepObject",
+																			"json",
+																		],
+																	},
+																	explode: {
+																		type: "boolean",
+																	},
+																},
+																required: ["name", "in", "required", "style", "explode"],
+																additionalProperties: false,
+															},
+															maxItems: 64,
+														},
+														body: {
+															type: "object",
+															properties: {
+																content_type: {
+																	type: "string",
+																	minLength: 1,
+																	maxLength: 256,
+																},
+																required: {
+																	type: "boolean",
+																},
+															},
+															required: ["content_type", "required"],
+															additionalProperties: false,
+														},
+														input_schema: {
+															type: "object",
+															description:
+																"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
+														},
+														output_schema: {
+															type: "object",
+														},
+													},
+													required: ["name", "description", "method", "path", "parameters"],
+													additionalProperties: false,
+												},
+												minItems: 1,
+												maxItems: 256,
+											},
 											type: {
 												type: "string",
 												enum: ["openapi_toolset"],
@@ -1479,96 +1569,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												description:
 													"What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave.",
 											},
-											operations: {
-												type: "array",
-												items: {
-													type: "object",
-													properties: {
-														name: {
-															type: "string",
-															maxLength: 64,
-															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
-														},
-														description: {
-															type: "string",
-															maxLength: 1024,
-														},
-														method: {
-															type: "string",
-															enum: ["get", "put", "post", "delete", "options", "head", "patch"],
-														},
-														path: {
-															type: "string",
-															maxLength: 2048,
-															pattern: "^\\/[^?#]*$",
-														},
-														parameters: {
-															type: "array",
-															items: {
-																type: "object",
-																properties: {
-																	name: {
-																		type: "string",
-																		minLength: 1,
-																		maxLength: 256,
-																	},
-																	in: {
-																		type: "string",
-																		enum: ["path", "query", "header"],
-																	},
-																	required: {
-																		type: "boolean",
-																	},
-																	style: {
-																		type: "string",
-																		enum: [
-																			"simple",
-																			"form",
-																			"spaceDelimited",
-																			"pipeDelimited",
-																			"deepObject",
-																			"json",
-																		],
-																	},
-																	explode: {
-																		type: "boolean",
-																	},
-																},
-																required: ["name", "in", "required", "style", "explode"],
-																additionalProperties: false,
-															},
-															maxItems: 64,
-														},
-														body: {
-															type: "object",
-															properties: {
-																content_type: {
-																	type: "string",
-																	minLength: 1,
-																	maxLength: 256,
-																},
-																required: {
-																	type: "boolean",
-																},
-															},
-															required: ["content_type", "required"],
-															additionalProperties: false,
-														},
-														input_schema: {
-															type: "object",
-															description:
-																"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
-														},
-														output_schema: {
-															type: "object",
-														},
-													},
-													required: ["name", "description", "method", "path", "parameters"],
-													additionalProperties: false,
-												},
-												minItems: 1,
-												maxItems: 256,
-											},
 											default_config: {
 												type: "object",
 												properties: {
@@ -1626,120 +1626,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												maxItems: 128,
 											},
 										},
-										required: ["type", "name", "base_url", "operations"],
+										required: ["operations", "type", "name", "base_url"],
 										additionalProperties: false,
 									},
 									{
 										type: "object",
 										properties: {
-											type: {
-												type: "string",
-												enum: ["openapi_toolset"],
-											},
-											name: {
-												type: "string",
-												minLength: 1,
-												maxLength: 32,
-												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
-											},
-											base_url: {
-												type: "string",
-												maxLength: 2048,
-											},
-											include: {
-												type: "object",
-												properties: {
-													operations: {
-														type: "array",
-														items: {
-															type: "string",
-															maxLength: 64,
-															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
-														},
-														maxItems: 256,
-													},
-													tags: {
-														type: "array",
-														items: {
-															type: "string",
-															minLength: 1,
-															maxLength: 128,
-														},
-														maxItems: 64,
-													},
-												},
-												additionalProperties: false,
-												description:
-													"Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags.",
-											},
-											default_config: {
-												type: "object",
-												properties: {
-													enabled: {
-														type: "boolean",
-														description:
-															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
-													},
-													permission_policy: {
-														type: "object",
-														properties: {
-															type: {
-																type: "string",
-																enum: ["always_allow", "always_ask"],
-															},
-														},
-														required: ["type"],
-														additionalProperties: false,
-													},
-												},
-												additionalProperties: false,
-												description:
-													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
-											},
-											configs: {
-												type: "array",
-												items: {
-													type: "object",
-													properties: {
-														name: {
-															type: "string",
-															minLength: 1,
-															maxLength: 128,
-														},
-														enabled: {
-															type: "boolean",
-															description:
-																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
-														},
-														permission_policy: {
-															type: "object",
-															properties: {
-																type: {
-																	type: "string",
-																	enum: ["always_allow", "always_ask"],
-																},
-															},
-															required: ["type"],
-															additionalProperties: false,
-														},
-													},
-													required: ["name"],
-													additionalProperties: false,
-												},
-												maxItems: 128,
-											},
 											document: {
 												type: "object",
 												description:
 													"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
 											},
-										},
-										required: ["type", "name", "document"],
-										additionalProperties: false,
-									},
-									{
-										type: "object",
-										properties: {
 											type: {
 												type: "string",
 												enum: ["openapi_toolset"],
@@ -1836,12 +1733,115 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												maxItems: 128,
 											},
+										},
+										required: ["document", "type", "name"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
 											document_url: {
 												type: "string",
 												maxLength: 2048,
 											},
+											type: {
+												type: "string",
+												enum: ["openapi_toolset"],
+											},
+											name: {
+												type: "string",
+												minLength: 1,
+												maxLength: 32,
+												pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+											},
+											base_url: {
+												type: "string",
+												maxLength: 2048,
+											},
+											include: {
+												type: "object",
+												properties: {
+													operations: {
+														type: "array",
+														items: {
+															type: "string",
+															maxLength: 64,
+															pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+														},
+														maxItems: 256,
+													},
+													tags: {
+														type: "array",
+														items: {
+															type: "string",
+															minLength: 1,
+															maxLength: 128,
+														},
+														maxItems: 64,
+													},
+												},
+												additionalProperties: false,
+												description:
+													"Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags.",
+											},
+											default_config: {
+												type: "object",
+												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
+													permission_policy: {
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["always_allow", "always_ask"],
+															},
+														},
+														required: ["type"],
+														additionalProperties: false,
+													},
+												},
+												additionalProperties: false,
+												description:
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
+											},
+											configs: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														name: {
+															type: "string",
+															minLength: 1,
+															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+														},
+														permission_policy: {
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["always_allow", "always_ask"],
+																},
+															},
+															required: ["type"],
+															additionalProperties: false,
+														},
+													},
+													required: ["name"],
+													additionalProperties: false,
+												},
+												maxItems: 128,
+											},
 										},
-										required: ["type", "name", "document_url"],
+										required: ["document_url", "type", "name"],
 										additionalProperties: false,
 									},
 									{

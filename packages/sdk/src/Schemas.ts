@@ -336,27 +336,36 @@ export const MAX_OPENAPI_DESCRIPTION_LENGTH = 1024
 export const MAX_OPENAPI_PATH_LENGTH = 2048
 export const MAX_OPENAPI_PARAMETERS = 64
 
-export const OpenApiBaseUrl = Schema.String.check(
-	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
-	Schema.makeFilter((url: string) => {
-		const parsed = URL.canParse(url) ? new URL(url) : undefined
-		return (
-			(parsed !== undefined &&
-				parsed.protocol === "https:" &&
-				parsed.username === "" &&
-				parsed.password === "" &&
-				parsed.search === "" &&
-				parsed.hash === "" &&
-				!isLocalOrPrivateHost(parsed.hostname) &&
-				!url.includes("?") &&
-				!url.includes("#")) ||
-			"A base_url uses a public HTTPS address with only a server and optional path."
-		)
-	}),
+const publicHttpsUrl = (refusal: string) =>
+	Schema.String.check(
+		Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
+		Schema.makeFilter((url: string) => {
+			const parsed = URL.canParse(url) ? new URL(url) : undefined
+			return (
+				(parsed !== undefined &&
+					parsed.protocol === "https:" &&
+					parsed.username === "" &&
+					parsed.password === "" &&
+					parsed.search === "" &&
+					parsed.hash === "" &&
+					!isLocalOrPrivateHost(parsed.hostname) &&
+					!url.includes("?") &&
+					!url.includes("#")) ||
+				refusal
+			)
+		}),
+	)
+
+export const OpenApiBaseUrl = publicHttpsUrl(
+	"A base_url uses a public HTTPS address with only a server and optional path.",
 ).annotate({
 	description:
 		"The public HTTPS origin and path where the API is served. All calls use this origin and stay under this path.",
 })
+
+export const OpenApiDocumentUrl = publicHttpsUrl(
+	"A document_url is a public HTTPS address with a server and path, without a query or fragment.",
+)
 
 export const OpenApiOperationName = Schema.String.check(
 	Schema.isMaxLength(MAX_OPENAPI_OPERATION_NAME_LENGTH),

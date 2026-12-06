@@ -209,6 +209,18 @@ export const readBoundedResponseText = (
 	timeoutMs: number,
 ): Effect.Effect<string> =>
 	Effect.gen(function* () {
+		const webResponse = HttpClientResponse.toWeb(response)
+		if (Option.isSome(webResponse) && webResponse.value.bodyUsed) {
+			const read = yield* Effect.timeoutOption(
+				Effect.option(response.arrayBuffer),
+				Duration.millis(timeoutMs),
+			)
+			const bytes = new Uint8Array(
+				Option.getOrUndefined(Option.flatten(read)) ?? new ArrayBuffer(0),
+			)
+			const decoded = new TextDecoder().decode(bytes.subarray(0, maxBytes))
+			return bytes.byteLength > maxBytes ? `${decoded}…` : decoded
+		}
 		const chunks: Array<Uint8Array> = []
 		let totalBytes = 0
 		let truncated = false
@@ -265,8 +277,9 @@ export const readHttpErrorBody = (
 		if (detail.length === 0) {
 			return Option.none()
 		}
+		const firstLine = detail.split(/\r?\n/u, 1)[0] ?? detail
 		return Option.some(
-			makeApiStatusError(response.status, `HTTP ${response.status}: ${detail}`, {
+			makeApiStatusError(response.status, `HTTP ${response.status}: ${firstLine.slice(0, 300)}`, {
 				headers: response.headers,
 				requestId: response.headers["request-id"] ?? response.headers["x-request-id"],
 				body: detail,
