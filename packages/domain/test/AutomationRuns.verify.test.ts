@@ -261,7 +261,6 @@ describe("Automation runs Z3 formal verification", () => {
 						toolResultImages,
 						toolResultText,
 					],
-					decisionPathLimits: new Map([[OpenAutomationSessionDecision, 16_384]]),
 					allow: { skipped: ["EnsureAutomationRunStarted"] },
 					lock: "./AutomationRuns.verify.lock.json",
 					require: { proved: PROVED },
