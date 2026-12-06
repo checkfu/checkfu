@@ -91,7 +91,9 @@ it.skipIf(!required && !chrome)(
 					const secondRequest = turnRequest(2)
 					expect(firstRequest.start.id).not.toBe(secondRequest.start.id)
 					const lastPrompt = data.find(
-						(e) => e.type === "user.message" && e.content[0]?.text === newer,
+						(e) =>
+							e.type === "user.message" &&
+							JSON.stringify(e.content[0]) === JSON.stringify({ type: "text", text: newer }),
 					)
 					assert.ok(lastPrompt)
 					const limit = data.filter(({ seq }) => seq >= lastPrompt.seq).length

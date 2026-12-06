@@ -107,8 +107,11 @@ export const emptySessionFold = (retain: SessionFoldRetention = "all"): SessionF
 export const outstandingCalls = (fold: SessionFold): ReadonlySet<string> =>
 	fold.turn.status === "paused" ? fold.turn.outstanding : NO_IDS
 
-const textOf = (content: ReadonlyArray<{ readonly text: string }>, separator = ""): string =>
-	content.map((block) => block.text).join(separator)
+const textOf = (
+	content: ReadonlyArray<{ readonly type: string; readonly text?: string }>,
+	separator = "",
+): string =>
+	content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join(separator)
 
 const asks = (use: Use): boolean =>
 	use.type === "agent.custom_tool_use" ||

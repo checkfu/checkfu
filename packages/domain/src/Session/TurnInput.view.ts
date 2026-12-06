@@ -5,7 +5,7 @@ import { SessionStatusTerminated } from "./ArchiveSession.command.ts"
 import { TurnAbandoned } from "./AbandonTurn.command.ts"
 import { SessionStatusIdle } from "./CommitModelReply.command.ts"
 import { TurnContinued } from "./PauseTurn.command.ts"
-import { SessionStatusRunning } from "./SendUserMessage.command.ts"
+import { MessageImage, MessageLineText, SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { UserInterrupt } from "./SendUserInterrupt.command.ts"
 import { PublishedTurn, retainPublishedTurn } from "./PublishedTurn.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
@@ -27,11 +27,13 @@ export const TurnInputState = Schema.Struct({
 	environment_id: ResourceId,
 	resources: SessionResources,
 	turn: NonNegativeInt,
-	input: Schema.Array(MessageText),
+	input: Schema.Array(MessageLineText),
+	input_images: Schema.optionalKey(Schema.Array(MessageImage)),
 	system_context: Schema.optionalKey(Schema.String),
 	turn_system_context: Schema.NullOr(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
-	unsent: Schema.Array(MessageText),
+	unsent: Schema.Array(MessageLineText),
+	unsent_images: Schema.optionalKey(Schema.Array(MessageImage)),
 	last_reply_turn: NonNegativeInt,
 	last_context_turn: NonNegativeInt,
 	segment: PositiveInt,
@@ -45,7 +47,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 	state.turn_system_context ?? undefined
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 16,
+	version: 17,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -93,22 +95,32 @@ export class TurnInput extends Domain.View("TurnInput", {
 				return null
 			}
 			const text = event.content.map((block) => block.text).join("\n")
-			return { ...state, unsent: [...state.unsent, text] }
+			return {
+				...state,
+				unsent: [...state.unsent, text],
+				...(event.images === undefined
+					? {}
+					: { unsent_images: [...(state.unsent_images ?? []), ...event.images] }),
+			}
 		},
 		"session.status_running": (state, e) =>
 			state === null
 				? null
 				: e.turn === state.turn
 					? { ...state, segment: state.segment + 1 }
-					: {
-							...state,
-							turn: e.turn,
-							...(e.runtime === undefined ? {} : { runtime: e.runtime }),
-							input: state.unsent,
-							turn_system_context: state.system_context ?? null,
-							unsent: [],
-							segment: 1,
-						},
+					: (() => {
+							const { unsent_images, input_images: _, ...rest } = state
+							return {
+								...rest,
+								turn: e.turn,
+								...(e.runtime === undefined ? {} : { runtime: e.runtime }),
+								input: state.unsent,
+								...(unsent_images === undefined ? {} : { input_images: unsent_images }),
+								turn_system_context: state.system_context ?? null,
+								unsent: [],
+								segment: 1,
+							}
+						})(),
 		"turn.continued": (state, e) =>
 			state === null || e.turn !== state.turn ? state : { ...state, segment: e.segment },
 		// A reply stays staged until its stop reason determines whether it enters model history.
@@ -127,7 +139,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 			if (state === null || e.turn !== state.turn || e.stop_reason.type === "requires_action") {
 				return state
 			}
-			const { pending_reply, ...remaining } = state
+			const { pending_reply, input_images: _, ...remaining } = state
 			const closed = { ...remaining, input: [] }
 			if (pending_reply === undefined || e.stop_reason.type === "refusal") {
 				return closed
@@ -142,7 +154,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 			if (state === null) {
 				return null
 			}
-			const { pending_reply: _, ...closed } = state
+			const { pending_reply: _, input_images: __, unsent_images: ___, ...closed } = state
 			return { ...closed, input: [], unsent: [] }
 		},
 	},

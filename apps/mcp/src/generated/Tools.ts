@@ -12997,20 +12997,78 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									content: {
 										type: "array",
 										items: {
-											type: "object",
-											properties: {
-												type: {
-													type: "string",
-													enum: ["text"],
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["text"],
+														},
+														text: {
+															type: "string",
+														},
+													},
+													required: ["type", "text"],
+													additionalProperties: false,
 												},
-												text: {
-													type: "string",
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["image"],
+														},
+														source: {
+															anyOf: [
+																{
+																	type: "object",
+																	properties: {
+																		type: {
+																			type: "string",
+																			enum: ["file"],
+																		},
+																		file_id: {
+																			type: "string",
+																			minLength: 1,
+																			maxLength: 256,
+																		},
+																	},
+																	required: ["type", "file_id"],
+																	additionalProperties: false,
+																},
+																{
+																	type: "object",
+																	properties: {
+																		type: {
+																			type: "string",
+																			enum: ["base64"],
+																		},
+																		media_type: {
+																			type: "string",
+																			enum: ["image/png", "image/jpeg", "image/gif", "image/webp"],
+																		},
+																		data: {
+																			type: "string",
+																			minLength: 1,
+																		},
+																	},
+																	required: ["type", "media_type", "data"],
+																	additionalProperties: false,
+																},
+															],
+														},
+													},
+													required: ["type", "source"],
+													additionalProperties: false,
+													description:
+														"An image for the agent: a File ID, or base64 bytes that are saved as a File on receipt.",
 												},
-											},
-											required: ["type", "text"],
-											additionalProperties: false,
+											],
 										},
 										minItems: 1,
+										description:
+											"Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files.",
 									},
 								},
 								required: ["type", "content"],
@@ -13018,7 +13076,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							maxItems: 50,
 							description:
-								"User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines. Each combined message can contain up to 16384 UTF-16 code units. The JSON array of text block arrays can contain up to 1048576 UTF-8 bytes. The whole request body can contain up to 2097152 UTF-8 bytes.",
+								"User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines, as one turn. Each combined message can contain up to 16384 UTF-16 code units. The JSON array of text block arrays can contain up to 1048576 UTF-8 bytes. The whole request body can contain up to 2097152 UTF-8 bytes. Images in all initial messages together count against the 1500000-byte limit of one message.",
 						},
 						environment_id: {
 							type: "string",
@@ -14011,20 +14069,83 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											content: {
 												type: "array",
 												items: {
-													type: "object",
-													properties: {
-														type: {
-															type: "string",
-															enum: ["text"],
+													anyOf: [
+														{
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["text"],
+																},
+																text: {
+																	type: "string",
+																},
+															},
+															required: ["type", "text"],
+															additionalProperties: false,
 														},
-														text: {
-															type: "string",
+														{
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["image"],
+																},
+																source: {
+																	anyOf: [
+																		{
+																			type: "object",
+																			properties: {
+																				type: {
+																					type: "string",
+																					enum: ["file"],
+																				},
+																				file_id: {
+																					type: "string",
+																					minLength: 1,
+																					maxLength: 256,
+																				},
+																			},
+																			required: ["type", "file_id"],
+																			additionalProperties: false,
+																		},
+																		{
+																			type: "object",
+																			properties: {
+																				type: {
+																					type: "string",
+																					enum: ["base64"],
+																				},
+																				media_type: {
+																					type: "string",
+																					enum: [
+																						"image/png",
+																						"image/jpeg",
+																						"image/gif",
+																						"image/webp",
+																					],
+																				},
+																				data: {
+																					type: "string",
+																					minLength: 1,
+																				},
+																			},
+																			required: ["type", "media_type", "data"],
+																			additionalProperties: false,
+																		},
+																	],
+																},
+															},
+															required: ["type", "source"],
+															additionalProperties: false,
+															description:
+																"An image for the agent: a File ID, or base64 bytes that are saved as a File on receipt.",
 														},
-													},
-													required: ["type", "text"],
-													additionalProperties: false,
+													],
 												},
 												minItems: 1,
+												description:
+													"Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files.",
 											},
 										},
 										required: ["type", "content"],
@@ -14146,21 +14267,83 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											content: {
 												type: "array",
 												items: {
-													type: "object",
-													properties: {
-														type: {
-															type: "string",
-															enum: ["text"],
+													anyOf: [
+														{
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["text"],
+																},
+																text: {
+																	type: "string",
+																},
+															},
+															required: ["type", "text"],
+															additionalProperties: false,
 														},
-														text: {
-															type: "string",
+														{
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["image"],
+																},
+																source: {
+																	anyOf: [
+																		{
+																			type: "object",
+																			properties: {
+																				type: {
+																					type: "string",
+																					enum: ["file"],
+																				},
+																				file_id: {
+																					type: "string",
+																					minLength: 1,
+																					maxLength: 256,
+																				},
+																			},
+																			required: ["type", "file_id"],
+																			additionalProperties: false,
+																		},
+																		{
+																			type: "object",
+																			properties: {
+																				type: {
+																					type: "string",
+																					enum: ["base64"],
+																				},
+																				media_type: {
+																					type: "string",
+																					enum: [
+																						"image/png",
+																						"image/jpeg",
+																						"image/gif",
+																						"image/webp",
+																					],
+																				},
+																				data: {
+																					type: "string",
+																					minLength: 1,
+																				},
+																			},
+																			required: ["type", "media_type", "data"],
+																			additionalProperties: false,
+																		},
+																	],
+																},
+															},
+															required: ["type", "source"],
+															additionalProperties: false,
+															description:
+																"An image for the agent: a File ID, or base64 bytes that are saved as a File on receipt.",
 														},
-													},
-													required: ["type", "text"],
-													additionalProperties: false,
+													],
 												},
 												maxItems: 64,
-												description: "The result the model reads; at most 16384 characters in all",
+												description:
+													"The result the model reads: text blocks of at most 16384 characters in all, and up to 8 images. Text and images together take at most 1500000 bytes as JSON with images in base64.",
 											},
 											is_error: {
 												type: "boolean",

@@ -161,7 +161,8 @@ const committedAnswer = async (
 		}
 		if (event.type === "user.custom_tool_result" && event.custom_tool_use_id === callId) {
 			return event.content.length === 1 &&
-				event.content[0]?.text === text &&
+				event.content[0]?.type === "text" &&
+				event.content[0].text === text &&
 				(event.is_error === true) === isError
 				? event.id
 				: undefined

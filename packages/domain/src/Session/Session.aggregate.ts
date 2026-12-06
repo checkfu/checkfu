@@ -644,6 +644,7 @@ export class Session extends Domain.Aggregate("Session", {
 			const message = new UserMessage({
 				initial: true,
 				content: cmd.content,
+				...(cmd.images === undefined ? {} : { images: cmd.images }),
 			})
 			return cmd.remaining === 1 ? [message, startTurn(state)] : [message]
 		},
@@ -662,7 +663,10 @@ export class Session extends Domain.Aggregate("Session", {
 			if (active._tag === "Running" && active.pending_user_messages >= 8) {
 				return new PendingMessageQueueFull({ session_id: ctx.id, limit: 8 })
 			}
-			const message = new UserMessage({ content: cmd.content })
+			const message = new UserMessage({
+				content: cmd.content,
+				...(cmd.images === undefined ? {} : { images: cmd.images }),
+			})
 			return active._tag === "Running" ? [message] : [message, startTurn(active)]
 		},
 

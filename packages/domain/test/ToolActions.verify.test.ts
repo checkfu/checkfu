@@ -9,6 +9,7 @@ import { RequestToolActionDecision } from "../src/Session/RequestToolAction.deci
 import {
 	decodeToolResult,
 	isToolResultJson,
+	toolResultImages,
 	toolResultText,
 } from "../src/Session/ReturnCustomToolResult.command.ts"
 import { ReturnCustomToolResultDecision } from "../src/Session/ReturnCustomToolResult.decision.ts"
@@ -28,7 +29,14 @@ const verify = async ({
 	const report = await Effect.runPromise(
 		Prove.decisionReport(decision, {
 			source,
-			opaque: [addToolUseId, removeToolUseId, decodeToolResult, isToolResultJson, toolResultText],
+			opaque: [
+				addToolUseId,
+				removeToolUseId,
+				decodeToolResult,
+				isToolResultJson,
+				toolResultText,
+				toolResultImages,
+			],
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 	const evidence = Prove.renderDecision(report)

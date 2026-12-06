@@ -227,6 +227,7 @@ describe("Sessions", () => {
 		const astral = "🙂".repeat(limit / 2)
 		for (const content of [
 			blocks(["x"]),
+			blocks([""]),
 			blocks([astral]),
 			blocks(["", ""]),
 			blocks(["first", "", "last"]),
@@ -244,7 +245,6 @@ describe("Sessions", () => {
 		}
 		for (const content of [
 			[],
-			blocks([""]),
 			blocks([complete + "x"]),
 			blocks([astral, ""]),
 			blocks(Array.from({ length: limit + 2 }, () => "")),

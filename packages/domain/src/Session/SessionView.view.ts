@@ -91,7 +91,13 @@ export class SessionView extends Domain.View("SessionView", {
 				event_ids: event.event_ids,
 			}),
 		"user.message": (event, { before }) =>
-			before === null ? event : new UserMessage({ content: event.content, turn: before.turn + 1 }),
+			before === null
+				? event
+				: new UserMessage({
+						content: event.content,
+						...(event.images === undefined ? {} : { images: event.images }),
+						turn: before.turn + 1,
+					}),
 	},
 	events: [
 		SystemMessage,

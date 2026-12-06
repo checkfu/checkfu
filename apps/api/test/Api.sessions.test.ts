@@ -5523,9 +5523,9 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						query: {},
 					})
 					const userMessages = listedEvents.data.filter((event) => event.type === "user.message")
-					expect(userMessages.map((event) => event.content[0]?.text)).toEqual([
-						"keyed batch",
-						"explicit batch",
+					expect(userMessages.map((event) => event.content[0])).toEqual([
+						{ type: "text", text: "keyed batch" },
+						{ type: "text", text: "explicit batch" },
 					])
 					const filtered = yield* generatedClient.sessions.listEvents({
 						params: { session_id: eventsSessionId },

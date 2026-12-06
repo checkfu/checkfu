@@ -24,6 +24,7 @@ import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
 	SessionAgentOverrides,
+	ContentBlock,
 	SessionEventType,
 	TextBlock,
 } from "@checkfu/sdk/Schemas"
@@ -59,8 +60,19 @@ import {
 import { SendUserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
 import {
 	SendUserMessage,
+	UserMessageBlocks,
 	UserMessageContent,
 } from "@checkfu/domain/Session/SendUserMessage.command"
+import type { MessageImage, MessageImages } from "@checkfu/domain/Session/SendUserMessage.command"
+import { makeStoreFile } from "../Files/StoreFile.ts"
+import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
+import {
+	checkImageBytes,
+	modelAcceptsImages,
+	queuedImagesTooLarge,
+	splitImages,
+	storeImages,
+} from "./MessageImages.ts"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	SessionId,
@@ -107,7 +119,7 @@ import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as Unify from "effect/Unify"
 import { File } from "@checkfu/domain/File/File.aggregate"
-import type { FileId } from "@checkfu/domain/File/File.id"
+import { FileId } from "@checkfu/domain/File/File.id"
 import {
 	MAX_OUTPUT_FILES,
 	decodeSavedOutputs,
@@ -249,7 +261,11 @@ const sessionEventCommandId = (
 
 type PreparedEvent =
 	| { readonly type: "user.interrupt" }
-	| { readonly type: "user.message"; readonly content: UserMessageContent }
+	| {
+			readonly type: "user.message"
+			readonly content: UserMessageContent
+			readonly images?: MessageImages
+	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
 			readonly type: "user.tool_confirmation"
@@ -274,6 +290,9 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.interrupt":
 			return {}
 		case "user.message":
+			return item.images === undefined
+				? { content: item.content }
+				: { content: item.content, images: item.images }
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
@@ -453,6 +472,24 @@ const encodeSessionEventJson = Schema.encodeSync(
 
 const isSessionEvent = Schema.is(SessionEvent)
 
+const messageBlocks = (
+	content: ReadonlyArray<TextBlock>,
+	images: MessageImages | undefined,
+): ReadonlyArray<ContentBlock> =>
+	images === undefined
+		? content
+		: [
+				...(content.length === 1 && content[0]?.text === "" ? [] : content),
+				...images.map((image) => ({ type: "image" as const, ...image })),
+			]
+
+const messageContent = (text: ReadonlyArray<TextBlock>, withImages: boolean) =>
+	withImages
+		? Schema.decodeEffect(UserMessageBlocks)(
+				text.length === 0 ? [{ type: "text", text: "" }] : text,
+			)
+		: Schema.decodeEffect(UserMessageContent)(text)
+
 export const serializeSessionEvent = (
 	{ envelope, event }: SessionEventEntry,
 	completedAt?: DateTime.Utc | null,
@@ -484,7 +521,7 @@ export const serializeSessionEvent = (
 				processed_at: event.processed_at,
 			}
 		case "user.message":
-			return { ...base, type, content: event.content }
+			return { ...base, type, content: messageBlocks(event.content, event.images) }
 		case "user.interrupt":
 		case "agent.thinking":
 			return { ...base, type }
@@ -626,6 +663,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sendSystem = yield* SendSystemMessageDecision
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
+		const turnInputs = yield* TurnInput
 		const files = yield* File
 		const outputs = yield* SessionOutputs
 		const outputHistory = yield* SessionOutputHistory
@@ -680,6 +718,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const intake = { digest, files, storeFile: yield* makeStoreFile }
 		const sseKeepaliveInterval = yield* SseKeepaliveInterval
 		const sseMaxConnectionDuration = yield* SseMaxConnectionDuration
 		const list = yield* makeLister
@@ -727,6 +766,83 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				)
 				return yield* waitForPinnedAgentVersion(agentId, version, timeout)
 			})
+
+		const requireImageInput = (harness: string, modelId: string) => {
+			if (harness !== "pi") {
+				return reject(
+					400,
+					`The ${harness} harness cannot pass images to its model. Use an agent on the Pi harness or send text only.`,
+				)
+			}
+			const resolved = resolveCatalogModel(modelId, customProviders)
+			return resolved !== null &&
+				modelAcceptsImages(resolved.provider, resolved.modelId, customProviders)
+				? Effect.void
+				: reject(
+						400,
+						`The model "${modelId}" does not accept images. Choose a model with image input or send text only.`,
+					)
+		}
+
+		const requireSessionImageInput = (id: SessionId) =>
+			Effect.gen(function* () {
+				const session = yield* existing(id)
+				const pinned = yield* resolvePinnedAgent(session.agent_id, session.agent_version)
+				const modelId =
+					session.runtime?.model.id ??
+					decodeSessionOverrides(session.overrides)?.model?.id ??
+					pinned.model.id
+				return yield* requireImageInput(session.runtime?.harness ?? pinned.harness, modelId)
+			})
+
+		const checkQueuedImages = Effect.fn("Sessions.checkQueuedImages")(function* (
+			id: SessionId,
+			messages: ReadonlyArray<{
+				readonly content: ReadonlyArray<TextBlock>
+				readonly images?: MessageImages
+			}>,
+		) {
+			const session = yield* existing(id)
+			const running = session.status === "running"
+			const joining = running ? messages : messages.slice(1)
+			const state = running
+				? Option.getOrNull(yield* Effect.orDie(turnInputs.get(Session.ref(id))))
+				: null
+			const images = [
+				...(state?.unsent_images ?? []),
+				...joining.flatMap((message) => message.images ?? []),
+			]
+			if (joining.length === 0 || images.length === 0) {
+				return
+			}
+			const sizes = yield* Effect.forEach(images, ({ file_id }) =>
+				Effect.map(files.get(FileId.make(file_id)), (file) =>
+					file.status === "ready" ? file.size : 0,
+				),
+			)
+			const text = [
+				...(state?.unsent ?? []),
+				...joining.map((message) => message.content.map((block) => block.text).join("\n")),
+			]
+			const refused = queuedImagesTooLarge(text, sizes)
+			if (refused !== undefined) {
+				return yield* reject(400, refused)
+			}
+		})
+
+		const intakeImages = Effect.fn("Sessions.intakeImages")(function* <E, R>(
+			{ text, pending }: Effect.Success<ReturnType<typeof splitImages>>,
+			where: string,
+			admit: Effect.Effect<void, E, R>,
+			scope: ReadonlyArray<unknown>,
+		) {
+			if (pending.length === 0) {
+				return [] as MessageImages
+			}
+			yield* admit
+			yield* checkImageBytes(where, text.map((block) => block.text).join("\n"), pending)
+			return yield* storeImages(intake, pending, scope)
+		})
 
 		const checkRuntime = (harness: AgentHarness, modelId: string, agent: AgentVersionSnapshot) =>
 			Effect.gen(function* () {
@@ -846,17 +962,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									...(askedOverrides.system === undefined ? {} : { system: askedOverrides.system }),
 								})
 					const title = payload.title ?? null
-					const messages = yield* Effect.forEach(
-						payload.initial_events ?? [],
-						({ content }, index) =>
-							Schema.decodeEffect(UserMessageContent)(content).pipe(
-								Effect.catch(() =>
-									reject(
-										400,
-										`initial_events[${index}] combined text must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
-									),
+					const splits = yield* Effect.forEach(payload.initial_events ?? [], ({ content }, index) =>
+						splitImages(intake, content, `initial_events[${index}]`),
+					)
+					const imageCount = splits.reduce((count, { pending }) => count + pending.length, 0)
+					const messages = yield* Effect.forEach(splits, ({ text, pending }, index) =>
+						messageContent(text, pending.length > 0).pipe(
+							Effect.catch(() =>
+								reject(
+									400,
+									`initial_events[${index}] combined text must be at most ${MAX_MESSAGE_TEXT_LENGTH} characters, and at least 1 without images.`,
 								),
 							),
+						),
 					)
 					const initialMessage = messages[0]
 					const initialPlan =
@@ -888,6 +1006,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(overrides === undefined ? {} : { overrides }),
 							...sessionModelSpendLimitOf(payload),
 							initial_events: messages,
+							...(imageCount === 0
+								? {}
+								: {
+										initial_images: (payload.initial_events ?? []).map(({ content }) =>
+											content.filter((block) => block.type === "image"),
+										),
+									}),
 							vault_ids: payload.vault_ids,
 							mcp_server_credentials: payload.mcp_server_credentials,
 							...(payload.machine_credentials === undefined
@@ -930,6 +1055,31 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 						yield* checkRuntime(pinned.harness, overrideModel.id, pinned)
 					}
+					let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
+					if (imageCount > 0) {
+						if (!replay && givenVersion !== null) {
+							const pinned = yield* resolvePinnedAgent(agentId, givenVersion)
+							yield* requireImageInput(pinned.harness, overrideModel?.id ?? pinned.model.id)
+						}
+						yield* checkImageBytes(
+							"initial_events",
+							messages.flatMap((blocks) => blocks.map((block) => block.text)).join("\n"),
+							splits.flatMap(({ pending }) => pending),
+						)
+						initialImages = yield* Effect.forEach(splits, ({ pending }, index) =>
+							storeImages(intake, pending, [id, "initial", index]),
+						)
+					}
+					const plan =
+						imageCount === 0
+							? initialPlan
+							: {
+									count: messages.length,
+									messages: encodeInitialMessages(
+										messages,
+										initialImages.map((images) => (images.length === 0 ? undefined : images)),
+									),
+								}
 					const resources = replay
 						? []
 						: yield* decodeResources(
@@ -993,17 +1143,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										...admission,
 										...(overrides === undefined ? {} : { overrides }),
 										initial:
-											initialPlan !== undefined
-												? { type: "queue", plan: initialPlan }
+											plan !== undefined
+												? { type: "queue", plan }
 												: initialMessage === undefined
 													? { type: "idle" }
 													: { type: "start", content: initialMessage },
 									}),
 									sendOptions,
 								)
-							: initialPlan !== undefined
+							: plan !== undefined
 								? admitWithMessages.send(
-										new AdmitSessionWithMessages({ ...admission, initial_messages: initialPlan }),
+										new AdmitSessionWithMessages({ ...admission, initial_messages: plan }),
 										sendOptions,
 									)
 								: initialMessage === undefined
@@ -1552,7 +1702,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.custom_tool_result") {
-							const content = yield* Schema.decodeEffect(ToolResultContent)(event.content).pipe(
+							const split = yield* splitImages(intake, event.content, `events[${index}]`)
+							const images = yield* intakeImages(
+								split,
+								`events[${index}]`,
+								requireSessionImageInput(id),
+								[id, commandId],
+							)
+							const text = split.text
+							const content = yield* Schema.decodeEffect(ToolResultContent)([
+								...text,
+								...images.map((image) => ({ type: "image" as const, ...image })),
+							]).pipe(
 								Effect.catch(() =>
 									reject(
 										400,
@@ -1579,16 +1740,34 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							})
 							continue
 						}
-						const content = yield* Schema.decodeEffect(UserMessageContent)(event.content).pipe(
+						const split = yield* splitImages(intake, event.content, `events[${index}]`)
+						const content = yield* messageContent(split.text, split.pending.length > 0).pipe(
 							Effect.catch(() =>
 								reject(
 									400,
-									`events[${index}] combined text must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+									`events[${index}] combined text must be at most ${MAX_MESSAGE_TEXT_LENGTH} characters, and at least 1 without images.`,
 								),
 							),
 						)
-						prepared.push({ type: event.type, eventId: event.id, commandId, content })
+						const images = yield* intakeImages(
+							split,
+							`events[${index}]`,
+							requireSessionImageInput(id),
+							[id, commandId],
+						)
+						prepared.push({
+							type: event.type,
+							eventId: event.id,
+							commandId,
+							content,
+							...(images.length === 0 ? {} : { images }),
+						})
 					}
+
+					yield* checkQueuedImages(
+						id,
+						prepared.flatMap((item) => (item.type === "user.message" ? [item] : [])),
+					)
 
 					if (idempotencyKey !== undefined) {
 						const fingerprint = yield* eventBatchFingerprint(digest, prepared)
@@ -1728,7 +1907,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											: yield* settled(
 													sessions
 														.send(
-															new SendUserMessage({ session_id: id, content: item.content }),
+															new SendUserMessage({
+																session_id: id,
+																content: item.content,
+																...(item.images === undefined ? {} : { images: item.images }),
+															}),
 															sendOptions,
 														)
 														.pipe(
@@ -1759,7 +1942,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																	processed_at: null,
 																	turn: receipt.reply.turn,
 																	queued,
-																	content: committed.content,
+																	content: messageBlocks(committed.content, committed.images),
 																})
 															}),
 														),

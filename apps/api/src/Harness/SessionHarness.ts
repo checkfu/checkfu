@@ -85,6 +85,9 @@ import type {
 	HarnessTurnRequest,
 } from "@checkfu/harnesses/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
+import { FileStore } from "../Files/FileStore.ts"
+import { readTurnImages, storedImages } from "./TurnImages.ts"
+import { turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -315,6 +318,7 @@ export const SessionHarnessLive = boundedHarness(
 		const memoryStores = yield* MemoryStore
 		const artifactOwners = yield* Artifact
 		const fileOwners = yield* File
+		const fileStore = yield* FileStore
 		const executor = yield* TurnExecutor
 		const workspaces = yield* SessionWorkspaces
 		const customProviders = yield* configuredApiCustomProviders
@@ -425,9 +429,25 @@ export const SessionHarnessLive = boundedHarness(
 							},
 						})
 					} else if (state.status === "returned") {
+						const attached = storedImages(state.result_images)
+						const images =
+							attached.length === 0
+								? []
+								: yield* readTurnImages(
+										fileStore,
+										fileOwners,
+										attached,
+										state.result_text,
+										`The result of ${call.name}`,
+									)
 						answers.push({
 							tool_use_id: call.tool_use_id,
-							answer: { type: "result", text: state.result_text, is_error: state.result_is_error },
+							answer: {
+								type: "result",
+								text: state.result_text,
+								...(images.length === 0 ? {} : { images }),
+								is_error: state.result_is_error,
+							},
 						})
 					}
 				}
@@ -607,8 +627,8 @@ export const SessionHarnessLive = boundedHarness(
 							? undefined
 							: version.model.provider_credential_id
 
-					const userText = args.input.join("\n")
-					if (userText.length === 0) {
+					const userText = turnText(args.input)
+					if (userText.length === 0 && (args.images ?? []).length === 0) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "invalid_turn_input",
@@ -616,6 +636,17 @@ export const SessionHarnessLive = boundedHarness(
 							terminal: false,
 						})
 					}
+
+					const images =
+						args.images === undefined
+							? []
+							: yield* readTurnImages(
+									fileStore,
+									fileOwners,
+									args.images,
+									userText,
+									`Turn ${args.turn}'s input`,
+								)
 
 					const token = { turn: args.turn }
 					const repositories = repositoriesOf(args.resources)
@@ -727,6 +758,7 @@ export const SessionHarnessLive = boundedHarness(
 						systemContext,
 						...(args.unattended === undefined ? {} : { unattended: args.unattended }),
 						text: userText,
+						...(images.length === 0 ? {} : { images }),
 						...(mcp === undefined ? {} : { mcp }),
 						...(tools === undefined ? {} : { tools }),
 						...(builtins === undefined ? {} : { builtins }),

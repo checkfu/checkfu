@@ -1,0 +1,433 @@
+import type {
+	Api,
+	AssistantMessage,
+	ImageContent,
+	Model,
+	TranscriptContext,
+} from "@earendil-works/pi-ai"
+import { MAX_IMAGE_INPUT_BYTES as HARNESS_MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
+import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Schedule from "effect/Schedule"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	TEST_API_KEY,
+	TEST_RUNTIME,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+const PNG =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+const LOOKUP = {
+	type: "custom",
+	name: "take_screenshot",
+	description: "Takes a screenshot in the caller's app",
+	input_schema: { type: "object", properties: {} },
+}
+
+interface Event {
+	readonly id: string
+	readonly type: string
+	readonly content?: ReadonlyArray<{
+		readonly type: string
+		readonly text?: string
+		readonly file_id?: string
+		readonly media_type?: string
+	}>
+	readonly stop_reason?: { readonly type: string }
+	readonly error?: { readonly type: string }
+}
+
+type Call = (
+	method: string,
+	path: string,
+	payload?: unknown,
+) => Effect.Effect<{ readonly status: number; readonly body: any }>
+
+const imagesOf = (context: TranscriptContext, role: "user" | "toolResult") =>
+	context.messages
+		.filter((message) => message.role === role)
+		.flatMap((message) =>
+			typeof message.content === "string"
+				? []
+				: message.content.filter((part): part is ImageContent => part.type === "image"),
+		)
+
+let release: () => void = () => undefined
+let held: Promise<void> = Promise.resolve()
+
+const world = async (
+	body: (
+		call: Call,
+		contexts: ReadonlyArray<TranscriptContext>,
+		upload: (content_type: string, bytes: Uint8Array<ArrayBuffer>) => Effect.Effect<{ id: string }>,
+	) => Effect.Effect<void>,
+) => {
+	const contexts: Array<TranscriptContext> = []
+	const script = async (
+		model: Model<Api>,
+		context: TranscriptContext,
+	): Promise<AssistantMessage> => {
+		contexts.push(context)
+		const last = context.messages.at(-1)
+		const text =
+			last?.role !== "user"
+				? ""
+				: typeof last.content === "string"
+					? last.content
+					: last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
+		if (text === "hold") {
+			await held
+		}
+		if (text === "screenshot") {
+			return {
+				...makeAssistantReply(model, null, "", 1, 1),
+				content: [{ type: "toolCall", id: "c1", name: "take_screenshot", arguments: {} }],
+				stopReason: "toolUse",
+			}
+		}
+		return makeAssistantReply(model, null, "seen", 1, 1)
+	}
+	const harness = makePiDurableTestLayer(script, {
+		env: {
+			CHECKFU_API_KEY: TEST_API_KEY,
+			OPENAI_API_KEY: "sk-openai-test",
+			OPENROUTER_API_KEY: "sk-openrouter-test",
+		},
+		mcpTools: [],
+	})
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler
+				const call: Call = (method, path, payload) =>
+					Effect.gen(function* () {
+						const res = yield* sendRequest(apiFetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(payload === undefined ? {} : { body: payload }),
+						})
+						const text = yield* Effect.promise(() => res.text())
+						return { status: res.status, body: text.length === 0 ? null : JSON.parse(text) }
+					})
+				const upload = (content_type: string, bytes: Uint8Array<ArrayBuffer>) =>
+					Effect.flatMap(
+						Effect.map(
+							apiFetch.pipe(
+								Effect.provideService(
+									HttpServerRequest.HttpServerRequest,
+									HttpServerRequest.fromWeb(
+										new Request(
+											`http://localhost/v1/files?filename=upload&content_type=${encodeURIComponent(content_type)}`,
+											{
+												method: "POST",
+												headers: {
+													...AUTH_HEADERS,
+													"content-type": content_type,
+													"content-length": String(bytes.byteLength),
+												},
+												body: new Blob([bytes]),
+											},
+										),
+									),
+								),
+								Effect.provideService(RuntimeContext, TEST_RUNTIME),
+							),
+							HttpServerResponse.toWeb,
+						),
+						(response) => Effect.promise(() => response.json() as Promise<{ id: string }>),
+					)
+				yield* body(call, contexts, upload)
+			}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+		)
+	} finally {
+		await harness.closeAll()
+	}
+}
+
+const session = (call: Call, model = "gpt-4o-mini") =>
+	Effect.gen(function* () {
+		const agent = yield* call("POST", "/v1/agents", { name: "Viewer", model, tools: [LOOKUP] })
+		expect(agent.status, JSON.stringify(agent.body)).toBe(201)
+		const env = yield* call("POST", "/v1/environments", { name: "Env" })
+		const created = yield* call("POST", "/v1/sessions", {
+			agent: agent.body.id,
+			environment_id: env.body.id,
+		})
+		expect(created.status, JSON.stringify(created.body)).toBe(201)
+		return created.body.id as string
+	})
+
+const until = (call: Call, id: string, done: (all: ReadonlyArray<Event>) => boolean) =>
+	Effect.gen(function* () {
+		const all = yield* call("GET", `/v1/sessions/${id}/events?limit=100`).pipe(
+			Effect.map((res) => res.body.data as ReadonlyArray<Event>),
+			Effect.repeat({ schedule: Schedule.spaced("10 millis"), times: 500, until: done }),
+		)
+		if (!done(all)) {
+			return yield* Effect.die(new Error(JSON.stringify(all.map((e) => e.type))))
+		}
+		return all
+	})
+
+const stopped = (reason: string) => (all: ReadonlyArray<Event>) =>
+	all.some((e) => e.type === "session.status_idle" && e.stop_reason?.type === reason)
+
+const message = (content: ReadonlyArray<unknown>) => ({ type: "user.message", content })
+
+const base64 = (data: string) => ({
+	type: "image",
+	source: { type: "base64", media_type: "image/png", data },
+})
+
+describe("image input", () => {
+	it("keeps the harness size limit in the SDK", () => {
+		expect(MAX_IMAGE_INPUT_BYTES).toBe(HARNESS_MAX_IMAGE_INPUT_BYTES)
+	})
+
+	it("stores a base64 image as a File and shows it to the model", async () => {
+		await world((call, contexts) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const sent = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([{ type: "text", text: "what is this" }, base64(PNG)])],
+				})
+				expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+				const block = sent.body.data[0].content[1]
+				expect(block).toEqual({
+					type: "image",
+					file_id: expect.stringMatching(/^file_/u),
+					media_type: "image/png",
+				})
+				const all = yield* until(call, id, stopped("end_turn"))
+				expect(all.find((e) => e.type === "user.message")?.content).toEqual([
+					{ type: "text", text: "what is this" },
+					block,
+				])
+				const file = yield* call("GET", `/v1/files/${block.file_id}`)
+				expect(file.status).toBe(200)
+				expect(file.body).toMatchObject({ content_type: "image/png" })
+				expect(imagesOf(contexts[0]!, "user")).toEqual([
+					{ type: "image", data: PNG, mimeType: "image/png" },
+				])
+			}),
+		)
+	}, 30_000)
+
+	it("shows the images of initial events to the first turn", async () => {
+		await world((call, contexts) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", { name: "Viewer", model: "gpt-4o-mini" })
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: env.body.id,
+					initial_events: [
+						message([{ type: "text", text: "first" }, base64(PNG)]),
+						message([{ type: "text", text: "second" }]),
+					],
+				})
+				expect(created.status, JSON.stringify(created.body)).toBe(201)
+				const all = yield* until(call, created.body.id, stopped("end_turn"))
+				expect(all.find((e) => e.type === "user.message")?.content?.[1]).toMatchObject({
+					type: "image",
+					media_type: "image/png",
+				})
+				expect(imagesOf(contexts[0]!, "user")).toEqual([
+					{ type: "image", data: PNG, mimeType: "image/png" },
+				])
+			}),
+		)
+	}, 30_000)
+
+	it("passes an uploaded image File through, and refuses a File that is not an image", async () => {
+		await world((call, contexts, upload) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const png = yield* upload(
+					"image/png",
+					Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0)),
+				)
+				const text = yield* upload("text/plain", new TextEncoder().encode("notes"))
+				const refused = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [
+						message([
+							{ type: "text", text: "look" },
+							{ type: "image", source: { type: "file", file_id: text.id } },
+						]),
+					],
+				})
+				expect(refused.status).toBe(400)
+				expect(refused.body.error.message).toContain("not a PNG, JPEG, GIF or WebP image")
+				const sent = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [
+						message([
+							{ type: "text", text: "look" },
+							{ type: "image", source: { type: "file", file_id: png.id } },
+						]),
+					],
+				})
+				expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+				expect(sent.body.data[0].content[1]).toEqual({
+					type: "image",
+					file_id: png.id,
+					media_type: "image/png",
+				})
+				yield* until(call, id, stopped("end_turn"))
+				expect(imagesOf(contexts[0]!, "user")).toEqual([
+					{ type: "image", data: PNG, mimeType: "image/png" },
+				])
+			}),
+		)
+	}, 30_000)
+
+	it("refuses images the model cannot read, and images over the size limit", async () => {
+		await world((call, _contexts, upload) =>
+			Effect.gen(function* () {
+				const textOnly = yield* session(call, "openrouter/amazon/nova-micro-v1")
+				const refused = yield* call("POST", `/v1/sessions/${textOnly}/events`, {
+					events: [message([{ type: "text", text: "look" }, base64(PNG)])],
+				})
+				expect(refused.status).toBe(400)
+				expect(refused.body.error.message).toContain("does not accept images")
+				const id = yield* session(call)
+				const big = yield* upload("image/png", new Uint8Array(600_000))
+				const tooLarge = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [
+						message([
+							{ type: "text", text: "look" },
+							...Array.from({ length: 2 }, () => ({
+								type: "image",
+								source: { type: "file", file_id: big.id },
+							})),
+						]),
+					],
+				})
+				expect(tooLarge.status).toBe(400)
+				expect(tooLarge.body.error.message).toContain(`at most ${MAX_IMAGE_INPUT_BYTES} fit`)
+				const tooMany = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [
+						message([
+							{ type: "text", text: "look" },
+							...Array.from({ length: 9 }, () => base64(PNG)),
+						]),
+					],
+				})
+				expect(tooMany.status).toBe(400)
+			}),
+		)
+	}, 30_000)
+
+	it.each([
+		{ label: "with text", text: [{ type: "text", text: "the screen" }] },
+		{ label: "images only", text: [] },
+	])(
+		"returns a custom tool result's image to the model, $label",
+		async ({ text }) => {
+			await world((call, contexts) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [message([{ type: "text", text: "screenshot" }])],
+					})
+					const paused = yield* until(call, id, stopped("requires_action"))
+					const use = paused.find((e) => e.type === "agent.custom_tool_use")!
+					const answered = yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [
+							{
+								type: "user.custom_tool_result",
+								custom_tool_use_id: use.id,
+								content: [...text, base64(PNG)],
+							},
+						],
+					})
+					expect(answered.status, JSON.stringify(answered.body)).toBe(200)
+					expect(answered.body.data[0].content).toEqual([
+						...text,
+						{ type: "image", file_id: expect.stringMatching(/^file_/u), media_type: "image/png" },
+					])
+					yield* until(call, id, stopped("end_turn"))
+					expect(imagesOf(contexts.at(-1)!, "toolResult")).toEqual([
+						{ type: "image", data: PNG, mimeType: "image/png" },
+					])
+				}),
+			)
+		},
+		30_000,
+	)
+
+	it("accepts a message that is only an image, and the model reads just the image", async () => {
+		await world((call, contexts) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const sent = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([base64(PNG)])],
+				})
+				expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+				const image = {
+					type: "image",
+					file_id: expect.stringMatching(/^file_/u),
+					media_type: "image/png",
+				}
+				expect(sent.body.data[0].content).toEqual([image])
+				const all = yield* until(call, id, stopped("end_turn"))
+				expect(all.find((e) => e.type === "user.message")?.content).toEqual([image])
+				const user = contexts[0]!.messages.findLast((m) => m.role === "user")
+				expect(user?.content).toEqual([{ type: "image", data: PNG, mimeType: "image/png" }])
+				const empty = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([{ type: "text", text: "" }])],
+				})
+				expect(empty.status).toBe(400)
+			}),
+		)
+	}, 30_000)
+
+	it("refuses a queued message whose images would make the next turn too large", async () => {
+		held = new Promise((resolve) => {
+			release = resolve
+		})
+		await world((call, contexts, upload) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const big = yield* upload("image/png", new Uint8Array(600_000))
+				const withBig = (text: string) =>
+					message([
+						{ type: "text", text },
+						{ type: "image", source: { type: "file", file_id: big.id } },
+					])
+				expect(
+					(yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [message([{ type: "text", text: "hold" }])],
+					})).status,
+				).toBe(200)
+				const first = yield* call("POST", `/v1/sessions/${id}/events`, { events: [withBig("one")] })
+				expect(first.status, JSON.stringify(first.body)).toBe(200)
+				const second = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [withBig("two")],
+				})
+				expect(second.status).toBe(400)
+				expect(second.body.error.message).toContain("queued messages")
+				release()
+				const all = yield* until(
+					call,
+					id,
+					(events) =>
+						events.filter(
+							(e) => e.type === "session.status_idle" && e.stop_reason?.type === "end_turn",
+						).length === 2,
+				)
+				expect(all.some((e) => e.type === "session.error")).toBe(false)
+				expect(imagesOf(contexts.at(-1)!, "user")).toHaveLength(1)
+			}),
+		)
+	}, 30_000)
+})

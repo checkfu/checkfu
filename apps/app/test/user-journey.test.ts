@@ -1068,9 +1068,11 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		if (admittedTask === undefined) {
 			throw new Error("The source session has no persisted task")
 		}
-		expect(admittedTask.content.map((block) => block.text).join("\n")).toBe(
-			task.content.map((block) => block.text).join("\n"),
-		)
+		expect(
+			admittedTask.content
+				.flatMap((block) => (block.type === "text" ? [block.text] : []))
+				.join("\n"),
+		).toBe(task.content.map((block) => block.text).join("\n"))
 		await owner.agents.update(agent.id, {
 			version: 1,
 			name: "Reviewer v2",
@@ -1203,7 +1205,12 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 				{
 					type: "user.message",
 					content: [
-						{ type: "text", text: admittedTask.content.map((block) => block.text).join("\n") },
+						{
+							type: "text",
+							text: admittedTask.content
+								.flatMap((block) => (block.type === "text" ? [block.text] : []))
+								.join("\n"),
+						},
 					],
 				},
 			])

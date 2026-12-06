@@ -31,6 +31,7 @@ import {
 import {
 	decodeToolResult,
 	isToolResultJson,
+	toolResultImages,
 	toolResultText,
 } from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
@@ -257,6 +258,7 @@ describe("Automation runs Z3 formal verification", () => {
 						decodeSystemMessage,
 						decodeToolResult,
 						isToolResultJson,
+						toolResultImages,
 						toolResultText,
 					],
 					decisionPathLimits: new Map([[OpenAutomationSessionDecision, 16_384]]),

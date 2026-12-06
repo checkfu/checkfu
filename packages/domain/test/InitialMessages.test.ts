@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema"
 import { SessionCreated } from "../src/Session/CreateSession.command.ts"
 import {
 	InitialMessages,
+	decodeInitialMessageImages,
 	decodeInitialMessages,
 	encodeInitialMessages,
 	initialMessagesBytes,
@@ -58,4 +59,18 @@ it("decodes Session creation events with and without queued messages", () => {
 	const pending = batch(["first", "second"])
 	expect(decode(created).initial_messages).toBeUndefined()
 	expect(decode({ ...created, initial_messages: pending }).initial_messages).toEqual(pending)
+})
+
+it("keeps each queued message's images beside its text", () => {
+	const image = { file_id: "file_1", media_type: "image/png" as const }
+	const encoded = encodeInitialMessages(
+		[[{ type: "text", text: "look" }], [{ type: "text", text: "then this" }]],
+		[[image], undefined],
+	)
+	expect(validBatch({ count: 2, messages: encoded })).toBe(true)
+	expect(decodeInitialMessages(encoded)).toEqual([
+		[{ type: "text", text: "look" }],
+		[{ type: "text", text: "then this" }],
+	])
+	expect(decodeInitialMessageImages(encoded)).toEqual([[image], undefined])
 })

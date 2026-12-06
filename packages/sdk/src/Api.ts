@@ -166,6 +166,9 @@ import {
 	Sha256Hex,
 	SystemMessageContent,
 	TextBlocks,
+	InputBlock,
+	MAX_IMAGE_INPUT_BYTES,
+	MAX_MESSAGE_IMAGES,
 	VaultDisplayName,
 	VaultId,
 	VaultSnapshot,
@@ -1064,14 +1067,20 @@ const AutomationAgentReference = AgentReference.annotate({
 		'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
 })
 
+const MessageInput = Schema.Array(InputBlock)
+	.check(Schema.isMinLength(1))
+	.annotate({
+		description: `Text blocks, and up to ${MAX_MESSAGE_IMAGES} PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most ${MAX_IMAGE_INPUT_BYTES} bytes as JSON with images in base64; send larger images as Files.`,
+	})
+
 export const CreateSessionBody = Schema.Struct({
 	agent: SessionAgentReference,
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	initial_events: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ type: Schema.Literal("user.message"), content: TextBlocks }))
+		Schema.Array(Schema.Struct({ type: Schema.Literal("user.message"), content: MessageInput }))
 			.check(Schema.isMaxLength(MAX_SESSION_INITIAL_EVENTS))
 			.annotate({
-				description: `User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines. Each combined message can contain up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units. The JSON array of text block arrays can contain up to ${MAX_SESSION_INITIAL_MESSAGES_BYTES} UTF-8 bytes. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
+				description: `User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines, as one turn. Each combined message can contain up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units. The JSON array of text block arrays can contain up to ${MAX_SESSION_INITIAL_MESSAGES_BYTES} UTF-8 bytes. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes. Images in all initial messages together count against the ${MAX_IMAGE_INPUT_BYTES}-byte limit of one message.`,
 			}),
 	),
 	environment_id: ResourceId.annotate({ description: "Environment ID for the session" }),
@@ -1281,7 +1290,7 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.message"),
-				content: TextBlocks,
+				content: MessageInput,
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -1313,10 +1322,10 @@ export const SendSessionEventsBody = Schema.Struct({
 				custom_tool_use_id: ToolUseEventId.annotate({
 					description: "The agent.custom_tool_use event this result answers",
 				}),
-				content: SessionEventFields["user.custom_tool_result"].content
+				content: Schema.Array(InputBlock)
 					.check(Schema.isMaxLength(64))
 					.annotate({
-						description: `The result the model reads; at most ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters in all`,
+						description: `The result the model reads: text blocks of at most ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters in all, and up to ${MAX_MESSAGE_IMAGES} images. Text and images together take at most ${MAX_IMAGE_INPUT_BYTES} bytes as JSON with images in base64.`,
 					}),
 				is_error: Schema.optionalKey(Schema.Boolean),
 			}),
@@ -2258,7 +2267,7 @@ export const UserMessageEventReceipt = Schema.Struct({
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
 	turn: PositiveInt,
 	queued: Schema.Boolean,
-	content: TextBlocks,
+	content: SessionEventFields["user.message"].content,
 })
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 
@@ -2331,7 +2340,9 @@ export const SystemMessageSessionEvent = wireSessionEvent(
 export const UserMessageSessionEvent = wireSessionEvent(
 	"user.message",
 	SessionEventFields["user.message"],
-).annotate({ description: "A user message in the session conversation, with text content blocks." })
+).annotate({
+	description: "A user message in the session conversation, with text and image content blocks.",
+})
 export const UserInterruptSessionEvent = wireSessionEvent(
 	"user.interrupt",
 	SessionEventFields["user.interrupt"],
