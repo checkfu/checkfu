@@ -1,9 +1,14 @@
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import { once } from "node:events"
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { promisify } from "node:util"
+import { gzipSync } from "node:zlib"
 import * as Schema from "effect/Schema"
+import { packTar } from "modern-tar"
 import { expect, it, vi } from "vitest"
 import {
 	DeploymentRelease,
@@ -41,7 +46,10 @@ vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
 
 const sha256 = (bytes: Uint8Array) => "sha256:" + createHash("sha256").update(bytes).digest("hex")
 
-const verifyServerAssets = async (preview: boolean) => {
+const verifyServerAssets = async (
+	preview: boolean,
+	unavailableDependency?: { readonly url: string; readonly remove: () => void },
+) => {
 	const scratch = await mkdtemp(join(tmpdir(), "checkfu-deployment-assets-"))
 	try {
 		const root = join(scratch, "source")
@@ -64,7 +72,12 @@ const verifyServerAssets = async (preview: boolean) => {
 			JSON.stringify({
 				private: true,
 				type: "module",
-				dependencies: { "@checkfu/harnesses": "file:harness" },
+				dependencies: {
+					"@checkfu/harnesses": "file:harness",
+					...(unavailableDependency === undefined
+						? {}
+						: { "release-dependency": unavailableDependency.url }),
+				},
 			}),
 		)
 		await mkdir(join(root, "harness"))
@@ -98,6 +111,13 @@ console.log(imageTag)
 					packages: { "@alchemy.run/domain": [`@alchemy.run/domain@${url}`, "", {}] },
 				}),
 			)
+		} else if (unavailableDependency !== undefined) {
+			vi.stubEnv("BUN_INSTALL_CACHE_DIR", join(scratch, "warm-cache"))
+			await promisify(execFile)("bun", ["install", "--ignore-scripts"], {
+				cwd: root,
+				timeout: 15_000,
+			})
+			unavailableDependency.remove()
 		} else {
 			execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
 				cwd: root,
@@ -144,6 +164,11 @@ console.log(imageTag)
 			await expect(writeDeploymentAssets(input)).rejects.toThrow(
 				"Server releases require published Alchemy packages.",
 			)
+			expect(await readdir(directory)).toEqual([])
+			return
+		}
+		if (unavailableDependency !== undefined) {
+			await expect(writeDeploymentAssets(input)).rejects.toThrow(/404/u)
 			expect(await readdir(directory)).toEqual([])
 			return
 		}
@@ -252,6 +277,43 @@ console.log(imageTag)
 it(
 	"writes only server assets and records the qualified client packages",
 	() => verifyServerAssets(false),
-	20_000,
+	45_000,
 )
 it("rejects expiring Alchemy tarballs in the release lock", () => verifyServerAssets(true), 20_000)
+
+it("refuses to generate server assets when a cached dependency can no longer be downloaded", async () => {
+	const body = JSON.stringify({ name: "release-dependency", version: "1.0.0" })
+	const archive = gzipSync(
+		await packTar([
+			{ header: { name: "package/package.json", type: "file", size: body.length }, body },
+		]),
+	)
+	let removed = false
+	let missingRequests = 0
+	const server = createServer((_request, response) => {
+		if (removed) {
+			missingRequests++
+			response.writeHead(404).end()
+		} else {
+			response.writeHead(200, { "content-type": "application/octet-stream" }).end(archive)
+		}
+	})
+	server.listen(0, "127.0.0.1")
+	try {
+		await once(server, "listening")
+		const address = server.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("Expected a local TCP port for the package registry.")
+		}
+		await verifyServerAssets(false, {
+			url: `http://127.0.0.1:${address.port}/release-dependency.tgz`,
+			remove: () => {
+				removed = true
+			},
+		})
+		expect(missingRequests).toBeGreaterThan(0)
+	} finally {
+		vi.unstubAllEnvs()
+		server.close()
+	}
+}, 20_000)
