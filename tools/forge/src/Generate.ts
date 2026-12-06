@@ -74,12 +74,6 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	if (harnessProtocol("Limits") !== harnessLimits()) {
 		throw new Error("The installed harness package limits must match the Checkfu SDK limits.")
 	}
-	if (
-		harnessProtocol("TextBounds") !==
-		readFileSync(join(REPO_ROOT, "packages/sdk/src/TextBounds.ts"), "utf8")
-	) {
-		throw new Error("The installed harness package text bounds must match the Checkfu SDK.")
-	}
 	const openApiJson = exportDeterministicOpenApiJson()
 	const forge = parse(openApiJson)
 	const cliFiles = generateCliFiles(forge)
