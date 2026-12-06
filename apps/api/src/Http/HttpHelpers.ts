@@ -21,6 +21,7 @@ import {
 	MAX_METADATA_VALUE_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -187,9 +188,28 @@ export type WriteResourceType =
 	| "memory_store"
 	| "memory"
 
-export const RetryHint = Context.Reference<{ retry: boolean }>("@checkfu/api/RetryHint", {
+export interface RetryHintState {
+	retry: boolean
+	after?: number
+}
+
+export const RetryHint = Context.Reference<RetryHintState>("@checkfu/api/RetryHint", {
 	defaultValue: () => ({ retry: false }),
 })
+
+export const DEFAULT_RETRY_AFTER_SECONDS = 30
+
+export const retryAfterSeconds = (retryAt: number, now: number): number =>
+	Math.max(1, Math.ceil((retryAt - now) / 1000))
+
+export const rateLimited = (message: string, retryAt?: number) =>
+	Effect.gen(function* () {
+		if (retryAt !== undefined) {
+			const hint = yield* RetryHint
+			hint.after = retryAfterSeconds(retryAt, yield* Clock.currentTimeMillis)
+		}
+		return yield* reject(429, message)
+	})
 
 export const retryAfterCommit = (message: string) =>
 	Effect.flatMap(RetryHint, (hint) => {

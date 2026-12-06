@@ -141,6 +141,28 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					})
 					expect((yield* list(`/v1/models?search=different&page=${next}`)).status).toBe(400)
 					expect((yield* list("/v1/models?page=invalid_token")).status).toBe(400)
+					const retrieved = yield* list(`/v1/models/${encodeURIComponent(`lab/${candidate}`)}`)
+					expect(retrieved.status).toBe(200)
+					expect(yield* Effect.promise(() => retrieved.json())).toEqual({
+						type: "model",
+						id: `lab/${candidate}`,
+					})
+					const deepSeekModel = yield* list("/v1/models/deepseek-flash")
+					expect(yield* Effect.promise(() => deepSeekModel.json())).toEqual({
+						type: "model",
+						id: "deepseek-flash",
+					})
+					const unknown = yield* list(`/v1/models/${encodeURIComponent("lab/not-in-suggestions")}`)
+					expect(unknown.status).toBe(404)
+					expect(yield* Effect.promise(() => unknown.json())).toMatchObject({
+						type: "error",
+						error: { type: "not_found_error", message: "Model lab/not-in-suggestions not found." },
+						request_id: expect.any(String),
+					})
+					expect(
+						(yield* sendRequest(fetch, { method: "GET", path: "/v1/models/deepseek-flash" }))
+							.status,
+					).toBe(401)
 					const unicodeSearch = "/v1/models?search=" + encodeURIComponent(unicode) + "&limit=1"
 					const longFirst = yield* list(unicodeSearch)
 					expect(longFirst.status).toBe(200)

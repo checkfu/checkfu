@@ -81,6 +81,9 @@ assert.deepEqual(modelPage, await get("models?limit=1"))
 const nextModelPage = await run(["models", "list", "--limit", "1", "--page", modelPage.next_page])
 assert.equal(nextModelPage.data.length, 1)
 assert.notEqual(nextModelPage.data[0].id, modelPage.data[0].id)
+const model = await run(["models", "retrieve", "--model-id", modelPage.data[0].id])
+assert.deepEqual(model, modelPage.data[0])
+assert.deepEqual(model, await get(`models/${encodeURIComponent(model.id)}`))
 
 // Resource versions and a stale write: inspect the backend independently of CLI output.
 const agent = await run([

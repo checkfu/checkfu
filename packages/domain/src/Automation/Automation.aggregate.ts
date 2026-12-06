@@ -33,6 +33,7 @@ import {
 	automationFiringLimit,
 	recordAutomationFiring,
 } from "./AutomationFiringLimits.ts"
+import type { AutomationFiringLimit } from "./AutomationFiringLimits.ts"
 import { AutomationPaused, PauseAutomation } from "./PauseAutomation.command.ts"
 import { AutomationPollCursor, AutomationPollingText } from "./Polling.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
@@ -192,6 +193,19 @@ const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) =
 	return undefined
 }
 
+const firingLimitReached = (
+	state: AutomationState,
+	automation_id: AutomationId,
+	limit: typeof AutomationFiringLimit.Type,
+) =>
+	new AutomationFiringLimitReached({
+		automation_id,
+		limit,
+		...(limit === "per_minute"
+			? { retry_at: state.firing_window_start + AUTOMATION_FIRING_WINDOW_MS }
+			: {}),
+	})
+
 const admitManualFiring = (
 	state: AutomationState,
 	automation_id: AutomationId,
@@ -201,7 +215,7 @@ const admitManualFiring = (
 	const limit = automationFiringLimit(state, now)
 	return limit === null
 		? [manualAutomationFired(state, automation_id, details)]
-		: new AutomationFiringLimitReached({ automation_id, limit })
+		: firingLimitReached(state, automation_id, limit)
 }
 
 const reportRun = <
@@ -480,7 +494,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			}
 			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
 			if (limit !== null) {
-				return new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
+				return firingLimitReached(state, ctx.id, limit)
 			}
 			return [
 				fired(ctx.id, state, "platform", null, {

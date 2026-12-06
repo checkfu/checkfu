@@ -135,7 +135,7 @@ describe("app worker", () => {
 		expect(await scopeFor("")).toBeNull()
 		expect((await scopeFor(renewedCookie)) === scope).toBe(true)
 		const rotate = (cookie: string, path = webhookPath) =>
-			new Request(`${ORIGIN}${path}/rotate-secret`, {
+			new Request(`${ORIGIN}${path}/rotate_secret`, {
 				method: "POST",
 				headers: {
 					origin: ORIGIN,
@@ -146,9 +146,9 @@ describe("app worker", () => {
 			})
 		expect((await worker.fetch(rotate(""), deployment)).status).toBe(401)
 		for (const path of [
-			`${webhookPath}/rotate-secret`,
-			`${webhookPath}/rotate-secret/`,
-			"/v1//Webhooks/whe_fixture/Rotate-Secret",
+			`${webhookPath}/rotate_secret`,
+			`${webhookPath}/rotate_secret/`,
+			"/v1//Webhooks/whe_fixture/Rotate_Secret",
 		]) {
 			const unscoped = new Request(`${ORIGIN}${path}`, {
 				method: "POST",
@@ -175,7 +175,7 @@ describe("app worker", () => {
 		const writes = () => seen.filter(({ method }) => method === "POST")
 		expect(writes()).toHaveLength(0)
 		const check = (cookie: string) =>
-			new Request(`${ORIGIN}${webhookPath}/rotate-secret`, {
+			new Request(`${ORIGIN}${webhookPath}/rotate_secret`, {
 				method: "HEAD",
 				headers: { cookie, [DASHBOARD_SCOPE_HEADER]: scope },
 			})

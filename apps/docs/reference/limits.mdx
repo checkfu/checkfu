@@ -154,7 +154,7 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 
 ## Rate limits
 
-`/v1` applies limits to queued messages, live Automations, and firing admission. An automation can have 50 unfinished runs and can start 60 runs per rolling minute. Manual and signed deliveries over either firing limit return `429`. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation. Artifact data calls from signed links and public sites are also rate-limited.
+`/v1` applies limits to queued messages, live Automations, and firing admission. An automation can have 50 unfinished runs and can start 60 runs per rolling minute. Manual and signed deliveries over either firing limit return `429`. Every `429` from `/v1` carries `Retry-After` in seconds: the time until the firing window reopens when that is known, otherwise 30. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation. Artifact data calls from signed links and public sites are also rate-limited.
 
 | Limit                                                        | Value                                   |
 | :----------------------------------------------------------- | :-------------------------------------- |

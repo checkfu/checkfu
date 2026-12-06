@@ -2836,7 +2836,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(page.status).toBe(200)
 		expect(page.body.data.map((item) => item.id)).toContain(webhookId)
 
-		const rotated = await apiJson<WebhookBody>(`/v1/webhooks/${webhookId}/rotate-secret`, {
+		const rotated = await apiJson<WebhookBody>(`/v1/webhooks/${webhookId}/rotate_secret`, {
 			method: "POST",
 		})
 		expect(rotated.status).toBe(200)

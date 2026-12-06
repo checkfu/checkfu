@@ -4951,6 +4951,35 @@ const modelsListCommand = CommandMake(
 	),
 )
 
+const modelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "models retrieve",
+	apiGroup: "models",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "modelId",
+			flagName: "model-id",
+			wireName: "model_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const modelsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		modelId: FlagString("model-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Model ID")),
+	},
+	(flags) => invokeGeneratedOperation(modelsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+	),
+)
+
 const sessionsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions archive",
 	apiGroup: "sessions",
@@ -5346,9 +5375,7 @@ const sessionsListCommand = CommandMake(
 		),
 		agentVersion: FlagInt("agent-version").pipe(
 			FlagWithMetavar("N"),
-			FlagWithDescription(
-				"Expected version. The archive is refused if the resource changed or a live automation uses it.",
-			),
+			FlagWithDescription("Only sessions on this agent version when agent_id is set."),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -7627,7 +7654,11 @@ export const buildGeneratedResourceCommands = <
 		),
 		CommandMake("models").pipe(
 			CommandWithDescription("Manage models"),
-			CommandWithSubcommands([modelsListCommand, ...(extras?.["models"] ?? ([] as const))]),
+			CommandWithSubcommands([
+				modelsListCommand,
+				modelsRetrieveCommand,
+				...(extras?.["models"] ?? ([] as const)),
+			]),
 		),
 		CommandMake("sessions").pipe(
 			CommandWithDescription("Manage sessions"),

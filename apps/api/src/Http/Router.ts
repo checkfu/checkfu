@@ -35,6 +35,7 @@ import {
 	ArtifactBodyLimitLive,
 	ArtifactDocumentBodyLimitLive,
 	AuthenticationLive,
+	DEFAULT_RETRY_AFTER_SECONDS,
 	EventBatchBodyLimitLive,
 	MemoryBodyLimitLive,
 	SessionBodyLimitLive,
@@ -45,6 +46,7 @@ import {
 	randomId,
 	requestPath,
 } from "./HttpHelpers.ts"
+import type { RetryHintState } from "./HttpHelpers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
 import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
@@ -151,7 +153,7 @@ export const makeApiHandler = Effect.gen(function* () {
 			request_id: requestId,
 		}
 		yield* Effect.annotateCurrentSpan({ "request.id": requestId })
-		const retryHint = { retry: false }
+		const retryHint: RetryHintState = { retry: false }
 		return yield* app.pipe(
 			Effect.flatMap((response) => {
 				if (response.status === 401 && response.headers["www-authenticate"] === undefined) {
@@ -211,16 +213,24 @@ export const makeApiHandler = Effect.gen(function* () {
 					REQUEST_ID_HEADER,
 					requestId,
 				)
+				const withRetryAfter =
+					response.status === 429
+						? HttpServerResponse.setHeader(
+								withRequestId,
+								"retry-after",
+								String(retryHint.after ?? DEFAULT_RETRY_AFTER_SECONDS),
+							)
+						: withRequestId
 				const withHeaders =
 					(path === "/v1/auth/verify" || path === "/health") &&
 					response.status === 200 &&
 					Option.isSome(revision)
 						? HttpServerResponse.setHeader(
-								withRequestId,
+								withRetryAfter,
 								"checkfu-release-revision",
 								revision.value,
 							)
-						: withRequestId
+						: withRetryAfter
 				return withHeaders.body._tag === "Stream"
 					? HttpServerResponse.setBody(
 							withHeaders,
