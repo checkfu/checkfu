@@ -210,7 +210,7 @@ it.skipIf(!required && !chrome)(
 										evaluate<boolean>(`(() => {
 									const mark = ${row}?.querySelector("mark")?.getBoundingClientRect()
 									const input = document.querySelector(${JSON.stringify(selector)})
-									const toolbar = input?.parentElement?.getBoundingClientRect()
+										const toolbar = input?.closest('[role="search"]')?.getBoundingClientRect()
 									const field = input?.getBoundingClientRect()
 									const canSearch = field && document.elementFromPoint(field.left + 8, field.top + field.height / 2) === input
 									const composer = document.querySelector('textarea[aria-label="Message"]')?.closest("form")?.getBoundingClientRect()
