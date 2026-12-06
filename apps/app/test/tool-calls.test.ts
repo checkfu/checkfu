@@ -64,6 +64,7 @@ const result = (id: string, text: string, extra: Partial<Body<"agent.tool_result
 const waitingOn = (...ids: ReadonlyArray<string>) =>
 	event<"session.status_idle">({
 		type: "session.status_idle",
+		usage: { input_tokens: 0, output_tokens: 0 },
 		stop_details: null,
 		turn: 1,
 		stop_reason: { type: "requires_action", event_ids: [...ids] },
@@ -241,6 +242,7 @@ describe("tool calls", () => {
 			waitingOn("tu_1", "tu_2"),
 			event<"session.status_idle">({
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				stop_details: null,
 				turn: 1,
 				stop_reason: { type: "interrupted" },
@@ -267,6 +269,7 @@ describe("tool calls", () => {
 			use("tu_5", "read"),
 			event<"session.status_idle">({
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				stop_details: null,
 				turn: 1,
 				stop_reason: { type: "interrupted" },

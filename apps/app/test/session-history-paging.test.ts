@@ -12,6 +12,7 @@ const at = "2026-11-24T00:00:00.000Z"
 const idle: JsonSessionEvent = {
 	id: "evt_pause",
 	type: "session.status_idle",
+	usage: { input_tokens: 0, output_tokens: 0 },
 	stop_details: null,
 	seq: 4,
 	turn: 1,
@@ -315,6 +316,7 @@ it.each([
 	{
 		...stoppingEvent,
 		type: "session.status_idle",
+		usage: { input_tokens: 0, output_tokens: 0 },
 		turn: 2,
 		stop_details: null,
 		stop_reason: { type: "end_turn" },

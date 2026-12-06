@@ -99,6 +99,7 @@ export const makeTranscriptFixture = (size: number) => {
 			return {
 				...envelope(seq),
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				stop_details: null,
 				turn: 1,
 				stop_reason: { type: "requires_action", event_ids: [waitingCallId] },

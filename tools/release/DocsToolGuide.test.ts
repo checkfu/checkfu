@@ -51,7 +51,7 @@ let lookups = 0
 let replies = 0
 let toolOutput: unknown = { status: "shipped" }
 const call = { type: "agent.custom_tool_use", id: "tool-1", seq: 1, name: "lookup_order", input: { order_id: "1042" } }
-const pause = { type: "session.status_idle", seq: 3, turn: 1, stop_reason: { type: "requires_action", event_ids: [call.id] } }
+const pause = { type: "session.status_idle", seq: 3, turn: 1, stop_reason: { type: "requires_action", event_ids: [call.id] }, usage: { input_tokens: 0, output_tokens: 0 } }
 const confirmation = { type: "agent.mcp_tool_use", seq: 2, id: "mcp-1" }
 pause.stop_reason.event_ids.unshift(confirmation.id)
 let current = pause
@@ -218,6 +218,7 @@ const checkBatch = async (size: number, scenario = "stable") => {
 		turn,
 		stop_reason: { type: "requires_action", event_ids: pending },
 		stop_details: null,
+		usage: { input_tokens: 0, output_tokens: 0 },
 	})
 	const original = snapshot()
 	const accept = (result: ToolResult) => {
@@ -279,7 +280,7 @@ const checkBatch = async (size: number, scenario = "stable") => {
 	const replacePause = (turn: number) => {
 		finishPause()
 		if (turn !== 1) {
-			record({ type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" }, stop_details: null })
+			record({ type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" }, stop_details: null, usage: { input_tokens: 0, output_tokens: 0 } })
 			record({ type: "session.status_running", turn })
 		}
 		const id = "replacement"

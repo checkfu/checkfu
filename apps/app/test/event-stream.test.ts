@@ -331,6 +331,7 @@ it("replaces the preview with the saved message and resumes from that event afte
 		id: "evt_9",
 		seq: 9,
 		type: "session.status_idle",
+		usage: { input_tokens: 0, output_tokens: 0 },
 		turn: 2,
 		created_at: "2026-11-24T00:00:00.000Z",
 		processed_at: "2026-11-24T00:00:00.000Z",
@@ -376,6 +377,7 @@ it("requests output refresh only for idle reasons that save files", () => {
 			source.send({
 				id: `evt_${index + 1}`,
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				seq: index + 1,
 				turn: index + 1,
 				created_at: "2026-11-24T00:00:00.000Z",

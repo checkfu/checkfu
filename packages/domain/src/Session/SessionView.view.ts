@@ -1,7 +1,7 @@
 import { SystemMessage } from "./SendSystemMessage.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { withAgentSkillMounts } from "../Agent/AgentSkills.ts"
-import { SessionSnapshot } from "@checkfu/sdk/Schemas"
+import { ModelUsage, SessionSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { SessionErrorEvent } from "./AbandonTurn.command.ts"
 import { SessionArchived, SessionStatusTerminated } from "./ArchiveSession.command.ts"
@@ -48,9 +48,12 @@ export const SessionViewSnapshot = Schema.Struct({
 	overrides: Schema.optionalKey(SessionOverridesText),
 	metadata: StoredResourceMetadata,
 	preview: SessionPreviewState,
+	turn_usage: ModelUsage,
 	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.DateTimeUtc)),
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
+
+const noModelUsage = { input_tokens: 0, output_tokens: 0 } satisfies ModelUsage
 
 export const emptySessionPreview = {
 	request_id: null,
@@ -80,18 +83,31 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 20,
+	version: 21,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
 	initial: null,
 	emit: {
-		"turn.pending_tool_answers_changed": (event) =>
+		"turn.pending_tool_answers_changed": (event, { before }) =>
 			new SessionStatusIdle({
 				turn: event.turn,
 				stop_reason: { type: "requires_action" },
 				event_ids: event.event_ids,
+				...(before === null ? {} : { usage: before.turn_usage }),
 			}),
+		"session.status_idle": (event, { before }) =>
+			before === null
+				? event
+				: new SessionStatusIdle({
+						stop_reason: event.stop_reason,
+						turn: event.turn,
+						event_ids: event.event_ids,
+						...(event.interrupted_by_user === undefined
+							? {}
+							: { interrupted_by_user: event.interrupted_by_user }),
+						usage: before.turn_usage,
+					}),
 		"user.message": (event, { before }) =>
 			before === null
 				? event
@@ -140,10 +156,8 @@ export class SessionView extends Domain.View("SessionView", {
 						...sessionModelSpendLimitOf(e),
 						resources: withAgentSkillMounts(ctx.key.id, e.resources, e.agent_skills),
 						turn: 0,
-						usage: {
-							input_tokens: 0,
-							output_tokens: 0,
-						},
+						usage: noModelUsage,
+						turn_usage: noModelUsage,
 						mcp_server_credentials: decodeMcpServerCredentials(e.mcp_server_credentials),
 						machine_credentials: decodeMachineCredentials(e.machine_credentials),
 						vault_ids: e.vault_ids,
@@ -248,6 +262,7 @@ export class SessionView extends Domain.View("SessionView", {
 						status: "running" as const,
 						requires_action: false,
 						turn: e.turn,
+						turn_usage: e.turn === state.turn ? state.turn_usage : noModelUsage,
 						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
@@ -288,6 +303,7 @@ export class SessionView extends Domain.View("SessionView", {
 				: {
 						...state,
 						usage: addModelUsage(state.usage, e.model_usage),
+						turn_usage: addModelUsage(state.turn_usage, e.model_usage),
 						preview: {
 							...(state.preview.request_id === e.model_request_start_id
 								? emptySessionPreview

@@ -64,6 +64,7 @@ it("measures complete turns through tool pauses and leaves a paged-off start unk
 		{
 			...offset(3, 2000),
 			type: "session.status_idle",
+			usage: { input_tokens: 0, output_tokens: 0 },
 			turn: 1,
 			stop_reason: { type: "requires_action", event_ids: ["tool_1"] },
 			stop_details: null,
@@ -78,6 +79,7 @@ it("measures complete turns through tool pauses and leaves a paged-off start unk
 		{
 			...offset(6, 9000),
 			type: "session.status_idle",
+			usage: { input_tokens: 0, output_tokens: 0 },
 			turn: 1,
 			stop_reason: { type: "end_turn" },
 			stop_details: null,
@@ -86,6 +88,7 @@ it("measures complete turns through tool pauses and leaves a paged-off start unk
 		{
 			...offset(8, 11_000),
 			type: "session.status_idle",
+			usage: { input_tokens: 0, output_tokens: 0 },
 			turn: 2,
 			stop_reason: { type: "end_turn" },
 			stop_details: null,
