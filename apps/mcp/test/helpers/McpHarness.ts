@@ -157,6 +157,8 @@ export const makeTestServer = Effect.gen(function* () {
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					CHECKFU_API_KEY: TEST_API_KEY,
+					OPENAI_API_KEY: "sk-fixture-openai",
+					ANTHROPIC_API_KEY: "sk-fixture-anthropic",
 					...(judgmentNetwork === null ? {} : { TYPESAFE_API_KEY: "fixture-key" }),
 					...(customHarnessEnabled ? { CHECKFU_CUSTOM_HARNESS_ENABLED: "1" } : {}),
 				}),
