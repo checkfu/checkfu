@@ -58,6 +58,7 @@ export const groups = {
 			"Api.automations",
 			"Api.mounted-admission",
 			"Api.outputs",
+			"Stack",
 		].map((name) => `test/${name}.test.ts`),
 	},
 	project: workerd("acceptance", [
