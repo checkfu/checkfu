@@ -366,10 +366,14 @@ export const Dashboard = Html.component({
 								.children("Menu"),
 						),
 						ready
-							? WorkspaceSwitcher(h, {
-									key: "workspace-switcher",
-									props: {},
-								})
+							? h.div
+									.attrs(sx(shellStyles.workspace, navigationOpen && shellStyles.workspaceOpen))
+									.children(
+										WorkspaceSwitcher(h, {
+											key: "workspace-switcher",
+											props: {},
+										}),
+									)
 							: null,
 						h.nav
 							.attrs({

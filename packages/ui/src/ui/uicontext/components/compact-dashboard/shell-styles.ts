@@ -81,6 +81,13 @@ export const shellStyles = stylex.create({
 	navOpen: {
 		display: { default: "grid", [screen.md]: "flex" },
 	},
+	workspace: {
+		display: { default: "none", [screen.md]: "block" },
+		gridColumn: "1 / -1",
+	},
+	workspaceOpen: {
+		display: "block",
+	},
 	footer: {
 		gridColumn: "2",
 		gridRow: "1",
