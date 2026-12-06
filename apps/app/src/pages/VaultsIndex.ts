@@ -257,6 +257,7 @@ export const VaultsIndex = Html.component({
 	name: "VaultsIndex",
 	props: Schema.Struct({
 		page: Schema.optionalKey(Schema.String),
+		include_archived: Schema.optionalKey(Schema.String),
 		connector: Schema.optionalKey(Schema.String),
 		provider: Schema.optionalKey(Schema.String),
 	}),
@@ -268,23 +269,25 @@ export const VaultsIndex = Html.component({
 		init: () => ({}),
 		update: ($) => $.model,
 		view: (h) => {
-			const { page, connector } = h.props
-			const selected = h.props.provider
-			const provider = selected !== undefined && isProvider(selected) ? selected : undefined
+			const { page, connector, include_archived, provider: selected } = h.props
 			const entry = mcpConnector(connector)
+			const provider =
+				entry === undefined && selected !== undefined && isProvider(selected) ? selected : undefined
 			return h.div.attrs(sx(styles.root)).children(
 				Catalog(h, {
 					props: {
 						kind: "vaults",
 						...(page === undefined ? {} : { page }),
+						...(entry === undefined && include_archived === "true" ? { include_archived } : {}),
 						...(connector === undefined || entry === undefined ? {} : { connector }),
 						...(provider === undefined ? {} : { provider }),
 					},
 				}),
-				ProviderCredentialsPanel(h, {
-					key: provider ?? "provider-credentials",
-					props: provider === undefined ? {} : { provider },
-				}),
+				entry === undefined &&
+					ProviderCredentialsPanel(h, {
+						key: provider ?? "provider-credentials",
+						props: provider === undefined ? {} : { provider },
+					}),
 			)
 		},
 	})

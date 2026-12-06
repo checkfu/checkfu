@@ -115,6 +115,7 @@ export const DashboardRoute = Route.union({
 	Vaults: Route.make("/vaults", {
 		search: {
 			page,
+			include_archived: optionalTextKey,
 			provider: optionalTextKey,
 			connector: optionalTextKey,
 		},

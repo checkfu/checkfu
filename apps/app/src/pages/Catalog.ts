@@ -329,13 +329,17 @@ export const Catalog = Html.component({
 		},
 		view: (h, { searchDraft: draft }) => {
 			const { kind, page, connector } = h.props
-			const canIncludeArchived = kind !== "artifacts" && kind !== "vaults"
+			const canIncludeArchived = kind !== "artifacts" && connector === undefined
 			const { title, description, create, headings, empty } = configuration[kind]
 			const appliedName = searchText(kind, h.props.name) ?? ""
 			const name = draft?.applied === appliedName ? draft.value : appliedName
 			const searchLimit = nameSearchLimit(kind)
 			const emptyMessage =
-				appliedName === "" ? empty : `No ${title.toLowerCase()} match “${appliedName}”.`
+				appliedName !== ""
+					? `No ${title.toLowerCase()} match “${appliedName}”.`
+					: kind === "vaults" && h.props.include_archived !== "true"
+						? "No active vaults."
+						: empty
 			const hasStatus = headings.includes("Status")
 			const entry = mcpConnector(connector)
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
