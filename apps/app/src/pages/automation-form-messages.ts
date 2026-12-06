@@ -1,6 +1,6 @@
 import { Router, UiSchema } from "effect/ui"
 import { Schema } from "effect"
-import { Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
+import { Approvals, Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 
 const Kind = Schema.Literals(["agent", "environment", "vault"])
@@ -26,6 +26,7 @@ export const Message = UiSchema.TaggedEnum({
 	CloseSetup: { id: Schema.optionalKey(Schema.String) },
 	ChangeWorkspace: { workspace: Workspace },
 	ChangeTools: { value: CustomTools },
+	ChangeApprovals: { value: Approvals },
 	AddedResource: { kind: AddKind },
 	ChangedResource: { row: ResourceRow },
 	RemovedResource: { key: Schema.String },

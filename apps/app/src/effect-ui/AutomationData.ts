@@ -19,6 +19,7 @@ const MachineBinding = Schema.Struct({
 	env: Schema.optionalKey(Schema.String),
 })
 export const CustomTools = Schema.Literals(["refuse", "wait"])
+export const Approvals = Schema.Literals(["refuse", "wait"])
 const Schedule = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("cron"),
@@ -58,6 +59,7 @@ export const Automation = Schema.Struct({
 	mcp_server_credentials: Schema.Array(Binding),
 	machine_credentials: Schema.Array(MachineBinding),
 	custom_tools: CustomTools,
+	approvals: Approvals,
 	run_count: Schema.Finite,
 	started_count: Schema.optionalKey(Schema.Finite),
 	skipped_count: Schema.optionalKey(Schema.Finite),
@@ -84,6 +86,7 @@ export const Draft = Schema.Struct({
 		forMachine: Workspace.fields.forMachine,
 		machine: Workspace.fields.machine,
 		customTools: CustomTools,
+		approvals: Approvals,
 	}),
 })
 export const ScheduleSeed = Schema.Struct({

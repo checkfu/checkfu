@@ -1602,6 +1602,60 @@ describe("tool calls that wait on an answer", () => {
 		30_000,
 	)
 
+	it.each([
+		["the automation", { approvals: "wait" }],
+		[
+			"its agent node alone",
+			{ start: "agent", nodes: { agent: { type: "agent", approvals: "wait" } } },
+		],
+	] as const)(
+		"pauses for approval of an always_ask MCP tool when %s asks approvals to wait",
+		async (_where, asked) => {
+			await world((call, harness) =>
+				Effect.gen(function* () {
+					const agent = yield* call("POST", "/v1/agents", {
+						name: "Deployer",
+						model: "gpt-4o-mini",
+						mcp_servers: [DOCS],
+					})
+					expect(agent.status).toBe(201)
+					const environment = yield* call("POST", "/v1/environments", { name: "Hosted" })
+					const automation = yield* call("POST", "/v1/automations", {
+						name: "Deploy on request",
+						agent: agent.body.id,
+						environment_id: environment.body.id,
+						initial_events: [message("deploy")],
+						...asked,
+					})
+					expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+					const queued = yield* call("POST", `/v1/automations/${automation.body.id}/run`)
+					expect(queued.status).toBe(201)
+					const id = queued.body.session_id as string
+					yield* call("GET", `/v1/sessions/${id}`).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("10 millis"),
+							times: 500,
+							until: ({ status }) => status === 200,
+						}),
+					)
+					const paused = yield* until(call, id, waiting(1), "the run did not pause for approval")
+					const use = find(paused, "agent.mcp_tool_use")
+					expect(use).toMatchObject({ name: "deploy", evaluated_permission: "ask" })
+					expect(harness.requests.find((request) => request.turn === 1)?.unattended).toEqual({
+						custom_tools: "refuse",
+						approvals: "wait",
+					})
+					expect(ran).toEqual([])
+					yield* send(call, id, [confirm(use.tool_use_id, "allow")])
+					const all = yield* until(call, id, ended, "the run did not finish")
+					expect(ran).toEqual(["prod"])
+					expect(lastMessage(all)).toBe("saw ok:deployed prod")
+				}),
+			)
+		},
+		30_000,
+	)
+
 	it("never lets an answer for one call reach a later call the provider gave the same id", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

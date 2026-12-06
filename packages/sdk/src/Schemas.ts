@@ -2417,6 +2417,9 @@ export const AutomationSessionResourceInput = Schema.Union([
 export const AutomationCustomTools = Schema.Literals(["refuse", "wait"])
 export type AutomationCustomTools = typeof AutomationCustomTools.Type
 
+export const AutomationApprovals = Schema.Literals(["refuse", "wait"])
+export type AutomationApprovals = typeof AutomationApprovals.Type
+
 export const AutomationSessionInputs = Schema.Struct({
 	resources: Schema.Array(AutomationSessionResource).check(
 		Schema.isMaxLength(MAX_SESSION_RESOURCES),
@@ -2425,6 +2428,7 @@ export const AutomationSessionInputs = Schema.Struct({
 	mcp_server_credentials: McpServerCredentialBindings,
 	machine_credentials: MachineCredentialRequests,
 	custom_tools: AutomationCustomTools,
+	approvals: AutomationApprovals,
 })
 export type AutomationSessionInputs = typeof AutomationSessionInputs.Type
 
@@ -2449,6 +2453,7 @@ export const AutomationAgentNode = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
 	machine_credentials: Schema.optionalKey(AutomationSessionInputs.fields.machine_credentials),
 	custom_tools: Schema.optionalKey(AutomationSessionInputs.fields.custom_tools),
+	approvals: Schema.optionalKey(AutomationSessionInputs.fields.approvals),
 	prompt: Schema.optionalKey(AutomationTemplate),
 	criteria: Schema.optionalKey(AutomationCriteria),
 	timeout: Schema.optionalKey(

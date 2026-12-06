@@ -2426,6 +2426,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "approvals",
+			flagName: "approvals",
+			wireName: "approvals",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "metadata",
 			flagName: "metadata",
 			wireName: "metadata",
@@ -2543,7 +2551,13 @@ const automationsCreateCommand = CommandMake(
 		),
 		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
 			FlagWithDescription(
-				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
+			),
+			FlagOptional,
+		),
+		approvals: FlagLiterals("approvals", ["refuse", "wait"]).pipe(
+			FlagWithDescription(
+				"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
 			),
 			FlagOptional,
 		),
@@ -3124,6 +3138,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "approvals",
+			flagName: "approvals",
+			wireName: "approvals",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "metadata",
 			flagName: "metadata",
 			wireName: "metadata",
@@ -3241,7 +3263,13 @@ const automationsUpdateCommand = CommandMake(
 		),
 		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
 			FlagWithDescription(
-				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
+			),
+			FlagOptional,
+		),
+		approvals: FlagLiterals("approvals", ["refuse", "wait"]).pipe(
+			FlagWithDescription(
+				"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
 			),
 			FlagOptional,
 		),

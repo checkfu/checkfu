@@ -41,6 +41,7 @@ const automation: JsonAutomation = {
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	custom_tools: "refuse" as const,
+	approvals: "refuse" as const,
 	run_count: 0,
 	revision: 1,
 	upcoming_runs_at: [],
@@ -70,6 +71,7 @@ const contextual: JsonAutomation = {
 	vault_ids: ["vlt_tools"],
 	mcp_server_credentials: [{ mcp_server_name: "tools", credential_id: "cred_saved" }],
 	custom_tools: "wait",
+	approvals: "wait",
 }
 
 it("keeps saved context and the agent pin out of an unrelated name edit", () => {
@@ -81,6 +83,7 @@ it("keeps saved context and the agent pin out of an unrelated name edit", () => 
 		vault_ids: contextual.vault_ids,
 		mcp_server_credentials: contextual.mcp_server_credentials,
 		custom_tools: "wait",
+		approvals: "wait",
 	})
 })
 
@@ -145,6 +148,7 @@ it("clears each saved input explicitly when the user removes it", () => {
 				forMachine: false,
 				machine: {},
 				customTools: "refuse",
+				approvals: "refuse",
 			},
 		}),
 	).toEqual({
@@ -152,6 +156,7 @@ it("clears each saved input explicitly when the user removes it", () => {
 		vault_ids: [],
 		mcp_server_credentials: [],
 		custom_tools: "refuse",
+		approvals: "refuse",
 	})
 })
 

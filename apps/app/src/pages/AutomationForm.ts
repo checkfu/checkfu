@@ -224,6 +224,7 @@ const withWorkspace = (
 		forMachine,
 		machine,
 		customTools: draft.context.customTools,
+		approvals: draft.context.approvals,
 		bindings: Object.entries(explicit).map(([mcp_server_name, binding]) => ({
 			mcp_server_name,
 			...binding,
@@ -454,6 +455,10 @@ export const AutomationForm = Html.component({
 			ChangeTools: ($, { value }) =>
 				$.evolve({
 					draft: { ...$.model.draft, context: { ...$.model.draft.context, customTools: value } },
+				}),
+			ChangeApprovals: ($, { value }) =>
+				$.evolve({
+					draft: { ...$.model.draft, context: { ...$.model.draft.context, approvals: value } },
 				}),
 			AddedResource: ($, { kind }) => {
 				const workspace = workspaceOf($.model.draft)
@@ -1048,6 +1053,7 @@ export const AutomationForm = Html.component({
 															unused,
 															checkingCredentials,
 															customTools: draft.context.customTools,
+															approvals: draft.context.approvals,
 															choosingFile: model.choosingFile,
 															vaultOptions: {
 																items: vaults?.items ?? [],

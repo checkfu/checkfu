@@ -259,11 +259,13 @@ const opened = (
 		resources,
 		skills,
 		custom_tools,
+		approvals,
 		incomingContext,
 	}: {
 		readonly resources?: SessionResources
 		readonly skills?: { readonly text: string; readonly mounts: SessionResources }
 		readonly custom_tools?: "refuse" | "wait"
+		readonly approvals?: "wait"
 		readonly incomingContext?: string
 	} = {},
 ) => [
@@ -280,7 +282,10 @@ const opened = (
 				automation_id: automation.id,
 				node: "agent",
 			},
-			unattended: { custom_tools: custom_tools ?? "refuse" },
+			unattended: {
+				custom_tools: custom_tools ?? "refuse",
+				...(approvals === undefined ? {} : { approvals }),
+			},
 			resources: resources ?? [],
 			...(resources === undefined
 				? { agent_skills: skills?.text ?? NO_AGENT_SKILLS }
@@ -300,7 +305,10 @@ const opened = (
 		environment_id: environment.id,
 		turn: 1,
 		resources: resources ?? skills?.mounts ?? [],
-		unattended: { custom_tools: custom_tools ?? "refuse" },
+		unattended: {
+			custom_tools: custom_tools ?? "refuse",
+			...(approvals === undefined ? {} : { approvals }),
+		},
 	}),
 	Story.succeed(Harness.runTurn, {
 		thinking: null,
@@ -890,6 +898,7 @@ describe("Checkfu automations", () => {
 			mcp_server_credentials: [],
 			machine_credentials: [],
 			custom_tools: "wait",
+			approvals: "refuse",
 		}
 		const memoryMount = {
 			id: SessionResourceId.make("sesrsc_memory"),
@@ -971,6 +980,35 @@ describe("Checkfu automations", () => {
 				...opened(1, 1, config, {
 					resources: [memoryMount, repositoryMount],
 					custom_tools: "wait",
+				}),
+			),
+		)
+
+		it.effect("opens an automation's session whose approvals wait", () =>
+			story(
+				...withInputs,
+				Story.when(
+					new AdmitMountedSession({
+						session_id: sessionOf(1).id,
+						automation_id: automation.id,
+						automation_run: {
+							run_id: `arun_${automation.id}_1`,
+							automation_id: automation.id,
+							node: "agent",
+						},
+						approvals: "wait",
+						agent_id: BoundedAgentId.make(agent.id),
+						agent_version: 1,
+						environment_id: BoundedEnvironmentId.make(environment.id),
+						title: config.name,
+						mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS,
+						resources: [memoryMount, repositoryMount],
+						initial: { type: "start", content: [{ type: "text", text: config.text }] },
+					}),
+				),
+				...opened(1, 1, config, {
+					resources: [memoryMount, repositoryMount],
+					approvals: "wait",
 				}),
 			),
 		)

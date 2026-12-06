@@ -6150,6 +6150,7 @@ describe("Automations API", () => {
 						resources: [memory, repository],
 						vault_ids: [vault.body.id],
 						custom_tools: "wait",
+						approvals: "wait",
 					})
 					expect(created.status).toBe(201)
 					expect(created.body).toMatchObject({
@@ -6157,6 +6158,7 @@ describe("Automations API", () => {
 						vault_ids: [vault.body.id],
 						mcp_server_credentials: [],
 						custom_tools: "wait",
+						approvals: "wait",
 					})
 					const automation = created.body.id
 					yield* call(apiFetch, "POST", `/v1/automations/${automation}/run`)
@@ -6191,7 +6193,17 @@ describe("Automations API", () => {
 						resources: [repository],
 						vault_ids: [],
 						custom_tools: "wait",
+						approvals: "wait",
 					})
+					const refusing = yield* call<AutomationBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${automation}`,
+						{ approvals: "refuse" },
+					)
+					expect(refusing.body).toMatchObject({ custom_tools: "wait", approvals: "refuse" })
+					const read = yield* call<AutomationBody>(apiFetch, "GET", `/v1/automations/${automation}`)
+					expect(read.body).toMatchObject({ approvals: "refuse" })
 					yield* call(apiFetch, "POST", `/v1/automations/${automation}/run`)
 					const second = yield* settledRuns(apiFetch, automation, 2)
 					const later = yield* call<SessionBody>(
