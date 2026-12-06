@@ -136,6 +136,32 @@ it.skipIf(!required && !chrome)(
 							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
 								"New agent",
 							)
+
+							const previousDocument = await evaluate<number>("performance.timeOrigin")
+							await send("Page.reload")
+							await until(
+								() =>
+									evaluate<boolean>(`performance.timeOrigin !== ${previousDocument} &&
+										document.querySelector("main h1")?.textContent === "Agents"`),
+								"a fresh Agents page with keyboard focus at the start",
+							)
+							const historyLength = await evaluate<number>("history.length")
+							await key("Tab", 9)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"Skip to content",
+							)
+							await key("Enter", 13)
+							await until(
+								() =>
+									evaluate<boolean>('document.activeElement === document.querySelector("main")'),
+								"the skip link moves keyboard focus into the main content",
+								5000,
+							)
+							expect(await evaluate<number>("history.length")).toBe(historyLength)
+							await key("Tab", 9)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"New agent",
+							)
 						}),
 					),
 				)
