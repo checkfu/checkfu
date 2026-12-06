@@ -212,7 +212,9 @@ export const makeApiHandler = Effect.gen(function* () {
 					requestId,
 				)
 				const withHeaders =
-					path === "/v1/auth/verify" && response.status === 200 && Option.isSome(revision)
+					(path === "/v1/auth/verify" || path === "/health") &&
+					response.status === 200 &&
+					Option.isSome(revision)
 						? HttpServerResponse.setHeader(
 								withRequestId,
 								"checkfu-release-revision",

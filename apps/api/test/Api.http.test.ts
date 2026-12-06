@@ -72,6 +72,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 					const healthRes = yield* sendRequest(apiFetch, { method: "GET", path: "/health" })
 					expect(healthRes.status).toBe(200)
+					expect(healthRes.headers.get("checkfu-release-revision")).toBeNull()
 					expect(yield* Effect.promise(() => healthRes.json())).toEqual({ status: "ok" })
 
 					const createAgentRes = yield* sendRequest(apiFetch, {
@@ -387,6 +388,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						expect(refused.headers.get("www-authenticate")).toBe("Bearer")
 						expect(refused.headers.get("checkfu-release-revision")).toBeNull()
 					}
+					const health = yield* sendRequest(apiFetch, { method: "GET", path: "/health" })
+					expect(health.status).toBe(200)
+					expect(health.headers.get("checkfu-release-revision")).toBe(release)
 				}).pipe(Effect.scoped, Effect.provide(authedLayer)),
 			)
 

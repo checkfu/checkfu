@@ -423,6 +423,31 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
+	it.live("passes a clean source checkout's commit to the deployment, and nothing otherwise", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const head = "c".repeat(40)
+			for (const sourceRevision of [head, undefined]) {
+				const revisions: Array<unknown> = []
+				const alchemy = fakeAlchemy([])
+				const result = yield* cli.run(["deploy", "--yes"], {
+					checkout: { sourceRevision: Effect.succeed(sourceRevision) },
+					env: deployEnv,
+					readyWithin: "5 seconds",
+					files: virtualFiles(checkout),
+					spawn: (args, env) => {
+						if (args[1] === "deploy") {
+							revisions.push(env?.["CHECKFU_DEPLOY_SOURCE_REVISION"])
+						}
+						return alchemy(args)
+					},
+				})
+				expect(result.exitCode, result.errorMessage).toBe(0)
+				expect(revisions).toEqual([sourceRevision])
+			}
+		}),
+	)
+
 	it.live("uses a DeepSeek key and suggests the matching harness", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
