@@ -14,7 +14,6 @@ import { AutomationForm } from "./AutomationForm.ts"
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
-	Saved: { id: Schema.String },
 	Retry: {},
 })
 
@@ -45,17 +44,6 @@ export const NewAutomation = Html.component({
 		init: () => null,
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-			Saved: ($, { id }) => {
-				const source = selectedSource($.props)
-				return $.run(
-					Navigate.make({
-						href:
-							source === undefined
-								? `/automations/${encodeURIComponent(id)}`
-								: incomingSetupHref(source, id),
-					}),
-				)
-			},
 			Retry: ($) =>
 				$.props.from_session
 					? $.run(ReloadSessionSchedule.make({ id: $.props.from_session }))
@@ -117,8 +105,6 @@ export const NewAutomation = Html.component({
 									? {}
 									: { environmentId: h.props.environment.trim() }),
 							},
-							onEmit: (event) =>
-								event._tag === "Saved" ? Message.Saved({ id: event.id }) : undefined,
 						}),
 			)
 		},

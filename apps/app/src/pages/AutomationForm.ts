@@ -37,7 +37,7 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import type { Workspace } from "../effect-ui/WorkspaceData.ts"
-import { newEventAutomationHref } from "../incoming-setup-paths.ts"
+import { incomingSetupHref, newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
@@ -618,10 +618,23 @@ export const AutomationForm = Html.component({
 			},
 			DiscardAttempt: ($) =>
 				$.model.pending ? $.model : $.evolve({ attempt: null, recovery: null, error: null }),
-			Saved: ($, { id }) =>
-				$.evolve({ pending: false, attempt: null, recovery: null, initialDraft: null }).emit(
-					Events.Saved({ id }),
-				),
+			Saved: ($, { id }) => {
+				const saved = $.evolve({
+					pending: false,
+					attempt: null,
+					recovery: null,
+					initialDraft: null,
+				})
+				if ($.props.initial !== null) {
+					return saved.emit(Events.Saved({ id }))
+				}
+				const { source } = $.props
+				const href =
+					source === undefined
+						? `/automations/${encodeURIComponent(id)}`
+						: incomingSetupHref(source, id)
+				return saved.run(Navigate.make({ href }))
+			},
 			Review: ($, { latest, draft, conflicts }) =>
 				$.evolve({
 					base: latest,
