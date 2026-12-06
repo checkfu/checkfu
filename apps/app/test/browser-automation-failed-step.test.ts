@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readdir, readFile } from "node:fs/promises"
 import { Checkfu } from "@checkfu/sdk"
 import { Effect, Redacted } from "effect"
 import { expect, it } from "vitest"
@@ -20,6 +21,21 @@ it.skipIf(!required && !chrome)(
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
+		const assets = new URL("../dist/assets/", import.meta.url)
+		const scripts = (await readdir(assets)).filter((file) => file.endsWith(".js"))
+		const traceChunks = (
+			await Promise.all(
+				scripts.map(async (file) => ({
+					file,
+					containsTrace: (await readFile(new URL(file, assets), "utf8")).includes(
+						'name:"AutomationRunPathDetails"',
+					),
+				})),
+			)
+		).filter(({ containsTrace }) => containsTrace)
+		assert.equal(traceChunks.length, 1, "The production build must contain one lazy run trace.")
+		const traceScript = traceChunks[0]?.file
+		assert.ok(traceScript)
 		const url = "https://orders.example.com/review"
 		const problem = "Could not register the order."
 		const requests: Array<string> = []
@@ -99,8 +115,24 @@ it.skipIf(!required && !chrome)(
 							const path = `/automations/${automation.id}/runs/${queued.run}?runs=failed`
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
-									const { send, evaluate } = browser
+									const { send, evaluate, onEvent } = browser
 									const { click, text } = connectionControls(browser)
+									let delayedTrace: string | undefined
+									onEvent("Fetch.requestPaused", (event) => {
+										if (
+											typeof event === "object" &&
+											event !== null &&
+											"requestId" in event &&
+											typeof event.requestId === "string"
+										) {
+											delayedTrace = event.requestId
+										}
+									})
+									await send("Fetch.enable", {
+										patterns: [
+											{ urlPattern: `${origin}/assets/${traceScript}`, requestStage: "Request" },
+										],
+									})
 									await send("Emulation.setDeviceMetricsOverride", {
 										width: 390,
 										height: 640,
@@ -111,21 +143,37 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
 									await text(problem)
-									await until(
-										() =>
-											evaluate<boolean>(`[...document.querySelectorAll("main a")].some(link => {
+									const traceRequest = await until(() => delayedTrace, "the held lazy run trace")
+									const openFailedStep = async () => {
+										await until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main a")].some(link => {
 												if (link.textContent !== "Show failed step") return false;
 												link.focus();
 												return document.activeElement === link;
 											})`),
-										"keyboard focus on the failed-step link",
-									)
-									const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
-									await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
-									await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
-									await until(
-										() =>
-											evaluate<boolean>(`(() => {
+											"keyboard focus on the failed-step link",
+										)
+										const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+										await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+										await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+									}
+									try {
+										await openFailedStep()
+										await until(
+											() =>
+												evaluate<boolean>(
+													`location.hash === "#run-step-2" && document.getElementById("run-step-2") === null`,
+												),
+											"navigation to the failed step before its trace has loaded",
+										)
+									} finally {
+										await send("Fetch.continueRequest", { requestId: traceRequest })
+									}
+									const focusedFailedStep = () =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
 											const step = document.activeElement;
 											return step?.matches('li') === true &&
 												step.querySelector('strong')?.textContent === 'fallback' &&
@@ -133,9 +181,17 @@ it.skipIf(!required && !chrome)(
 												step.getBoundingClientRect().top < innerHeight &&
 												step.getBoundingClientRect().bottom > 0;
 										})()`),
-										"focus on the terminal failed step",
-									)
+											"focus on the terminal failed step",
+										)
+									await focusedFailedStep()
 									expect(await evaluate<string>("location.pathname + location.search")).toBe(path)
+									await evaluate("history.back()")
+									await until(
+										() => evaluate<boolean>('location.hash === ""'),
+										"the original run URL",
+									)
+									await openFailedStep()
+									await focusedFailedStep()
 								}),
 							)
 							expect(requests).toEqual(["GET", "POST"])
