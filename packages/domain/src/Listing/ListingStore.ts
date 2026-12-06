@@ -103,7 +103,8 @@ export const parseListingCursor = (cursor: string): ListingPosition => {
 	return { created_at: Number(cursor.slice(0, split)), id: cursor.slice(split + 1) }
 }
 
-const compareIds = (a: string, b: string): number => {
+/** Order resource IDs like the binary SQLite and PostgreSQL listing collations. */
+export const compareListingIds = (a: string, b: string): number => {
 	let left = 0
 	let right = 0
 	while (left < a.length && right < b.length) {
@@ -118,8 +119,8 @@ const compareIds = (a: string, b: string): number => {
 	return Number(left < a.length) - Number(right < b.length)
 }
 
-const compareRows = (a: ListingPosition, b: ListingPosition): number =>
-	a.created_at - b.created_at || compareIds(a.id, b.id)
+export const compareListingPositions = (a: ListingPosition, b: ListingPosition): number =>
+	a.created_at - b.created_at || compareListingIds(a.id, b.id)
 
 const isPendingRun = (status: AutomationRunStatus | undefined) =>
 	status === "queued" || status === "running" || status === "waiting"
@@ -145,6 +146,18 @@ export const mergeListingChange = (row: ListingChange, change: ListingChange): L
 		? { session_status: row.session_status }
 		: {}),
 })
+
+export const mergeListingChanges = (
+	changes: ReadonlyArray<ListingChange>,
+): ReadonlyArray<ListingChange> => {
+	const rows = new Map<string, ListingChange>()
+	for (const change of changes) {
+		const key = `${change.kind}/${change.id}`
+		const row = rows.get(key)
+		rows.set(key, row === undefined ? change : mergeListingChange(row, change))
+	}
+	return [...rows.values()]
+}
 
 export const makeListingStoreMemory = () => {
 	const rows = new Map<string, ListingChange>()
@@ -190,9 +203,9 @@ export const makeListingStoreMemory = () => {
 						(filter.requires_action === undefined ||
 							row.session_status?.requires_action === filter.requires_action) &&
 						containsListingTime(row.created_at, filter) &&
-						(cursor === undefined || compareRows(row, cursor) * direction > 0),
+						(cursor === undefined || compareListingPositions(row, cursor) * direction > 0),
 				)
-				.sort((a, b) => compareRows(a, b) * direction)
+				.sort((a, b) => compareListingPositions(a, b) * direction)
 			const entries = matching.slice(0, take)
 			const last = entries.at(-1)
 			return {
