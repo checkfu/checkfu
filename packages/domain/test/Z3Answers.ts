@@ -22,6 +22,7 @@ interface Z3Module {
 type Answer = { readonly unsat: true } | { readonly unsat: false; readonly printed: string }
 
 const UNSAT = -1
+const SAT = 1
 
 // A Z3 answer depends only on the query text, so answers carry over between proof runs. CI
 // restores the previous run's answers into this directory and saves the ones this run used, so
@@ -99,7 +100,7 @@ const remember = (Z3: LowLevel, { saved, used, counts }: Answers) => {
 		const known = answerOf(solver)
 		if (known !== undefined) {
 			counts.reused++
-			return known.unsat ? UNSAT : 1
+			return known.unsat ? UNSAT : SAT
 		}
 		const started = performance.now()
 		const verdict = await real.solver_check(context, solver)
@@ -108,6 +109,12 @@ const remember = (Z3: LowLevel, { saved, used, counts }: Answers) => {
 		const key = asked.get(solver)
 		if (key !== undefined && Number(verdict) === UNSAT) {
 			used.set(key, { unsat: true })
+		} else if (key !== undefined && Number(verdict) === SAT) {
+			// Most sat answers are never asked for a model, so the model is printed now to keep them.
+			const model = real.solver_get_model(context, solver)
+			real.model_inc_ref(context, model)
+			used.set(key, { unsat: false, printed: real.model_to_string(context, model) })
+			real.model_dec_ref(context, model)
 		}
 		return verdict
 	}
