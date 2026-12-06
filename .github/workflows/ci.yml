@@ -180,50 +180,42 @@ jobs:
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
         leg:
+          - name: harnesses
+            group: harnesses
+            mode: --full
+            timeout: 42
+            jobTimeout: 55
+          - name: self-hosted
+            group: ""
+            args: test/workerd/SelfHostedRunner.workerd.ts
+            timeout: 20
+            jobTimeout: 40
+          - name: harness-automations
+            group: harness-automations
+            mode: --full
+            timeout: 24
+            jobTimeout: 40
+          - name: automation-workflows
+            group: workflow-workerd
+            timeout: 14
+          - name: provider-turns
+            group: provider-turns
+            mode: --full
+            timeout: 16
           - name: pi-session
             group: project
             mode: --full
           - name: pi-session-machines
             group: machines
             mode: --full
-          - name: harnesses
-            group: harnesses
-            mode: --full
-            timeout: 42
-            jobTimeout: 55
-          - name: harness-automations
-            group: harness-automations
-            mode: --full
-            timeout: 24
-            jobTimeout: 40
-          - name: harness-connections
-            group: harness-connections
-            mode: --full
-          - name: provider-turns
-            group: provider-turns
-            mode: --full
-            timeout: 16
           - name: coding-sdk-mcp
             group: coding-sdk-mcp
             timeout: 16
           - name: coding-cli-yaml
             group: coding-cli-yaml
-          - name: automation-workflows
-            group: workflow-workerd
-            timeout: 14
-          - name: sandboxes
-            group: ""
-            args: >-
-              test/workerd/Sandboxes.workerd.ts
-              test/workerd/PlatformSandboxes.workerd.ts
-              test/workerd/SandboxMount.workerd.ts
-          - name: self-hosted
-            group: ""
-            args: test/workerd/SelfHostedRunner.workerd.ts
-            timeout: 20
-            jobTimeout: 40
           - name: rest
             group: ""
             args: >-
@@ -255,6 +247,15 @@ jobs:
               --exclude test/workerd/PlatformSandboxes.workerd.ts
               --exclude test/workerd/SandboxMount.workerd.ts
               --exclude test/workerd/SelfHostedRunner.workerd.ts
+          - name: harness-connections
+            group: harness-connections
+            mode: --full
+          - name: sandboxes
+            group: ""
+            args: >-
+              test/workerd/Sandboxes.workerd.ts
+              test/workerd/PlatformSandboxes.workerd.ts
+              test/workerd/SandboxMount.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
