@@ -847,6 +847,40 @@ it.skipIf(!required && !chrome)(
 								expect(edited.environment_id).toBe(environment.id)
 								expect((await client.automations.runs.list(defaultId)).data).toEqual([])
 								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice + 1)
+
+								const onEvent = await client.automations.create({
+									name: "Review new workspace files",
+									agent: agent.id,
+									environment_id: environment.id,
+									initial_events: saved.initial_events,
+									platform_triggers: [{ event: "file.created" }],
+									polling: { url: "https://feed.example.com/files", every_seconds: 86_400 },
+								})
+								expect(await client.automations.retrieve(onEvent.id)).toMatchObject({
+									schedule: null,
+									triggers: { platform: [{ event: "file.created" }], polling: true },
+								})
+								const scheduled = await client.automations.retrieve(id)
+								await client.automations.update(id, {
+									revision: scheduled.revision,
+									schedule: weekly.schedule,
+									platform_triggers: [{ event: "file.created" }],
+								})
+								await send("Page.navigate", { url: origin + "/automations" })
+								const scheduleCell = (id: string) =>
+									until(
+										() =>
+											evaluate<
+												string | undefined
+											>(`[...document.querySelectorAll('main tbody tr')].find(row =>
+												row.querySelector('a')?.getAttribute('href') === ${JSON.stringify(`/automations/${id}`)})?.cells[1]?.innerText`),
+										`the schedule and events for ${id}`,
+									)
+								expect(await scheduleCell(onEvent.id)).toBe("Platform event · Polling")
+								expect(await scheduleCell(defaultId)).toBe("No schedule")
+								expect(await scheduleCell(id)).toBe(
+									`${weeklySummary} America/New_York · Platform event`,
+								)
 							}),
 						)
 					})
