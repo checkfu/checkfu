@@ -576,6 +576,41 @@ it.skipIf(!required && !chrome)(
 									"the compact navigation with its links collapsed",
 								)
 							await collapsed()
+							const workspaceButton = 'button[aria-label="Workspace: Default"]'
+							const compactWorkspace = () =>
+								evaluate<boolean>(`(() => {
+									const button = document.querySelector(${JSON.stringify(workspaceButton)})
+									const bounds = button?.closest('aside')?.getBoundingClientRect()
+									const rect = button?.getBoundingClientRect()
+									return !!bounds && !!rect && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
+										button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+								})()`)
+							await viewport(320)
+							await until(
+								compactWorkspace,
+								"the workspace switcher is reachable inside the compact header",
+							)
+							await evaluate(`document.querySelector(${JSON.stringify(workspaceButton)}).click()`)
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const trigger = document.querySelector(${JSON.stringify(workspaceButton)})
+										const option = [...trigger.closest('aside').querySelectorAll('button')]
+											.find(item => item.textContent.trim() === "Default" && item !== trigger)
+										const rect = option?.getBoundingClientRect()
+										const header = trigger.closest('aside').getBoundingClientRect()
+										return trigger.getAttribute('aria-expanded') === 'true' && !!rect &&
+											rect.top >= header.bottom && rect.bottom <= innerHeight &&
+											option.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+									})()`),
+								"workspace options open below the compact header",
+							)
+							await evaluate(`document.querySelector(${JSON.stringify(workspaceButton)}).click()`)
+							await viewport(390)
+							await until(
+								compactWorkspace,
+								"the workspace switcher stays within the wider phone header",
+							)
 							await evaluate(`document.querySelector(${JSON.stringify(menuButton)}).focus()`)
 							const key = async (code: string, virtualCode: number) => {
 								await send("Input.dispatchKeyEvent", {
