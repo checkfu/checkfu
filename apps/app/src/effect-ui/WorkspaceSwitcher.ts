@@ -1,15 +1,15 @@
-import { Button, Input, Select } from "@checkfu/ui/controls"
+import { Button, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Schema } from "effect"
-import { AsyncResult } from "effect/reactivity"
-import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Effect, Schema } from "effect"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
 import {
 	DEFAULT_WORKSPACE_ID,
 	getActiveWorkspaceId,
+	getActiveWorkspaceName,
 	setActiveWorkspaceId,
 } from "../workspace-selection.ts"
 
@@ -25,21 +25,47 @@ const styles = stylex.create({
 		gap: space.xs,
 		paddingInline: space.md,
 	},
-	row: {
-		display: "flex",
-		alignItems: "center",
-		gap: space.xs,
+	trigger: {
+		width: "100%",
+		justifyContent: "space-between",
+		fontSize: font.meta,
 	},
-	select: {
-		flex: "1",
-		minWidth: 0,
-		height: 30,
+	triggerLabel: {
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+		whiteSpace: "nowrap",
+	},
+	panel: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.xs,
+		padding: space.xs,
+		borderRadius: radius.md,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		backgroundColor: color.controlBackground,
+	},
+	list: {
+		display: "flex",
+		flexDirection: "column",
+		gap: 2,
+		maxHeight: 180,
+		overflowY: "auto",
+	},
+	option: {
+		width: "100%",
+		justifyContent: "flex-start",
 		fontSize: font.meta,
 	},
 	form: {
 		display: "flex",
 		flexDirection: "column",
 		gap: space.xs,
+		paddingTop: space.xs,
+		borderTopWidth: 1,
+		borderTopStyle: "solid",
+		borderTopColor: color.border,
 	},
 	input: {
 		height: 30,
@@ -57,18 +83,19 @@ const styles = stylex.create({
 })
 
 const WorkspaceSwitcherMessage = UiSchema.TaggedEnum({
-	SelectedWorkspace: { id: Schema.String },
+	ToggledOpen: {},
+	LoadedWorkspaces: { workspaces: Schema.Array(WorkspaceOption) },
+	FailedLoad: { message: Schema.String },
+	SelectedWorkspace: { id: Schema.String, name: Schema.String },
 	OpenedCreate: {},
 	ClosedCreate: {},
 	SubmittedCreate: { name: Schema.String },
 	FailedCreate: { message: Schema.String },
 })
 
-class WorkspacesList extends Query.Service<WorkspacesList>()("dashboard/WorkspacesList", {
+class LoadWorkspaces extends Command.Service<LoadWorkspaces>()("dashboard/LoadWorkspaces", {
 	args: {},
-	success: Schema.Array(WorkspaceOption),
-	error: Schema.String,
-	staleTime: "30 seconds",
+	success: WorkspaceSwitcherMessage,
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
@@ -77,16 +104,21 @@ class WorkspacesList extends Query.Service<WorkspacesList>()("dashboard/Workspac
 				return page.data.map(({ id, name }) => ({ id, name }))
 			},
 			catch: errorMessage,
-		}),
+		}).pipe(
+			Effect.match({
+				onSuccess: (workspaces) => WorkspaceSwitcherMessage.LoadedWorkspaces({ workspaces }),
+				onFailure: (message) => WorkspaceSwitcherMessage.FailedLoad({ message }),
+			}),
+		),
 	)
 }
 
 class SwitchWorkspace extends Command.Service<SwitchWorkspace>()("dashboard/SwitchWorkspace", {
-	args: { id: Schema.String },
+	args: { id: Schema.String, name: Schema.String },
 }) {
-	static readonly layer = this.toLayer(({ id }) =>
+	static readonly layer = this.toLayer(({ id, name }) =>
 		Effect.sync(() => {
-			setActiveWorkspaceId(id)
+			setActiveWorkspaceId(id, name)
 			location.assign("/sessions")
 		}),
 	)
@@ -95,7 +127,6 @@ class SwitchWorkspace extends Command.Service<SwitchWorkspace>()("dashboard/Swit
 class CreateWorkspace extends Command.Service<CreateWorkspace>()("dashboard/CreateWorkspace", {
 	args: { name: Schema.String },
 	success: WorkspaceSwitcherMessage,
-	invalidates: () => [WorkspacesList.entry({})],
 }) {
 	static readonly layer = this.toLayer(({ name }) =>
 		Effect.tryPromise({
@@ -107,7 +138,8 @@ class CreateWorkspace extends Command.Service<CreateWorkspace>()("dashboard/Crea
 			catch: errorMessage,
 		}).pipe(
 			Effect.match({
-				onSuccess: (created) => WorkspaceSwitcherMessage.SelectedWorkspace({ id: created.id }),
+				onSuccess: (created) =>
+					WorkspaceSwitcherMessage.SelectedWorkspace({ id: created.id, name: created.name }),
 				onFailure: (message) => WorkspaceSwitcherMessage.FailedCreate({ message }),
 			}),
 		),
@@ -119,31 +151,52 @@ export const WorkspaceSwitcher = Html.component({
 	props: Schema.Struct({}),
 	model: Schema.Struct({
 		current: Schema.String,
+		currentName: Schema.String,
+		open: Schema.Boolean,
 		creating: Schema.Boolean,
+		workspaces: Schema.Array(WorkspaceOption),
 		error: Schema.NullOr(Schema.String),
 	}),
 	message: WorkspaceSwitcherMessage,
 	restore: false,
-	queries: {
-		workspaces: {
-			query: WorkspacesList,
-			args: () => ({}),
-		},
-	},
 })
 	.make({
-		init: () => ({
-			current: getActiveWorkspaceId(),
-			creating: false,
-			error: null,
-		}),
+		init: () => {
+			const current = getActiveWorkspaceId()
+			return {
+				current,
+				currentName: getActiveWorkspaceName(current),
+				open: false,
+				creating: false,
+				workspaces: [],
+				error: null,
+			}
+		},
 		update: {
-			SelectedWorkspace: ($, { id }) =>
+			ToggledOpen: ($) => {
+				const open = !$.model.open
+				const next = $.evolve({ open, creating: false, error: null })
+				return open ? next.run(LoadWorkspaces.make({})) : next
+			},
+			LoadedWorkspaces: ($, { workspaces }) => {
+				const active = workspaces.find((item) => item.id === $.model.current)
+				return $.evolve({
+					workspaces,
+					currentName: active?.name ?? $.model.currentName,
+					error: null,
+				})
+			},
+			FailedLoad: ($, { message }) => $.evolve({ error: message }),
+			SelectedWorkspace: ($, { id, name }) =>
 				id === $.model.current
-					? $.evolve({ creating: false, error: null })
-					: $.evolve({ current: id, creating: false, error: null }).run(
-							SwitchWorkspace.make({ id }),
-						),
+					? $.evolve({ open: false, creating: false, currentName: name, error: null })
+					: $.evolve({
+							current: id,
+							currentName: name,
+							open: false,
+							creating: false,
+							error: null,
+						}).run(SwitchWorkspace.make({ id, name })),
 			OpenedCreate: ($) => $.evolve({ creating: true, error: null }),
 			ClosedCreate: ($) => $.evolve({ creating: false, error: null }),
 			SubmittedCreate: ($, { name }) => {
@@ -155,68 +208,79 @@ export const WorkspaceSwitcher = Html.component({
 			},
 			FailedCreate: ($, { message }) => $.evolve({ error: message }),
 		},
-		view: (h, { current, creating, error }) => {
-			const loaded = Option.getOrElse(AsyncResult.value(h.queries.workspaces), () => [])
+		view: (h, { current, currentName, open, creating, workspaces, error }) => {
 			const options = [
 				{ id: DEFAULT_WORKSPACE_ID, name: "Default" },
-				...loaded.filter((item) => item.id !== DEFAULT_WORKSPACE_ID),
+				...workspaces.filter((item) => item.id !== DEFAULT_WORKSPACE_ID),
 			]
 			if (!options.some((item) => item.id === current)) {
-				options.push({ id: current, name: current })
+				options.push({ id: current, name: currentName })
 			}
 			return h.div.attrs(sx(styles.wrap)).children(
-				h.div.attrs(sx(styles.row)).children(
-					Select(h, { style: styles.select })
-						.attrs({ "aria-label": "Workspace", value: current })
-						.on("change", ({ value }) => WorkspaceSwitcherMessage.SelectedWorkspace({ id: value }))
-						.children(
-							options.map((workspace) =>
-								h.option
-									.key(workspace.id)
-									.attrs({
-										value: workspace.id,
-										selected: workspace.id === current ? "" : undefined,
+				Button(h, { variant: "outline", size: "sm", style: styles.trigger })
+					.attrs({
+						"aria-label": `Workspace: ${currentName}`,
+						"aria-expanded": open ? "true" : "false",
+					})
+					.on("click", WorkspaceSwitcherMessage.ToggledOpen())
+					.children(
+						h.span.attrs(sx(styles.triggerLabel)).children(currentName),
+						h.span.attrs({ "aria-hidden": "true" }).children(open ? "▴" : "▾"),
+					),
+				open
+					? h.div.attrs(sx(styles.panel)).children(
+							h.div.attrs(sx(styles.list)).children(
+								options.map((workspace) =>
+									Button(h, {
+										variant: workspace.id === current ? "outline" : "ghost",
+										size: "sm",
+										style: styles.option,
 									})
-									.children(workspace.name),
-							),
-						),
-					Button(h, { variant: "outline", size: "icon-sm" })
-						.attrs({ "aria-label": creating ? "Cancel new workspace" : "New workspace" })
-						.on(
-							"click",
-							creating
-								? WorkspaceSwitcherMessage.ClosedCreate()
-								: WorkspaceSwitcherMessage.OpenedCreate(),
-						)
-						.children(creating ? "×" : "+"),
-				),
-				creating
-					? h.form
-							.attrs(sx(styles.form))
-							.on("submit", ({ fields }) =>
-								WorkspaceSwitcherMessage.SubmittedCreate({ name: fields.name ?? "" }),
-							)
-							.children(
-								Input(h, { style: styles.input }).attrs({
-									name: "name",
-									placeholder: "Workspace name",
-									"aria-label": "New workspace name",
-									required: "",
-								}),
-								h.div.attrs(sx(styles.actions)).children(
-									Button(h, { type: "submit", size: "sm" })
-										.disabled(h.isRunning(CreateWorkspace))
-										.children(h.isRunning(CreateWorkspace) ? "Creating…" : "Create"),
-									Button(h, { variant: "ghost", size: "sm" })
-										.on("click", WorkspaceSwitcherMessage.ClosedCreate())
-										.children("Cancel"),
+										.key(workspace.id)
+										.attrs({
+											"aria-current": workspace.id === current ? "true" : undefined,
+										})
+										.on(
+											"click",
+											WorkspaceSwitcherMessage.SelectedWorkspace({
+												id: workspace.id,
+												name: workspace.name,
+											}),
+										)
+										.children(workspace.name),
 								),
-								error === null
-									? null
-									: h.p.attrs({ role: "alert", ...sx(styles.error) }).children(error),
-							)
+							),
+							creating
+								? h.form
+										.attrs(sx(styles.form))
+										.on("submit", ({ fields }) =>
+											WorkspaceSwitcherMessage.SubmittedCreate({ name: fields.name ?? "" }),
+										)
+										.children(
+											Input(h, { style: styles.input }).attrs({
+												name: "name",
+												placeholder: "Workspace name",
+												"aria-label": "New workspace name",
+												required: "",
+											}),
+											h.div.attrs(sx(styles.actions)).children(
+												Button(h, { type: "submit", size: "sm" })
+													.disabled(h.isRunning(CreateWorkspace))
+													.children(h.isRunning(CreateWorkspace) ? "Creating…" : "Create"),
+												Button(h, { variant: "ghost", size: "sm" })
+													.on("click", WorkspaceSwitcherMessage.ClosedCreate())
+													.children("Cancel"),
+											),
+										)
+								: Button(h, { variant: "ghost", size: "sm", style: styles.option })
+										.on("click", WorkspaceSwitcherMessage.OpenedCreate())
+										.children("+ New workspace"),
+							error === null
+								? null
+								: h.p.attrs({ role: "alert", ...sx(styles.error) }).children(error),
+						)
 					: null,
 			)
 		},
 	})
-	.pipe(Component.provide([WorkspacesList.layer, SwitchWorkspace.layer, CreateWorkspace.layer]))
+	.pipe(Component.provide([LoadWorkspaces.layer, SwitchWorkspace.layer, CreateWorkspace.layer]))

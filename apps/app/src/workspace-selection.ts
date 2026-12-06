@@ -1,6 +1,7 @@
 export const DEFAULT_WORKSPACE_ID = "ws_default"
 const WORKSPACE_COOKIE = "checkfu_workspace"
 const WORKSPACE_STORAGE_KEY = "checkfu:workspace"
+const WORKSPACE_NAME_STORAGE_KEY = "checkfu:workspace_name"
 
 const isValidWorkspaceId = (value: string): boolean =>
 	value.length > 0 &&
@@ -43,7 +44,23 @@ export const getActiveWorkspaceId = (): string => {
 	return DEFAULT_WORKSPACE_ID
 }
 
-export const setActiveWorkspaceId = (id: string): void => {
+export const getActiveWorkspaceName = (id: string): string => {
+	if (id === DEFAULT_WORKSPACE_ID) {
+		return "Default"
+	}
+	try {
+		const stored =
+			typeof localStorage === "undefined" ? null : localStorage.getItem(WORKSPACE_NAME_STORAGE_KEY)
+		if (stored !== null && stored.trim().length > 0) {
+			return stored
+		}
+	} catch {
+		/* Fall back to workspace ID. */
+	}
+	return id
+}
+
+export const setActiveWorkspaceId = (id: string, name?: string): void => {
 	if (!isValidWorkspaceId(id)) {
 		return
 	}
@@ -51,8 +68,14 @@ export const setActiveWorkspaceId = (id: string): void => {
 		if (typeof localStorage !== "undefined") {
 			if (id === DEFAULT_WORKSPACE_ID) {
 				localStorage.removeItem(WORKSPACE_STORAGE_KEY)
+				localStorage.removeItem(WORKSPACE_NAME_STORAGE_KEY)
 			} else {
 				localStorage.setItem(WORKSPACE_STORAGE_KEY, id)
+				if (name !== undefined && name.trim().length > 0) {
+					localStorage.setItem(WORKSPACE_NAME_STORAGE_KEY, name.trim())
+				} else {
+					localStorage.removeItem(WORKSPACE_NAME_STORAGE_KEY)
+				}
 			}
 		}
 	} catch {
