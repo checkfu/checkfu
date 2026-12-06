@@ -416,8 +416,10 @@ const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect((await otherUser.memoryStores.memories.retrieve(store.id, memory.id)).content).toBe(
 			"A teammate's new version\n",
 		)
-		// Refetch through navigation, as a user returning to the file would.
 		await click(link(page.container, "Shared handbook"))
+		await waitFor(() => expect(button(page.container, "Discard and leave")).toBeDefined())
+		expect(field(page.container, "Content").value).toBe("My unsaved draft\n")
+		await click(button(page.container, "Discard and leave"))
 		await waitFor(() => expect(link(page.container, "/notes/guide.md")).toBeDefined())
 		await click(link(page.container, "/notes/guide.md"))
 		await waitFor(() =>
