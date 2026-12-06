@@ -458,10 +458,8 @@ it(
 					expect(
 						(yield* call<RunBody>(apiFetch, "POST", replayPath, undefined, runOnce)).body,
 					).toEqual(replay.body)
-					const repeated = yield* call<RunBody>(
-						apiFetch,
-						"GET",
-						`/v1/automation_runs/${replay.body.id}`,
+					const repeated = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${replay.body.id}`),
 					)
 					expect(repeated.body).toMatchObject({
 						status: "started",
@@ -1705,8 +1703,29 @@ it(
 						event: "memory_store.created",
 						body: { resource: { type: "memory_store", id: first.body.id } },
 					})
-					expect((yield* createStore("platform-trigger-duplicate")).status).toBe(201)
+					const duplicate = yield* createStore("platform-trigger-duplicate")
+					expect(duplicate.status).toBe(201)
 					yield* platform.control.drain
+					const inventory = makeListingStoreMemory()
+					yield* inventory.record([
+						{
+							kind: "automation",
+							id: automation.body.id,
+							created_at: Date.parse(NOW),
+							agent_id: null,
+							status: LISTED,
+						},
+					])
+					const dispatch = yield* makePlatformAutomationDispatch(inventory)
+					const dispatched = yield* dispatch({
+						event_id: "evt_platform_deduplicated",
+						event_type: "memory_store.created",
+						resource_type: "memory_store",
+						resource_id: duplicate.body.id,
+						occurred_at: Date.parse(NOW),
+					}).pipe(Effect.result)
+					expect(dispatched).toMatchObject({ _tag: "Success" })
+					expect(platform.control.failures).toEqual([])
 					expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
 					expect((yield* call(apiFetch, "POST", path, { platform_triggers: [] })).status).toBe(200)
 					expect((yield* createStore("platform-trigger-removed")).status).toBe(201)
@@ -1773,6 +1792,14 @@ it(
 					}).pipe(Effect.orDie)
 					expect(captured._tag).toBe("Stored")
 					yield* platform.control.drain
+					const views = yield* AutomationView
+					yield* views
+						.waitFor(
+							Automation.ref(AutomationId.make(receiver.body.id)),
+							{ runs: { gte: 1 } },
+							{ timeout: "10 seconds" },
+						)
+						.pipe(Effect.orDie)
 					const observed = yield* readSettledRun(
 						call<RunBody>(apiFetch, "GET", `${receiverPath}/runs/1`),
 					)
@@ -1790,7 +1817,6 @@ it(
 						origin: null,
 					}).pipe(Effect.orDie)
 					expect(uploaded._tag).toBe("Stored")
-					const views = yield* AutomationView
 					yield* Effect.forEach([producer.body.id, receiver.body.id], (id) =>
 						views.waitFor(
 							Automation.ref(AutomationId.make(id)),

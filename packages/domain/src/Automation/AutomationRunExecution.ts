@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { messageContent } from "../Session/SendUserMessage.command.ts"
 import { automationRunId } from "./Automation.id.ts"
@@ -201,6 +202,9 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 							environment_id: BoundedEnvironmentId.make(environment_id),
 							title: state.name,
 							content: messageContent(prompt.text),
+							resources: [],
+							vault_ids: [],
+							metadata: EMPTY_RESOURCE_METADATA,
 							...incoming,
 						}),
 						{ commandId: session_id },

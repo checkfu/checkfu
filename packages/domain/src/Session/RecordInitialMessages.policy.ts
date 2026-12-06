@@ -17,15 +17,17 @@ export const recordInitialMessages = (
 		const images = decodeInitialMessageImages(encoded)
 		return yield* Effect.forEach(messages, (content, index) => {
 			const attached = images[index]
-			return sessions.send(
-				new RecordInitialMessage({
-					session_id,
-					content,
-					...(attached === undefined ? {} : { images: attached }),
-					remaining: messages.length - index,
-				}),
-				{ commandId: `initial-message:${index}` },
-			)
+			return sessions
+				.send(
+					new RecordInitialMessage({
+						session_id,
+						content,
+						...(attached === undefined ? {} : { images: attached }),
+						remaining: messages.length - index,
+					}),
+					{ commandId: `initial-message:${index}` },
+				)
+				.pipe(Effect.catchTag("CommandIdReused", Effect.die))
 		})
 	})
 

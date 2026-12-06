@@ -146,7 +146,7 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 				yield* publish.send(command, {
 					commandId: toolResultCommandId(JSON.stringify([callId, requestId])),
 				})
-			}),
+			}).pipe(Effect.catchTag("CommandIdReused", () => Effect.void)),
 		{ discard: true },
 	).pipe(
 		Effect.catchTag(
