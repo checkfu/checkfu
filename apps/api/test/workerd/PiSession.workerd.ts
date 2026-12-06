@@ -1314,6 +1314,12 @@ describe("PiSession real Durable Object under workerd", () => {
 					measured.totalBytes,
 					`${TOTAL_BYTES_HELP} ${describeMeasured(worker, measured)}`,
 				).toBeLessThanOrEqual(WORKER_LIMITS.totalBytes)
+				if (worker === "ApiWorker") {
+					expect(
+						measured.eagerBytes,
+						`The API runtime must load after startup. ${describeEager(worker, measured)}`,
+					).toBeLessThanOrEqual(WORKER_LIMITS.apiEagerBytes)
+				}
 				if (worker === "PiHarnessWorker") {
 					expect(measured.harnessSources.length).toBeGreaterThan(0)
 				} else if (worker === "CodemodeSandboxWorker") {
