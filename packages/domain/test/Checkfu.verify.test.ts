@@ -746,7 +746,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				apis: [CheckfuLifecycleApi],
 				instances: 1,
 				depth: 3,
-				budget: 25_000,
+				budget: 50_000,
 				decisionPathLimits: new Map<Domain.Decision.Any, number>([
 					[UpdateAutomationDecision, 32_768],
 					[OpenAutomationSessionDecision, 16_384],
