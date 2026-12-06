@@ -12,7 +12,7 @@
 			},
 			"WebhookEndpoint.CreatedExactlyWhenRevised": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.definition_revision === 0, s.secret_revision === 0, s.url === \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t\t[s.status !== \"\", s.definition_revision >= 1, s.secret_revision >= 1, s.url !== \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.definition_revision === 0,\n\t\t\t\t\ts.secret_revision === 0,\n\t\t\t\t\ts.url === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.definition_revision >= 1,\n\t\t\t\t\ts.secret_revision >= 1,\n\t\t\t\t\ts.url !== \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"WebhookEndpoint.LiveEndpointHoldsSecretSalt": {
 				"kind": "invariant",
@@ -145,6 +145,10 @@
 			"Webhooks.SubscriptionHistoryMatchesEndpoint": {
 				"kind": "model invariant",
 				"source": "(m) =>\n\t\t\tm.WebhookEndpoint.every((endpoint) => {\n\t\t\t\tconst history = m.WebhookSubscriptionHistory.find((view) => view.id === endpoint.id)\n\t\t\t\tif (endpoint.state.status === \"\") {\n\t\t\t\t\treturn history === undefined\n\t\t\t\t}\n\t\t\t\treturn (\n\t\t\t\t\thistory !== undefined &&\n\t\t\t\t\thistory.state.active === (endpoint.state.status === \"active\") &&\n\t\t\t\t\thistory.state.definition_revision === endpoint.state.definition_revision &&\n\t\t\t\t\thistory.state.event_types === endpoint.state.event_types\n\t\t\t\t)\n\t\t\t})"
+			},
+			"WebhookEndpoint.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

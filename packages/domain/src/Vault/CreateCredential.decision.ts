@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
 	CreateCredential,
 	CredentialAlreadyExists,
@@ -47,6 +48,7 @@ export class CreateCredentialDecision extends Domain.Decision(CreateCredential, 
 			vault.record(new CredentialAttached({ credential_id: credential.id })),
 			credential.record(
 				new CredentialCreated({
+					workspace_id: WorkspaceId.make(vault.state.workspace_id),
 					vault_id: vault.id,
 					auth: cmd.auth,
 					display_name: cmd.display_name,

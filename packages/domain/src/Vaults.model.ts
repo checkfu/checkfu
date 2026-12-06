@@ -200,6 +200,15 @@ export class Vaults extends Domain.Model("Vaults", {
 					credential.state.status !== "",
 				].some((ok) => ok),
 		}),
+		EveryCredentialMatchesItsVaultWorkspace: Domain.Relation({
+			over: { vault: Vault, credential: Credential },
+			holds: ({ vault, credential }) =>
+				[
+					credential.state.status === "",
+					credential.state.vault_id !== vault.id,
+					credential.state.workspace_id === vault.state.workspace_id,
+				].some((ok) => ok),
+		}),
 	},
 	sometimes: {
 		AnErasureRemainsPending: (m) =>

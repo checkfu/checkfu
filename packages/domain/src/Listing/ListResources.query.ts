@@ -7,6 +7,7 @@ import {
 	PositiveInt,
 	ResourceListCursor,
 	SessionStatus,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { InvalidListingCursor } from "./InvalidListingCursor.rejection.ts"
 import { Listing } from "./Listing.projection.ts"
@@ -20,6 +21,7 @@ export class ListResources extends Domain.Query(
 	{
 		input: {
 			kind: ListingKind,
+			workspace_id: Schema.optionalKey(WorkspaceId),
 			include_archived: Schema.Boolean,
 			agent_id: Schema.NullOr(Schema.String),
 			order: ListingOrder,

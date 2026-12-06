@@ -1,4 +1,5 @@
 import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -28,6 +29,7 @@ export interface WebhookEventPublication {
 	readonly resource_type: WebhookResourceType
 	readonly resource_id: string
 	readonly occurred_at: number
+	readonly workspace_id?: WorkspaceId
 	readonly vault_id?: string
 	readonly automation_id?: string
 }

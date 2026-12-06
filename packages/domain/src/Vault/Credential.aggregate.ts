@@ -24,6 +24,7 @@ import { MAX_CREDENTIAL_AUTH_TEXT_LENGTH } from "./VaultTypes.ts"
 
 export const CredentialState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
+	workspace_id: Schema.String,
 	vault_id: Schema.String,
 	url_claim: Schema.String,
 	auth: Schema.String.check(Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH)),
@@ -53,6 +54,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 	state: CredentialStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		vault_id: "",
 		url_claim: "",
 		auth: "",
@@ -89,10 +91,16 @@ export class Credential extends Domain.Aggregate("Credential", {
 			].some((ok) => ok),
 		OwnedExactlyWhenCreated: (s) =>
 			[
-				[s.status === "", s.vault_id === "", s.url_claim === "", s.previous === ""].every(
+				[
+					s.status === "",
+					s.workspace_id === "",
+					s.vault_id === "",
+					s.url_claim === "",
+					s.previous === "",
+				].every((ok) => ok),
+				[s.status !== "", s.workspace_id !== "", s.vault_id !== "", s.url_claim !== ""].every(
 					(ok) => ok,
 				),
-				[s.status !== "", s.vault_id !== "", s.url_claim !== ""].every((ok) => ok),
 			].some((ok) => ok),
 		AuthorizedExactlyWhenCreated: (s) => (s.status === "") === (s.auth === ""),
 		ASecretIsHeldExactlyWhileActive: (s) =>
@@ -107,6 +115,8 @@ export class Credential extends Domain.Aggregate("Credential", {
 			[before.status === "", after.status !== ""].some((ok) => ok),
 		CredentialNeverChangesVault: ({ before, after }) =>
 			[before.status === "", after.vault_id === before.vault_id].some((ok) => ok),
+		CredentialNeverChangesWorkspace: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		CredentialNeverChangesTheOneBeforeIt: ({ before, after }) =>
 			[before.status === "", after.previous === before.previous].some((ok) => ok),
 		CredentialNeverChangesClaim: ({ before, after }) =>
@@ -146,6 +156,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 			state.status === ""
 				? {
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						vault_id: e.vault_id,
 						url_claim: e.url_claim,
 						auth: e.auth,

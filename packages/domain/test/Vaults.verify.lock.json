@@ -8,7 +8,7 @@
 			},
 			"Vault.NamedExactlyWhenCreated": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.display_name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.display_name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.display_name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.display_name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Vault.OnlyAnActiveVaultHoldsCredentials": {
 				"kind": "invariant",
@@ -60,7 +60,7 @@
 			},
 			"Credential.OwnedExactlyWhenCreated": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.vault_id === \"\", s.url_claim === \"\", s.previous === \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t\t[s.status !== \"\", s.vault_id !== \"\", s.url_claim !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.vault_id === \"\",\n\t\t\t\t\ts.url_claim === \"\",\n\t\t\t\t\ts.previous === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.vault_id !== \"\", s.url_claim !== \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
 			},
 			"Credential.ASecretIsHeldExactlyWhileActive": {
 				"kind": "invariant",
@@ -269,6 +269,18 @@
 			"Vault.OnlyAConfigurationUpdateAdvancesItsVersion": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\tafter.configuration_version ===\n\t\t\tbefore.configuration_version + (command._tag === \"UpdateVault\" && events.length > 0 ? 1 : 0)"
+			},
+			"Vault.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
+			"Credential.CredentialNeverChangesWorkspace": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
+			"Vaults.EveryCredentialMatchesItsVaultWorkspace": {
+				"kind": "relation",
+				"source": "({ vault, credential }) =>\n\t\t\t\t[\n\t\t\t\t\tcredential.state.status === \"\",\n\t\t\t\t\tcredential.state.vault_id !== vault.id,\n\t\t\t\t\tcredential.state.workspace_id === vault.state.workspace_id,\n\t\t\t\t].some((ok) => ok)"
 			}
 		}
 	}

@@ -31,7 +31,8 @@ import {
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
 import type { InboundBinding, InboundBindingInput, InboundSetup } from "@checkfu/sdk/Api"
-import { ResourceMetadata } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
@@ -178,10 +179,17 @@ interface NativeBinding {
 }
 
 interface Stamps {
+	readonly workspace_id?: WorkspaceId
 	readonly metadata: InboundBinding["metadata"]
 	readonly created_at: number
 	readonly updated_at: number
 }
+
+const bindingWorkspaceOf = (binding: Stamps): WorkspaceId =>
+	binding.workspace_id ?? DEFAULT_WORKSPACE_ID
+
+const matchesWorkspace = (binding: Stamps, workspaceId?: WorkspaceId): boolean =>
+	workspaceId === undefined || bindingWorkspaceOf(binding) === workspaceId
 
 type Binding = Stamps &
 	(
@@ -414,12 +422,16 @@ const inboundObject = Effect.gen(function* () {
 							event: route.event,
 						} satisfies InboundBindingRecord)
 			})
-			const read = (id: string) =>
+			const read = (id: string, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
-					return binding === undefined || binding === null ? null : yield* summarize(id, binding)
+					return binding === undefined ||
+						binding === null ||
+						!matchesWorkspace(binding, workspaceId)
+						? null
+						: yield* summarize(id, binding)
 				})
-			const list = Effect.fnUntraced(function* (cursor?: string) {
+			const list = Effect.fnUntraced(function* (cursor?: string, workspaceId?: WorkspaceId) {
 				const data: Array<InboundBindingRecord> = []
 				let startAfter = cursor === undefined ? undefined : bindingKey(cursor)
 				for (;;) {
@@ -430,7 +442,7 @@ const inboundObject = Effect.gen(function* () {
 					})
 					for (const [key, binding] of records) {
 						startAfter = key
-						if (binding === null) {
+						if (binding === null || !matchesWorkspace(binding, workspaceId)) {
 							continue
 						}
 						const entry = yield* summarize(key.slice(bindingPrefix.length), binding)
@@ -573,7 +585,7 @@ const inboundObject = Effect.gen(function* () {
 					),
 			)
 
-			const create = (id: string, input: InboundBindingInput) =>
+			const create = (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const automation = Option.getOrNull(
 						yield* automationViews.get(Automation.ref(input.automation_id)),
@@ -589,6 +601,7 @@ const inboundObject = Effect.gen(function* () {
 					const now = yield* Clock.currentTimeMillis
 					const pendingUntil = input.type === "notion" ? now + SETUP_WINDOW_MS : null
 					const stamps: Stamps = {
+						workspace_id: workspaceId ?? DEFAULT_WORKSPACE_ID,
 						metadata: input.metadata ?? {},
 						created_at: now,
 						updated_at: now,
@@ -634,7 +647,7 @@ const inboundObject = Effect.gen(function* () {
 						Effect.gen(function* () {
 							if (
 								(yield* loadBinding(id)) !== undefined ||
-								(yield* storage.get<boolean>(revokedKey(id))) === true
+								(yield* storage.get<boolean | string>(revokedKey(id))) !== undefined
 							) {
 								return null
 							}
@@ -654,10 +667,10 @@ const inboundObject = Effect.gen(function* () {
 					)
 				})
 
-			const setup = (id: string) =>
+			const setup = (id: string, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
-					if (binding?.type !== "notion") {
+					if (binding?.type !== "notion" || !matchesWorkspace(binding, workspaceId)) {
 						return null
 					}
 					const now = yield* Clock.currentTimeMillis
@@ -677,10 +690,14 @@ const inboundObject = Effect.gen(function* () {
 					} satisfies InboundSetup
 				})
 
-			const confirm = (id: string, token: string) =>
+			const confirm = (id: string, token: string, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
-					if (binding?.type !== "notion" || binding.sealed === null) {
+					if (
+						binding?.type !== "notion" ||
+						binding.sealed === null ||
+						!matchesWorkspace(binding, workspaceId)
+					) {
 						return null
 					}
 					const stored = yield* secrets.open(id, binding.sealed)
@@ -693,6 +710,7 @@ const inboundObject = Effect.gen(function* () {
 							const now = yield* Clock.currentTimeMillis
 							if (
 								current?.type !== "notion" ||
+								!matchesWorkspace(current, workspaceId) ||
 								current.sealed !== binding.sealed ||
 								(current.pendingUntil !== null && current.pendingUntil <= now)
 							) {
@@ -705,12 +723,13 @@ const inboundObject = Effect.gen(function* () {
 					)
 				})
 
-			const setSigningSecret = (id: string, secret: string) =>
+			const setSigningSecret = (id: string, secret: string, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
 					if (
 						binding === null ||
 						binding === undefined ||
+						!matchesWorkspace(binding, workspaceId) ||
 						(binding.type !== "linear" && !isEndpointWebhookSource(binding.type))
 					) {
 						return null
@@ -722,7 +741,7 @@ const inboundObject = Effect.gen(function* () {
 					return yield* storage.transaction(
 						Effect.gen(function* () {
 							const current = yield* loadBinding(id)
-							if (current?.type !== binding.type) {
+							if (current?.type !== binding.type || !matchesWorkspace(current, workspaceId)) {
 								return null
 							}
 							const saved = { ...current, sealed, updated_at: yield* Clock.currentTimeMillis }
@@ -732,11 +751,19 @@ const inboundObject = Effect.gen(function* () {
 					)
 				})
 
-			const update = (id: string, patch: InboundMetadataPatch | undefined) =>
+			const update = (
+				id: string,
+				patch: InboundMetadataPatch | undefined,
+				workspaceId?: WorkspaceId,
+			) =>
 				storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* loadBinding(id)
-						if (current === undefined || current === null) {
+						if (
+							current === undefined ||
+							current === null ||
+							!matchesWorkspace(current, workspaceId)
+						) {
 							return null
 						}
 						if (patch === undefined) {
@@ -760,14 +787,26 @@ const inboundObject = Effect.gen(function* () {
 					}),
 				)
 
-			const revoke = (id: string) =>
+			const revoke = (id: string, workspaceId?: WorkspaceId) =>
 				storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* loadBinding(id)
 						if (current === undefined || current === null) {
-							return (yield* storage.get<boolean>(revokedKey(id))) === true
+							const revoked = yield* storage.get<boolean | string>(revokedKey(id))
+							if (revoked === undefined) {
+								return false
+							}
+							if (workspaceId === undefined) {
+								return true
+							}
+							return revoked === true
+								? workspaceId === DEFAULT_WORKSPACE_ID
+								: revoked === workspaceId
 						}
-						yield* storage.put(revokedKey(id), true)
+						if (!matchesWorkspace(current, workspaceId)) {
+							return false
+						}
+						yield* storage.put(revokedKey(id), bindingWorkspaceOf(current))
 						yield* storage.delete(bindingKey(id))
 						yield* storage.delete(routeKey(id))
 						return true
@@ -927,17 +966,22 @@ const inboundObject = Effect.gen(function* () {
 					)
 				})
 			return {
-				list: (cursor?: string) => reportDefects(Effect.orDie(list(cursor))),
-				get: (id: string) => reportDefects(Effect.orDie(read(id))),
-				update: (id: string, patch?: InboundMetadataPatch) =>
-					reportDefects(Effect.orDie(update(id, patch))),
-				create: (id: string, input: InboundBindingInput) =>
-					reportDefects(Effect.orDie(create(id, input))),
-				setup: (id: string) => reportDefects(Effect.orDie(setup(id))),
-				confirm: (id: string, token: string) => reportDefects(Effect.orDie(confirm(id, token))),
-				setSigningSecret: (id: string, secret: string) =>
-					reportDefects(Effect.orDie(setSigningSecret(id, secret))),
-				revoke: (id: string) => reportDefects(Effect.orDie(revoke(id))),
+				list: (cursor?: string, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(list(cursor, workspaceId))),
+				get: (id: string, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(read(id, workspaceId))),
+				update: (id: string, patch?: InboundMetadataPatch, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(update(id, patch, workspaceId))),
+				create: (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(create(id, input, workspaceId))),
+				setup: (id: string, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(setup(id, workspaceId))),
+				confirm: (id: string, token: string, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(confirm(id, token, workspaceId))),
+				setSigningSecret: (id: string, secret: string, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(setSigningSecret(id, secret, workspaceId))),
+				revoke: (id: string, workspaceId?: WorkspaceId) =>
+					reportDefects(Effect.orDie(revoke(id, workspaceId))),
 				receive: (id: string, headers: Readonly<Record<string, string>>, encoded: string) => {
 					const body = Base64.decode(encoded)
 					return Result.isFailure(body)
@@ -955,46 +999,50 @@ export const InboundObjectsLive = Layer.effect(
 		const host = yield* ObjectHost
 		const objects = yield* host.declare("InboundIntegrations", yield* inboundObject)
 		return {
-			list: (cursor) =>
-				cursor === undefined
-					? callPlacedObject<InboundBindingRecordPage>(objects, objectId, "list")
-					: callPlacedObject<InboundBindingRecordPage>(objects, objectId, "list", cursor),
-			get: (id) => callPlacedObject<InboundBindingRecord | null>(objects, objectId, "get", id),
-			create: (id, input) =>
+			list: (cursor, workspaceId) =>
+				callPlacedObject<InboundBindingRecordPage>(objects, objectId, "list", cursor, workspaceId),
+			get: (id, workspaceId) =>
+				callPlacedObject<InboundBindingRecord | null>(objects, objectId, "get", id, workspaceId),
+			create: (id, input, workspaceId) =>
 				callPlacedObject<(InboundBindingRecord & { readonly signing_secret?: string }) | null>(
 					objects,
 					objectId,
 					"create",
 					id,
 					input,
+					workspaceId,
 				),
-			update: (id, patch) =>
-				patch === undefined
-					? callPlacedObject<InboundBindingRecord | null | "invalid">(
-							objects,
-							objectId,
-							"update",
-							id,
-						)
-					: callPlacedObject<InboundBindingRecord | null | "invalid">(
-							objects,
-							objectId,
-							"update",
-							id,
-							patch,
-						),
-			setup: (id) => callPlacedObject<InboundSetup | null>(objects, objectId, "setup", id),
-			confirm: (id, token) =>
-				callPlacedObject<InboundBindingRecord | null>(objects, objectId, "confirm", id, token),
-			setSigningSecret: (id, secret) =>
+			update: (id, patch, workspaceId) =>
+				callPlacedObject<InboundBindingRecord | null | "invalid">(
+					objects,
+					objectId,
+					"update",
+					id,
+					patch,
+					workspaceId,
+				),
+			setup: (id, workspaceId) =>
+				callPlacedObject<InboundSetup | null>(objects, objectId, "setup", id, workspaceId),
+			confirm: (id, token, workspaceId) =>
+				callPlacedObject<InboundBindingRecord | null>(
+					objects,
+					objectId,
+					"confirm",
+					id,
+					token,
+					workspaceId,
+				),
+			setSigningSecret: (id, secret, workspaceId) =>
 				callPlacedObject<InboundBindingRecord | null | "invalid">(
 					objects,
 					objectId,
 					"setSigningSecret",
 					id,
 					secret,
+					workspaceId,
 				),
-			revoke: (id) => callPlacedObject<boolean>(objects, objectId, "revoke", id),
+			revoke: (id, workspaceId) =>
+				callPlacedObject<boolean>(objects, objectId, "revoke", id, workspaceId),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<InboundReply>(
 					objects,

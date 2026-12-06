@@ -7,6 +7,7 @@ import {
 	parseListingCursor,
 } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter, ListingPosition } from "@checkfu/domain/Listing/ListingStore"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -34,6 +35,7 @@ export const listingPage = (
 	const order = sql.literal(filter.order === "asc" ? "ASC" : "DESC")
 	return sql<Row>`SELECT id, created_at FROM listing WHERE ${sql.and([
 		sql`kind = ${filter.kind}`,
+		...(filter.workspace_id === undefined ? [] : [sql`workspace_id = ${filter.workspace_id}`]),
 		sql.literal(filter.include_archived ? `status <= ${ARCHIVED}` : `status = ${LISTED}`),
 		...(filter.agent_id === null ? [] : [sql`agent_id = ${filter.agent_id}`]),
 		...(filter.agent_version === undefined
@@ -104,6 +106,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 				const records = rows.map((row) => ({
 					kind: row.kind,
 					id: row.id,
+					workspace_id: row.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					created_at: row.created_at,
 					agent_id: row.agent_id,
 					status: row.status,
@@ -133,6 +136,10 @@ export const makeSqlListingStore = Effect.gen(function* () {
 					Arr.chunksOf(records, batchSize),
 					(batch) =>
 						sql`INSERT INTO listing ${sql.insert(batch)} ON CONFLICT (kind, id) DO UPDATE SET
+						workspace_id = CASE
+							WHEN excluded.workspace_id <> 'ws_default' THEN excluded.workspace_id
+							ELSE listing.workspace_id
+						END,
 						created_at = CASE
 							WHEN excluded.resource_created_at IS NOT NULL THEN excluded.resource_created_at
 							WHEN excluded.session_agent_version IS NOT NULL THEN excluded.created_at
@@ -194,10 +201,15 @@ export const makeSqlListingStore = Effect.gen(function* () {
 					},
 				),
 			),
-		get: (kind, id) =>
+		get: (kind, id, workspaceId) =>
 			Effect.orDie(
 				Effect.map(
-					sql<Row>`SELECT id, created_at FROM listing WHERE kind = ${kind} AND id = ${id} AND status = ${sql.literal(String(LISTED))} LIMIT 1`,
+					sql<Row>`SELECT id, created_at FROM listing WHERE ${sql.and([
+						sql`kind = ${kind}`,
+						sql`id = ${id}`,
+						sql`status = ${sql.literal(String(LISTED))}`,
+						...(workspaceId === undefined ? [] : [sql`workspace_id = ${workspaceId}`]),
+					])} LIMIT 1`,
 					(rows) => {
 						const row = rows[0]
 						return row === undefined ? null : entryOf(row)

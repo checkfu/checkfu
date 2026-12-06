@@ -2,7 +2,7 @@ import {
 	WebhookPublicationEventType,
 	WebhookResourceType,
 } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { WebhookId } from "@checkfu/sdk/Schemas"
+import { WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export const FANOUT_PAGE_CALLBACK = "fanoutPage"
@@ -14,6 +14,7 @@ const Publication = Schema.Struct({
 	resource_type: WebhookResourceType,
 	resource_id: Schema.String,
 	occurred_at: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	workspace_id: Schema.optionalKey(WorkspaceId),
 	vault_id: Schema.optionalKey(Schema.String),
 	automation_id: Schema.optionalKey(Schema.String),
 })

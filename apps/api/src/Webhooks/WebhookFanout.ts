@@ -19,11 +19,11 @@ import {
 	buildWebhookEventEnvelopeJson,
 } from "./WebhookDeliveryStore.ts"
 import {
-	WEBHOOK_FANOUT_LISTING_FILTER,
 	WEBHOOK_FANOUT_PAGE_SIZE,
 	WebhookFanoutContinuation,
 	enqueueWebhookSubscriber,
 	fanoutWebhookPage,
+	webhookFanoutListingFilter,
 } from "./WebhookEventsLive.ts"
 import type { WebhookFanoutWork } from "./WebhookEventsLive.ts"
 
@@ -109,7 +109,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			const onPage: Alchemy.Callback<FanoutPagePayload> = yield* Alchemy.makeCallback(
 				FANOUT_PAGE_CALLBACK,
 				Effect.fn(function* (payload: FanoutPagePayload) {
-					const page = yield* listing.page(WEBHOOK_FANOUT_LISTING_FILTER, {
+					const page = yield* listing.page(webhookFanoutListingFilter(payload.event.workspace_id), {
 						take: WEBHOOK_FANOUT_PAGE_SIZE,
 						after: payload.cursor,
 					})

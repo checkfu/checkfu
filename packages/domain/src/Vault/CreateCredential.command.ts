@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { CredentialId } from "./Credential.id.ts"
 import { CredentialUrlClaimed, CredentialUrlClaimId } from "./CredentialUrlClaim.aggregate.ts"
 import { VaultId } from "./Vault.id.ts"
@@ -13,6 +14,7 @@ export class CredentialAttached extends Domain.Event("vault.credential_attached"
 }) {}
 
 export class CredentialCreated extends Domain.Event("vault_credential.created", {
+	workspace_id: StoredWorkspaceId,
 	vault_id: VaultId,
 	auth: CredentialAuthText,
 	display_name: Schema.NullOr(Schema.String),

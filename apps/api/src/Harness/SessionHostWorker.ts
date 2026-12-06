@@ -44,13 +44,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
 			listProviderCredentials: (...args) =>
 				Effect.orDie(providerCredentials().listProviderCredentials(...args)),
-			getProviderCredential: (id) => Effect.orDie(providerCredentials().getProviderCredential(id)),
+			getProviderCredential: (...args) =>
+				Effect.orDie(providerCredentials().getProviderCredential(...args)),
 			createProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().createProviderCredential(...args)),
 			updateProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().updateProviderCredential(...args)),
-			deleteProviderCredential: (id) =>
-				Effect.orDie(providerCredentials().deleteProviderCredential(id)),
+			deleteProviderCredential: (...args) =>
+				Effect.orDie(providerCredentials().deleteProviderCredential(...args)),
 			dispatchJudgment: (id, body) =>
 				Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		}

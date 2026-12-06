@@ -31,6 +31,7 @@ const changeOf = ({
 }: Projection.InputOf<typeof WebhookListing>): ListingChange => ({
 	kind: "webhook",
 	id,
+	...(event._tag === "webhook.created" ? { workspace_id: event.workspace_id } : {}),
 	created_at: DateTime.toEpochMillis(envelope.at),
 	agent_id: null,
 	status: event._tag === "webhook.deleted" ? DELETED : LISTED,

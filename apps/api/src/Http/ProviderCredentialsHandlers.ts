@@ -1,4 +1,5 @@
-import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -8,6 +9,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { CheckfuApi } from "./Api.ts"
 import { canonicalJsonDigest, idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const PREFIX = "pcrd_"
 const ID_HEX_LENGTH = 32
@@ -30,18 +32,19 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 		Effect.gen(function* () {
 			const digest = yield* Digest.Digest
 			const random = yield* SecureRandom.SecureRandom
-			const identity = (key: string | undefined, body: unknown) =>
+			const identity = (key: string | undefined, workspaceId: WorkspaceId, body: unknown) =>
 				Effect.gen(function* () {
 					if (key === undefined) {
 						const bytes = yield* random.randomBytes(ID_HEX_LENGTH / 2)
 						return { id: ProviderCredentialId.make(PREFIX + Hex.encode(bytes)), fingerprint: null }
 					}
-					const hash = yield* idempotentId(digest, "pcrd", [
-						"create",
-						"provider_credential",
-						"id",
-						key,
-					])
+					const hash = yield* idempotentId(
+						digest,
+						"pcrd",
+						workspaceId === DEFAULT_WORKSPACE_ID
+							? ["create", "provider_credential", "id", key]
+							: ["create", "provider_credential", "id", workspaceId, key],
+					)
 					return {
 						id: ProviderCredentialId.make(hash.slice(0, PREFIX.length + ID_HEX_LENGTH)),
 						fingerprint: yield* canonicalJsonDigest(digest, body),
@@ -50,9 +53,10 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 			return handlers
 				.handle("create", ({ payload, headers }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
 						const metadata = payload.metadata ?? {}
-						const { id, fingerprint } = yield* identity(headers["idempotency-key"], {
+						const { id, fingerprint } = yield* identity(headers["idempotency-key"], workspaceId, {
 							provider: payload.provider,
 							display_name: payload.display_name,
 							metadata,
@@ -64,36 +68,47 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							metadata,
 							Redacted.value(payload.key),
 							fingerprint,
+							workspaceId,
 						)
 						return credential ?? (yield* reusedKey)
 					}),
 				)
 				.handle("list", ({ query }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
 						return yield* services.listProviderCredentials(
 							query.page ?? null,
 							query.limit ?? DEFAULT_LIMIT,
+							workspaceId,
 						)
 					}),
 				)
 				.handle("get", ({ params }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
 						return (
-							(yield* services.getProviderCredential(params.credential_id)) ??
+							(yield* services.getProviderCredential(params.credential_id, workspaceId)) ??
 							(yield* notFound(params.credential_id))
 						)
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
-						const result = yield* services.updateProviderCredential(params.credential_id, {
-							...(payload.display_name === undefined ? {} : { display_name: payload.display_name }),
-							...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
-							...(payload.key === undefined ? {} : { secret: Redacted.value(payload.key) }),
-						})
+						const result = yield* services.updateProviderCredential(
+							params.credential_id,
+							{
+								...(payload.display_name === undefined
+									? {}
+									: { display_name: payload.display_name }),
+								...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
+								...(payload.key === undefined ? {} : { secret: Redacted.value(payload.key) }),
+							},
+							workspaceId,
+						)
 						if (result.status === "updated") {
 							return result.credential
 						}
@@ -104,8 +119,9 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 				)
 				.handle("delete", ({ params }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
-						if (!(yield* services.deleteProviderCredential(params.credential_id))) {
+						if (!(yield* services.deleteProviderCredential(params.credential_id, workspaceId))) {
 							return yield* notFound(params.credential_id)
 						}
 						return { id: params.credential_id, type: "provider_credential_deleted" as const }

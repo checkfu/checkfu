@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { ResourceListCursor, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { InvalidListingCursor } from "../Listing/InvalidListingCursor.rejection.ts"
 import { LIST_PAGE_MAX } from "../Listing/ListResources.query.ts"
 import { ListingEntry, ListingOrder, ListingStore } from "../Listing/ListingStore.ts"
@@ -15,6 +15,7 @@ export class ListCredentials extends Domain.Query(
 			vault_id: VaultId,
 			include_archived: Schema.Boolean,
 			order: ListingOrder,
+			workspace_id: Schema.optionalKey(WorkspaceId),
 		},
 		success: ListingEntry,
 		paged: true,

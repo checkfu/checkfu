@@ -8,6 +8,7 @@ import { ListVaults } from "@checkfu/domain/Vault/ListVaults.query"
 import { ListWebhooks } from "@checkfu/domain/Webhook/ListWebhooks.query"
 import { ListWorkspaces } from "@checkfu/domain/Workspaces/ListWorkspaces.query"
 import { ERRORS } from "@checkfu/sdk/Api"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
@@ -20,6 +21,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
 export interface ListQuery {
+	readonly workspace_id?: WorkspaceId
 	readonly page?: string
 	readonly limit?: number
 	readonly order?: ListingOrder
@@ -167,8 +169,12 @@ export interface WebhookListingQueryService {
 	readonly page: (
 		order: ListingOrder,
 		options?: Query.RunOptions,
+		workspaceId?: WorkspaceId,
 	) => Effect.Effect<Query.Page<ListingEntry>, WebhookListingTimeout>
-	readonly lookup: (id: string) => Effect.Effect<Query.Page<ListingEntry>, WebhookListingTimeout>
+	readonly lookup: (
+		id: string,
+		workspaceId?: WorkspaceId,
+	) => Effect.Effect<Query.Page<ListingEntry>, WebhookListingTimeout>
 	readonly waitFor: (receipt: Query.AtLeast) => Effect.Effect<void, WebhookListingTimeout>
 }
 
@@ -190,7 +196,11 @@ export const WebhookListingQueryLive = Layer.effect(
 			return yield* Effect.die(new Error("ListWebhooks is not hosted by the Webhooks model."))
 		}
 		const runQuery = (
-			input: { readonly order: ListingOrder; readonly id?: string | null },
+			input: {
+				readonly order: ListingOrder
+				readonly id?: string | null
+				readonly workspace_id?: WorkspaceId
+			},
 			options: Query.RunOptions = {},
 		): Effect.Effect<Query.Page<ListingEntry>, WebhookListingTimeout> =>
 			Effect.gen(function* () {
@@ -208,8 +218,18 @@ export const WebhookListingQueryLive = Layer.effect(
 				return yield* decodePage(exit.value).pipe(Effect.orDie)
 			})
 		return {
-			page: (order, options) => runQuery({ order }, options),
-			lookup: (id) => runQuery({ order: "asc", id }, { take: 1 }),
+			page: (order, options, workspaceId) =>
+				runQuery(
+					workspaceId === undefined ? { order } : { order, workspace_id: workspaceId },
+					options,
+				),
+			lookup: (id, workspaceId) =>
+				runQuery(
+					workspaceId === undefined
+						? { order: "asc", id }
+						: { order: "asc", id, workspace_id: workspaceId },
+					{ take: 1 },
+				),
 			waitFor: (receipt) =>
 				Effect.asVoid(runQuery({ order: "asc" }, { take: 1, atLeast: receipt })),
 		}
@@ -330,6 +350,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					kind,
 					include_archived,
 					agent_id: input.agent_id ?? null,
+					...(input.workspace_id === undefined ? {} : { workspace_id: input.workspace_id }),
 					order: input.order ?? "desc",
 					...(input.agent_version === undefined ? {} : { agent_version: input.agent_version }),
 					...(input.name_contains === undefined ? {} : { name_contains: input.name_contains }),
@@ -404,16 +425,30 @@ const paged = ({ take, after }: Query.PageRequest) => ({
 export const makeVaultListers = Effect.gen(function* () {
 	const queries = yield* VaultListingQueries
 	return {
-		vaults: listWith(({ include_archived, order }, page) =>
-			Effect.orDie(queries.vaults.run({ include_archived, order }, paged(page))).pipe(
-				Effect.flatMap(decodePage),
-				Effect.orDie,
-			),
+		vaults: listWith(({ include_archived, order, workspace_id }, page) =>
+			Effect.orDie(
+				queries.vaults.run(
+					{
+						include_archived,
+						order,
+						...(workspace_id === undefined ? {} : { workspace_id }),
+					},
+					paged(page),
+				),
+			).pipe(Effect.flatMap(decodePage), Effect.orDie),
 		),
 		credentials: listWith(
-			({ include_archived, order, agent_id }, page) =>
+			({ include_archived, order, agent_id, workspace_id }, page) =>
 				Effect.orDie(
-					queries.credentials.run({ vault_id: agent_id, include_archived, order }, paged(page)),
+					queries.credentials.run(
+						{
+							vault_id: agent_id,
+							include_archived,
+							order,
+							...(workspace_id === undefined ? {} : { workspace_id }),
+						},
+						paged(page),
+					),
 				).pipe(Effect.flatMap(decodePage), Effect.orDie),
 			ownedByVault,
 		),

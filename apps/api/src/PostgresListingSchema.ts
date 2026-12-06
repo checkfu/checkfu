@@ -25,6 +25,11 @@ export const POSTGRES_LISTING_SCHEMA = [
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_has_error INTEGER",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS file_session_id TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_status TEXT",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'ws_default'",
+	"CREATE INDEX IF NOT EXISTS listing_live_by_workspace ON listing (workspace_id, kind, created_at, id) WHERE status = 0",
+	"CREATE INDEX IF NOT EXISTS listing_kept_by_workspace ON listing (workspace_id, kind, created_at, id) WHERE status <= 1",
+	"CREATE INDEX IF NOT EXISTS listing_live_by_workspace_agent ON listing (workspace_id, kind, agent_id, created_at, id) WHERE status = 0",
+	"CREATE INDEX IF NOT EXISTS listing_kept_by_workspace_agent ON listing (workspace_id, kind, agent_id, created_at, id) WHERE status <= 1",
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_agent_version
 	ON listing (agent_id, session_agent_version, created_at, id) WHERE kind = 'session' AND status <= 1`,
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_deployment

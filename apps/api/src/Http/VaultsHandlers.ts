@@ -11,6 +11,7 @@ import type {
 	OAuthCredentialAuth,
 	OAuthRefreshSettings,
 } from "@checkfu/domain/Vault/VaultTypes"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
 import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
@@ -69,6 +70,7 @@ import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
 import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
 import { makeVaultListers } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import {
 	reusedKey,
 	bestEffortAfterCommit,
@@ -292,8 +294,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 
 		const requireVault = (id: VaultId) =>
 			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
 				const committed = yield* vaults.get(id)
-				if (committed.status === "" || committed.status === "deleted") {
+				if (
+					committed.status === "" ||
+					committed.status === "deleted" ||
+					committed.workspace_id !== workspaceId
+				) {
 					return yield* reject(404, `Vault ${id} not found.`)
 				}
 				return committed
@@ -511,11 +518,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const { display_name, metadata } = vaultProjectDefinition(payload).body
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault",
 						prefix: "vlt",
 						key: headers["idempotency-key"],
+						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
 						body: { display_name, ...(metadata === undefined ? {} : { metadata }) },
 					})
 					const id = VaultId.make(identity.id)
@@ -523,6 +532,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						.send(
 							new CreateVault({
 								vault_id: id,
+								workspace_id: workspaceId,
 								display_name,
 								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
 							}),
@@ -536,15 +546,16 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list
-					.vaults("vault", query, (id) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* list.vaults("vault", { ...query, workspace_id: workspaceId }, (id) =>
 						Effect.gen(function* () {
 							const vaultId = VaultId.make(id)
 							yield* requireVault(vaultId)
 							return yield* readVault(vaultId)
 						}),
 					)
-					.pipe(handled),
+				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
@@ -555,6 +566,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const id = params.vault_id
+					yield* requireVault(id)
 					const expected = yield* expectedConfiguration(
 						id,
 						payload.precondition?.configuration_sha256,
@@ -584,7 +596,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.vault_id
+					const current = yield* vaults.get(id)
+					if (current.status === "" || current.workspace_id !== workspaceId) {
+						return yield* reject(404, `Vault ${id} not found.`)
+					}
 					yield* vaults.send(new DeleteVault({ vault_id: id }))
 					yield* sealed(id)
 					return { id, type: "vault_deleted" as const }
@@ -593,6 +610,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			.handle("archive", ({ params, query }) =>
 				Effect.gen(function* () {
 					const id = params.vault_id
+					yield* requireVault(id)
 					const expected = yield* expectedConfiguration(id, query.configuration_sha256)
 					const receipt = yield* vaults.send(
 						new ArchiveVault({
@@ -747,10 +765,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			)
 			.handle("listCredentials", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					yield* requireVault(params.vault_id)
 					const page = yield* list.credentials(
 						"vault_credential",
-						{ ...query, agent_id: params.vault_id },
+						{ ...query, agent_id: params.vault_id, workspace_id: workspaceId },
 						(id) =>
 							Effect.gen(function* () {
 								const credentialId = CredentialId.make(id)
@@ -774,6 +793,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const vault_id = params.vault_id
 					const id = params.credential_id
+					yield* requireVault(vault_id)
 					const auth = payload.auth
 					const oauth = auth?.type === "mcp_oauth" ? Struct.omit(auth, ["type"]) : undefined
 					const token = payload.token
@@ -881,6 +901,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			)
 			.handle("deleteCredential", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const vault = yield* vaults.get(params.vault_id)
+					if (vault.status === "" || vault.workspace_id !== workspaceId) {
+						return yield* reject(404, `Vault ${params.vault_id} not found.`)
+					}
 					const id = params.credential_id
 					const receipt = yield* deleteCredential.send(
 						new DeleteCredential({
@@ -899,6 +924,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			)
 			.handle("archiveCredential", ({ params }) =>
 				Effect.gen(function* () {
+					yield* requireVault(params.vault_id)
 					const id = params.credential_id
 					yield* archiveCredential.send(
 						new ArchiveCredential({

@@ -47,6 +47,7 @@ const STANDING = {
 	"WebhookEndpoint.UnchangedUpdateKeepsDeliveryHealth": "proved",
 	"WebhookEndpoint.PredatingSuccessLeavesFailureWindowUntouched": "proved",
 	"WebhookEndpoint.ActiveGracePeriodNotOverwritten": "proved",
+	"WebhookEndpoint.WorkspaceImmutable": "proved",
 	"Webhooks.SubscriptionHistoryMatchesEndpoint": "checked",
 	"Webhooks.AnEndpointIsCreated": "reached",
 	"Webhooks.AnEndpointRotatesItsSecret": "reached",

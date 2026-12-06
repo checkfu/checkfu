@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import type * as Policy from "@alchemy.run/domain/Policy"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
@@ -16,6 +17,7 @@ import { Credential } from "./Credential.aggregate.ts"
 import { CredentialDeleted } from "./DeleteCredential.command.ts"
 import { VaultDeleted } from "./DeleteVault.command.ts"
 import { Vault } from "./Vault.aggregate.ts"
+import { VaultId } from "./Vault.id.ts"
 
 export class PublishVaultWebhookEvents extends Domain.Policy(
 	"PublishVaultWebhookEvents",
@@ -67,11 +69,27 @@ const notificationOf = ({
 export const PublishVaultWebhookEventsLive = PublishVaultWebhookEvents.toLayer(
 	Effect.gen(function* () {
 		const events = yield* WebhookEvents
+		const vaults = yield* Vault
 		return Effect.fn(function* (trigger) {
 			const notification = notificationOf(trigger)
+			let workspaceId: WorkspaceId
+			if (
+				trigger.event._tag === "vault.created" ||
+				trigger.event._tag === "vault_credential.created"
+			) {
+				workspaceId = trigger.event.workspace_id
+			} else {
+				const vaultId = VaultId.make(notification.vault_id ?? notification.resource_id)
+				const vaultState = yield* vaults.get(vaultId)
+				workspaceId =
+					vaultState.workspace_id === ""
+						? DEFAULT_WORKSPACE_ID
+						: WorkspaceId.make(vaultState.workspace_id)
+			}
 			yield* events.publish({
 				event_id: `evt_${notification.resource_type}_${trigger.source.id}_${trigger.envelope.seq}`,
 				...notification,
+				workspace_id: workspaceId,
 				occurred_at: DateTime.toEpochMillis(trigger.envelope.at),
 			})
 		})
