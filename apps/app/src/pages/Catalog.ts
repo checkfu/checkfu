@@ -1,5 +1,6 @@
 import {
 	MAX_AGENT_NAME_LENGTH,
+	MAX_ARTIFACT_NAME_LENGTH,
 	MAX_AUTOMATION_NAME_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
 } from "@checkfu/sdk/Schemas"
@@ -96,6 +97,7 @@ const CatalogProps = Schema.Struct({
 
 const nameSearch: Partial<Record<CatalogKind, { label: string; limit: number }>> = {
 	agents: { label: "Agent name", limit: MAX_AGENT_NAME_LENGTH },
+	artifacts: { label: "Artifact name", limit: MAX_ARTIFACT_NAME_LENGTH },
 	automations: { label: "Automation name", limit: MAX_AUTOMATION_NAME_LENGTH },
 	environments: { label: "Environment name", limit: MAX_ENVIRONMENT_NAME_LENGTH },
 }
@@ -385,7 +387,7 @@ export const Catalog = Html.component({
 						canIncludeArchived || !firstPageEmpty ? createAction() : null,
 					],
 				}),
-				!canIncludeArchived
+				!canIncludeArchived && search === undefined
 					? null
 					: h.div.attrs(sx(styles.filters)).children(
 							search === undefined
@@ -427,13 +429,16 @@ export const Catalog = Html.component({
 														.on("click", CatalogMessage.ClearedSearch())
 														.children("Clear"),
 										),
-							h.label.attrs(sx(styles.archiveFilter, ui.body)).children(
-								h.input
-									.attr("type", "checkbox")
-									.checked(h.props.include_archived === "true")
-									.on("change", ({ checked }) => CatalogMessage.ChangedArchiveFilter({ checked })),
-								"Include archived",
-							),
+							canIncludeArchived &&
+								h.label.attrs(sx(styles.archiveFilter, ui.body)).children(
+									h.input
+										.attr("type", "checkbox")
+										.checked(h.props.include_archived === "true")
+										.on("change", ({ checked }) =>
+											CatalogMessage.ChangedArchiveFilter({ checked }),
+										),
+									"Include archived",
+								),
 						),
 				error === undefined
 					? null
@@ -461,8 +466,9 @@ export const Catalog = Html.component({
 								rowKey: (row) => row.id,
 								stackOnSmall: true,
 								empty:
-									kind === "automations" && (page !== undefined || result.next !== null)
-										? "No automations on this page."
+									(kind === "automations" || kind === "artifacts") &&
+									(page !== undefined || result.next !== null)
+										? `No ${title.toLowerCase()} on this page.`
 										: emptyMessage,
 								columns: [
 									{

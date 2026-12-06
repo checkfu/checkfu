@@ -793,6 +793,14 @@ const artifactsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -810,6 +818,10 @@ const artifactsListCommand = CommandMake(
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription("Case-insensitive, literal substring of the artifact name"),
 			FlagOptional,
 		),
 	},

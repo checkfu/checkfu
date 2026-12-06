@@ -1536,6 +1536,48 @@ describe("Artifacts API", () => {
 			}),
 		))
 
+	it("searches literal Artifact names before paging and excludes deleted matches", () =>
+		withApi(({ call }) =>
+			Effect.gen(function* () {
+				const create = (name: string) =>
+					Effect.flatMap(
+						call("POST", "/v1/artifacts", {
+							name,
+							files: [{ path: "guide.txt", content: "Review one book." }],
+						}),
+						json<ArtifactBody>,
+					)
+				const saved = yield* create("Café %_! Guide")
+				yield* create("Café ABC Guide")
+				const name = "  cafe\u0301 %_!  "
+				const query = new URLSearchParams({ name, limit: "1" })
+				const read = (params: URLSearchParams) =>
+					Effect.flatMap(
+						call("GET", `/v1/artifacts?${params}`),
+						json<{
+							readonly data: ReadonlyArray<{ readonly id: string }>
+							readonly next_page: string | null
+						}>,
+					)
+				const first = yield* read(query)
+				expect(first.data.map(({ id }) => id)).toEqual([saved.id])
+				expect(first.next_page).toBeNull()
+				const deleted = yield* create("Café %_! Deleted guide")
+				expect((yield* call("DELETE", `/v1/artifacts/${deleted.id}`)).status).toBe(200)
+				const immediately = yield* read(new URLSearchParams({ name }))
+				expect(immediately.data.map(({ id }) => id)).toEqual([saved.id])
+				yield* eventually(
+					read(query).pipe(
+						Effect.map(({ data, next_page }) => {
+							expect(data.some(({ id }) => id === deleted.id)).toBe(false)
+							return data[0]?.id === saved.id && next_page === null
+						}),
+					),
+					"the deleted Artifact leaves the search index",
+				)
+			}),
+		))
+
 	it("keeps the files of a version that never committed until the artifact is deleted", () =>
 		withApi(({ call, store, service, build }) =>
 			Effect.gen(function* () {

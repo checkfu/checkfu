@@ -2685,6 +2685,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							enum: ["asc", "desc"],
 							description: "Sort order by creation: desc (newest first, the default) or asc",
 						},
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Case-insensitive, literal substring of the artifact name",
+						},
 					},
 					required: [],
 					additionalProperties: false,

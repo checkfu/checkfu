@@ -4603,7 +4603,14 @@ const Artifacts = HttpApiGroup.make("artifacts")
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/artifacts", {
-			query: artifactListQuery,
+			query: {
+				...artifactListQuery,
+				name: Schema.optionalKey(
+					ArtifactName.annotate({
+						description: "Case-insensitive, literal substring of the artifact name",
+					}),
+				),
+			},
 			success: ListArtifactsResponse,
 			error: HandlerErrors,
 		})

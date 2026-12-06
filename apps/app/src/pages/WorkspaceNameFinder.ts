@@ -1,4 +1,8 @@
-import { MAX_AGENT_NAME_LENGTH, MAX_ENVIRONMENT_NAME_LENGTH } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AGENT_NAME_LENGTH,
+	MAX_ARTIFACT_NAME_LENGTH,
+	MAX_ENVIRONMENT_NAME_LENGTH,
+} from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -45,7 +49,12 @@ const styles = stylex.create({
 	},
 })
 
-const Kind = Schema.Literals(["agent", "environment"])
+const Kind = Schema.Literals(["agent", "environment", "artifact"])
+const fields = {
+	agent: { label: "Agent", limit: MAX_AGENT_NAME_LENGTH },
+	environment: { label: "Environment", limit: MAX_ENVIRONMENT_NAME_LENGTH },
+	artifact: { label: "Artifact", limit: MAX_ARTIFACT_NAME_LENGTH },
+}
 const Criteria = Schema.Struct({ kind: Kind, name: Schema.String })
 const Match = Schema.Struct({ id: Schema.String, label: Schema.String })
 
@@ -84,11 +93,17 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 						next: page.next_page,
 					}
 				}
-				const page = await checkfu.environments.list(cursor, signal, false, name)
+				const page =
+					kind === "artifact"
+						? await checkfu.artifacts.list(cursor, signal, name)
+						: await checkfu.environments.list(cursor, signal, false, name)
 				return {
 					items: page.data
-						.filter(({ archived_at }) => archived_at === null)
-						.map(({ id, name }) => ({ id, label: name })),
+						.filter((row) => !("archived_at" in row) || row.archived_at === null)
+						.map(({ id, name, version }) => ({
+							id,
+							label: kind === "artifact" ? `${name} v${version}` : name,
+						})),
 					cursor: cursor ?? null,
 					next: page.next_page,
 				}
@@ -125,6 +140,7 @@ export const WorkspaceNameFinder = Html.component({
 	props: Schema.Struct({
 		kind: Kind,
 		selected: Schema.String,
+		fieldId: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({ open: Schema.Boolean, draft: Schema.String, name: Schema.String }),
 	message: Message,
@@ -159,9 +175,9 @@ export const WorkspaceNameFinder = Html.component({
 					: $.run(RetrySearch.make({ kind: $.props.kind, name: $.model.name })),
 		},
 		view: (h, { open, draft, name }) => {
-			const { kind, selected } = h.props
-			const label = kind === "agent" ? "Agent" : "Environment"
-			const panelId = `workspace-find-${kind}`
+			const { kind, selected, fieldId } = h.props
+			const { label, limit } = fields[kind]
+			const panelId = `workspace-find-${fieldId ?? kind}`
 			const results = valueOf(h.queries.results)
 			const more = results?.more
 			const waiting = h.queries.results.waiting || more?._tag === "Loading"
@@ -200,9 +216,7 @@ export const WorkspaceNameFinder = Html.component({
 													...attrs,
 													type: "search",
 													enterkeyhint: "search",
-													maxlength: String(
-														kind === "agent" ? MAX_AGENT_NAME_LENGTH : MAX_ENVIRONMENT_NAME_LENGTH,
-													),
+													maxlength: String(limit),
 												})
 												.value(draft)
 												.on("input", ({ value }) => Message.Edit({ draft: value }))

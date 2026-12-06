@@ -151,7 +151,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/artifacts",
 		pathParams: [],
-		queryParams: ["page", "limit", "order"],
+		queryParams: ["page", "limit", "order", "name"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		supportsIdempotencyKey: false,

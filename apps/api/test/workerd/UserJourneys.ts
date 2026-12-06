@@ -6,6 +6,7 @@ import { promisify } from "node:util"
 import { Checkfu } from "@checkfu/sdk"
 import type { JsonAgent } from "@checkfu/sdk"
 import { AgentResource, AutomationResource } from "@checkfu/sdk/Api"
+import { FileId } from "@checkfu/sdk/Schemas"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import * as Schema from "effect/Schema"
@@ -75,7 +76,8 @@ export const authoredProjectJourney = async (options: {
 			| "usage"
 			| "usageRequests"
 			| "download"
-			| "listAutomations",
+			| "listAutomations"
+			| "listArtifacts",
 		input: { readonly id: string } | { readonly name: string },
 	) => {
 		const running = execute(
@@ -254,7 +256,11 @@ export const authoredProjectJourney = async (options: {
 			.toBe(1)
 		const outputs = await sdk.sessions.outputs.retrieve(sessionId)
 		expect(outputs.files.map((file) => file.filename)).toEqual(["report.csv"])
-		const reportId = outputs.files[0]?.id ?? ""
+		const [report] = outputs.files
+		if (report === undefined) {
+			throw new Error("The Automation did not save its report.")
+		}
+		const reportId = FileId.make(report.id)
 		const reportText = async () => {
 			const response = await fetch(`${options.baseUrl}/v1/files/${reportId}/content`, {
 				headers: { authorization: `Bearer ${options.apiKey}` },
@@ -263,6 +269,27 @@ export const authoredProjectJourney = async (options: {
 			return response.text()
 		}
 		expect(await reportText()).toBe("region,total\nEMEA,4217\n")
+		const savedArtifact = await sdk.artifacts.create({
+			name: "Regional %_ totals",
+			files: [{ path: "report.csv", file_id: reportId }],
+		})
+		await sdk.artifacts.create({
+			name: "Regional AB totals",
+			files: [{ path: "report.csv", file_id: reportId }],
+		})
+		const name = "  REGIONAL %_  "
+		const artifactPage = {
+			data: [{ id: savedArtifact.id, name: savedArtifact.name }],
+			next_page: null,
+		}
+		const foundArtifacts = await Promise.all([
+			cli("artifacts", "list", "--name", name, "--limit", "1"),
+			installedSdk("listArtifacts", { name }),
+			call({ name: "artifacts_listArtifacts", arguments: { query: { name, limit: 1 } } }),
+		])
+		for (const found of foundArtifacts) {
+			expect(found).toMatchObject(artifactPage)
+		}
 		const outputHistory = await sdk.sessions.outputs.history(sessionId)
 		expect(
 			outputHistory.data.map((capture) => [

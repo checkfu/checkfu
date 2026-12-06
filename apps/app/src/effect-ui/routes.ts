@@ -100,7 +100,7 @@ export const DashboardRoute = Route.union({
 			file: optionalTextKey,
 		},
 	}),
-	Artifacts: Route.make("/artifacts", { search: { page } }),
+	Artifacts: Route.make("/artifacts", { search: { page, name: optionalTextKey } }),
 	NewArtifact: Route.make("/artifacts/new", {
 		search: { file: optionalTextKey },
 	}),
