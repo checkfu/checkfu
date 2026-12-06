@@ -50,7 +50,10 @@ import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggre
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { decodeSessionOverrides } from "@checkfu/domain/Session/SessionRuntime"
+import {
+	decodeSessionOverrides,
+	sessionToolConfiguration,
+} from "@checkfu/domain/Session/SessionRuntime"
 import { AgentEffort, MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
 import {
 	artifactsOf,
@@ -658,6 +661,7 @@ export const SessionHarnessLive = boundedHarness(
 									),
 								)
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
+					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
 					const resolved = resolveHarnessModel(
 						harness,
@@ -776,7 +780,7 @@ export const SessionHarnessLive = boundedHarness(
 
 					const toolServers = repliesOnly
 						? []
-						: [...version.mcp_servers, ...openApiServers(version.tools)]
+						: [...configured.mcp_servers, ...openApiServers(configured.tools)]
 					const mcp =
 						toolServers.length === 0 || sessionView === null
 							? undefined
@@ -789,10 +793,10 @@ export const SessionHarnessLive = boundedHarness(
 										)?.networking ?? null,
 								}
 
-					const declaredTools = harnessTools(version.tools)
+					const declaredTools = harnessTools(configured.tools)
 					const tools =
 						repliesOnly || declaredTools.length === 0 ? undefined : encodeAgentTools(declaredTools)
-					const builtins = repliesOnly ? undefined : builtinToolsOf(version.tools)
+					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					const subagents =
 						harness !== "pi" || repliesOnly || version.subagents === null
 							? undefined

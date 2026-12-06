@@ -1,7 +1,8 @@
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
-import { UpdateSession } from "@checkfu/domain/Session/UpdateSession.command"
+import { SessionToolsBusy, UpdateSession } from "@checkfu/domain/Session/UpdateSession.command"
+import { SessionTerminated } from "@checkfu/domain/Session/SessionTerminated.rejection"
 import { AddSessionFile, RemoveSessionResource } from "@checkfu/domain/Session/SessionFiles.command"
 import { AddSessionFileDecision } from "@checkfu/domain/Session/SessionFiles.decision"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
@@ -98,6 +99,7 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import {
 	decodeSessionOverrides,
 	encodeSessionOverrides,
+	sessionToolConfiguration,
 } from "@checkfu/domain/Session/SessionRuntime"
 import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"
 import * as Context from "effect/Context"
@@ -151,7 +153,21 @@ import {
 	listingSearchKey,
 } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
-import { NO_MCP_SERVER_CREDENTIALS, harnessTools } from "@checkfu/domain/Mcp/McpServers"
+import {
+	NO_MCP_SERVER_CREDENTIALS,
+	harnessTools,
+	openApiServers,
+} from "@checkfu/domain/Mcp/McpServers"
+import type { AgentTool, McpServer } from "@checkfu/domain/Mcp/McpServers"
+import type { AgentToolInput } from "@checkfu/sdk/Api"
+import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
+import {
+	declaredMcpServers,
+	declaredTools,
+	toolsetsNameServers,
+	validateBuiltinToolset,
+	validateManagedModelTool,
+} from "./AgentToolInputs.ts"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
 import {
@@ -415,6 +431,14 @@ const pinnedAgent = ({
 	mcp_servers,
 	tools,
 })
+
+const serverUrls = ({
+	mcp_servers,
+	tools,
+}: {
+	readonly mcp_servers: ReadonlyArray<McpServer>
+	readonly tools: ReadonlyArray<AgentTool>
+}) => new Map([...mcp_servers, ...openApiServers(tools)].map((server) => [server.name, server.url]))
 
 const sessionOverridesOf = (overrides: SessionAgentOverrides | undefined) =>
 	overrides === undefined ? {} : { overrides }
@@ -748,7 +772,50 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		if (overObjectSockets && connectSessionView === undefined) {
 			return yield* Effect.die(new Error("SessionView is not pushed over object sockets."))
 		}
-		const { credentialsFor, pinnedSkills, requestedResource } = yield* makeSessionInputs
+		const { credentialsFor, mcpCredentialsFor, pinnedSkills, requestedResource } =
+			yield* makeSessionInputs
+		const documentFetch = yield* OpenApiDocumentFetch
+
+		const declareSessionTools = (
+			asked: {
+				readonly mcp_servers?: ReadonlyArray<McpServer> | null
+				readonly tools?: ReadonlyArray<AgentToolInput> | null
+			},
+			current: SessionAgentOverrides | undefined,
+			agent: AgentVersionSnapshot,
+			harness: AgentHarness,
+			modelId: string,
+		) =>
+			Effect.gen(function* () {
+				const servers =
+					asked.mcp_servers === undefined
+						? current?.mcp_servers
+						: asked.mcp_servers === null
+							? undefined
+							: (yield* declaredMcpServers(asked.mcp_servers)).servers
+				const names = (servers ?? agent.mcp_servers).map((server) => server.name)
+				const tools =
+					asked.tools === undefined
+						? current?.tools
+						: asked.tools === null
+							? undefined
+							: (yield* declaredTools(
+									yield* importedTools(asked.tools, names, current?.tools ?? agent.tools).pipe(
+										Effect.provideService(OpenApiDocumentFetch, documentFetch),
+									),
+									names,
+								)).tools
+				const effective = tools ?? agent.tools
+				if (tools === undefined || asked.tools === undefined) {
+					yield* toolsetsNameServers(effective, names)
+				}
+				yield* validateManagedModelTool(harness, { id: modelId }, effective)
+				yield* validateBuiltinToolset(agent.replies_only, effective)
+				return {
+					...(servers === undefined ? {} : { mcp_servers: servers }),
+					...(tools === undefined ? {} : { tools }),
+				}
+			})
 
 		const waitForPinnedAgentVersion = (agentId: string, version: number, timeout: Duration.Input) =>
 			Effect.gen(function* () {
@@ -870,7 +937,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			return yield* storeImages(intake, pending, scope)
 		})
 
-		const checkRuntime = (harness: AgentHarness, modelId: string, agent: AgentVersionSnapshot) =>
+		const checkRuntime = (
+			harness: AgentHarness,
+			modelId: string,
+			agent: AgentVersionSnapshot,
+			tools: ReadonlyArray<AgentTool> = agent.tools,
+		) =>
 			Effect.gen(function* () {
 				if (harness === "custom" && !hasCustomHarness) {
 					return yield* reject(400, "The custom harness is not configured for this deployment.")
@@ -888,7 +960,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${modelId}".`)
 				}
-				const conflict = managedModelToolConflict(harness, modelId, harnessTools(agent.tools))
+				const conflict = managedModelToolConflict(harness, modelId, harnessTools(tools))
 				if (conflict !== null) {
 					return yield* reject(400, conflict)
 				}
@@ -931,6 +1003,74 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 				}
+			})
+
+		const reconfigure = (
+			session: SessionViewSnapshot,
+			asked: {
+				readonly mcp_servers?: ReadonlyArray<McpServer> | null
+				readonly tools?: ReadonlyArray<AgentToolInput> | null
+				readonly mcp_server_credentials?: ReadonlyArray<{
+					readonly mcp_server_name: string
+					readonly credential_id: string
+				}>
+			},
+		) =>
+			Effect.gen(function* () {
+				if (
+					asked.mcp_servers === undefined &&
+					asked.tools === undefined &&
+					asked.mcp_server_credentials === undefined
+				) {
+					return undefined
+				}
+				if (session.status === "terminated") {
+					return yield* new SessionTerminated({ session_id: session.id })
+				}
+				if (session.status === "running") {
+					return yield* new SessionToolsBusy({ session_id: session.id })
+				}
+				const agent = yield* resolvePinnedAgent(session.agent_id, session.agent_version)
+				const before = decodeSessionOverrides(session.overrides)
+				const harness = session.runtime?.harness ?? agent.harness
+				if (!isAgentHarness(harness)) {
+					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
+				}
+				const configured = yield* declareSessionTools(
+					asked,
+					before,
+					agent,
+					harness,
+					session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
+				)
+				const { mcp_servers: _servers, tools: _tools, ...kept } = before ?? {}
+				const effective = sessionToolConfiguration(agent, configured)
+				const was = serverUrls(sessionToolConfiguration(agent, before))
+				const now = serverUrls(effective)
+				const named = new Set(
+					(asked.mcp_server_credentials ?? []).map((pair) => pair.mcp_server_name),
+				)
+				const carried = session.mcp_server_credentials.flatMap(
+					({ mcp_server_name, credential_id }) =>
+						named.has(mcp_server_name) ||
+						was.get(mcp_server_name) === undefined ||
+						was.get(mcp_server_name) !== now.get(mcp_server_name)
+							? []
+							: [{ mcp_server_name, credential_id }],
+				)
+				const mcp_server_credentials = yield* mcpCredentialsFor({
+					servers: effective.mcp_servers,
+					tools: effective.tools,
+					environment_id: EnvironmentId.make(session.environment_id),
+					vault_ids: session.vault_ids,
+					explicit: [...(asked.mcp_server_credentials ?? []), ...carried],
+				})
+				const next = { ...kept, ...configured }
+				const overrides = encodeSessionOverrides(next)
+				if (overrides === undefined && Object.keys(next).length > 0) {
+					return yield* reject(400, "The session's overrides could not be stored.")
+				}
+				return { overrides: overrides ?? null, mcp_server_credentials }
 			})
 
 		const retrieve = (id: SessionId, resolve: typeof resolvePinnedAgent = resolvePinnedAgent) =>
@@ -1000,14 +1140,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						askedOverrides?.model === undefined
 							? undefined
 							: normalizeAgentModel(askedOverrides.model)
-					const overrides =
-						askedOverrides === undefined
+					const chosen = {
+						...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
+						...(askedOverrides?.effort === undefined ? {} : { effort: askedOverrides.effort }),
+						...(askedOverrides?.system === undefined ? {} : { system: askedOverrides.system }),
+					}
+					const askedTools =
+						askedOverrides?.mcp_servers === undefined && askedOverrides?.tools === undefined
 							? undefined
-							: encodeSessionOverrides({
-									...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
-									...(askedOverrides.effort === undefined ? {} : { effort: askedOverrides.effort }),
-									...(askedOverrides.system === undefined ? {} : { system: askedOverrides.system }),
-								})
+							: {
+									...(askedOverrides.mcp_servers === undefined
+										? {}
+										: { mcp_servers: askedOverrides.mcp_servers }),
+									...(askedOverrides.tools === undefined ? {} : { tools: askedOverrides.tools }),
+								}
+					const chosenText = encodeSessionOverrides(chosen)
 					const title = payload.title ?? null
 					const splits = yield* Effect.forEach(payload.initial_events ?? [], ({ content }, index) =>
 						splitImages(intake, content, `initial_events[${index}]`),
@@ -1050,7 +1197,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							agent_version: agentVersion,
 							environment_id: environmentId,
 							title,
-							...(overrides === undefined ? {} : { overrides }),
+							...(chosenText === undefined ? {} : { overrides: chosenText }),
+							...(askedTools === undefined ? {} : { tool_overrides: askedTools }),
 							...sessionModelSpendLimitOf(payload),
 							initial_events: messages,
 							...(imageCount === 0
@@ -1089,10 +1237,39 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								text: NO_MCP_SERVER_CREDENTIALS,
 								machine: undefined,
 								skills: yield* pinnedSkills(agentId, agentVersion),
+								overrides: undefined,
 							}
-						: yield* credentialsFor(agentId, agentVersion, environmentId, payload).pipe(
-								Effect.catchTags(missing),
-							)
+						: yield* credentialsFor(
+								agentId,
+								agentVersion,
+								environmentId,
+								payload,
+								askedTools === undefined
+									? undefined
+									: (version) =>
+											Effect.gen(function* () {
+												const pinned = yield* resolvePinnedAgent(agentId, version)
+												if (!isAgentHarness(pinned.harness)) {
+													return yield* reject(400, `Agent ${agentId} has no available harness.`)
+												}
+												return yield* declareSessionTools(
+													askedTools,
+													undefined,
+													pinned,
+													pinned.harness,
+													overrideModel?.id ?? pinned.model.id,
+												)
+											}),
+							).pipe(Effect.catchTags(missing))
+					const overrides =
+						askedTools === undefined
+							? chosenText
+							: replay
+								? (yield* existing(id)).overrides
+								: encodeSessionOverrides({ ...chosen, ...given.overrides })
+					if (askedTools !== undefined && overrides === undefined) {
+						return yield* reject(400, "The session's overrides could not be stored.")
+					}
 					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
 					const givenVersion = given.agent_version
 					if (!replay && overrideModel !== undefined && givenVersion !== null) {
@@ -1100,7 +1277,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (!isAgentHarness(pinned.harness)) {
 							return yield* reject(400, `Agent ${agentId} has no available harness.`)
 						}
-						yield* checkRuntime(pinned.harness, overrideModel.id, pinned)
+						yield* checkRuntime(
+							pinned.harness,
+							overrideModel.id,
+							pinned,
+							sessionToolConfiguration(pinned, given.overrides).tools,
+						)
 					}
 					let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 					if (imageCount > 0) {
@@ -1427,12 +1609,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						payload.metadata === undefined
 							? undefined
 							: yield* applyMetadataPatch(current.metadata, payload.metadata)
+					const configuration = yield* reconfigure(current, payload)
 					const receipt = yield* sessions.send(
 						new UpdateSession({
 							session_id: sessionId,
 							changes: {
 								...(payload.title === undefined ? {} : { title: payload.title }),
 								...(metadata === undefined || metadata === current.metadata ? {} : { metadata }),
+								...(configuration === undefined ? {} : { configuration }),
 							},
 						}),
 					)
@@ -1453,7 +1637,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
-					yield* checkRuntime(harness, model.id, agent)
+					yield* checkRuntime(
+						harness,
+						model.id,
+						agent,
+						sessionToolConfiguration(agent, decodeSessionOverrides(current.overrides)).tools,
+					)
 					const receipt = yield* sessions.send(
 						new SelectSessionRuntime({
 							session_id: sessionId,

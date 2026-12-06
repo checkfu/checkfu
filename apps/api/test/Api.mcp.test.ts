@@ -224,6 +224,72 @@ describe("Session credentials", () => {
 		)
 	})
 
+	it("binds a session's own servers from its vaults at create and at an update, keeping a named credential while the URL stays", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* agentWith(call, [])
+				const env = yield* environment(call)
+				const limitedEnv = yield* environment(call, limited(["other.example"]))
+				const first = yield* credentialIn(call)
+				const second = yield* credentialIn(call)
+				const OTHER = "https://other.mcp.example/mcp"
+				const other = yield* credentialIn(call, OTHER)
+				const docs = [{ type: "url", name: "docs", url: DOCS }]
+				const placed = (held: { vault: string; credential: string }, name = "docs") => ({
+					mcp_server_name: name,
+					credential_id: held.credential,
+					vault_id: held.vault,
+				})
+				const create = (environment_id: string) =>
+					call("POST", "/v1/sessions", {
+						agent: { type: "agent", id: agent.id, overrides: { mcp_servers: docs } },
+						environment_id,
+						vault_ids: [first.vault, second.vault, other.vault],
+						mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: second.credential }],
+					})
+
+				const blocked = yield* create(limitedEnv.id)
+				expect(blocked.status).toBe(400)
+				expect(blocked.body.error.code).toBe("mcp_server_blocked")
+
+				const created = yield* create(env.id)
+				expect(created.status).toBe(201)
+				expect(created.body.overrides).toEqual({ mcp_servers: docs })
+				expect(created.body.mcp_server_credentials).toEqual([placed(second)])
+				const id = created.body.id as string
+
+				const added = yield* call("POST", `/v1/sessions/${id}`, {
+					mcp_servers: [...docs, { type: "url", name: "other", url: OTHER }],
+				})
+				expect(added.status).toBe(200)
+				expect(added.body.mcp_server_credentials).toEqual([placed(second), placed(other, "other")])
+
+				const moved = yield* call("POST", `/v1/sessions/${id}`, {
+					mcp_servers: [{ type: "url", name: "docs", url: "https://moved.mcp.example/mcp" }],
+				})
+				expect(moved.status).toBe(200)
+				expect(moved.body.mcp_server_credentials).toEqual([])
+
+				const ambiguous = yield* call("POST", `/v1/sessions/${id}`, { mcp_servers: docs })
+				expect(ambiguous.status).toBe(400)
+				expect(ambiguous.body.error.code).toBe("mcp_server_credentials_ambiguous")
+
+				const named = yield* call("POST", `/v1/sessions/${id}`, {
+					mcp_servers: docs,
+					mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: first.credential }],
+				})
+				expect(named.status).toBe(200)
+				expect(named.body.mcp_server_credentials).toEqual([placed(first)])
+				const read = yield* call("GET", `/v1/sessions/${id}`)
+				expect(read.body).toMatchObject({
+					overrides: { mcp_servers: docs },
+					mcp_server_credentials: [placed(first)],
+				})
+				expect(JSON.stringify([created.body, added.body, read.body])).not.toContain(TOKEN)
+			}),
+		)
+	})
+
 	it("binds a server to an API token named for it whose target is a prefix of the server URL, and never by vault alone", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

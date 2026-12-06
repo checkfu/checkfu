@@ -6919,7 +6919,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated. */
+	/** Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed. */
 	update(
 		sessionId: PathParam<"sessions", "update", "session_id">,
 		params: RequestBody<"sessions", "update">,
@@ -10584,7 +10584,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated. */
+	/** Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed. */
 	update(
 		sessionId: PathParam<"sessions", "update", "session_id">,
 		params: RequestBody<"sessions", "update">,

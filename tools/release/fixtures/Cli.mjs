@@ -424,6 +424,22 @@ assert.equal(
 	(await run(["sessions", "update", ...sessionId, "--title", "Installed CLI"])).title,
 	"Installed CLI",
 )
+const sessionTool = {
+	type: "custom",
+	name: "lookup_ticket",
+	description: "Looks a ticket up",
+	input_schema: { type: "object", properties: {} },
+}
+const toolsChanged = await run([
+	"sessions",
+	"update",
+	...sessionId,
+	"--tools",
+	JSON.stringify([sessionTool]),
+])
+assert.deepEqual(toolsChanged.overrides.tools, [sessionTool])
+const toolsReset = await run(["sessions", "update", ...sessionId, "--tools", "null"])
+assert.equal(Object.hasOwn(toolsReset, "overrides"), false)
 await listed(["sessions", "list"], session.id)
 const resources = (await run(["sessions:resources", "list", ...sessionId])).data
 assert.equal(resources.length, 3)

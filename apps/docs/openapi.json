@@ -27205,10 +27205,482 @@
 															"type": "null"
 														}
 													]
+												},
+												"mcp_servers": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["url"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"url": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 2048
+															}
+														},
+														"required": ["type", "name", "url"],
+														"additionalProperties": false
+													},
+													"maxItems": 20
+												},
+												"tools": {
+													"type": "array",
+													"items": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["mcp_toolset"]
+																	},
+																	"mcp_server_name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "mcp_server_name"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["custom"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																	},
+																	"description": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 4096
+																	},
+																	"input_schema": {
+																		"type": "object"
+																	}
+																},
+																"required": ["type", "name", "description", "input_schema"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["openapi_toolset"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"base_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"source": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_url"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_sha256": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_sha256"],
+																				"additionalProperties": false
+																			}
+																		],
+																		"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																	},
+																	"operations": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"maxLength": 64,
+																					"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"maxLength": 1024
+																				},
+																				"method": {
+																					"type": "string",
+																					"enum": [
+																						"get",
+																						"put",
+																						"post",
+																						"delete",
+																						"options",
+																						"head",
+																						"patch"
+																					]
+																				},
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"parameters": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"in": {
+																								"type": "string",
+																								"enum": ["path", "query", "header"]
+																							},
+																							"required": {
+																								"type": "boolean"
+																							},
+																							"style": {
+																								"type": "string",
+																								"enum": [
+																									"simple",
+																									"form",
+																									"spaceDelimited",
+																									"pipeDelimited",
+																									"deepObject",
+																									"json"
+																								]
+																							},
+																							"explode": {
+																								"type": "boolean"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"in",
+																							"required",
+																							"style",
+																							"explode"
+																						],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 64
+																				},
+																				"body": {
+																					"type": "object",
+																					"properties": {
+																						"content_type": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"required": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": ["content_type", "required"],
+																					"additionalProperties": false
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				},
+																				"output_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": [
+																				"name",
+																				"description",
+																				"method",
+																				"path",
+																				"parameters",
+																				"input_schema"
+																			],
+																			"additionalProperties": false,
+																			"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																		},
+																		"minItems": 1,
+																		"maxItems": 256
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "name", "base_url", "operations"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["agent_toolset"]
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"enum": [
+																						"read",
+																						"ls",
+																						"find",
+																						"grep",
+																						"write",
+																						"edit",
+																						"delete",
+																						"bash",
+																						"copy_file",
+																						"save_artifact",
+																						"artifact_data",
+																						"codemode"
+																					]
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 12
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														]
+													},
+													"maxItems": 105
 												}
 											},
 											"additionalProperties": false,
-											"description": "Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model."
+											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
 										},
 										"environment_id": {
 											"type": "string"
@@ -28837,17 +29309,696 @@
 																	}
 																],
 																"description": "System prompt to use instead of the Agent version's. Null runs without one."
+															},
+															"mcp_servers": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["url"]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 32,
+																			"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																		},
+																		"url": {
+																			"type": "string",
+																			"maxLength": 2048,
+																			"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+																		}
+																	},
+																	"required": ["type", "name", "url"],
+																	"additionalProperties": false
+																},
+																"maxItems": 20,
+																"description": "MCP servers to use instead of the Agent version's, as a whole list. Each tool is offered as mcp__<server>__<tool>."
+															},
+															"tools": {
+																"type": "array",
+																"items": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["mcp_toolset"]
+																				},
+																				"mcp_server_name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 32,
+																					"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 128
+																				}
+																			},
+																			"required": ["type", "mcp_server_name"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["custom"]
+																				},
+																				"name": {
+																					"type": "string",
+																					"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 4096
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": ["type", "name", "description", "input_schema"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"operations": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"description": {
+																								"type": "string",
+																								"maxLength": 1024
+																							},
+																							"method": {
+																								"type": "string",
+																								"enum": [
+																									"get",
+																									"put",
+																									"post",
+																									"delete",
+																									"options",
+																									"head",
+																									"patch"
+																								]
+																							},
+																							"path": {
+																								"type": "string",
+																								"maxLength": 2048,
+																								"pattern": "^\\/[^?#]*$"
+																							},
+																							"parameters": {
+																								"type": "array",
+																								"items": {
+																									"type": "object",
+																									"properties": {
+																										"name": {
+																											"type": "string",
+																											"minLength": 1,
+																											"maxLength": 256
+																										},
+																										"in": {
+																											"type": "string",
+																											"enum": ["path", "query", "header"]
+																										},
+																										"required": {
+																											"type": "boolean"
+																										},
+																										"style": {
+																											"type": "string",
+																											"enum": [
+																												"simple",
+																												"form",
+																												"spaceDelimited",
+																												"pipeDelimited",
+																												"deepObject",
+																												"json"
+																											]
+																										},
+																										"explode": {
+																											"type": "boolean"
+																										}
+																									},
+																									"required": [
+																										"name",
+																										"in",
+																										"required",
+																										"style",
+																										"explode"
+																									],
+																									"additionalProperties": false
+																								},
+																								"maxItems": 64
+																							},
+																							"body": {
+																								"type": "object",
+																								"properties": {
+																									"content_type": {
+																										"type": "string",
+																										"minLength": 1,
+																										"maxLength": 256
+																									},
+																									"required": {
+																										"type": "boolean"
+																									}
+																								},
+																								"required": ["content_type", "required"],
+																								"additionalProperties": false
+																							},
+																							"input_schema": {
+																								"type": "object",
+																								"description": "Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here."
+																							},
+																							"output_schema": {
+																								"type": "object"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"description",
+																							"method",
+																							"path",
+																							"parameters"
+																						],
+																						"additionalProperties": false
+																					},
+																					"minItems": 1,
+																					"maxItems": 256
+																				},
+																				"type": {
+																					"type": "string",
+																					"enum": ["openapi_toolset"]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 32,
+																					"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"source": {
+																					"anyOf": [
+																						{
+																							"type": "object",
+																							"properties": {
+																								"document_url": {
+																									"type": "string",
+																									"maxLength": 2048
+																								},
+																								"include": {
+																									"type": "object",
+																									"properties": {
+																										"operations": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"maxLength": 64,
+																												"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																											},
+																											"maxItems": 256
+																										},
+																										"tags": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"minLength": 1,
+																												"maxLength": 128
+																											},
+																											"maxItems": 64
+																										}
+																									},
+																									"additionalProperties": false,
+																									"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																								},
+																								"base_url": {
+																									"type": "string",
+																									"maxLength": 2048
+																								}
+																							},
+																							"required": ["document_url"],
+																							"additionalProperties": false
+																						},
+																						{
+																							"type": "object",
+																							"properties": {
+																								"document_sha256": {
+																									"type": "string",
+																									"pattern": "^[0-9a-f]{64}$"
+																								},
+																								"include": {
+																									"type": "object",
+																									"properties": {
+																										"operations": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"maxLength": 64,
+																												"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																											},
+																											"maxItems": 256
+																										},
+																										"tags": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"minLength": 1,
+																												"maxLength": 128
+																											},
+																											"maxItems": 64
+																										}
+																									},
+																									"additionalProperties": false,
+																									"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																								},
+																								"base_url": {
+																									"type": "string",
+																									"maxLength": 2048
+																								}
+																							},
+																							"required": ["document_sha256"],
+																							"additionalProperties": false
+																						}
+																					],
+																					"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 128
+																				}
+																			},
+																			"required": ["operations", "type", "name", "base_url"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"document": {
+																					"type": "object",
+																					"description": "The API's OpenAPI 3.0 or 3.1 document, read once when the version is created."
+																				},
+																				"type": {
+																					"type": "string",
+																					"enum": ["openapi_toolset"]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 32,
+																					"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"include": {
+																					"type": "object",
+																					"properties": {
+																						"operations": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"maxItems": 256
+																						},
+																						"tags": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"maxItems": 64
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 128
+																				}
+																			},
+																			"required": ["document", "type", "name"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"document_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"type": {
+																					"type": "string",
+																					"enum": ["openapi_toolset"]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 32,
+																					"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"include": {
+																					"type": "object",
+																					"properties": {
+																						"operations": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"maxItems": 256
+																						},
+																						"tags": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"maxItems": 64
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 128
+																				}
+																			},
+																			"required": ["document_url", "type", "name"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["agent_toolset"]
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"enum": [
+																									"read",
+																									"ls",
+																									"find",
+																									"grep",
+																									"write",
+																									"edit",
+																									"delete",
+																									"bash",
+																									"copy_file",
+																									"save_artifact",
+																									"artifact_data",
+																									"codemode"
+																								]
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 12
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																"maxItems": 105,
+																"description": "Tool declarations to use instead of the Agent version's, as a whole list, in the form an Agent takes."
 															}
 														},
 														"additionalProperties": false,
-														"description": "Settings for this session only. The Agent and its versions stay unchanged. Tools and MCP servers cannot be overridden."
+														"description": "Settings for this session only. The Agent and its versions stay unchanged. mcp_servers and tools each replace the Agent version's whole list, and can be changed later with an update while no turn runs."
 													}
 												},
 												"required": ["type", "id"],
 												"additionalProperties": false
 											}
 										],
-										"description": "Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version, and overrides to change the model, reasoning effort or system prompt for this session."
+										"description": "Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session."
 									},
 									"model_spend_limit_micro_usd": {
 										"type": "integer",
@@ -29565,10 +30716,482 @@
 																		"type": "null"
 																	}
 																]
+															},
+															"mcp_servers": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"type": {
+																			"type": "string",
+																			"enum": ["url"]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 32,
+																			"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																		},
+																		"url": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 2048
+																		}
+																	},
+																	"required": ["type", "name", "url"],
+																	"additionalProperties": false
+																},
+																"maxItems": 20
+															},
+															"tools": {
+																"type": "array",
+																"items": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["mcp_toolset"]
+																				},
+																				"mcp_server_name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 32,
+																					"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 128
+																				}
+																			},
+																			"required": ["type", "mcp_server_name"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["custom"]
+																				},
+																				"name": {
+																					"type": "string",
+																					"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 4096
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": ["type", "name", "description", "input_schema"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["openapi_toolset"]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 32,
+																					"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"source": {
+																					"anyOf": [
+																						{
+																							"type": "object",
+																							"properties": {
+																								"document_url": {
+																									"type": "string",
+																									"maxLength": 2048
+																								},
+																								"include": {
+																									"type": "object",
+																									"properties": {
+																										"operations": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"maxLength": 64,
+																												"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																											},
+																											"maxItems": 256
+																										},
+																										"tags": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"minLength": 1,
+																												"maxLength": 128
+																											},
+																											"maxItems": 64
+																										}
+																									},
+																									"additionalProperties": false,
+																									"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																								},
+																								"base_url": {
+																									"type": "string",
+																									"maxLength": 2048
+																								}
+																							},
+																							"required": ["document_url"],
+																							"additionalProperties": false
+																						},
+																						{
+																							"type": "object",
+																							"properties": {
+																								"document_sha256": {
+																									"type": "string",
+																									"pattern": "^[0-9a-f]{64}$"
+																								},
+																								"include": {
+																									"type": "object",
+																									"properties": {
+																										"operations": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"maxLength": 64,
+																												"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																											},
+																											"maxItems": 256
+																										},
+																										"tags": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"minLength": 1,
+																												"maxLength": 128
+																											},
+																											"maxItems": 64
+																										}
+																									},
+																									"additionalProperties": false,
+																									"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																								},
+																								"base_url": {
+																									"type": "string",
+																									"maxLength": 2048
+																								}
+																							},
+																							"required": ["document_sha256"],
+																							"additionalProperties": false
+																						}
+																					],
+																					"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																				},
+																				"operations": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"description": {
+																								"type": "string",
+																								"maxLength": 1024
+																							},
+																							"method": {
+																								"type": "string",
+																								"enum": [
+																									"get",
+																									"put",
+																									"post",
+																									"delete",
+																									"options",
+																									"head",
+																									"patch"
+																								]
+																							},
+																							"path": {
+																								"type": "string",
+																								"maxLength": 2048,
+																								"pattern": "^\\/[^?#]*$"
+																							},
+																							"parameters": {
+																								"type": "array",
+																								"items": {
+																									"type": "object",
+																									"properties": {
+																										"name": {
+																											"type": "string",
+																											"minLength": 1,
+																											"maxLength": 256
+																										},
+																										"in": {
+																											"type": "string",
+																											"enum": ["path", "query", "header"]
+																										},
+																										"required": {
+																											"type": "boolean"
+																										},
+																										"style": {
+																											"type": "string",
+																											"enum": [
+																												"simple",
+																												"form",
+																												"spaceDelimited",
+																												"pipeDelimited",
+																												"deepObject",
+																												"json"
+																											]
+																										},
+																										"explode": {
+																											"type": "boolean"
+																										}
+																									},
+																									"required": [
+																										"name",
+																										"in",
+																										"required",
+																										"style",
+																										"explode"
+																									],
+																									"additionalProperties": false
+																								},
+																								"maxItems": 64
+																							},
+																							"body": {
+																								"type": "object",
+																								"properties": {
+																									"content_type": {
+																										"type": "string",
+																										"minLength": 1,
+																										"maxLength": 256
+																									},
+																									"required": {
+																										"type": "boolean"
+																									}
+																								},
+																								"required": ["content_type", "required"],
+																								"additionalProperties": false
+																							},
+																							"input_schema": {
+																								"type": "object"
+																							},
+																							"output_schema": {
+																								"type": "object"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"description",
+																							"method",
+																							"path",
+																							"parameters",
+																							"input_schema"
+																						],
+																						"additionalProperties": false,
+																						"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																					},
+																					"minItems": 1,
+																					"maxItems": 256
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 128
+																				}
+																			},
+																			"required": ["type", "name", "base_url", "operations"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["agent_toolset"]
+																				},
+																				"default_config": {
+																					"type": "object",
+																					"properties": {
+																						"enabled": {
+																							"type": "boolean",
+																							"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																						},
+																						"permission_policy": {
+																							"type": "object",
+																							"properties": {
+																								"type": {
+																									"type": "string",
+																									"enum": ["always_allow", "always_ask"]
+																								}
+																							},
+																							"required": ["type"],
+																							"additionalProperties": false
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																				},
+																				"configs": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"enum": [
+																									"read",
+																									"ls",
+																									"find",
+																									"grep",
+																									"write",
+																									"edit",
+																									"delete",
+																									"bash",
+																									"copy_file",
+																									"save_artifact",
+																									"artifact_data",
+																									"codemode"
+																								]
+																							},
+																							"enabled": {
+																								"type": "boolean",
+																								"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																							},
+																							"permission_policy": {
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["always_allow", "always_ask"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false
+																							}
+																						},
+																						"required": ["name"],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 12
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																"maxItems": 105
 															}
 														},
 														"additionalProperties": false,
-														"description": "Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model."
+														"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
 													},
 													"environment_id": {
 														"type": "string"
@@ -31204,10 +32827,482 @@
 															"type": "null"
 														}
 													]
+												},
+												"mcp_servers": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["url"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"url": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 2048
+															}
+														},
+														"required": ["type", "name", "url"],
+														"additionalProperties": false
+													},
+													"maxItems": 20
+												},
+												"tools": {
+													"type": "array",
+													"items": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["mcp_toolset"]
+																	},
+																	"mcp_server_name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "mcp_server_name"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["custom"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																	},
+																	"description": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 4096
+																	},
+																	"input_schema": {
+																		"type": "object"
+																	}
+																},
+																"required": ["type", "name", "description", "input_schema"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["openapi_toolset"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"base_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"source": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_url"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_sha256": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_sha256"],
+																				"additionalProperties": false
+																			}
+																		],
+																		"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																	},
+																	"operations": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"maxLength": 64,
+																					"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"maxLength": 1024
+																				},
+																				"method": {
+																					"type": "string",
+																					"enum": [
+																						"get",
+																						"put",
+																						"post",
+																						"delete",
+																						"options",
+																						"head",
+																						"patch"
+																					]
+																				},
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"parameters": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"in": {
+																								"type": "string",
+																								"enum": ["path", "query", "header"]
+																							},
+																							"required": {
+																								"type": "boolean"
+																							},
+																							"style": {
+																								"type": "string",
+																								"enum": [
+																									"simple",
+																									"form",
+																									"spaceDelimited",
+																									"pipeDelimited",
+																									"deepObject",
+																									"json"
+																								]
+																							},
+																							"explode": {
+																								"type": "boolean"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"in",
+																							"required",
+																							"style",
+																							"explode"
+																						],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 64
+																				},
+																				"body": {
+																					"type": "object",
+																					"properties": {
+																						"content_type": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"required": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": ["content_type", "required"],
+																					"additionalProperties": false
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				},
+																				"output_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": [
+																				"name",
+																				"description",
+																				"method",
+																				"path",
+																				"parameters",
+																				"input_schema"
+																			],
+																			"additionalProperties": false,
+																			"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																		},
+																		"minItems": 1,
+																		"maxItems": 256
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "name", "base_url", "operations"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["agent_toolset"]
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"enum": [
+																						"read",
+																						"ls",
+																						"find",
+																						"grep",
+																						"write",
+																						"edit",
+																						"delete",
+																						"bash",
+																						"copy_file",
+																						"save_artifact",
+																						"artifact_data",
+																						"codemode"
+																					]
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 12
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														]
+													},
+													"maxItems": 105
 												}
 											},
 											"additionalProperties": false,
-											"description": "Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model."
+											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
 										},
 										"environment_id": {
 											"type": "string"
@@ -32794,10 +34889,482 @@
 															"type": "null"
 														}
 													]
+												},
+												"mcp_servers": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["url"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"url": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 2048
+															}
+														},
+														"required": ["type", "name", "url"],
+														"additionalProperties": false
+													},
+													"maxItems": 20
+												},
+												"tools": {
+													"type": "array",
+													"items": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["mcp_toolset"]
+																	},
+																	"mcp_server_name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "mcp_server_name"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["custom"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																	},
+																	"description": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 4096
+																	},
+																	"input_schema": {
+																		"type": "object"
+																	}
+																},
+																"required": ["type", "name", "description", "input_schema"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["openapi_toolset"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"base_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"source": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_url"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_sha256": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_sha256"],
+																				"additionalProperties": false
+																			}
+																		],
+																		"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																	},
+																	"operations": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"maxLength": 64,
+																					"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"maxLength": 1024
+																				},
+																				"method": {
+																					"type": "string",
+																					"enum": [
+																						"get",
+																						"put",
+																						"post",
+																						"delete",
+																						"options",
+																						"head",
+																						"patch"
+																					]
+																				},
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"parameters": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"in": {
+																								"type": "string",
+																								"enum": ["path", "query", "header"]
+																							},
+																							"required": {
+																								"type": "boolean"
+																							},
+																							"style": {
+																								"type": "string",
+																								"enum": [
+																									"simple",
+																									"form",
+																									"spaceDelimited",
+																									"pipeDelimited",
+																									"deepObject",
+																									"json"
+																								]
+																							},
+																							"explode": {
+																								"type": "boolean"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"in",
+																							"required",
+																							"style",
+																							"explode"
+																						],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 64
+																				},
+																				"body": {
+																					"type": "object",
+																					"properties": {
+																						"content_type": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"required": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": ["content_type", "required"],
+																					"additionalProperties": false
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				},
+																				"output_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": [
+																				"name",
+																				"description",
+																				"method",
+																				"path",
+																				"parameters",
+																				"input_schema"
+																			],
+																			"additionalProperties": false,
+																			"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																		},
+																		"minItems": 1,
+																		"maxItems": 256
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "name", "base_url", "operations"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["agent_toolset"]
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"enum": [
+																						"read",
+																						"ls",
+																						"find",
+																						"grep",
+																						"write",
+																						"edit",
+																						"delete",
+																						"bash",
+																						"copy_file",
+																						"save_artifact",
+																						"artifact_data",
+																						"codemode"
+																					]
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 12
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														]
+													},
+													"maxItems": 105
 												}
 											},
 											"additionalProperties": false,
-											"description": "Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model."
+											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
 										},
 										"environment_id": {
 											"type": "string"
@@ -34355,7 +36922,7 @@
 						}
 					}
 				},
-				"description": "Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated.",
+				"description": "Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed.",
 				"summary": "Update a session",
 				"requestBody": {
 					"content": {
@@ -34401,6 +36968,721 @@
 											}
 										],
 										"description": "Patch metadata. Null values remove keys. A null map clears metadata."
+									},
+									"mcp_servers": {
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["url"]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 32,
+															"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+														},
+														"url": {
+															"type": "string",
+															"maxLength": 2048,
+															"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+														}
+													},
+													"required": ["type", "name", "url"],
+													"additionalProperties": false
+												},
+												"maxItems": 20
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "MCP servers to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again."
+									},
+									"tools": {
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["mcp_toolset"]
+																},
+																"mcp_server_name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["type", "mcp_server_name"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["custom"]
+																},
+																"name": {
+																	"type": "string",
+																	"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																},
+																"description": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 4096
+																},
+																"input_schema": {
+																	"type": "object"
+																}
+															},
+															"required": ["type", "name", "description", "input_schema"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"operations": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"description": {
+																				"type": "string",
+																				"maxLength": 1024
+																			},
+																			"method": {
+																				"type": "string",
+																				"enum": [
+																					"get",
+																					"put",
+																					"post",
+																					"delete",
+																					"options",
+																					"head",
+																					"patch"
+																				]
+																			},
+																			"path": {
+																				"type": "string",
+																				"maxLength": 2048,
+																				"pattern": "^\\/[^?#]*$"
+																			},
+																			"parameters": {
+																				"type": "array",
+																				"items": {
+																					"type": "object",
+																					"properties": {
+																						"name": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"in": {
+																							"type": "string",
+																							"enum": ["path", "query", "header"]
+																						},
+																						"required": {
+																							"type": "boolean"
+																						},
+																						"style": {
+																							"type": "string",
+																							"enum": [
+																								"simple",
+																								"form",
+																								"spaceDelimited",
+																								"pipeDelimited",
+																								"deepObject",
+																								"json"
+																							]
+																						},
+																						"explode": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": [
+																						"name",
+																						"in",
+																						"required",
+																						"style",
+																						"explode"
+																					],
+																					"additionalProperties": false
+																				},
+																				"maxItems": 64
+																			},
+																			"body": {
+																				"type": "object",
+																				"properties": {
+																					"content_type": {
+																						"type": "string",
+																						"minLength": 1,
+																						"maxLength": 256
+																					},
+																					"required": {
+																						"type": "boolean"
+																					}
+																				},
+																				"required": ["content_type", "required"],
+																				"additionalProperties": false
+																			},
+																			"input_schema": {
+																				"type": "object",
+																				"description": "Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here."
+																			},
+																			"output_schema": {
+																				"type": "object"
+																			}
+																		},
+																		"required": [
+																			"name",
+																			"description",
+																			"method",
+																			"path",
+																			"parameters"
+																		],
+																		"additionalProperties": false
+																	},
+																	"minItems": 1,
+																	"maxItems": 256
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["openapi_toolset"]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"source": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"document_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				},
+																				"include": {
+																					"type": "object",
+																					"properties": {
+																						"operations": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"maxItems": 256
+																						},
+																						"tags": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"maxItems": 64
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				}
+																			},
+																			"required": ["document_url"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"document_sha256": {
+																					"type": "string",
+																					"pattern": "^[0-9a-f]{64}$"
+																				},
+																				"include": {
+																					"type": "object",
+																					"properties": {
+																						"operations": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"maxLength": 64,
+																								"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																							},
+																							"maxItems": 256
+																						},
+																						"tags": {
+																							"type": "array",
+																							"items": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 128
+																							},
+																							"maxItems": 64
+																						}
+																					},
+																					"additionalProperties": false,
+																					"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																				},
+																				"base_url": {
+																					"type": "string",
+																					"maxLength": 2048
+																				}
+																			},
+																			"required": ["document_sha256"],
+																			"additionalProperties": false
+																		}
+																	],
+																	"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["operations", "type", "name", "base_url"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"document": {
+																	"type": "object",
+																	"description": "The API's OpenAPI 3.0 or 3.1 document, read once when the version is created."
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["openapi_toolset"]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"include": {
+																	"type": "object",
+																	"properties": {
+																		"operations": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"maxItems": 256
+																		},
+																		"tags": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"maxItems": 64
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["document", "type", "name"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"document_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["openapi_toolset"]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 32,
+																	"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																},
+																"base_url": {
+																	"type": "string",
+																	"maxLength": 2048
+																},
+																"include": {
+																	"type": "object",
+																	"properties": {
+																		"operations": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"maxLength": 64,
+																				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																			},
+																			"maxItems": 256
+																		},
+																		"tags": {
+																			"type": "array",
+																			"items": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"maxItems": 64
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 128
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 128
+																}
+															},
+															"required": ["document_url", "type", "name"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["agent_toolset"]
+																},
+																"default_config": {
+																	"type": "object",
+																	"properties": {
+																		"enabled": {
+																			"type": "boolean",
+																			"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																		},
+																		"permission_policy": {
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["always_allow", "always_ask"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		}
+																	},
+																	"additionalProperties": false,
+																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																},
+																"configs": {
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"name": {
+																				"type": "string",
+																				"enum": [
+																					"read",
+																					"ls",
+																					"find",
+																					"grep",
+																					"write",
+																					"edit",
+																					"delete",
+																					"bash",
+																					"copy_file",
+																					"save_artifact",
+																					"artifact_data",
+																					"codemode"
+																				]
+																			},
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"required": ["name"],
+																		"additionalProperties": false
+																	},
+																	"maxItems": 12
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														}
+													]
+												},
+												"maxItems": 105
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Tool declarations to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again."
+									},
+									"mcp_server_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"mcp_server_name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 32,
+													"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+												},
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												}
+											},
+											"required": ["mcp_server_name", "credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 40,
+										"description": "Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session's vaults."
 									}
 								},
 								"additionalProperties": false
@@ -34929,10 +38211,482 @@
 															"type": "null"
 														}
 													]
+												},
+												"mcp_servers": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["url"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"url": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 2048
+															}
+														},
+														"required": ["type", "name", "url"],
+														"additionalProperties": false
+													},
+													"maxItems": 20
+												},
+												"tools": {
+													"type": "array",
+													"items": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["mcp_toolset"]
+																	},
+																	"mcp_server_name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "mcp_server_name"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["custom"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																	},
+																	"description": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 4096
+																	},
+																	"input_schema": {
+																		"type": "object"
+																	}
+																},
+																"required": ["type", "name", "description", "input_schema"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["openapi_toolset"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"base_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"source": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_url"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_sha256": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_sha256"],
+																				"additionalProperties": false
+																			}
+																		],
+																		"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																	},
+																	"operations": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"maxLength": 64,
+																					"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"maxLength": 1024
+																				},
+																				"method": {
+																					"type": "string",
+																					"enum": [
+																						"get",
+																						"put",
+																						"post",
+																						"delete",
+																						"options",
+																						"head",
+																						"patch"
+																					]
+																				},
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"parameters": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"in": {
+																								"type": "string",
+																								"enum": ["path", "query", "header"]
+																							},
+																							"required": {
+																								"type": "boolean"
+																							},
+																							"style": {
+																								"type": "string",
+																								"enum": [
+																									"simple",
+																									"form",
+																									"spaceDelimited",
+																									"pipeDelimited",
+																									"deepObject",
+																									"json"
+																								]
+																							},
+																							"explode": {
+																								"type": "boolean"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"in",
+																							"required",
+																							"style",
+																							"explode"
+																						],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 64
+																				},
+																				"body": {
+																					"type": "object",
+																					"properties": {
+																						"content_type": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"required": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": ["content_type", "required"],
+																					"additionalProperties": false
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				},
+																				"output_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": [
+																				"name",
+																				"description",
+																				"method",
+																				"path",
+																				"parameters",
+																				"input_schema"
+																			],
+																			"additionalProperties": false,
+																			"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																		},
+																		"minItems": 1,
+																		"maxItems": 256
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "name", "base_url", "operations"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["agent_toolset"]
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"enum": [
+																						"read",
+																						"ls",
+																						"find",
+																						"grep",
+																						"write",
+																						"edit",
+																						"delete",
+																						"bash",
+																						"copy_file",
+																						"save_artifact",
+																						"artifact_data",
+																						"codemode"
+																					]
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 12
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														]
+													},
+													"maxItems": 105
 												}
 											},
 											"additionalProperties": false,
-											"description": "Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model."
+											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
 										},
 										"environment_id": {
 											"type": "string"
@@ -36663,10 +40417,482 @@
 															"type": "null"
 														}
 													]
+												},
+												"mcp_servers": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["url"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 32,
+																"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+															},
+															"url": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 2048
+															}
+														},
+														"required": ["type", "name", "url"],
+														"additionalProperties": false
+													},
+													"maxItems": 20
+												},
+												"tools": {
+													"type": "array",
+													"items": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["mcp_toolset"]
+																	},
+																	"mcp_server_name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "mcp_server_name"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["custom"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_-]{1,64}$"
+																	},
+																	"description": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 4096
+																	},
+																	"input_schema": {
+																		"type": "object"
+																	}
+																},
+																"required": ["type", "name", "description", "input_schema"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["openapi_toolset"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 32,
+																		"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+																	},
+																	"base_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"source": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_url"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "object",
+																				"properties": {
+																					"document_sha256": {
+																						"type": "string",
+																						"pattern": "^[0-9a-f]{64}$"
+																					},
+																					"include": {
+																						"type": "object",
+																						"properties": {
+																							"operations": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"maxLength": 64,
+																									"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																								},
+																								"maxItems": 256
+																							},
+																							"tags": {
+																								"type": "array",
+																								"items": {
+																									"type": "string",
+																									"minLength": 1,
+																									"maxLength": 128
+																								},
+																								"maxItems": 64
+																							}
+																						},
+																						"additionalProperties": false,
+																						"description": "Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags."
+																					},
+																					"base_url": {
+																						"type": "string",
+																						"maxLength": 2048
+																					}
+																				},
+																				"required": ["document_sha256"],
+																				"additionalProperties": false
+																			}
+																		],
+																		"description": "What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave."
+																	},
+																	"operations": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"maxLength": 64,
+																					"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+																				},
+																				"description": {
+																					"type": "string",
+																					"maxLength": 1024
+																				},
+																				"method": {
+																					"type": "string",
+																					"enum": [
+																						"get",
+																						"put",
+																						"post",
+																						"delete",
+																						"options",
+																						"head",
+																						"patch"
+																					]
+																				},
+																				"path": {
+																					"type": "string",
+																					"maxLength": 2048,
+																					"pattern": "^\\/[^?#]*$"
+																				},
+																				"parameters": {
+																					"type": "array",
+																					"items": {
+																						"type": "object",
+																						"properties": {
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 256
+																							},
+																							"in": {
+																								"type": "string",
+																								"enum": ["path", "query", "header"]
+																							},
+																							"required": {
+																								"type": "boolean"
+																							},
+																							"style": {
+																								"type": "string",
+																								"enum": [
+																									"simple",
+																									"form",
+																									"spaceDelimited",
+																									"pipeDelimited",
+																									"deepObject",
+																									"json"
+																								]
+																							},
+																							"explode": {
+																								"type": "boolean"
+																							}
+																						},
+																						"required": [
+																							"name",
+																							"in",
+																							"required",
+																							"style",
+																							"explode"
+																						],
+																						"additionalProperties": false
+																					},
+																					"maxItems": 64
+																				},
+																				"body": {
+																					"type": "object",
+																					"properties": {
+																						"content_type": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 256
+																						},
+																						"required": {
+																							"type": "boolean"
+																						}
+																					},
+																					"required": ["content_type", "required"],
+																					"additionalProperties": false
+																				},
+																				"input_schema": {
+																					"type": "object"
+																				},
+																				"output_schema": {
+																					"type": "object"
+																				}
+																			},
+																			"required": [
+																				"name",
+																				"description",
+																				"method",
+																				"path",
+																				"parameters",
+																				"input_schema"
+																			],
+																			"additionalProperties": false,
+																			"description": "One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>."
+																		},
+																		"minItems": 1,
+																		"maxItems": 256
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 128
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 128
+																	}
+																},
+																"required": ["type", "name", "base_url", "operations"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["agent_toolset"]
+																	},
+																	"default_config": {
+																		"type": "object",
+																		"properties": {
+																			"enabled": {
+																				"type": "boolean",
+																				"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																			},
+																			"permission_policy": {
+																				"type": "object",
+																				"properties": {
+																					"type": {
+																						"type": "string",
+																						"enum": ["always_allow", "always_ask"]
+																					}
+																				},
+																				"required": ["type"],
+																				"additionalProperties": false
+																			}
+																		},
+																		"additionalProperties": false,
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																	},
+																	"configs": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"enum": [
+																						"read",
+																						"ls",
+																						"find",
+																						"grep",
+																						"write",
+																						"edit",
+																						"delete",
+																						"bash",
+																						"copy_file",
+																						"save_artifact",
+																						"artifact_data",
+																						"codemode"
+																					]
+																				},
+																				"enabled": {
+																					"type": "boolean",
+																					"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+																				},
+																				"permission_policy": {
+																					"type": "object",
+																					"properties": {
+																						"type": {
+																							"type": "string",
+																							"enum": ["always_allow", "always_ask"]
+																						}
+																					},
+																					"required": ["type"],
+																					"additionalProperties": false
+																				}
+																			},
+																			"required": ["name"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 12
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false
+															}
+														]
+													},
+													"maxItems": 105
 												}
 											},
 											"additionalProperties": false,
-											"description": "Model, reasoning effort and system prompt chosen at create in place of the Agent version's. A runtime selected later takes precedence over the model."
+											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
 										},
 										"environment_id": {
 											"type": "string"

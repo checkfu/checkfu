@@ -1181,15 +1181,27 @@ const SessionAgentReference = Schema.Union([
 							"System prompt to use instead of the Agent version's. Null runs without one.",
 					}),
 				),
+				mcp_servers: Schema.optionalKey(
+					McpServersInput.annotate({
+						description:
+							"MCP servers to use instead of the Agent version's, as a whole list. Each tool is offered as mcp__<server>__<tool>.",
+					}),
+				),
+				tools: Schema.optionalKey(
+					AgentToolsInput.annotate({
+						description:
+							"Tool declarations to use instead of the Agent version's, as a whole list, in the form an Agent takes.",
+					}),
+				),
 			}).annotate({
 				description:
-					"Settings for this session only. The Agent and its versions stay unchanged. Tools and MCP servers cannot be overridden.",
+					"Settings for this session only. The Agent and its versions stay unchanged. mcp_servers and tools each replace the Agent version's whole list, and can be changed later with an update while no turn runs.",
 			}),
 		),
 	}),
 ]).annotate({
 	description:
-		'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort or system prompt for this session.',
+		'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.',
 })
 
 const AutomationAgentReference = AgentReference.annotate({
@@ -1256,6 +1268,24 @@ export const UpdateSessionBody = Schema.Struct({
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
 			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+	mcp_servers: Schema.optionalKey(
+		Schema.NullOr(McpServersInput).annotate({
+			description:
+				"MCP servers to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again.",
+		}),
+	),
+	tools: Schema.optionalKey(
+		Schema.NullOr(AgentToolsInput).annotate({
+			description:
+				"Tool declarations to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again.",
+		}),
+	),
+	mcp_server_credentials: Schema.optionalKey(
+		McpServerCredentialBindings.annotate({
+			description:
+				"Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session's vaults.",
 		}),
 	),
 })
@@ -4089,7 +4119,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Update a session")
 			.annotate(
 				OpenApi.Description,
-				"Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated.",
+				"Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",

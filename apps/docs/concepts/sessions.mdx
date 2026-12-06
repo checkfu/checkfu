@@ -38,7 +38,7 @@ Passing an Agent ID pins its latest version at creation time. Later edits to the
 
 ## Override the Agent for one Session
 
-To try another model, reasoning effort or system prompt without making a new Agent version, pass `overrides` in the `agent` object. The model runs on the Agent version's harness and must use the Agent's provider credential when it has one; an unsupported model returns 400. `system: null` runs without a system prompt. Tools and MCP servers always come from the Agent version.
+To try another model, reasoning effort, system prompt, set of MCP servers or tools without making a new Agent version, pass `overrides` in the `agent` object. The model runs on the Agent version's harness and must use the Agent's provider credential when it has one; an unsupported model returns 400. `system: null` runs without a system prompt. `mcp_servers` and `tools` take the same lists an Agent takes and each replaces the Agent version's whole list; a list left out comes from the Agent version. They are checked as an Agent's are, so an `mcp_toolset` must name one of the servers the Session ends up with, and the Session's vaults and `mcp_server_credentials` bind credentials to its own servers as they would to the Agent's.
 
 ```ts
 const trial = await client.sessions.create({
@@ -52,6 +52,21 @@ const trial = await client.sessions.create({
 ```
 
 The Session returns them in `overrides`, and `agent` still shows the pinned Agent version as saved. A harness and model chosen later with [select-runtime](#change-harness-or-model) take the place of the overridden model; the effort and system prompt overrides stay.
+
+### Change MCP servers and tools
+
+Update a Session's `mcp_servers` or `tools` while no turn runs; the next turn uses them. Each is a whole list, and `null` returns to the Agent version's. A running Session answers 409, so wait for `session.status_idle` or interrupt it first; an ended Session answers 409 too. Credentials are bound again for the new servers: a server whose name and URL stay the same keeps its credential, the others are matched in the Session's vaults, and `mcp_server_credentials` names one for a server explicitly.
+
+```ts
+await client.sessions.update(sessionId, {
+	mcp_servers: [{ type: "url", name: "docs", url: "https://mcp.example.com/mcp" }],
+	tools: [{ type: "mcp_toolset", mcp_server_name: "docs" }],
+})
+```
+
+```sh
+checkfu sessions update --session-id "$SESSION_ID" --tools null
+```
 
 ## Title and metadata
 

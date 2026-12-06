@@ -5,6 +5,8 @@ description: "Built-in tools, MCP servers, OpenAPI toolsets, and custom tools yo
 
 Agents have built-in tools for their workspace, Linux machine, and Artifacts by default. You can attach MCP servers, import operations from an OpenAPI document, and declare custom tools that your application executes.
 
+Everything on this page is set on an Agent and applies to its Sessions. A Session can [replace the Agent version's `mcp_servers` or `tools`](/concepts/sessions#override-the-agent-for-one-session) with its own lists, at creation or while no turn runs; its turns then use those.
+
 For a text-only Agent, set `replies_only: true` when creating or updating it. Sessions pinned to that Agent version omit Checkfu tools from model requests and refuse calls to those tools, including after a harness change. Bring-your-own harnesses can still request their configured Checkfu model. Set `replies_only: false` when updating the Agent to restore tools for new Sessions. An empty `tools` list keeps the default built-ins.
 
 ## Built-in tools
@@ -45,7 +47,7 @@ Add one `agent_toolset` entry to `tools` to turn built-in tools off or require a
 
 A built-in call that needs approval pauses the Session like an MCP call: it appears as an `agent.mcp_tool_use` event with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, and you answer it with `user.tool_confirmation`. Its result arrives as `agent.mcp_tool_result`. The name `builtin` is reserved, so no MCP server or OpenAPI toolset can use it.
 
-Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses the built-in tool settings from its pinned Agent version even after a harness change.
+Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses the built-in tool settings from its pinned Agent version, or its own `tools` when it has them, even after a harness change.
 
 ## MCP tools
 

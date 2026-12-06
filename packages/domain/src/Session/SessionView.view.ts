@@ -80,7 +80,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 19,
+	version: 20,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -162,15 +162,27 @@ export class SessionView extends Domain.View("SessionView", {
 				? { ...rest, updated_at: ctx.at }
 				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd, updated_at: ctx.at }
 		},
-		"session.updated": (state, e, ctx) =>
-			state === null
-				? null
-				: {
-						...state,
-						title: e.title === undefined ? state.title : e.title,
-						metadata: e.metadata ?? state.metadata,
-						updated_at: ctx.at,
-					},
+		"session.updated": (state, e, ctx) => {
+			if (state === null) {
+				return null
+			}
+			const { overrides: _overrides, ...rest } = state
+			const overrides = e.configuration === undefined ? state.overrides : e.configuration.overrides
+			return {
+				...rest,
+				...(overrides === undefined || overrides === null ? {} : { overrides }),
+				...(e.configuration === undefined
+					? {}
+					: {
+							mcp_server_credentials: decodeMcpServerCredentials(
+								e.configuration.mcp_server_credentials,
+							),
+						}),
+				title: e.title === undefined ? state.title : e.title,
+				metadata: e.metadata ?? state.metadata,
+				updated_at: ctx.at,
+			}
+		},
 		"session.resource_added": (state, { resource }, ctx) => {
 			if (state === null) {
 				return null
