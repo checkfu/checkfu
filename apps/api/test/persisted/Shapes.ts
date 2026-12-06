@@ -5,6 +5,10 @@ import * as Schema from "effect/Schema"
 import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"
 import { ApiKeys } from "@checkfu/domain/ApiKeys.model"
+import { Audit } from "@checkfu/domain/Audit.model"
+import { Budgets } from "@checkfu/domain/Budgets.model"
+import { Erasure } from "@checkfu/domain/Erasure.model"
+import { SiteAccess } from "@checkfu/domain/SiteAccess.model"
 import { Workspaces } from "@checkfu/domain/Workspaces.model"
 import { ApiCalls } from "../../src/Api.ts"
 import { DOCUMENT_TABLES } from "../../src/ArtifactData/ArtifactDocuments.ts"
@@ -308,6 +312,10 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...shapesOfModel(Checkfu as unknown as PersistedModelClass),
 	...shapesOfModel(Workspaces as unknown as PersistedModelClass),
 	...shapesOfModel(ApiKeys as unknown as PersistedModelClass),
+	...shapesOfModel(SiteAccess as unknown as PersistedModelClass),
+	...shapesOfModel(Budgets as unknown as PersistedModelClass),
+	...shapesOfModel(Audit as unknown as PersistedModelClass),
+	...shapesOfModel(Erasure as unknown as PersistedModelClass),
 	...shapesOfModel(Webhooks as unknown as PersistedModelClass),
 	...shapesOfModel(Vaults as unknown as PersistedModelClass),
 	...SAGA_STEPS,

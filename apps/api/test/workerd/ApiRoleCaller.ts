@@ -7,6 +7,7 @@ import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 
 export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
@@ -104,6 +105,8 @@ const probes: Record<
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),
+	authorizePublicationAccess: (api) =>
+		probe(api.authorizePublicationAccess("role-probe", DEFAULT_WORKSPACE_ID)),
 	artifactData: (api) =>
 		probe(
 			api.artifactData(

@@ -1,5 +1,6 @@
 import { ApiKey } from "@checkfu/domain/ApiKeys/ApiKey.aggregate"
-import { ApiKeyId } from "@checkfu/sdk/Schemas"
+import { ApiKeyId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
@@ -20,24 +21,46 @@ export const hashApiKey = (digest: Digest.Digest["Service"], secret: string) =>
 
 export const apiKeyIdOf = (hash: string): ApiKeyId => ApiKeyId.make(`key_${hash.slice(0, 24)}`)
 
-type Caller = ApiCaller["Service"] | "none"
+/**
+ * When the authenticated caller used a workspace-scoped named API key, holds the
+ * WorkspaceId that key is permanently pinned to; `null` for root or unscoped keys.
+ */
+export const AuthenticatedApiKeyWorkspace = Context.Reference<WorkspaceId | null>(
+	"@checkfu/api/AuthenticatedApiKeyWorkspace",
+	{ defaultValue: () => null },
+)
+
+interface NamedAuthResult {
+	readonly caller: "named" | "none"
+	readonly workspaceId: WorkspaceId | null
+}
+
+const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 
 const loadNamedCaller = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const apiKeys = yield* ApiKey
 	return (presented: string) =>
-		Effect.gen(function* (): Effect.fn.Return<"named" | "none"> {
+		Effect.gen(function* (): Effect.fn.Return<NamedAuthResult> {
 			if (!NAMED_KEY.test(presented)) {
-				return "none"
+				return { caller: "none", workspaceId: null }
 			}
 			const hash = yield* hashApiKey(digest, presented)
 			const state = yield* apiKeys.get(apiKeyIdOf(hash))
-			return state.status === "active" && state.secret_hash === hash ? "named" : "none"
+			if (state.status !== "active" || state.secret_hash !== hash) {
+				return { caller: "none", workspaceId: null }
+			}
+			return {
+				caller: "named",
+				workspaceId: isWorkspaceId(state.workspace_id)
+					? WorkspaceId.make(state.workspace_id)
+					: null,
+			}
 		})
 })
 
 const authenticationLayer = <R>(
-	loadFallback: Effect.Effect<(presented: string) => Effect.Effect<"named" | "none">, never, R>,
+	loadFallback: Effect.Effect<(presented: string) => Effect.Effect<NamedAuthResult>, never, R>,
 ) =>
 	Layer.effect(
 		Authentication,
@@ -65,11 +88,20 @@ const authenticationLayer = <R>(
 					const isRoot = yield* mac
 						.verify(root.key, root.tag, utf8.encode(presented))
 						.pipe(Effect.orDie)
-					const caller: Caller = isRoot ? "root" : yield* fallback(presented)
-					if (caller === "none") {
+					if (isRoot) {
+						return yield* handler.pipe(
+							Effect.provideService(ApiCaller, "root"),
+							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
+						)
+					}
+					const named = yield* fallback(presented)
+					if (named.caller === "none") {
 						return yield* reject(401, "Invalid or missing API key.")
 					}
-					return yield* Effect.provideService(handler, ApiCaller, caller)
+					return yield* handler.pipe(
+						Effect.provideService(ApiCaller, named.caller),
+						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
+					)
 				})
 			return {
 				bearer: (handler, { credential }) => guard(handler, credential),
@@ -78,9 +110,40 @@ const authenticationLayer = <R>(
 		}),
 	)
 
+export const makeApiKeyWorkspaceVerifier = Effect.gen(function* () {
+	const mac = yield* Mac.Mac
+	const fallback = yield* loadNamedCaller
+	const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
+	const root =
+		secret === null
+			? null
+			: yield* Effect.gen(function* () {
+					const key = yield* mac.generateKey(Mac.hmacSha256)
+					const tag = yield* mac.sign(key, utf8.encode(Redacted.value(secret)))
+					return { key, tag }
+				}).pipe(Effect.orDie)
+	return (presented: string, workspaceId: WorkspaceId): Effect.Effect<boolean> =>
+		Effect.gen(function* () {
+			if (root === null || presented.length === 0) {
+				return false
+			}
+			const isRoot = yield* mac
+				.verify(root.key, root.tag, utf8.encode(presented))
+				.pipe(Effect.orDie)
+			if (isRoot) {
+				return true
+			}
+			const named = yield* fallback(presented)
+			if (named.caller === "none") {
+				return false
+			}
+			return named.workspaceId === null || named.workspaceId === workspaceId
+		})
+})
+
 export const AuthenticationLive = authenticationLayer(loadNamedCaller)
 export const HostedAuthenticationLive = authenticationLayer(
-	Effect.succeed(() => Effect.succeed("none")),
+	Effect.succeed(() => Effect.succeed({ caller: "none" as const, workspaceId: null })),
 )
 
 export const rootOnly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

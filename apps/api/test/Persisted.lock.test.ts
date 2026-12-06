@@ -75,7 +75,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
-				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(23)
+				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(27)
 				expect(persistedShapes.map((shape) => shape.id)).toEqual(
 					expect.arrayContaining([
 						"saga-input:Checkfu.RunTurn",
@@ -300,6 +300,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"artifactFiles",
 						"artifactMounts",
 						"artifactRead",
+						"authorizePublicationAccess",
 						"beginModelUsage",
 						"settleModelUsage",
 						"credentialAccess",

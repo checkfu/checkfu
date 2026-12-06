@@ -1,0 +1,52 @@
+import { Story } from "@alchemy.run/domain/Story"
+import * as Verify from "@alchemy.run/domain/Verify"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import { Audit, AuditDomainApi, AuditHandlersLive } from "../src/Audit.model.ts"
+
+const story = Story.make(Audit, {
+	layer: AuditHandlersLive,
+})
+
+const STANDING = {
+	"AuditChain.GenesisIsEmpty": "proved",
+	"AuditChain.SequenceGrowsByOne": "proved",
+	"AuditChain.NonEmptyChainNeverResets": "proved",
+	"AuditChain.AppendedEventLinksPreviousHead": "proved",
+	"Audit.AnAuditRecordIsAppended": "reached",
+	"Audit.AChainAdvancesPastGenesis": "reached",
+} as const
+
+const PROVED = Object.entries(STANDING)
+	.filter(([, standing]) => standing === "proved")
+	.map(([name]) => name)
+
+describe("Audit model Z3 formal verification", () => {
+	it.live(
+		"proves every AuditChain invariant and transition and explores the lifecycle clean",
+		() =>
+			Effect.gen(function* () {
+				const report = yield* Verify.model(Audit, {
+					apis: [AuditDomainApi],
+					story,
+					instances: 1,
+					depth: 3,
+					faults: { redeliver: false, reorder: false, rerun: false },
+					walks: { count: 40 },
+					lock: "./Audit.verify.lock.json",
+					require: { proved: PROVED },
+				})
+				expect(Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing]))).toEqual(
+					STANDING,
+				)
+				expect(report.undone).toEqual([])
+				yield* Effect.logInfo(Verify.render(report))
+				expect(report.explored.truncated).toBe(false)
+				expect(report.explored.complete).toBe(3)
+				expect(report.explored.disagreements).toEqual([])
+				expect(report.explored.agreement.compared).toBeGreaterThan(0)
+			}).pipe(Effect.provide(NodeServices.layer)),
+		300_000,
+	)
+})

@@ -676,6 +676,14 @@ const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -684,6 +692,13 @@ const apiKeysCreateCommand = CommandMake(
 	{
 		name: FlagString("name").pipe(
 			FlagWithDescription("A name that says where the key is used."),
+			FlagOptional,
+		),
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Optional workspace ID to scope this key to. Omit for a deployment-wide named key.",
+			),
 			FlagOptional,
 		),
 	},
@@ -734,6 +749,14 @@ const apiKeysListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -755,6 +778,11 @@ const apiKeysListCommand = CommandMake(
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to API keys scoped to this workspace ID."),
 			FlagOptional,
 		),
 	},
@@ -1056,6 +1084,14 @@ const artifactsPublishCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "visibility",
+			flagName: "visibility",
+			wireName: "visibility",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "ifCurrent",
 			flagName: "if-current",
 			wireName: "if_current",
@@ -1091,6 +1127,12 @@ const artifactsPublishCommand = CommandMake(
 		access: FlagLiterals("access", ["view", "read", "write"]).pipe(
 			FlagWithDescription(
 				"What anyone with the address may do with the artifact's data: view (files only), read or write. Each collection still allows at most what the version served declares for visitors. Collections a later version adds stay closed to visitors until a level is set again. Omit it to keep the level already set; a new publication starts at view",
+			),
+			FlagOptional,
+		),
+		visibility: FlagLiterals("visibility", ["public", "private"]).pipe(
+			FlagWithDescription(
+				'Control who can open the published site: "public" (default, anyone with the address) or "private" (requires a valid API key for the artifact\'s workspace).',
 			),
 			FlagOptional,
 		),
@@ -1860,6 +1902,101 @@ const artifactsVersionsRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(artifactsVersionsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve one version of an artifact and its file list"))
+
+const auditExportCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "audit export",
+	apiGroup: "audit",
+	apiEndpoint: "export",
+	hasBody: false,
+	flags: [
+		{
+			propName: "action",
+			flagName: "action",
+			wireName: "action",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const auditExportCommand = CommandMake(
+	"export",
+	{
+		action: FlagString("action").pipe(FlagWithDescription("Optional action filter."), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(auditExportCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Export the current workspace's hash-chained audit log in chronological sequence order.",
+	),
+)
+
+const auditListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "audit list",
+	apiGroup: "audit",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "action",
+			flagName: "action",
+			wireName: "action",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const auditListCommand = CommandMake(
+	"list",
+	{
+		action: FlagString("action").pipe(FlagWithDescription("Filter by action name."), FlagOptional),
+		limit: FlagString("limit").pipe(
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(auditListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List hash-chained audit records for the current workspace, newest first.",
+	),
+)
+
+const auditVerifyCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "audit verify",
+	apiGroup: "audit",
+	apiEndpoint: "verify",
+	hasBody: false,
+	flags: [],
+}
+
+const auditVerifyCommand = CommandMake("verify", {}, (flags) =>
+	invokeGeneratedOperation(auditVerifyCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Recompute every record hash in the current workspace's audit chain and verify continuity against the authoritative chain head.",
+	),
+)
 
 const automationRunsCancelCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs cancel",
@@ -3691,6 +3828,370 @@ const automationsRunsRetrieveCommand = CommandMake(
 	),
 )
 
+const budgetsArchiveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets archive",
+	apiGroup: "budgets",
+	apiEndpoint: "archive",
+	hasBody: false,
+	flags: [
+		{
+			propName: "budgetId",
+			flagName: "budget-id",
+			wireName: "budget_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const budgetsArchiveCommand = CommandMake(
+	"archive",
+	{
+		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+	},
+	(flags) => invokeGeneratedOperation(budgetsArchiveCommandSpec, flags),
+).pipe(CommandWithDescription("Archive a budget permanently."))
+
+const budgetsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets create",
+	apiGroup: "budgets",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "scopeKind",
+			flagName: "scope-kind",
+			wireName: "scope_kind",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "scopeResourceId",
+			flagName: "scope-resource-id",
+			wireName: "scope_resource_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metric",
+			flagName: "metric",
+			wireName: "metric",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "windowKind",
+			flagName: "window-kind",
+			wireName: "window_kind",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "softLimit",
+			flagName: "soft-limit",
+			wireName: "soft_limit",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "hardLimit",
+			flagName: "hard-limit",
+			wireName: "hard_limit",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "action",
+			flagName: "action",
+			wireName: "action",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const budgetsCreateCommand = CommandMake(
+	"create",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription("Human-readable name for the budget."),
+			FlagOptional,
+		),
+		scopeKind: FlagLiterals("scope-kind", ["workspace", "agent", "session"]).pipe(
+			FlagWithDescription(
+				'Scope of spend tracked by this budget: "workspace" (default), "agent", or "session".',
+			),
+			FlagOptional,
+		),
+		scopeResourceId: FlagString("scope-resource-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Target agent_id or session_id when scope_kind is agent or session."),
+			FlagOptional,
+		),
+		metric: FlagLiterals("metric", ["total_spend_micro_usd", "total_tokens"]).pipe(
+			FlagWithDescription('Tracked unit: "total_spend_micro_usd" (default) or "total_tokens".'),
+			FlagOptional,
+		),
+		windowKind: FlagLiterals("window-kind", ["daily", "monthly", "lifetime"]).pipe(
+			FlagWithDescription('Budget reset cadence: "daily", "monthly" (default), or "lifetime".'),
+			FlagOptional,
+		),
+		softLimit: FlagInt("soft-limit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Warning threshold in metric units (defaults to 80% of hard_limit)."),
+			FlagOptional,
+		),
+		hardLimit: FlagInt("hard-limit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Maximum threshold in metric units before the configured action fires."),
+			FlagOptional,
+		),
+		action: FlagLiterals("action", ["alert", "block"]).pipe(
+			FlagWithDescription('Action when hard_limit is reached: "alert" (default) or "block".'),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(budgetsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const budgetsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets list",
+	apiGroup: "budgets",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "includeArchived",
+			flagName: "include-archived",
+			wireName: "include_archived",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const budgetsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(budgetsListCommandSpec, flags),
+).pipe(CommandWithDescription("List budgets in the current workspace in creation order."))
+
+const budgetsPauseCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets pause",
+	apiGroup: "budgets",
+	apiEndpoint: "pause",
+	hasBody: false,
+	flags: [
+		{
+			propName: "budgetId",
+			flagName: "budget-id",
+			wireName: "budget_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const budgetsPauseCommand = CommandMake(
+	"pause",
+	{
+		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+	},
+	(flags) => invokeGeneratedOperation(budgetsPauseCommandSpec, flags),
+).pipe(CommandWithDescription("Pause enforcement for a budget."))
+
+const budgetsResumeCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets resume",
+	apiGroup: "budgets",
+	apiEndpoint: "resume",
+	hasBody: false,
+	flags: [
+		{
+			propName: "budgetId",
+			flagName: "budget-id",
+			wireName: "budget_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const budgetsResumeCommand = CommandMake(
+	"resume",
+	{
+		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+	},
+	(flags) => invokeGeneratedOperation(budgetsResumeCommandSpec, flags),
+).pipe(CommandWithDescription("Resume enforcement for a paused budget."))
+
+const budgetsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets retrieve",
+	apiGroup: "budgets",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "budgetId",
+			flagName: "budget-id",
+			wireName: "budget_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const budgetsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+	},
+	(flags) => invokeGeneratedOperation(budgetsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a budget in the current workspace by ID."))
+
+const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "budgets update",
+	apiGroup: "budgets",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "budgetId",
+			flagName: "budget-id",
+			wireName: "budget_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "softLimit",
+			flagName: "soft-limit",
+			wireName: "soft_limit",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "hardLimit",
+			flagName: "hard-limit",
+			wireName: "hard_limit",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "action",
+			flagName: "action",
+			wireName: "action",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const budgetsUpdateCommand = CommandMake(
+	"update",
+	{
+		budgetId: FlagString("budget-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Budget ID")),
+		name: FlagString("name").pipe(FlagWithDescription("Updated budget name."), FlagOptional),
+		softLimit: FlagInt("soft-limit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Updated soft threshold in metric units."),
+			FlagOptional,
+		),
+		hardLimit: FlagInt("hard-limit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Updated hard threshold in metric units."),
+			FlagOptional,
+		),
+		action: FlagLiterals("action", ["alert", "block"]).pipe(
+			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -4129,6 +4630,161 @@ const environmentsUpdateCommand = CommandMake(
 		"Update an environment. A session already running picks up the new configuration, network rules included, when its next turn starts. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
+
+const erasureJobsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "erasure-jobs create",
+	apiGroup: "erasure_jobs",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "scopeKind",
+			flagName: "scope-kind",
+			wireName: "scope_kind",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const erasureJobsCreateCommand = CommandMake(
+	"create",
+	{
+		scopeKind: FlagLiterals("scope-kind", ["session", "workspace"]).pipe(
+			FlagWithDescription('Erase either a single "session" or the entire current "workspace".'),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				'Required when scope_kind is "session". Must be omitted for "workspace".',
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(erasureJobsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const erasureJobsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "erasure-jobs list",
+	apiGroup: "erasure_jobs",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const erasureJobsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagString("limit").pipe(
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(erasureJobsListCommandSpec, flags),
+).pipe(CommandWithDescription("List physical erasure jobs for the current workspace."))
+
+const erasureJobsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "erasure-jobs retrieve",
+	apiGroup: "erasure_jobs",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "erasureJobId",
+			flagName: "erasure-job-id",
+			wireName: "erasure_job_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const erasureJobsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		erasureJobId: FlagString("erasure-job-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Erasure job ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(erasureJobsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve an erasure job by ID."))
+
+const erasureJobsRetryCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "erasure-jobs retry",
+	apiGroup: "erasure_jobs",
+	apiEndpoint: "retry",
+	hasBody: false,
+	flags: [
+		{
+			propName: "erasureJobId",
+			flagName: "erasure-job-id",
+			wireName: "erasure_job_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const erasureJobsRetryCommand = CommandMake(
+	"retry",
+	{
+		erasureJobId: FlagString("erasure-job-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Erasure job ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(erasureJobsRetryCommandSpec, flags),
+).pipe(CommandWithDescription("Re-run physical erasure for a blocked erasure job."))
 
 const filesDeleteCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "files delete",
@@ -7051,6 +7707,167 @@ const sessionsUsageRequestsListCommand = CommandMake(
 	),
 )
 
+const usageListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "usage list",
+	apiGroup: "usage",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const usageListCommand = CommandMake(
+	"list",
+	{
+		from: FlagString("from").pipe(FlagWithDescription("Query parameter from"), FlagOptional),
+		to: FlagString("to").pipe(FlagWithDescription("Query parameter to"), FlagOptional),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to one agent ID."),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to one session ID."),
+			FlagOptional,
+		),
+		limit: FlagString("limit").pipe(
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(usageListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List model usage ledger entries and aggregate totals for the current workspace.",
+	),
+)
+
+const usageSeriesCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "usage series",
+	apiGroup: "usage",
+	apiEndpoint: "series",
+	hasBody: false,
+	flags: [
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "granularity",
+			flagName: "granularity",
+			wireName: "granularity",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const usageSeriesCommand = CommandMake(
+	"series",
+	{
+		from: FlagString("from").pipe(FlagWithDescription("Query parameter from"), FlagOptional),
+		to: FlagString("to").pipe(FlagWithDescription("Query parameter to"), FlagOptional),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to one agent ID."),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to one session ID."),
+			FlagOptional,
+		),
+		granularity: FlagLiterals("granularity", ["hour", "day"]).pipe(
+			FlagWithDescription('Bucket granularity: "hour" or "day" (default).'),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(usageSeriesCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Return hourly or daily aggregated token and spend buckets for the current workspace.",
+	),
+)
+
 const vaultsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "vaults archive",
 	apiGroup: "vaults",
@@ -8596,10 +9413,13 @@ export const buildGeneratedResourceCommands = <
 	const ArtifactsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ArtifactsDataExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ArtifactsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const AuditExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const ErasureJobsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -8612,6 +9432,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const UsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -8624,10 +9445,13 @@ export const buildGeneratedResourceCommands = <
 	readonly artifacts?: ArtifactsExtras
 	readonly "artifacts:data"?: ArtifactsDataExtras
 	readonly "artifacts:versions"?: ArtifactsVersionsExtras
+	readonly audit?: AuditExtras
 	readonly "automation-runs"?: AutomationRunsExtras
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
+	readonly budgets?: BudgetsExtras
 	readonly environments?: EnvironmentsExtras
+	readonly "erasure-jobs"?: ErasureJobsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "memory-stores"?: MemoryStoresExtras
@@ -8640,6 +9464,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:usage"?: SessionsUsageExtras
 	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
+	readonly usage?: UsageExtras
 	readonly vaults?: VaultsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
 	readonly webhooks?: WebhooksExtras
@@ -8711,6 +9536,15 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["artifacts:versions"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("audit").pipe(
+			CommandWithDescription("Manage audit"),
+			CommandWithSubcommands([
+				auditExportCommand,
+				auditListCommand,
+				auditVerifyCommand,
+				...(extras?.["audit"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("automation-runs").pipe(
 			CommandWithDescription("Manage automation-runs"),
 			CommandWithSubcommands([
@@ -8754,6 +9588,19 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["automations:runs"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("budgets").pipe(
+			CommandWithDescription("Manage budgets"),
+			CommandWithSubcommands([
+				budgetsArchiveCommand,
+				budgetsCreateCommand,
+				budgetsListCommand,
+				budgetsPauseCommand,
+				budgetsResumeCommand,
+				budgetsRetrieveCommand,
+				budgetsUpdateCommand,
+				...(extras?.["budgets"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("environments").pipe(
 			CommandWithDescription("Manage environments"),
 			CommandWithSubcommands([
@@ -8766,6 +9613,16 @@ export const buildGeneratedResourceCommands = <
 				environmentsRetrieveCommand,
 				environmentsUpdateCommand,
 				...(extras?.["environments"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("erasure-jobs").pipe(
+			CommandWithDescription("Manage erasure-jobs"),
+			CommandWithSubcommands([
+				erasureJobsCreateCommand,
+				erasureJobsListCommand,
+				erasureJobsRetrieveCommand,
+				erasureJobsRetryCommand,
+				...(extras?.["erasure-jobs"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("files").pipe(
@@ -8887,6 +9744,14 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsUsageRequestsListCommand,
 				...(extras?.["sessions:usage:requests"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("usage").pipe(
+			CommandWithDescription("Manage usage"),
+			CommandWithSubcommands([
+				usageListCommand,
+				usageSeriesCommand,
+				...(extras?.["usage"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("vaults").pipe(

@@ -1,6 +1,5 @@
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
@@ -25,7 +24,7 @@ import {
 	fanoutWebhookPage,
 	webhookFanoutListingFilter,
 } from "./WebhookEventsLive.ts"
-import type { WebhookFanoutWork } from "./WebhookEventsLive.ts"
+import type { AnyWebhookEventPublication, WebhookFanoutWork } from "./WebhookEventsLive.ts"
 
 const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
@@ -86,7 +85,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			)
 
 			const scheduleRetries = Effect.fn(function* (
-				event: WebhookEventPublication,
+				event: AnyWebhookEventPublication,
 				webhookIds: ReadonlyArray<WebhookId>,
 			) {
 				for (const webhookId of webhookIds) {
@@ -99,7 +98,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 					}
 				}
 			})
-			const schedulePage = (event: WebhookEventPublication, cursor: string, step: number) =>
+			const schedulePage = (event: AnyWebhookEventPublication, cursor: string, step: number) =>
 				onPage.schedule(scanJobId(event.event_id), {
 					after: "0 seconds",
 					payload: { event, cursor, step },
@@ -134,7 +133,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			)
 
 			return {
-				enqueue: (event: WebhookEventPublication, work: WebhookFanoutWork) =>
+				enqueue: (event: AnyWebhookEventPublication, work: WebhookFanoutWork) =>
 					reportDefects(
 						state.storage
 							.transaction(

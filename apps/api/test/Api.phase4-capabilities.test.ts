@@ -1,0 +1,441 @@
+import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
+import * as Digest from "effect/crypto/Digest"
+import * as Mac from "effect/crypto/Mac"
+import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
+import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
+import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
+import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
+import { linkKey } from "../src/Content/ArtifactLink.ts"
+import { serveContent } from "../src/Content/ContentHandler.ts"
+import { makeApiKeyWorkspaceVerifier } from "../src/Http/ApiKeyAuth.ts"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	isBlockedByWorkspaceBudget,
+	recordSpendAgainstWorkspaceBudgets,
+} from "../src/Usage/UsageStore.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+const callApi =
+	(apiFetch: Parameters<typeof sendRequest>[0]) =>
+	(
+		method: string,
+		path: string,
+		payload?: unknown,
+		headers: Readonly<Record<string, string>> = AUTH_HEADERS,
+	) =>
+		Effect.gen(function* () {
+			const res = yield* sendRequest(apiFetch, {
+				method,
+				path,
+				...(payload === undefined ? {} : { body: payload }),
+				headers: { ...headers },
+			})
+			return {
+				status: res.status,
+				body: res.status === 204 ? null : yield* Effect.promise(() => res.json()),
+			}
+		})
+
+describe("Phase 3B + 4A-4E OSS capabilities", () => {
+	it("enforces workspace-scoped named API keys, tracks usage/budgets, verifies tamper-evident audit chains, and executes fenced physical erasure", async () => {
+		const deliveredCustomEvents: Array<{ readonly url: string; readonly body: string }> = []
+		const harness = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			{
+				webhookAutoDrain: true,
+				webhookSender: {
+					send: ({ url, body }) => {
+						deliveredCustomEvents.push({ url, body })
+						return Effect.succeed({ kind: "response" as const, status: 200 })
+					},
+				},
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call = callApi(apiFetch)
+
+					// 1. Create two workspaces
+					const wsARes = yield* call("POST", "/v1/workspaces", { name: "Alpha" })
+					expect(wsARes.status).toBe(201)
+					const wsA = (wsARes.body as { readonly id: string }).id as WorkspaceId
+
+					const wsBRes = yield* call("POST", "/v1/workspaces", { name: "Beta" })
+					expect(wsBRes.status).toBe(201)
+					const wsB = (wsBRes.body as { readonly id: string }).id as WorkspaceId
+
+					// 2. 4B — Create workspace-scoped named API key for Alpha
+					const scopedKeyRes = yield* call("POST", "/v1/api_keys", {
+						name: "Alpha Key",
+						workspace_id: wsA,
+					})
+					expect(scopedKeyRes.status).toBe(201)
+					const scopedKey = scopedKeyRes.body as {
+						readonly id: string
+						readonly workspace_id: string | null
+						readonly secret: string
+					}
+					expect(scopedKey.workspace_id).toBe(wsA)
+
+					// Filter API keys by workspace_id
+					const filteredKeys = yield* call("GET", `/v1/api_keys?workspace_id=${wsA}`)
+					expect(filteredKeys.status).toBe(200)
+					expect(
+						(
+							filteredKeys.body as { readonly data: ReadonlyArray<{ readonly id: string }> }
+						).data.map((k) => k.id),
+					).toEqual([scopedKey.id])
+
+					// Scoped key works on Alpha (and defaults to Alpha when header omitted)
+					const agentARes = yield* call(
+						"POST",
+						"/v1/agents",
+						{ name: "Alpha Agent", model: "claude-sonnet-4-6" },
+						{ authorization: `Bearer ${scopedKey.secret}` },
+					)
+					expect(agentARes.status).toBe(201)
+					const agentAId = (agentARes.body as { readonly id: string }).id
+
+					// Verify agent was placed in Alpha, not Default
+					const defaultAgents = yield* call("GET", "/v1/agents")
+					expect(
+						(defaultAgents.body as { readonly data: ReadonlyArray<{ readonly id: string }> }).data,
+					).toEqual([])
+					const alphaAgents = yield* call("GET", "/v1/agents", undefined, {
+						...AUTH_HEADERS,
+						[WORKSPACE_HEADER]: wsA,
+					})
+					expect(
+						(
+							alphaAgents.body as { readonly data: ReadonlyArray<{ readonly id: string }> }
+						).data.map((a) => a.id),
+					).toEqual([agentAId])
+
+					// Scoped key is rejected with 403 when targeting Beta
+					const crossTenant = yield* call("GET", "/v1/agents", undefined, {
+						authorization: `Bearer ${scopedKey.secret}`,
+						[WORKSPACE_HEADER]: wsB,
+					})
+					expect(crossTenant.status).toBe(403)
+
+					// 3. 4A — Budgets + Usage rollups + hard-block check
+					const wsAHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsA }
+					const envARes = yield* call("POST", "/v1/environments", { name: "Alpha Env" }, wsAHeaders)
+					expect(envARes.status).toBe(201)
+					const envAId = (envARes.body as { readonly id: string }).id
+
+					const sessARes = yield* call(
+						"POST",
+						"/v1/sessions",
+						{ agent: agentAId, environment_id: envAId },
+						wsAHeaders,
+					)
+					expect(sessARes.status).toBe(201)
+					const sessAId = (sessARes.body as { readonly id: string }).id
+
+					const budgetRes = yield* call(
+						"POST",
+						"/v1/budgets",
+						{
+							name: "Alpha Monthly Cap",
+							scope_kind: "workspace",
+							metric: "total_spend_micro_usd",
+							window_kind: "monthly",
+							soft_limit: 500,
+							hard_limit: 1000,
+							action: "block",
+						},
+						wsAHeaders,
+					)
+					expect(budgetRes.status).toBe(201)
+					const budgetId = (budgetRes.body as { readonly id: string }).id
+
+					const nowMs = yield* Clock.currentTimeMillis
+					expect(
+						yield* isBlockedByWorkspaceBudget({
+							workspaceId: wsA,
+							agentId: agentAId,
+							sessionId: sessAId,
+							nowMs,
+						}),
+					).toBe(false)
+
+					// Record usage + spend against budget
+					yield* harness.usageStore.service.record({
+						id: "mreq_1",
+						workspace_id: wsA,
+						session_id: SessionId.make(sessAId),
+						agent_id: AgentId.make(agentAId),
+						model: "claude-sonnet-4-6",
+						input_tokens: 100,
+						output_tokens: 50,
+						total_tokens: 150,
+						cost_micro_usd: 1200,
+						occurred_at_ms: nowMs,
+					})
+					yield* recordSpendAgainstWorkspaceBudgets({
+						workspaceId: wsA,
+						agentId: agentAId,
+						sessionId: sessAId,
+						totalTokens: 150,
+						costMicroUsd: 1200,
+						nowMs,
+					})
+
+					// Hard limit reached -> now blocked!
+					expect(
+						yield* isBlockedByWorkspaceBudget({
+							workspaceId: wsA,
+							agentId: agentAId,
+							sessionId: sessAId,
+							nowMs,
+						}),
+					).toBe(true)
+
+					// Pause budget -> no longer blocked
+					const paused = yield* call("POST", `/v1/budgets/${budgetId}/pause`, undefined, wsAHeaders)
+					expect(paused.status).toBe(200)
+					expect((paused.body as { readonly status: string }).status).toBe("paused")
+					expect(
+						yield* isBlockedByWorkspaceBudget({
+							workspaceId: wsA,
+							agentId: agentAId,
+							sessionId: sessAId,
+							nowMs,
+						}),
+					).toBe(false)
+
+					// Query /v1/usage and /v1/usage/series
+					const usageRes = yield* call("GET", "/v1/usage", undefined, wsAHeaders)
+					expect(usageRes.status).toBe(200)
+					expect(
+						(usageRes.body as { readonly totals: { readonly cost_micro_usd: number } }).totals
+							.cost_micro_usd,
+					).toBe(1200)
+
+					const seriesRes = yield* call(
+						"GET",
+						"/v1/usage/series?granularity=day",
+						undefined,
+						wsAHeaders,
+					)
+					expect(seriesRes.status).toBe(200)
+					expect(
+						(seriesRes.body as { readonly buckets: ReadonlyArray<unknown> }).buckets.length,
+					).toBe(1)
+
+					// 4. 4C — Audit chain list, verify, export, and tamper detection
+					const auditList = yield* call("GET", "/v1/audit", undefined, wsAHeaders)
+					expect(auditList.status).toBe(200)
+					expect(
+						(auditList.body as { readonly data: ReadonlyArray<unknown> }).data.length,
+					).toBeGreaterThanOrEqual(3)
+
+					const verifyOk = yield* call("GET", "/v1/audit/verify", undefined, wsAHeaders)
+					expect(verifyOk.status).toBe(200)
+					expect(verifyOk.body).toMatchObject({ valid: true, first_invalid_sequence: null })
+
+					const exported = yield* call("GET", "/v1/audit/export", undefined, wsAHeaders)
+					expect(exported.status).toBe(200)
+					expect((exported.body as { readonly format: string }).format).toBe("json")
+
+					// Tamper with sequence 1 in AuditStore and verify detection
+					const firstKey = `${wsA}:1`
+					const origRow = harness.auditStore.rows.get(firstKey)
+					expect(origRow).toBeDefined()
+					if (origRow !== undefined) {
+						harness.auditStore.rows.set(firstKey, { ...origRow, action: "tampered.action" })
+					}
+					const verifyTampered = yield* call("GET", "/v1/audit/verify", undefined, wsAHeaders)
+					expect(verifyTampered.status).toBe(200)
+					expect(verifyTampered.body).toMatchObject({
+						valid: false,
+						first_invalid_sequence: 1,
+					})
+					// Restore row so chain stays intact
+					if (origRow !== undefined) {
+						harness.auditStore.rows.set(firstKey, origRow)
+					}
+
+					// 5. 4E — Private Published Artifact visibility + auth + header hardening
+					const artRes = yield* call(
+						"POST",
+						"/v1/artifacts",
+						{
+							name: "Private Site",
+							files: [
+								{
+									path: "index.html",
+									content_type: "text/html",
+									encoding: "utf8",
+									content: "<h1>Secret Dashboard</h1>",
+								},
+							],
+						},
+						wsAHeaders,
+					)
+					expect(artRes.status).toBe(201)
+					const artId = (artRes.body as { readonly id: string }).id
+
+					const pubRes = yield* call(
+						"POST",
+						`/v1/artifacts/${artId}/publication`,
+						{ visibility: "private" },
+						wsAHeaders,
+					)
+					expect(pubRes.status).toBe(200)
+					const pub = (
+						pubRes.body as {
+							readonly publication: {
+								readonly address: string
+								readonly url: string
+								readonly visibility: string
+							}
+						}
+					).publication
+					expect(pub.visibility).toBe("private")
+
+					const mac = yield* Mac.Mac
+					const digest = yield* Digest.Digest
+					const store = yield* ArtifactStore
+					const resolveArtifactVersion = yield* ArtifactVersionResolver
+					const resolvePublication = yield* PublicationResolver
+					const verifyKey = yield* makeApiKeyWorkspaceVerifier
+					const serve = serveContent({
+						mac,
+						digest,
+						key: yield* linkKey("test-link-secret"),
+						store,
+						resolveArtifactVersion,
+						resolvePublication,
+						authorizePrivatePublication: verifyKey,
+						artifactData: () => Effect.succeed({ status: 404, body: "{}" }),
+						scope: "test",
+						nowMillis: Clock.currentTimeMillis,
+					})
+
+					// Anonymous request to private publication -> 401 + hardened headers
+					const anonRes = yield* serve({
+						method: "GET",
+						url: pub.url,
+						headers: Headers.empty,
+						text: Effect.succeed(""),
+					})
+					expect(anonRes.status).toBe(401)
+					expect(anonRes.headers["cache-control"]).toBe("private, no-store")
+					expect(anonRes.headers["access-control-allow-origin"]).toBeUndefined()
+
+					// Wrong-workspace scoped key -> 401
+					const betaKeyRes = yield* call("POST", "/v1/api_keys", {
+						name: "Beta Key",
+						workspace_id: wsB,
+					})
+					const betaSecret = (betaKeyRes.body as { readonly secret: string }).secret
+					const wrongWsRes = yield* serve({
+						method: "GET",
+						url: pub.url,
+						headers: Headers.fromInput({ authorization: `Bearer ${betaSecret}` }),
+						text: Effect.succeed(""),
+					})
+					expect(wrongWsRes.status).toBe(401)
+
+					// Matching workspace scoped key -> 200 with private hardening headers
+					const okPrivateRes = yield* serve({
+						method: "GET",
+						url: pub.url,
+						headers: Headers.fromInput({ authorization: `Bearer ${scopedKey.secret}` }),
+						text: Effect.succeed(""),
+					})
+					expect(okPrivateRes.status).toBe(200)
+					expect(okPrivateRes.headers["cache-control"]).toBe("private, no-store")
+					expect(okPrivateRes.headers["cross-origin-resource-policy"]).toBe("same-origin")
+					expect(okPrivateRes.headers["access-control-allow-origin"]).toBeUndefined()
+					expect(okPrivateRes.headers.vary).toBe("Authorization, X-Api-Key")
+
+					// 6. 3B — Extensible OSS Webhooks (`publishCustom`)
+					const whRes = yield* call(
+						"POST",
+						"/v1/webhooks",
+						{
+							url: "https://hooks.example.com/events",
+							event_types: ["erasure_job.completed", "budget.threshold_reached"],
+						},
+						wsAHeaders,
+					)
+					expect(whRes.status).toBe(201)
+					const webhookEvents = yield* WebhookEvents
+					expect(webhookEvents.publishCustom).toBeDefined()
+					if (webhookEvents.publishCustom !== undefined) {
+						yield* webhookEvents.publishCustom({
+							event_id: "wevt_custom_budget_1",
+							event_type: "budget.threshold_reached",
+							resource_type: "budget",
+							resource_id: budgetId,
+							workspace_id: wsA,
+							occurred_at: yield* Clock.currentTimeMillis,
+							data: { budget_id: budgetId, spent_units: 1200 },
+						})
+					}
+					expect(
+						deliveredCustomEvents.some((e) => e.body.includes("budget.threshold_reached")),
+					).toBe(true)
+
+					// 7. 4D — Fenced Physical Erasure (session + workspace + default protection)
+					const defaultErase = yield* call("POST", "/v1/erasure_jobs", {
+						scope_kind: "workspace",
+					})
+					expect(defaultErase.status).toBe(409)
+
+					const sessionErase = yield* call(
+						"POST",
+						"/v1/erasure_jobs",
+						{ scope_kind: "session", session_id: sessAId },
+						wsAHeaders,
+					)
+					expect(sessionErase.status).toBe(201)
+					expect(sessionErase.body).toMatchObject({
+						scope_kind: "session",
+						status: "completed",
+					})
+
+					// Usage ledger for erased session was purged
+					const usageAfterSessionErase = yield* call("GET", "/v1/usage", undefined, wsAHeaders)
+					expect(
+						(usageAfterSessionErase.body as { readonly data: ReadonlyArray<unknown> }).data,
+					).toEqual([])
+
+					// Now erase the entire Alpha workspace
+					const wsErase = yield* call(
+						"POST",
+						"/v1/erasure_jobs",
+						{ scope_kind: "workspace" },
+						wsAHeaders,
+					)
+					expect(wsErase.status).toBe(201)
+					expect(wsErase.body).toMatchObject({
+						scope_kind: "workspace",
+						status: "completed",
+					})
+
+					// Erased workspace returns 404 on retrieval
+					const erasedWsGet = yield* call("GET", `/v1/workspaces/${wsA}`)
+					expect(erasedWsGet.status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	}, 30_000)
+})

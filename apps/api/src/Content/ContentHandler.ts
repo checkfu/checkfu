@@ -1,5 +1,7 @@
 import { MIMEType } from "node:util"
 import { MAX_ARTIFACT_DOCUMENT_BODY_BYTES } from "@checkfu/sdk/Limits"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Digest from "effect/crypto/Digest"
 import type * as Mac from "effect/crypto/Mac"
@@ -45,6 +47,47 @@ export const CONTENT_HEADERS = {
 	"cache-control": "private, no-store",
 	"x-robots-tag": "noindex",
 } as const
+
+export const PRIVATE_CONTENT_HEADERS = {
+	"content-security-policy": CONTENT_SECURITY_POLICY,
+	"x-content-type-options": "nosniff",
+	"referrer-policy": "no-referrer",
+	"cross-origin-resource-policy": "same-origin",
+	"cache-control": "private, no-store",
+	"x-robots-tag": "noindex",
+	vary: "Authorization, X-Api-Key",
+} as const
+
+export const extractContentAuthToken = (
+	headers: HttpServerRequest.HttpServerRequest["headers"],
+): string | null => {
+	const auth = headers.authorization
+	if (typeof auth === "string") {
+		const trimmed = auth.trim()
+		if (/^bearer\s+/iu.test(trimmed)) {
+			const token = trimmed.slice(trimmed.indexOf(" ") + 1).trim()
+			if (token.length > 0) {
+				return token
+			}
+		}
+	}
+	const apiKey = headers["x-api-key"]
+	if (typeof apiKey === "string" && apiKey.trim().length > 0) {
+		return apiKey.trim()
+	}
+	return null
+}
+
+const hardenPrivateResponse = (
+	response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse =>
+	response.pipe(
+		HttpServerResponse.removeHeader("access-control-allow-origin"),
+		HttpServerResponse.removeHeader("access-control-expose-headers"),
+		HttpServerResponse.setHeader("cache-control", "private, no-store"),
+		HttpServerResponse.setHeader("cross-origin-resource-policy", "same-origin"),
+		HttpServerResponse.setHeader("vary", "Authorization, X-Api-Key"),
+	)
 
 const ALLOWED_METHODS = "GET, HEAD, OPTIONS"
 
@@ -247,6 +290,10 @@ export const serveContent = (options: {
 		target: ContentAccessTarget,
 		request: ContentRequest,
 	) => Effect.Effect<HttpServerResponse.HttpServerResponse | null>
+	readonly authorizePrivatePublication?: (
+		token: string,
+		workspaceId: WorkspaceId,
+	) => Effect.Effect<boolean>
 }) => {
 	const {
 		mac,
@@ -260,7 +307,33 @@ export const serveContent = (options: {
 		publishDomain,
 		nowMillis,
 		authorize,
+		authorizePrivatePublication,
 	} = options
+
+	const enforcePrivatePublication = (
+		visibility: "public" | "private",
+		workspaceId: WorkspaceId,
+		request: ContentRequest,
+	): Effect.Effect<HttpServerResponse.HttpServerResponse | null> =>
+		Effect.gen(function* () {
+			if (visibility !== "private") {
+				return null
+			}
+			const token = extractContentAuthToken(request.headers)
+			const allowed =
+				token !== null && authorizePrivatePublication !== undefined
+					? yield* authorizePrivatePublication(token, workspaceId)
+					: false
+			return allowed
+				? null
+				: HttpServerResponse.text("Authentication required.", {
+						status: 401,
+						headers: {
+							...PRIVATE_CONTENT_HEADERS,
+							"www-authenticate": "Bearer",
+						},
+					})
+		})
 
 	const locate = (url: URL) => {
 		const hosted = publicationOfHost(url.hostname, publishDomain)
@@ -350,6 +423,23 @@ export const serveContent = (options: {
 			if (found === null) {
 				return notFound
 			}
+			let isPrivate = false
+			if (found.address.kind === "publication") {
+				const pub = yield* resolvePublication(found.address.address)
+				if (pub === null) {
+					return notFound
+				}
+				const visibility = pub.visibility ?? "public"
+				isPrivate = visibility === "private"
+				const unauthorized = yield* enforcePrivatePublication(
+					visibility,
+					pub.workspace_id ?? DEFAULT_WORKSPACE_ID,
+					request,
+				)
+				if (unauthorized !== null) {
+					return unauthorized
+				}
+			}
 			if (authorize !== undefined) {
 				const denied = yield* authorize(found.access, request)
 				if (denied !== null) {
@@ -374,7 +464,7 @@ export const serveContent = (options: {
 				idempotency_key: request.headers["idempotency-key"] ?? "",
 				caller: request.headers["cf-connecting-ip"] ?? "",
 			})
-			return HttpServerResponse.text(reply.body, {
+			const dataResponse = HttpServerResponse.text(reply.body, {
 				status: reply.status,
 				contentType: "application/json",
 				headers:
@@ -386,6 +476,7 @@ export const serveContent = (options: {
 							}
 						: CONTENT_HEADERS,
 			})
+			return isPrivate ? hardenPrivateResponse(dataResponse) : dataResponse
 		})
 
 	const target = (prefix: string, name: string) =>
@@ -404,6 +495,8 @@ export const serveContent = (options: {
 								artifactId: found.artifact_id,
 							},
 							manifest: found.manifest,
+							visibility: found.visibility ?? ("public" as const),
+							workspaceId: found.workspace_id ?? DEFAULT_WORKSPACE_ID,
 						}
 			}
 			const claims = yield* verifyLink(mac, key, name, yield* nowMillis)
@@ -420,6 +513,8 @@ export const serveContent = (options: {
 							version: claims.version,
 						},
 						manifest,
+						visibility: "public" as const,
+						workspaceId: DEFAULT_WORKSPACE_ID,
 					}
 		})
 
@@ -459,12 +554,22 @@ export const serveContent = (options: {
 			if (found === null || requested === null) {
 				return notFound
 			}
+			const unauthorized = yield* enforcePrivatePublication(
+				found.visibility,
+				found.workspaceId,
+				request,
+			)
+			if (unauthorized !== null) {
+				return unauthorized
+			}
 			if (authorize !== undefined) {
 				const denied = yield* authorize(found.access, request)
 				if (denied !== null) {
 					return denied
 				}
 			}
+			const maybePrivate = (response: HttpServerResponse.HttpServerResponse) =>
+				found.visibility === "private" ? hardenPrivateResponse(response) : response
 			const { artifactId } = found.access
 			const manifest = yield* store.getManifest(artifactId, found.manifest)
 			if (manifest === null) {
@@ -476,7 +581,7 @@ export const serveContent = (options: {
 			if (file === undefined) {
 				if (!isFolder) {
 					return manifest.files.some((entry) => entry.path.startsWith(`${requested}/`))
-						? toFolder
+						? maybePrivate(toFolder)
 						: notFound
 				}
 				const entries = folderEntries(manifest, requested)
@@ -484,20 +589,22 @@ export const serveContent = (options: {
 					return notFound
 				}
 				const listing = utf8Encoder.encode(folderListing(requested, entries))
-				return request.method === "HEAD"
-					? HttpServerResponse.empty({
-							status: 200,
-							headers: {
-								...CONTENT_HEADERS,
-								"content-type": LISTING_TYPE,
-								"content-length": String(listing.byteLength),
-							},
-						})
-					: HttpServerResponse.uint8Array(listing, {
-							status: 200,
-							contentType: LISTING_TYPE,
-							headers: CONTENT_HEADERS,
-						})
+				return maybePrivate(
+					request.method === "HEAD"
+						? HttpServerResponse.empty({
+								status: 200,
+								headers: {
+									...CONTENT_HEADERS,
+									"content-type": LISTING_TYPE,
+									"content-length": String(listing.byteLength),
+								},
+							})
+						: HttpServerResponse.uint8Array(listing, {
+								status: 200,
+								contentType: LISTING_TYPE,
+								headers: CONTENT_HEADERS,
+							}),
+				)
 			}
 			const contentType = withCharset(file.content_type)
 			const typeDigest = yield* digest.digestHex(Digest.sha256, utf8Encoder.encode(contentType))
@@ -508,18 +615,20 @@ export const serveContent = (options: {
 				"accept-ranges": "bytes",
 			}
 			if (matchesETag(request.headers["if-none-match"], fileHeaders.etag)) {
-				return HttpServerResponse.empty({ status: 304, headers: fileHeaders })
+				return maybePrivate(HttpServerResponse.empty({ status: 304, headers: fileHeaders }))
 			}
 			if (request.method === "HEAD") {
 				return (yield* store.hasBlob(artifactId, file.sha256))
-					? HttpServerResponse.empty({
-							status: 200,
-							headers: {
-								...fileHeaders,
-								"content-type": contentType,
-								"content-length": String(file.size),
-							},
-						})
+					? maybePrivate(
+							HttpServerResponse.empty({
+								status: 200,
+								headers: {
+									...fileHeaders,
+									"content-type": contentType,
+									"content-length": String(file.size),
+								},
+							}),
+						)
 					: notFound
 			}
 			const range = requestedRange(
@@ -529,24 +638,28 @@ export const serveContent = (options: {
 				file.size,
 			)
 			if (range === "unsatisfiable") {
-				return HttpServerResponse.empty({
-					status: 416,
-					headers: { ...fileHeaders, "content-range": `bytes */${file.size}` },
-				})
+				return maybePrivate(
+					HttpServerResponse.empty({
+						status: 416,
+						headers: { ...fileHeaders, "content-range": `bytes */${file.size}` },
+					}),
+				)
 			}
 			const body = yield* store.blobStream(artifactId, file.sha256, range)
 			if (body === null) {
 				return notFound
 			}
-			return HttpServerResponse.stream(body, {
-				status: range === undefined ? 200 : 206,
-				contentType,
-				contentLength: range?.length ?? file.size,
-				headers:
-					range === undefined
-						? fileHeaders
-						: { ...fileHeaders, "content-range": contentRange(range, file.size) },
-			})
+			return maybePrivate(
+				HttpServerResponse.stream(body, {
+					status: range === undefined ? 200 : 206,
+					contentType,
+					contentLength: range?.length ?? file.size,
+					headers:
+						range === undefined
+							? fileHeaders
+							: { ...fileHeaders, "content-range": contentRange(range, file.size) },
+				}),
+			)
 		}).pipe(
 			Effect.catchTags({
 				ArtifactStoreError: (error) =>

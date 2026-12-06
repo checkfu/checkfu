@@ -2043,6 +2043,15 @@ export const WEBHOOK_EVENT_TYPES = [
 	"memory_store.deleted",
 	"file.created",
 	"file.deleted",
+	"workspace.created",
+	"workspace.archived",
+	"workspace.erased",
+	"api_key.created",
+	"api_key.archived",
+	"budget.threshold_reached",
+	"budget.exceeded",
+	"erasure_job.completed",
+	"erasure_job.blocked",
 	"webhook.test",
 ] as const
 
@@ -2661,6 +2670,11 @@ export const ApiKey = Schema.Struct({
 		description: "The key's first characters, safe to show, to tell keys apart",
 	}),
 	status: ApiKeyStatus,
+	workspace_id: Schema.optionalKey(
+		Schema.NullOr(WorkspaceId).annotate({
+			description: "Workspace ID this key is scoped to, or null when valid across all workspaces",
+		}),
+	),
 	created_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
 	secret: Schema.optionalKey(
@@ -2677,3 +2691,212 @@ export const ListApiKeysResponse = Schema.Struct({
 	next_page: Schema.NullOr(Schema.String),
 })
 export type ListApiKeysResponse = typeof ListApiKeysResponse.Type
+
+export const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
+export type ArtifactPublicationVisibility = typeof ArtifactPublicationVisibility.Type
+
+export const MAX_BUDGET_ID_LENGTH = 128
+export const MAX_BUDGET_NAME_LENGTH = 120
+
+export const BudgetId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_BUDGET_ID_LENGTH),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("BudgetId"))
+export type BudgetId = typeof BudgetId.Type
+
+export const BudgetName = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxCodePoints(MAX_BUDGET_NAME_LENGTH),
+)
+
+export const BudgetScopeKind = Schema.Literals(["workspace", "agent", "session"])
+export type BudgetScopeKind = typeof BudgetScopeKind.Type
+
+export const BudgetMetric = Schema.Literals(["total_spend_micro_usd", "total_tokens"])
+export type BudgetMetric = typeof BudgetMetric.Type
+
+export const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
+export type BudgetWindowKind = typeof BudgetWindowKind.Type
+
+export const BudgetAction = Schema.Literals(["alert", "block"])
+export type BudgetAction = typeof BudgetAction.Type
+
+export const BudgetStatus = Schema.Literals(["active", "paused", "archived"])
+export type BudgetStatus = typeof BudgetStatus.Type
+
+export const Budget = Schema.Struct({
+	id: BudgetId,
+	type: Schema.Literal("budget"),
+	workspace_id: WorkspaceId,
+	name: BudgetName,
+	scope_kind: BudgetScopeKind,
+	scope_resource_id: Schema.NullOr(Schema.String),
+	metric: BudgetMetric,
+	window_kind: BudgetWindowKind,
+	soft_limit: NonNegativeInt,
+	hard_limit: PositiveInt,
+	action: BudgetAction,
+	status: BudgetStatus,
+	period_key: Schema.String,
+	spent_units: NonNegativeInt,
+	soft_threshold_reached: Schema.Boolean,
+	hard_threshold_reached: Schema.Boolean,
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
+	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+export type Budget = typeof Budget.Type
+
+export const ListBudgetsResponse = Schema.Struct({
+	data: Schema.Array(Budget),
+	next_page: Schema.NullOr(Schema.String),
+})
+export type ListBudgetsResponse = typeof ListBudgetsResponse.Type
+
+export const UsageEntry = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("usage_entry"),
+	workspace_id: WorkspaceId,
+	session_id: SessionId,
+	agent_id: AgentId,
+	model: Schema.String,
+	input_tokens: NonNegativeInt,
+	output_tokens: NonNegativeInt,
+	total_tokens: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt,
+	occurred_at: Schema.DateTimeUtc,
+})
+export type UsageEntry = typeof UsageEntry.Type
+
+export const UsageTotals = Schema.Struct({
+	requests: NonNegativeInt,
+	input_tokens: NonNegativeInt,
+	output_tokens: NonNegativeInt,
+	total_tokens: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt,
+})
+export type UsageTotals = typeof UsageTotals.Type
+
+export const ListUsageResponse = Schema.Struct({
+	workspace_id: WorkspaceId,
+	totals: UsageTotals,
+	data: Schema.Array(UsageEntry),
+	next_page: Schema.NullOr(Schema.String),
+})
+export type ListUsageResponse = typeof ListUsageResponse.Type
+
+export const UsageSeriesGranularity = Schema.Literals(["hour", "day"])
+export type UsageSeriesGranularity = typeof UsageSeriesGranularity.Type
+
+export const UsageSeriesPoint = Schema.Struct({
+	bucket_start: Schema.DateTimeUtc,
+	requests: NonNegativeInt,
+	input_tokens: NonNegativeInt,
+	output_tokens: NonNegativeInt,
+	total_tokens: NonNegativeInt,
+	cost_micro_usd: NonNegativeInt,
+})
+export type UsageSeriesPoint = typeof UsageSeriesPoint.Type
+
+export const UsageSeriesResponse = Schema.Struct({
+	workspace_id: WorkspaceId,
+	granularity: UsageSeriesGranularity,
+	totals: UsageTotals,
+	buckets: Schema.Array(UsageSeriesPoint),
+})
+export type UsageSeriesResponse = typeof UsageSeriesResponse.Type
+
+export const AuditRecordId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(128),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("AuditRecordId"))
+export type AuditRecordId = typeof AuditRecordId.Type
+
+export const AuditRecord = Schema.Struct({
+	id: AuditRecordId,
+	type: Schema.Literal("audit_record"),
+	workspace_id: WorkspaceId,
+	sequence: PositiveInt,
+	action: Schema.String,
+	actor_id: Schema.NullOr(Schema.String),
+	resource_id: Schema.String,
+	detail: Schema.JsonObject,
+	previous_head_hash: Schema.String,
+	content_hash: Schema.String,
+	head_hash: Schema.String,
+	occurred_at: Schema.DateTimeUtc,
+})
+export type AuditRecord = typeof AuditRecord.Type
+
+export const ListAuditResponse = Schema.Struct({
+	data: Schema.Array(AuditRecord),
+	next_page: Schema.NullOr(Schema.String),
+})
+export type ListAuditResponse = typeof ListAuditResponse.Type
+
+export const AuditVerifyResponse = Schema.Struct({
+	workspace_id: WorkspaceId,
+	valid: Schema.Boolean,
+	checked_records: NonNegativeInt,
+	head_sequence: NonNegativeInt,
+	head_hash: Schema.String,
+	first_invalid_sequence: Schema.NullOr(PositiveInt),
+	reason: Schema.NullOr(Schema.String),
+})
+export type AuditVerifyResponse = typeof AuditVerifyResponse.Type
+
+export const AuditExportResponse = Schema.Struct({
+	workspace_id: WorkspaceId,
+	format: Schema.Literal("json"),
+	head_sequence: NonNegativeInt,
+	head_hash: Schema.String,
+	records: Schema.Array(AuditRecord),
+})
+export type AuditExportResponse = typeof AuditExportResponse.Type
+
+export const ErasureJobId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(128),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("ErasureJobId"))
+export type ErasureJobId = typeof ErasureJobId.Type
+
+export const ErasureScopeKind = Schema.Literals(["session", "workspace"])
+export type ErasureScopeKind = typeof ErasureScopeKind.Type
+
+export const ErasureJobStatus = Schema.Literals([
+	"pending",
+	"fencing",
+	"purging_objects",
+	"purging_storage",
+	"purging_index",
+	"completed",
+	"blocked",
+])
+export type ErasureJobStatus = typeof ErasureJobStatus.Type
+
+export const ErasureJob = Schema.Struct({
+	id: ErasureJobId,
+	type: Schema.Literal("erasure_job"),
+	workspace_id: WorkspaceId,
+	scope_kind: ErasureScopeKind,
+	target_session_id: Schema.NullOr(SessionId),
+	status: ErasureJobStatus,
+	objects_purged: NonNegativeInt,
+	storage_purged: NonNegativeInt,
+	index_purged: NonNegativeInt,
+	blocked_reason: Schema.NullOr(Schema.String),
+	attempts: PositiveInt,
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
+	completed_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+export type ErasureJob = typeof ErasureJob.Type
+
+export const ListErasureJobsResponse = Schema.Struct({
+	data: Schema.Array(ErasureJob),
+	next_page: Schema.NullOr(Schema.String),
+})
+export type ListErasureJobsResponse = typeof ListErasureJobsResponse.Type

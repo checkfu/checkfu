@@ -3,6 +3,8 @@ import * as Query from "@alchemy.run/domain/Query"
 import { ListingEntry, listingCursor, listingSearchKey } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter, ListingKind, ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { ListApiKeys } from "@checkfu/domain/ApiKeys/ListApiKeys.query"
+import { ListBudgets } from "@checkfu/domain/Budgets/BudgetListing.projection"
+import { ListErasureJobs } from "@checkfu/domain/Erasure/ErasureJobListing.projection"
 import { ListResources } from "@checkfu/domain/Listing/ListResources.query"
 import { ListCredentials } from "@checkfu/domain/Vault/ListCredentials.query"
 import { ListVaults } from "@checkfu/domain/Vault/ListVaults.query"
@@ -172,7 +174,11 @@ export class ApiKeyListingTimeout extends Data.TaggedError("ApiKeyListingTimeout
 
 export interface ApiKeyListingQueryService {
 	readonly page: (
-		input: { readonly order: ListingOrder; readonly include_archived: boolean },
+		input: {
+			readonly order: ListingOrder
+			readonly include_archived: boolean
+			readonly workspace_id?: WorkspaceId
+		},
 		options?: Query.RunOptions,
 	) => Effect.Effect<Query.Page<ListingEntry>, ApiKeyListingTimeout>
 	readonly waitFor: (receipt: Query.AtLeast) => Effect.Effect<void, ApiKeyListingTimeout>
@@ -191,7 +197,11 @@ export const ApiKeyListingQueryLive = Layer.effect(
 			return yield* Effect.die(new Error("ListApiKeys is not hosted by the ApiKeys model."))
 		}
 		const runQuery = (
-			input: { readonly order: ListingOrder; readonly include_archived: boolean },
+			input: {
+				readonly order: ListingOrder
+				readonly include_archived: boolean
+				readonly workspace_id?: WorkspaceId
+			},
 			options: Query.RunOptions = {},
 		): Effect.Effect<Query.Page<ListingEntry>, ApiKeyListingTimeout> =>
 			Effect.gen(function* () {
@@ -214,6 +224,122 @@ export const ApiKeyListingQueryLive = Layer.effect(
 				Effect.asVoid(
 					runQuery({ order: "asc", include_archived: true }, { take: 1, atLeast: receipt }),
 				),
+		}
+	}),
+)
+
+export class BudgetListingTimeout extends Data.TaggedError("BudgetListingTimeout")<{
+	readonly receipt: Query.AtLeast
+}> {}
+
+export interface BudgetListingQueryService {
+	readonly page: (
+		input: {
+			readonly order: ListingOrder
+			readonly include_archived: boolean
+			readonly workspace_id?: WorkspaceId
+		},
+		options?: Query.RunOptions,
+	) => Effect.Effect<Query.Page<ListingEntry>, BudgetListingTimeout>
+	readonly waitFor: (receipt: Query.AtLeast) => Effect.Effect<void, BudgetListingTimeout>
+}
+
+export class BudgetListingQuery extends Context.Service<
+	BudgetListingQuery,
+	BudgetListingQueryService
+>()("@checkfu/api/BudgetListingQuery") {}
+
+export const BudgetListingQueryLive = Layer.effect(
+	BudgetListingQuery,
+	Effect.gen(function* () {
+		const query = (yield* Model.Internals).queries.get(ListBudgets.queryName)
+		if (query === undefined) {
+			return yield* Effect.die(new Error("ListBudgets is not hosted by the Budgets model."))
+		}
+		const runQuery = (
+			input: {
+				readonly order: ListingOrder
+				readonly include_archived: boolean
+				readonly workspace_id?: WorkspaceId
+			},
+			options: Query.RunOptions = {},
+		): Effect.Effect<Query.Page<ListingEntry>, BudgetListingTimeout> =>
+			Effect.gen(function* () {
+				const exit = yield* Effect.exit(Effect.orDie(query.run(input, options)))
+				if (Exit.isFailure(exit)) {
+					const error = Cause.squash(exit.cause)
+					if (isConsistencyTimeout(error) && options.atLeast !== undefined) {
+						const [receipt] = Query.receiptsOf(options.atLeast)
+						if (receipt !== undefined) {
+							return yield* new BudgetListingTimeout({ receipt })
+						}
+					}
+					return yield* Effect.failCause(exit.cause)
+				}
+				return yield* decodePage(exit.value).pipe(Effect.orDie)
+			})
+		return {
+			page: (input, options) => runQuery(input, options),
+			waitFor: (receipt) =>
+				Effect.asVoid(
+					runQuery({ order: "asc", include_archived: true }, { take: 1, atLeast: receipt }),
+				),
+		}
+	}),
+)
+
+export class ErasureJobListingTimeout extends Data.TaggedError("ErasureJobListingTimeout")<{
+	readonly receipt: Query.AtLeast
+}> {}
+
+export interface ErasureJobListingQueryService {
+	readonly page: (
+		input: {
+			readonly order: ListingOrder
+			readonly workspace_id?: WorkspaceId
+		},
+		options?: Query.RunOptions,
+	) => Effect.Effect<Query.Page<ListingEntry>, ErasureJobListingTimeout>
+	readonly waitFor: (receipt: Query.AtLeast) => Effect.Effect<void, ErasureJobListingTimeout>
+}
+
+export class ErasureJobListingQuery extends Context.Service<
+	ErasureJobListingQuery,
+	ErasureJobListingQueryService
+>()("@checkfu/api/ErasureJobListingQuery") {}
+
+export const ErasureJobListingQueryLive = Layer.effect(
+	ErasureJobListingQuery,
+	Effect.gen(function* () {
+		const query = (yield* Model.Internals).queries.get(ListErasureJobs.queryName)
+		if (query === undefined) {
+			return yield* Effect.die(new Error("ListErasureJobs is not hosted by the Erasure model."))
+		}
+		const runQuery = (
+			input: {
+				readonly order: ListingOrder
+				readonly workspace_id?: WorkspaceId
+			},
+			options: Query.RunOptions = {},
+		): Effect.Effect<Query.Page<ListingEntry>, ErasureJobListingTimeout> =>
+			Effect.gen(function* () {
+				const exit = yield* Effect.exit(Effect.orDie(query.run(input, options)))
+				if (Exit.isFailure(exit)) {
+					const error = Cause.squash(exit.cause)
+					if (isConsistencyTimeout(error) && options.atLeast !== undefined) {
+						const [receipt] = Query.receiptsOf(options.atLeast)
+						if (receipt !== undefined) {
+							return yield* new ErasureJobListingTimeout({ receipt })
+						}
+					}
+					return yield* Effect.failCause(exit.cause)
+				}
+				return yield* decodePage(exit.value).pipe(Effect.orDie)
+			})
+		return {
+			page: (input, options) => runQuery(input, options),
+			waitFor: (receipt) =>
+				Effect.asVoid(runQuery({ order: "asc" }, { take: 1, atLeast: receipt })),
 		}
 	}),
 )

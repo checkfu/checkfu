@@ -2946,6 +2946,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"What anyone with the address may do with the artifact's data: view (files only), read or write. Each collection still allows at most what the version served declares for visitors. Collections a later version adds stay closed to visitors until a level is set again. Omit it to keep the level already set; a new publication starts at view",
 						},
+						visibility: {
+							type: "string",
+							enum: ["public", "private"],
+							description:
+								'Control who can open the published site: "public" (default, anyone with the address) or "private" (requires a valid API key for the artifact\'s workspace).',
+						},
 						if_current: {
 							type: "object",
 							properties: {
@@ -2996,6 +3002,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													additionalProperties: false,
 													description:
 														"The most a visitor may do in each collection, recorded when the access level was set from the version then served. A later version cannot widen it",
+												},
+												visibility: {
+													type: "string",
+													enum: ["public", "private"],
+													description:
+														"Whether anyone with the publication URL can view the artifact (public) or a workspace API key is required (private).",
 												},
 											},
 											required: ["address", "version", "access", "grants"],
@@ -16980,6 +16992,15 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"memory_store.deleted",
 									"file.created",
 									"file.deleted",
+									"workspace.created",
+									"workspace.archived",
+									"workspace.erased",
+									"api_key.created",
+									"api_key.archived",
+									"budget.threshold_reached",
+									"budget.exceeded",
+									"erasure_job.completed",
+									"erasure_job.blocked",
 									"webhook.test",
 								],
 							},
@@ -17459,6 +17480,15 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"memory_store.deleted",
 									"file.created",
 									"file.deleted",
+									"workspace.created",
+									"workspace.archived",
+									"workspace.erased",
+									"api_key.created",
+									"api_key.archived",
+									"budget.threshold_reached",
+									"budget.exceeded",
+									"erasure_job.completed",
+									"erasure_job.blocked",
 									"webhook.test",
 								],
 							},

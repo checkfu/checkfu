@@ -21,6 +21,11 @@ import {
 import type { PublicationCondition } from "@checkfu/domain/Artifact/PublishArtifact.command"
 import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
 import { UnpublishArtifact } from "@checkfu/domain/Artifact/UnpublishArtifact.command"
+import {
+	SetSiteVisibility,
+	SiteVisibility,
+} from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
+import type { SiteVisibilityMode } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Clock from "effect/Clock"
@@ -135,6 +140,7 @@ interface Publication {
 	readonly version: number | null
 	readonly access: ArtifactAccessLevel
 	readonly grants: ArtifactDataGrant
+	readonly visibility: SiteVisibilityMode
 	readonly published_at: DateTime.Utc
 }
 
@@ -206,6 +212,7 @@ export const artifactReads = Effect.gen(function* () {
 	const artifacts = yield* Artifact
 	const store = yield* ArtifactStore
 	const links = yield* ArtifactLinks
+	const siteVisibility = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
 
 	const requireActive = (id: ArtifactId, workspaceId?: WorkspaceId) =>
 		artifacts.get(id).pipe(
@@ -235,6 +242,14 @@ export const artifactReads = Effect.gen(function* () {
 			if (state.publication_token === "") {
 				return null
 			}
+			const visibilityState =
+				siteVisibility === undefined ? undefined : yield* Effect.orDie(siteVisibility.get(id))
+			const visibility: SiteVisibilityMode =
+				visibilityState !== undefined &&
+				visibilityState.initialized &&
+				visibilityState.visibility === "private"
+					? "private"
+					: "public"
 			const address = PublicationAddress.make(publicationAddress(id, state.publication_token))
 			const publication: Publication = {
 				address,
@@ -242,6 +257,7 @@ export const artifactReads = Effect.gen(function* () {
 				version: state.pinned_version === 0 ? null : state.pinned_version,
 				access: state.public_access === "" ? "view" : state.public_access,
 				grants: decodeGrant(state.public_grant),
+				visibility,
 				published_at: DateTime.makeUnsafe(state.published_at),
 			}
 			return publication
@@ -861,6 +877,18 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							sendOptions,
 						)
 						.pipe(Effect.catchTag("CommandIdReused", () => Effect.void))
+					if (payload.visibility !== undefined) {
+						const visibilitySvc = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
+						if (visibilitySvc !== undefined) {
+							yield* visibilitySvc.send(
+								new SetSiteVisibility({
+									artifact_id: id,
+									workspace_id: workspaceId,
+									visibility: payload.visibility,
+								}),
+							)
+						}
+					}
 					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
 				}).pipe(handled),
 			)

@@ -233,9 +233,28 @@ import {
 	ApiKey,
 	ApiKeyId,
 	ApiKeyName,
+	ArtifactPublicationVisibility,
+	AuditExportResponse,
+	AuditVerifyResponse,
+	Budget,
+	BudgetAction,
+	BudgetId,
+	BudgetMetric,
+	BudgetName,
+	BudgetScopeKind,
+	BudgetWindowKind,
 	DeletedWorkspace,
+	ErasureJob,
+	ErasureJobId,
+	ErasureScopeKind,
 	ListApiKeysResponse,
+	ListAuditResponse,
+	ListBudgetsResponse,
+	ListErasureJobsResponse,
+	ListUsageResponse,
 	ListWorkspacesResponse,
+	UsageSeriesGranularity,
+	UsageSeriesResponse,
 	Workspace,
 	WorkspaceDescription,
 	WorkspaceId,
@@ -534,7 +553,7 @@ export class Authentication extends HttpApiMiddleware.Service<
 export class WorkspaceScope extends HttpApiMiddleware.Service<WorkspaceScope>()(
 	"@checkfu/api/WorkspaceScope",
 	{
-		error: [ERRORS[400], ERRORS[404], ERRORS[409]],
+		error: [ERRORS[400], ERRORS[403], ERRORS[404], ERRORS[409]],
 	},
 ) {}
 
@@ -2036,6 +2055,12 @@ export const ArtifactPublication = Schema.Struct({
 		description:
 			"The most a visitor may do in each collection, recorded when the access level was set from the version then served. A later version cannot widen it",
 	}),
+	visibility: Schema.optionalKey(
+		ArtifactPublicationVisibility.annotate({
+			description:
+				"Whether anyone with the publication URL can view the artifact (public) or a workspace API key is required (private).",
+		}),
+	),
 	published_at: Schema.DateTimeUtc,
 })
 export type ArtifactPublication = typeof ArtifactPublication.Type
@@ -2076,6 +2101,12 @@ export const PublishArtifactBody = Schema.Struct({
 		ArtifactAccessLevel.annotate({
 			description:
 				"What anyone with the address may do with the artifact's data: view (files only), read or write. Each collection still allows at most what the version served declares for visitors. Collections a later version adds stay closed to visitors until a level is set again. Omit it to keep the level already set; a new publication starts at view",
+		}),
+	),
+	visibility: Schema.optionalKey(
+		ArtifactPublicationVisibility.annotate({
+			description:
+				'Control who can open the published site: "public" (default, anyone with the address) or "private" (requires a valid API key for the artifact\'s workspace).',
 		}),
 	),
 	if_current: Schema.optionalKey(
@@ -6669,6 +6700,12 @@ const Workspaces = HttpApiGroup.make("workspaces")
 
 export const CreateApiKeyBody = Schema.Struct({
 	name: ApiKeyName.annotate({ description: "A name that says where the key is used." }),
+	workspace_id: Schema.optionalKey(
+		WorkspaceId.annotate({
+			description:
+				"Optional workspace ID to scope this key to. Omit for a deployment-wide named key.",
+		}),
+	),
 })
 export type CreateApiKeyBody = typeof CreateApiKeyBody.Type
 
@@ -6697,7 +6734,14 @@ const ApiKeys = HttpApiGroup.make("api_keys")
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/api_keys", {
-			query: resourceListQuery,
+			query: {
+				...resourceListQuery,
+				workspace_id: Schema.optionalKey(
+					WorkspaceId.annotate({
+						description: "Filter to API keys scoped to this workspace ID.",
+					}),
+				),
+			},
 			success: ListApiKeysResponse,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
@@ -6757,11 +6801,410 @@ const ApiKeys = HttpApiGroup.make("api_keys")
 	)
 	.middleware(Authentication)
 
+export const CreateBudgetBody = Schema.Struct({
+	name: BudgetName.annotate({ description: "Human-readable name for the budget." }),
+	scope_kind: Schema.optionalKey(
+		BudgetScopeKind.annotate({
+			description:
+				'Scope of spend tracked by this budget: "workspace" (default), "agent", or "session".',
+		}),
+	),
+	scope_resource_id: Schema.optionalKey(
+		Schema.NullOr(ResourceId).annotate({
+			description: "Target agent_id or session_id when scope_kind is agent or session.",
+		}),
+	),
+	metric: Schema.optionalKey(
+		BudgetMetric.annotate({
+			description: 'Tracked unit: "total_spend_micro_usd" (default) or "total_tokens".',
+		}),
+	),
+	window_kind: Schema.optionalKey(
+		BudgetWindowKind.annotate({
+			description: 'Budget reset cadence: "daily", "monthly" (default), or "lifetime".',
+		}),
+	),
+	soft_limit: Schema.optionalKey(
+		NonNegativeInt.annotate({
+			description: "Warning threshold in metric units (defaults to 80% of hard_limit).",
+		}),
+	),
+	hard_limit: PositiveInt.annotate({
+		description: "Maximum threshold in metric units before the configured action fires.",
+	}),
+	action: Schema.optionalKey(
+		BudgetAction.annotate({
+			description: 'Action when hard_limit is reached: "alert" (default) or "block".',
+		}),
+	),
+})
+export type CreateBudgetBody = typeof CreateBudgetBody.Type
+
+export const UpdateBudgetBody = Schema.Struct({
+	name: Schema.optionalKey(BudgetName.annotate({ description: "Updated budget name." })),
+	soft_limit: Schema.optionalKey(
+		NonNegativeInt.annotate({ description: "Updated soft threshold in metric units." }),
+	),
+	hard_limit: Schema.optionalKey(
+		PositiveInt.annotate({ description: "Updated hard threshold in metric units." }),
+	),
+	action: Schema.optionalKey(
+		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
+	),
+})
+export type UpdateBudgetBody = typeof UpdateBudgetBody.Type
+
+const budgetParams = {
+	budget_id: BudgetId.annotate({ description: "Budget ID" }),
+}
+
+const Budgets = HttpApiGroup.make("budgets")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/budgets", {
+			payload: CreateBudgetBody,
+			success: Budget.pipe(HttpApiSchema.status(201)),
+			error: [...BodyErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Create a budget")
+			.annotate(
+				OpenApi.Description,
+				"Create a workspace, agent, or session spend/token budget with alert or hard-block enforcement.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/budgets", {
+			query: resourceListQuery,
+			success: ListBudgetsResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List budgets")
+			.annotate(OpenApi.Description, "List budgets in the current workspace in creation order.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "list" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/budgets/:budget_id", {
+			params: budgetParams,
+			success: Budget,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Retrieve a budget")
+			.annotate(OpenApi.Description, "Retrieve a budget in the current workspace by ID.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "get" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/budgets/:budget_id", {
+			params: budgetParams,
+			payload: UpdateBudgetBody,
+			success: Budget,
+			error: [...BodyErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Update a budget")
+			.annotate(OpenApi.Description, "Update a budget's name, thresholds, or enforcement action.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "update" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("pause", "/v1/budgets/:budget_id/pause", {
+			params: budgetParams,
+			success: Budget,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Pause a budget")
+			.annotate(OpenApi.Description, "Pause enforcement for a budget.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "pause",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "pause" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("resume", "/v1/budgets/:budget_id/resume", {
+			params: budgetParams,
+			success: Budget,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Resume a budget")
+			.annotate(OpenApi.Description, "Resume enforcement for a paused budget.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "resume",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "resume" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("archive", "/v1/budgets/:budget_id/archive", {
+			params: budgetParams,
+			success: Budget,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Archive a budget")
+			.annotate(OpenApi.Description, "Archive a budget permanently.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "budgets",
+				"x-forge-method-name": "archive",
+				"x-checkfu-endpoint": { group: "budgets", endpoint: "archive" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.annotate(OpenApi.Description, "Manage workspace, agent, and session spend budgets.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+const usageRangeQuery = {
+	from: Schema.optionalKey(
+		Schema.DateTimeUtcFromString.annotate({
+			description: "Inclusive start timestamp (RFC 3339).",
+		}),
+	),
+	to: Schema.optionalKey(
+		Schema.DateTimeUtcFromString.annotate({
+			description: "Inclusive end timestamp (RFC 3339).",
+		}),
+	),
+	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
+	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
+}
+
+const Usage = HttpApiGroup.make("usage")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/usage", {
+			query: {
+				...usageRangeQuery,
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(Schema.String),
+			},
+			success: ListUsageResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List workspace usage")
+			.annotate(
+				OpenApi.Description,
+				"List model usage ledger entries and aggregate totals for the current workspace.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "usage",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "usage", endpoint: "list" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("series", "/v1/usage/series", {
+			query: {
+				...usageRangeQuery,
+				granularity: Schema.optionalKey(
+					UsageSeriesGranularity.annotate({
+						description: 'Bucket granularity: "hour" or "day" (default).',
+					}),
+				),
+			},
+			success: UsageSeriesResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Get usage time series")
+			.annotate(
+				OpenApi.Description,
+				"Return hourly or daily aggregated token and spend buckets for the current workspace.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "usage",
+				"x-forge-method-name": "series",
+				"x-checkfu-endpoint": { group: "usage", endpoint: "series" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.annotate(OpenApi.Description, "Query workspace model token and cost rollups.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+const Audit = HttpApiGroup.make("audit")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/audit", {
+			query: {
+				action: Schema.optionalKey(
+					Schema.String.annotate({ description: "Filter by action name." }),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(Schema.String),
+			},
+			success: ListAuditResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List audit records")
+			.annotate(
+				OpenApi.Description,
+				"List hash-chained audit records for the current workspace, newest first.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "audit",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "audit", endpoint: "list" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("verify", "/v1/audit/verify", {
+			success: AuditVerifyResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Verify audit hash chain")
+			.annotate(
+				OpenApi.Description,
+				"Recompute every record hash in the current workspace's audit chain and verify continuity against the authoritative chain head.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "audit",
+				"x-forge-method-name": "verify",
+				"x-checkfu-endpoint": { group: "audit", endpoint: "verify" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("export", "/v1/audit/export", {
+			query: {
+				action: Schema.optionalKey(
+					Schema.String.annotate({ description: "Optional action filter." }),
+				),
+			},
+			success: AuditExportResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Export audit log")
+			.annotate(
+				OpenApi.Description,
+				"Export the current workspace's hash-chained audit log in chronological sequence order.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "audit",
+				"x-forge-method-name": "export",
+				"x-checkfu-endpoint": { group: "audit", endpoint: "export" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.annotate(OpenApi.Description, "Inspect, verify, and export the workspace audit chain.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+export const CreateErasureJobBody = Schema.Struct({
+	scope_kind: ErasureScopeKind.annotate({
+		description: 'Erase either a single "session" or the entire current "workspace".',
+	}),
+	session_id: Schema.optionalKey(
+		SessionId.annotate({
+			description: 'Required when scope_kind is "session". Must be omitted for "workspace".',
+		}),
+	),
+})
+export type CreateErasureJobBody = typeof CreateErasureJobBody.Type
+
+const erasureJobParams = {
+	erasure_job_id: ErasureJobId.annotate({ description: "Erasure job ID" }),
+}
+
+const ErasureJobs = HttpApiGroup.make("erasure_jobs")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/erasure_jobs", {
+			payload: CreateErasureJobBody,
+			success: ErasureJob.pipe(HttpApiSchema.status(201)),
+			error: [...BodyErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Start a physical erasure job")
+			.annotate(
+				OpenApi.Description,
+				"Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "erasureJobs",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/erasure_jobs", {
+			query: artifactListQuery,
+			success: ListErasureJobsResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List erasure jobs")
+			.annotate(OpenApi.Description, "List physical erasure jobs for the current workspace.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "erasureJobs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "list" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/erasure_jobs/:erasure_job_id", {
+			params: erasureJobParams,
+			success: ErasureJob,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Retrieve an erasure job")
+			.annotate(OpenApi.Description, "Retrieve an erasure job by ID.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "erasureJobs",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "get" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("retry", "/v1/erasure_jobs/:erasure_job_id/retry", {
+			params: erasureJobParams,
+			success: ErasureJob,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Retry a blocked erasure job")
+			.annotate(OpenApi.Description, "Re-run physical erasure for a blocked erasure job.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "erasureJobs",
+				"x-forge-method-name": "retry",
+				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "retry" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.annotate(OpenApi.Description, "Run and inspect fenced physical erasure jobs.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof Auth
 	| typeof Workspaces
 	| typeof ApiKeys
+	| typeof Budgets
+	| typeof Usage
+	| typeof Audit
+	| typeof ErasureJobs
 	| typeof Agents
 	| typeof Models
 	| typeof ProviderCredentials
@@ -6787,6 +7230,10 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Auth,
 		Workspaces,
 		ApiKeys,
+		Budgets,
+		Usage,
+		Audit,
+		ErasureJobs,
 		Agents,
 		Models,
 		ProviderCredentials,
