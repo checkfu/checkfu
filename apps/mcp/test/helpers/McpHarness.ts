@@ -41,6 +41,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { ApiBinding } from "../../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MCP_PATH, makeMcpWebHandler } from "../../src/Server.ts"
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import { makeProviderCredentialsMemory } from "../../../api/test/helpers/ProviderCredentialsMemory.ts"
 
 const TEST_RUNTIME = {
 	Type: "Test",
@@ -147,6 +149,7 @@ export const makeTestServer = Effect.gen(function* () {
 			ArtifactLinksTest,
 		).pipe(Layer.provide(Domain.InMemory)),
 		HarnessLive,
+		Layer.succeed(ProviderCredentialRegistry, makeProviderCredentialsMemory()),
 	).pipe(
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),

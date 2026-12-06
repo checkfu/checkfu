@@ -94,24 +94,24 @@ const fetch = async (request, init) => {
 	return Response.json(answer, { status })
 }
 
+// The SDK decodes timestamps to DateTime values, which serialize to the ISO strings the server sent.
+const same = (actual, wanted) => {
+	const sent = JSON.stringify(actual)
+	assert.deepEqual(JSON.parse(sent), wanted)
+}
+
 const client = new Checkfu({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })
 try {
 	const bindings = client.inboundBindings
 	const listed = await bindings.list({ page: token })
-	assert.deepEqual({ data: listed.data, next_page: listed.next_page }, page)
-	assert.deepEqual(await bindings.create(input), receipt)
-	assert.deepEqual(await bindings.retrieve(id), summary)
-	assert.deepEqual(await bindings.update(id, update), updated)
-	assert.deepEqual(await bindings.setup(notionId), setup)
-	assert.deepEqual(
-		await bindings.confirm(notionId, { verification_token: secret(verificationToken) }),
-		notion,
-	)
-	assert.deepEqual(
-		await bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
-		linear,
-	)
-	assert.deepEqual(await bindings.revoke(id), deleted)
+	same({ data: listed.data, next_page: listed.next_page }, page)
+	same(await bindings.create(input), receipt)
+	same(await bindings.retrieve(id), summary)
+	same(await bindings.update(id, update), updated)
+	same(await bindings.setup(notionId), setup)
+	same(await bindings.confirm(notionId, { verification_token: secret(verificationToken) }), notion)
+	same(await bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }), linear)
+	same(await bindings.revoke(id), deleted)
 } finally {
 	await client.close()
 }
@@ -119,40 +119,37 @@ try {
 await Effect.runPromise(
 	Effect.gen(function* () {
 		const { inboundBindings: bindings } = yield* CheckfuClient
-		assert.deepEqual(yield* bindings.list({ page: token }), page)
-		assert.deepEqual(yield* bindings.create(input), receipt)
-		assert.deepEqual(yield* bindings.retrieve(id), summary)
-		assert.deepEqual(yield* bindings.update(id, update), updated)
-		assert.deepEqual(yield* bindings.setup(notionId), setup)
-		assert.deepEqual(
+		same(yield* bindings.list({ page: token }), page)
+		same(yield* bindings.create(input), receipt)
+		same(yield* bindings.retrieve(id), summary)
+		same(yield* bindings.update(id, update), updated)
+		same(yield* bindings.setup(notionId), setup)
+		same(
 			yield* bindings.confirm(notionId, { verification_token: secret(verificationToken) }),
 			notion,
 		)
-		assert.deepEqual(
+		same(
 			yield* bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
 			linear,
 		)
-		assert.deepEqual(yield* bindings.revoke(id), deleted)
+		same(yield* bindings.revoke(id), deleted)
 	}).pipe(
 		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
 	),
 )
 
 const request = createFetchClient({ fetch, headers: { authorization: `Bearer ${apiKey}` } })
-assert.deepEqual(await request("inboundBindings.list", { query: { page: token } }), page)
-assert.deepEqual(await request("inboundBindings.create", { body: input }), receipt)
-assert.deepEqual(await request("inboundBindings.retrieve", { path: path(id) }), summary)
-assert.deepEqual(await request("inboundBindings.update", { path: path(id), body: update }), updated)
-assert.deepEqual(await request("inboundBindings.setup", { path: path(notionId) }), setup)
-assert.deepEqual(
-	await request("inboundBindings.confirm", { path: path(notionId), body: confirm }),
-	notion,
-)
-assert.deepEqual(
+same(await request("inboundBindings.list", { query: { page: token } }), page)
+same(await request("inboundBindings.create", { body: input }), receipt)
+same(await request("inboundBindings.retrieve", { path: path(id) }), summary)
+same(await request("inboundBindings.update", { path: path(id), body: update }), updated)
+same(await request("inboundBindings.setup", { path: path(notionId) }), setup)
+same(await request("inboundBindings.confirm", { path: path(notionId), body: confirm }), notion)
+same(
 	await request("inboundBindings.setSigningSecret", { path: path(linearId), body: setSecret }),
 	linear,
 )
-assert.deepEqual(await request("inboundBindings.revoke", { path: path(id) }), deleted)
+same(await request("inboundBindings.revoke", { path: path(id) }), deleted)
 assert.equal(calls, expected.length * 3)
 
 const openingPage = { data: [], next_page: token }
@@ -187,10 +184,10 @@ for (const repeats of [false, true]) {
 			await assert.rejects(iterate, { name: "PaginationCursorCycleError" })
 		} else {
 			const first = await promise.inboundBindings.list()
-			assert.deepEqual(first.data, [])
+			same(first.data, [])
 			assert.equal(first.hasNextPage(), true)
-			assert.deepEqual((await first.getNextPage()).data, [summary])
-			assert.deepEqual(await iterate(), [summary])
+			same((await first.getNextPage()).data, [summary])
+			same(await iterate(), [summary])
 		}
 	} finally {
 		await promise.close()
@@ -202,12 +199,12 @@ for (const repeats of [false, true]) {
 				const result = yield* Effect.result(Stream.runCollect(inboundBindings.listPages()))
 				assert.equal(Result.isFailure(result) && result.failure._tag, "PaginationCursorCycleError")
 			} else {
-				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listPages()), [openingPage, page])
-				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listStream()), [summary])
+				same(yield* Stream.runCollect(inboundBindings.listPages()), [openingPage, page])
+				same(yield* Stream.runCollect(inboundBindings.listStream()), [summary])
 			}
 		}).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
 	)
-	assert.deepEqual(pages, Array.from({ length: repeats ? 2 : 4 }, () => [null, token]).flat())
+	same(pages, Array.from({ length: repeats ? 2 : 4 }, () => [null, token]).flat())
 }
 
 const unexpectedEmpty = createFetchClient({
@@ -261,17 +258,14 @@ try {
 		commands.push(`inbound-bindings ${args[0]}`)
 		return stdout
 	}
-	assert.deepEqual(JSON.parse(await run(["list", "--page", token])), page)
-	assert.deepEqual(JSON.parse(await run(["create"], input)), receipt)
-	assert.deepEqual(JSON.parse(await run(["retrieve", "--binding-id", id])), summary)
-	assert.deepEqual(JSON.parse(await run(["update", "--binding-id", id], update)), updated)
-	assert.deepEqual(JSON.parse(await run(["setup", "--binding-id", notionId])), setup)
-	assert.deepEqual(JSON.parse(await run(["confirm", "--binding-id", notionId], confirm)), notion)
-	assert.deepEqual(
-		JSON.parse(await run(["set-signing-secret", "--binding-id", linearId], setSecret)),
-		linear,
-	)
-	assert.deepEqual(JSON.parse(await run(["revoke", "--binding-id", id])), deleted)
+	same(JSON.parse(await run(["list", "--page", token])), page)
+	same(JSON.parse(await run(["create"], input)), receipt)
+	same(JSON.parse(await run(["retrieve", "--binding-id", id])), summary)
+	same(JSON.parse(await run(["update", "--binding-id", id], update)), updated)
+	same(JSON.parse(await run(["setup", "--binding-id", notionId])), setup)
+	same(JSON.parse(await run(["confirm", "--binding-id", notionId], confirm)), notion)
+	same(JSON.parse(await run(["set-signing-secret", "--binding-id", linearId], setSecret)), linear)
+	same(JSON.parse(await run(["revoke", "--binding-id", id])), deleted)
 	assert.equal(calls, expected.length * 4)
 	process.stdout.write(JSON.stringify({ commands }) + "\n")
 } finally {
