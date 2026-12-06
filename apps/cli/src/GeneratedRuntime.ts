@@ -83,8 +83,12 @@ const lookupEndpoint = (
 	return Effect.fail(usageError(`Unknown CheckfuApi endpoint ${groupName}.${endpointName}.`))
 }
 
-const validatePathSegment = (value: string, label: string): Effect.Effect<string, CliFailure> => {
-	const err = sdkValidatePathSegment(value, label)
+const validatePathSegment = (
+	value: string,
+	label: string,
+	name: string,
+): Effect.Effect<string, CliFailure> => {
+	const err = sdkValidatePathSegment(value, label, name)
 	return err === undefined ? Effect.succeed(value) : Effect.fail(usageError(err))
 }
 
@@ -255,7 +259,11 @@ const collectRequestParts = (
 			}
 
 			if (fl.location === "path") {
-				params[fl.wireName] = yield* validatePathSegment(String(value), `--${fl.flagName}`)
+				params[fl.wireName] = yield* validatePathSegment(
+					String(value),
+					`--${fl.flagName}`,
+					fl.wireName,
+				)
 				continue
 			}
 			if (fl.location === "query") {

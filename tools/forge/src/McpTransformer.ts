@@ -1,8 +1,8 @@
 import type { Forge, Json, Method, Type } from "@cloudflare/forge"
 import {
 	IDEMPOTENCY_KEY_PATTERN,
-	PATH_SEGMENT_PATTERN,
 	importInputSchema,
+	pathParameterPattern,
 } from "@checkfu/mcp/GeneratedRuntime"
 import * as Schema from "effect/Schema"
 import { buildSurfaceCatalog, isJsonArray } from "./SurfaceCatalog.ts"
@@ -362,7 +362,7 @@ const projectOperation = (
 					...parameter,
 					schema: {
 						...parameter.schema,
-						pattern: PATH_SEGMENT_PATTERN,
+						pattern: pathParameterPattern(parameter.name),
 						...(own === undefined
 							? {}
 							: { allOf: [...(isJsonArray(clauses) ? clauses : []), { pattern: own }] }),

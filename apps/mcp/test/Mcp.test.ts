@@ -31,6 +31,7 @@ import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
 import {
 	ApiBinding,
 	PATH_SEGMENT_PATTERN,
+	PATH_VALUE_PATTERN,
 	importInputSchema,
 	makeToolHandler,
 } from "../src/GeneratedRuntime.ts"
@@ -538,6 +539,13 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			expect(
 				new URL(server.apiRequests.at(-1)?.url ?? MCP_ORIGIN).searchParams.get("include_archived"),
 			).toBe("true")
+			const unknownModel = yield* callError(client, "models_getModel", {
+				path: { model_id: "lab/not-in-suggestions" },
+			})
+			expect(new URL(server.apiRequests.at(-1)?.url ?? MCP_ORIGIN).pathname).toBe(
+				"/v1/models/lab%2Fnot-in-suggestions",
+			)
+			expect(unknownModel.error.type).toBe("not_found_error")
 			const foundEnvironments = yield* callOk(client, "environments_listEnvironments", {
 				query: { name: "DEFAULT" },
 			})
@@ -1015,7 +1023,9 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			value !== ".." &&
 			!value.includes("/") &&
 			!value.includes("\\")
+		const isValue = (value: string) => value.length > 0 && value !== "." && value !== ".."
 		const pattern = new RegExp(PATH_SEGMENT_PATTERN, "u")
+		const valuePattern = new RegExp(PATH_VALUE_PATTERN, "u")
 		const values = [
 			"",
 			"...",
@@ -1038,12 +1048,17 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				pattern.test(value) === isSegment(value) ? [] : [JSON.stringify(value)],
 			),
 		).toEqual([])
+		expect(
+			values.flatMap((value) =>
+				valuePattern.test(value) === isValue(value) ? [] : [JSON.stringify(value)],
+			),
+		).toEqual([])
 
 		const pathParameters = GENERATED_TOOLS.flatMap((tool) =>
 			Option.match(published(tool, "path"), {
 				onNone: () => [],
 				onSome: (schema) =>
-					Object.values(
+					Object.entries(
 						Schema.decodeUnknownSync(
 							Schema.Struct({
 								properties: Schema.Record(
@@ -1055,13 +1070,19 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 								),
 							}),
 						)(schema).properties,
-					).flatMap((parameter) => (parameter.type === "string" ? [parameter] : [])),
+					).flatMap(([name, parameter]) =>
+						parameter.type === "string" ? [{ name, pattern: parameter.pattern }] : [],
+					),
 			}),
 		)
 		expect(pathParameters.length).toBeGreaterThan(0)
-		expect(new Set(pathParameters.map((parameter) => parameter.pattern))).toEqual(
-			new Set([PATH_SEGMENT_PATTERN]),
-		)
+		expect(
+			new Set(
+				pathParameters.map(
+					({ name, pattern }) => `${name === "model_id" ? "model_id" : "other"} ${pattern}`,
+				),
+			),
+		).toEqual(new Set([`model_id ${PATH_VALUE_PATTERN}`, `other ${PATH_SEGMENT_PATTERN}`]))
 		expect(JSON.stringify(GENERATED_TOOLS)).not.toMatch(/\(\?<?[=!]/)
 	})
 

@@ -181,6 +181,17 @@ describe("the fetch client", () => {
 		expect(sent).toEqual([])
 	})
 
+	it("sends model IDs that contain a slash as one encoded path value", () => {
+		expect(operationUrl("models.retrieve", { path: { model_id: "lab/model-1" } })).toBe(
+			"/v1/models/lab%2Fmodel-1",
+		)
+		for (const model_id of ["", ".", ".."]) {
+			expect(() => operationUrl("models.retrieve", { path: { model_id } })).toThrow(
+				"Invalid model_id:",
+			)
+		}
+	})
+
 	it.each([
 		["🙂", "%F0%9F%99%82"],
 		["\uFFFD", "%EF%BF%BD"],
