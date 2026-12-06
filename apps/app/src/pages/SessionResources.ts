@@ -1,6 +1,6 @@
 import type { JsonSession } from "@checkfu/sdk/client"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
-import { Button, Callout, Input } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -11,10 +11,12 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
-import { errorMessage } from "../api.ts"
+import { apiRequest, errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
+import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { describeResource } from "../session-resources.ts"
 
 const styles = stylex.create({
@@ -33,6 +35,58 @@ const styles = stylex.create({
 		fontWeight: 500,
 	},
 })
+const AttachTrigger = Html.ref("SessionResources.attach", "button")
+const FileSearch = Html.ref("SessionResources.search", "input")
+const ResourceSummary = Html.ref("SessionResources.summary", "summary")
+
+const FileChange = Schema.Union([
+	Schema.Struct({
+		operation: Schema.Literal("attach"),
+		id: Schema.String,
+		name: Schema.String,
+		path: Schema.String,
+	}),
+	Schema.Struct({
+		operation: Schema.Literal("detach"),
+		id: Schema.String,
+		name: Schema.String,
+	}),
+])
+
+class ChangeSessionFile extends Command.Service<ChangeSessionFile>()(
+	"dashboard/ChangeSessionFile",
+	{
+		args: { sessionId: Schema.String, change: FileChange },
+		success: Schema.NullOr(Schema.String),
+	},
+) {
+	static readonly layer = this.toLayer(({ sessionId, change }) =>
+		Effect.promise(async (signal) => {
+			try {
+				if (change.operation === "attach") {
+					await apiRequest("sessions.resources.add", {
+						path: { session_id: sessionId },
+						body: {
+							type: "file",
+							file_id: change.id,
+							...(change.path === "" ? {} : { mount_path: change.path }),
+						},
+						signal,
+					})
+				} else {
+					await apiRequest("sessions.resources.delete", {
+						path: { session_id: sessionId, resource_id: change.id },
+						signal,
+					})
+				}
+				return null
+			} catch (error) {
+				return errorMessage(error)
+			}
+		}),
+	)
+}
+
 const Token = Schema.Redacted(Schema.String)
 const TokenInput = Html.ref("RepositoryToken.input", "input")
 const ReplaceToken = Html.ref("RepositoryToken.replace", "button")
@@ -159,14 +213,19 @@ const resourceHref = (resource: JsonSession["resources"][number]) => {
 	}
 }
 
-function resourceList<M>(
+function resourceList<M, const Controls extends View.Children<M>>(
 	h: Html.H<M>,
 	session: JsonSession,
 	open: boolean,
 	expanded: boolean,
 	toggle: (open: boolean) => M,
 	navigate: (href: string) => M,
-): View.Content<M> {
+	fileActions: {
+		readonly controls: Controls
+		readonly detach: (id: string, name: string) => M
+		readonly busy: boolean
+	},
+) {
 	const link = (href: string, label: string, description?: string) =>
 		routeLink(h, href, navigate(href))
 			.attrs({ ...sx(ui.underlined), "aria-label": description })
@@ -202,51 +261,63 @@ function resourceList<M>(
 						]),
 					),
 				),
-		session.resources.length === 0
+		!open && session.resources.length === 0
 			? null
 			: h.details
 					.attrs(sx(styles.details))
 					.open(expanded)
 					.on("toggle", ({ open }) => toggle(open))
 					.children(
-						h.summary.attrs(sx(styles.summary)).children(`Resources (${session.resources.length})`),
-						DescriptionList(
-							h,
-							session.resources.flatMap((resource) => {
-								const { label, name, detail } = describeResource(resource)
-								const href = resourceHref(resource)
-								const linkLabel =
-									resource.type === "artifact" || resource.type === "skill"
-										? `${label} ${name}, ${detail}, ${resource.artifact_id}`
-										: undefined
-								return Description(h, label, [
-									h.div
-										.key(resource.id)
-										.attrs(sx(styles.stack))
-										.children(
+						h.summary
+							.ref(ResourceSummary)
+							.attrs(sx(styles.summary))
+							.children(`Resources (${session.resources.length})`),
+						open ? fileActions.controls : null,
+						session.resources.length === 0
+							? null
+							: DescriptionList(
+									h,
+									session.resources.flatMap((resource) => {
+										const { label, name, detail } = describeResource(resource)
+										const href = resourceHref(resource)
+										const linkLabel =
+											resource.type === "artifact" || resource.type === "skill"
+												? `${label} ${name}, ${detail}, ${resource.artifact_id}`
+												: undefined
+										return Description(h, label, [
 											h.div
-												.attrs(sx(styles.row))
+												.key(resource.id)
+												.attrs(sx(styles.stack))
 												.children(
-													href === undefined ? name : link(href, name, linkLabel),
-													h.span.attrs(sx(ui.muted)).children(detail),
-													resource.type === "file"
-														? null
-														: h.span.attrs(sx(ui.codeMuted)).children(resource.mount_path),
+													h.div
+														.attrs(sx(styles.row))
+														.children(
+															href === undefined ? name : link(href, name, linkLabel),
+															h.span.attrs(sx(ui.muted)).children(detail),
+															resource.type !== "file"
+																? h.span.attrs(sx(ui.codeMuted)).children(resource.mount_path)
+																: open
+																	? Button(h, { size: "sm", variant: "ghost" })
+																			.attr("aria-label", `Detach ${name}`)
+																			.disabled(fileActions.busy)
+																			.on("click", fileActions.detach(resource.id, name))
+																			.children("Detach")
+																	: null,
+														),
+													open && resource.type === "github_repository"
+														? RepositoryToken(h, {
+																key: resource.id,
+																props: {
+																	sessionId: session.id,
+																	resourceId: resource.id,
+																	repository: name,
+																},
+															})
+														: null,
 												),
-											open && resource.type === "github_repository"
-												? RepositoryToken(h, {
-														key: resource.id,
-														props: {
-															sessionId: session.id,
-															resourceId: resource.id,
-															repository: name,
-														},
-													})
-												: null,
-										),
-								])
-							}),
-						),
+										])
+									}),
+								),
 					),
 	)
 }
@@ -254,8 +325,18 @@ function resourceList<M>(
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Toggled: { open: Schema.Boolean },
+	OpenAttach: {},
+	CancelAttach: {},
+	Search: { text: Schema.String },
+	SelectFile: { id: Schema.String },
+	SetMountPath: { path: Schema.String },
+	MoreFiles: {},
+	RetryFiles: {},
+	Attach: {},
+	Detach: { id: Schema.String, name: Schema.String },
+	Changed: { change: FileChange, error: Schema.NullOr(Schema.String) },
 })
-const Events = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } })
+const Events = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean }, Changed: {} })
 
 export const SessionResources = Html.component({
 	name: "SessionResources",
@@ -265,22 +346,215 @@ export const SessionResources = Html.component({
 		expanded: Schema.Boolean,
 	}),
 	events: Events,
-	model: Schema.Null,
+	model: Schema.Struct({
+		attaching: Schema.Boolean,
+		search: Schema.String,
+		file: Schema.String,
+		path: Schema.String,
+		pending: Schema.Boolean,
+		error: Schema.NullOr(Schema.String),
+		status: Schema.String,
+	}),
 	message: Message,
 	restore: false,
-}).make({
-	init: () => null,
-	update: {
-		Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-		Toggled: ($, { open }) => $.emit(Events.Toggled({ open })),
+	queries: {
+		files: {
+			query: ListSavedFiles,
+			args: ({ model, props }) =>
+				model.attaching && props.open ? { filename: model.search.trim() } : undefined,
+			dropPrevious: true,
+		},
 	},
-	view: (h) =>
-		resourceList(
-			h,
-			h.props.session,
-			h.props.open,
-			h.props.expanded,
-			(open) => Message.Toggled({ open }),
-			(href) => Message.Navigate({ href }),
-		),
 })
+	.make({
+		init: () => ({
+			attaching: false,
+			search: "",
+			file: "",
+			path: "",
+			pending: false,
+			error: null,
+			status: "",
+		}),
+		update: ($, message) => {
+			const changeFile = (change: typeof FileChange.Type) =>
+				$.model.pending || !$.props.open
+					? $.model
+					: $.evolve({ pending: true, error: null, status: "" }).run(
+							Command.map(
+								ChangeSessionFile.make({ sessionId: $.props.session.id, change }),
+								(error) => Message.Changed({ change, error }),
+							),
+						)
+			switch (message._tag) {
+				case "Navigate":
+					return $.run(Navigate.make({ href: message.href }))
+				case "Toggled":
+					return $.emit(Events.Toggled({ open: message.open }))
+				case "OpenAttach":
+					return $.evolve({ attaching: true, error: null, status: "" }).run(
+						HtmlCommand.focus(FileSearch, () => Component.noop),
+					)
+				case "CancelAttach":
+					return $.evolve({ attaching: false, search: "", file: "", path: "", error: null }).run(
+						HtmlCommand.focus(AttachTrigger, () => Component.noop),
+					)
+				case "Search":
+					return $.evolve({ search: message.text, file: "" })
+				case "SelectFile":
+					return $.evolve({ file: message.id })
+				case "SetMountPath":
+					return $.evolve({ path: message.path })
+				case "MoreFiles":
+					return $.loadMore("files")
+				case "RetryFiles":
+					return $.run(ReloadSavedFiles.make({ filename: $.model.search.trim() }))
+				case "Attach": {
+					const file = valueOf($.queries.files)?.items.find(({ id }) => id === $.model.file)
+					return file === undefined
+						? $.model
+						: changeFile({
+								operation: "attach",
+								id: file.id,
+								name: file.name,
+								path: $.model.path.trim(),
+							})
+				}
+				case "Detach":
+					return changeFile({ operation: "detach", id: message.id, name: message.name })
+				case "Changed": {
+					const { change, error } = message
+					if (error !== null) {
+						return $.evolve({ pending: false, error }).emit(Events.Changed())
+					}
+					if (change.operation === "attach") {
+						return $.evolve({
+							attaching: false,
+							search: "",
+							file: "",
+							path: "",
+							pending: false,
+							status: `Attached ${change.name}.`,
+						})
+							.run(HtmlCommand.focus(AttachTrigger, () => Component.noop))
+							.emit(Events.Changed())
+					}
+					return $.evolve({
+						pending: false,
+						status: `Detached ${change.name}. The file is still in Files.`,
+					})
+						.run(HtmlCommand.focus(ResourceSummary, () => Component.noop))
+						.emit(Events.Changed())
+				}
+			}
+		},
+		view: (h, model) => {
+			const files = valueOf(h.queries.files)
+			const filesError = errorOf(h.queries.files)
+			const selected = files?.items.find(({ id }) => id === model.file)
+			const prefix = "session-attach-file"
+			const attach = h.div.attrs(sx(styles.stack)).children(
+				model.error === null ? null : Callout(h, "error", [model.error]),
+				model.status === "" ? null : h.p.attr("role", "status").children(model.status),
+				model.attaching
+					? h.form
+							.attrs(sx(styles.stack))
+							.on("submit", Message.Attach())
+							.children(
+								Field(h, { id: prefix + "-search", label: "Find a saved file" }, (attrs) => [
+									Input(h)
+										.ref(FileSearch)
+										.attrs({ ...attrs, type: "search" })
+										.disabled(model.pending)
+										.value(model.search)
+										.on("input", ({ value }) => Message.Search({ text: value })),
+								]),
+								filesError === undefined
+									? null
+									: Callout(h, "error", [
+											filesError.message,
+											" ",
+											Button(h, { size: "sm", variant: "outline" })
+												.on("click", Message.RetryFiles())
+												.children("Try again"),
+										]),
+								files === undefined && filesError === undefined
+									? h.p.attr("role", "status").children("Loading saved files…")
+									: null,
+								Field(h, { id: prefix, label: "File" }, (attrs) => [
+									Select(h)
+										.attrs(attrs)
+										.disabled(model.pending || !files?.items.length)
+										.value(model.file)
+										.on("change", ({ value }) => Message.SelectFile({ id: value }))
+										.children(
+											h.option
+												.attr("value", "")
+												.children(
+													files?.items.length === 0 ? "No matching files" : "Choose a file",
+												),
+											files?.items.map(({ id, name, origin }) =>
+												h.option
+													.key(id)
+													.attr("value", id)
+													.children(`${name} · ${origin} · ${shortId(id)}`),
+											),
+										),
+								]),
+								files?.more._tag !== "Available" && files?.more._tag !== "Failed"
+									? null
+									: Button(h, { size: "sm", variant: "ghost" })
+											.disabled(model.pending)
+											.on("click", Message.MoreFiles())
+											.children("Load more files"),
+								Field(
+									h,
+									{
+										id: prefix + "-path",
+										label: "Mount path",
+										description: "Leave blank to use the filename.",
+									},
+									(attrs) => [
+										Input(h)
+											.attrs(attrs)
+											.disabled(model.pending)
+											.value(model.path)
+											.on("input", ({ value }) => Message.SetMountPath({ path: value })),
+									],
+								),
+								h.div.attrs(sx(styles.row)).children(
+									Button(h, { size: "sm", type: "submit" })
+										.disabled(model.pending || selected === undefined)
+										.children(model.pending ? "Saving…" : "Attach file"),
+									Button(h, { size: "sm", variant: "ghost" })
+										.disabled(model.pending)
+										.on("click", Message.CancelAttach())
+										.children("Cancel"),
+								),
+							)
+					: h.div
+							.attrs(sx(styles.row))
+							.children(
+								Button(h, { size: "sm", variant: "outline" })
+									.ref(AttachTrigger)
+									.disabled(model.pending)
+									.on("click", Message.OpenAttach())
+									.children("Attach file"),
+							),
+			)
+			return resourceList(
+				h,
+				h.props.session,
+				h.props.open,
+				h.props.expanded,
+				(open) => Message.Toggled({ open }),
+				(href) => Message.Navigate({ href }),
+				{
+					controls: [attach],
+					detach: (id, name) => Message.Detach({ id, name }),
+					busy: model.pending,
+				},
+			)
+		},
+	})
+	.pipe(Component.provide([ListSavedFiles.layer, ReloadSavedFiles.layer, ChangeSessionFile.layer]))
