@@ -31,7 +31,11 @@ describe("automation event decoding", () => {
 			session_inputs: JSON.stringify(beforeMachineCredentials),
 		})
 		const decoded = Option.getOrThrow(decodeSessionInputs(event.session_inputs ?? ""))
-		expect(decoded).toEqual({ ...beforeMachineCredentials, machine_credentials: [] })
+		expect(decoded).toEqual({
+			...beforeMachineCredentials,
+			machine_credentials: [],
+			approvals: "refuse",
+		})
 		expect(JSON.parse(encodeSessionInputs(decoded) ?? "")).toEqual(decoded)
 		expect(
 			decodeSessionInputs(

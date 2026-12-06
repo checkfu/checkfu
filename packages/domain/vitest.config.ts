@@ -13,6 +13,5 @@ export default defineConfig({
 		exclude: prove
 			? configDefaults.exclude
 			: [...configDefaults.exclude, "test/**/*.verify.test.ts"],
-		setupFiles: prove ? ["test/Z3Answers.ts"] : [],
 	},
 })
