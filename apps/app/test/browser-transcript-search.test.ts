@@ -96,7 +96,9 @@ it.skipIf(!required && !chrome)(
 					assert.ok(lastPrompt)
 					const limit = data.filter(({ seq }) => seq >= lastPrompt.seq).length
 					let latestPageLimit = limit
+					let earlierPageLimit = 2
 					const olderCursors: Array<string> = []
+					const firstEarlier = Promise.withResolvers<void>()
 					const dashboardFetch: typeof fetch = (input, init) => {
 						const request = new Request(input, init)
 						const url = new URL(request.url)
@@ -107,8 +109,14 @@ it.skipIf(!required && !chrome)(
 						if (cursor !== null) {
 							olderCursors.push(cursor)
 						}
-						url.searchParams.set("limit", String(cursor === null ? latestPageLimit : limit + 1))
-						return apiFetch(new Request(url, request))
+						url.searchParams.set(
+							"limit",
+							String(cursor === null ? latestPageLimit : earlierPageLimit),
+						)
+						const page = new Request(url, request)
+						return cursor !== null && olderCursors.length === 1
+							? firstEarlier.promise.then(() => apiFetch(page))
+							: apiFetch(page)
 					}
 					await withDashboard(dashboardFetch, (origin) =>
 						withChrome(chrome, async ({ send, evaluate }) => {
@@ -202,7 +210,7 @@ it.skipIf(!required && !chrome)(
 										evaluate<boolean>(`(() => {
 									const mark = ${row}?.querySelector("mark")?.getBoundingClientRect()
 									const input = document.querySelector(${JSON.stringify(selector)})
-									const toolbar = input?.parentElement?.getBoundingClientRect()
+										const toolbar = input?.closest('[role="search"]')?.getBoundingClientRect()
 									const field = input?.getBoundingClientRect()
 									const canSearch = field && document.elementFromPoint(field.left + 8, field.top + field.height / 2) === input
 									const composer = document.querySelector('textarea[aria-label="Message"]')?.closest("form")?.getBoundingClientRect()
@@ -252,11 +260,46 @@ it.skipIf(!required && !chrome)(
 							await visible()
 							expect(await copySelectedReply()).toBe(savedReplies[1])
 							expect(olderCursors).toEqual([])
-							await click("Load earlier messages")
+							try {
+								await click("Search earlier messages")
+								await until(() => olderCursors.length === 1, "the first earlier transcript page")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.matches(${JSON.stringify(selector)})`,
+										),
+									"focus stays on the search field while later pages load",
+								)
+								await click("Stop searching earlier messages")
+							} finally {
+								firstEarlier.resolve()
+							}
+							await until(
+								() =>
+									evaluate<boolean>(`[...document.querySelectorAll("button")].some(button =>
+									button.textContent === "Load earlier messages" && !button.disabled)`),
+								"the current page finished after stopping the search",
+							)
+							await evaluate(
+								`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`,
+							)
+							expect(olderCursors).toHaveLength(1)
+							await click("Search earlier messages")
 							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
+							await until(
+								() =>
+									evaluate<boolean>(`![...document.querySelectorAll("button")].some(button =>
+									button.textContent === "Search earlier messages" ||
+									button.textContent === "Stop searching earlier messages")`),
+								"search completed across the full transcript",
+							)
+							await visible()
 							expect(await displayedDuration(1)).toBe(turnDuration(1))
 							expect(await displayedDuration(2)).toBe(turnDuration(2))
-							expect(olderCursors).toHaveLength(1)
+							const scannedPages = Math.ceil((data.length - limit) / earlierPageLimit)
+							expect(scannedPages).toBeGreaterThan(1)
+							expect(olderCursors).toHaveLength(scannedPages)
+							expect(new Set(olderCursors).size).toBe(scannedPages)
 							await click("Next match")
 							await selected("1 of 4 matching messages", older, "You")
 							expect(await evaluate<string>(`${row}?.querySelector('mark')?.textContent`)).toBe(
@@ -283,6 +326,19 @@ it.skipIf(!required && !chrome)(
 								&& document.querySelector('[aria-label="Session transcript"] mark') === null`),
 								"cleared search and highlight",
 							)
+							await send("Input.insertText", { text: "an absent transcript phrase" })
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Conversation"] [role="status"]')
+										?.textContent === "No matching messages"`),
+								"a definite no-match result after searching all pages",
+							)
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Escape",
+								code: "Escape",
+								windowsVirtualKeyCode: 27,
+							})
 							await until(
 								() =>
 									evaluate<boolean>(
@@ -304,6 +360,7 @@ it.skipIf(!required && !chrome)(
 								"focus back on the transcript search button",
 							)
 							latestPageLimit = limit - 1
+							earlierPageLimit = limit + 1
 							const timeOrigin = await evaluate<number>("performance.timeOrigin")
 							await send("Page.reload")
 							await until(
@@ -318,7 +375,7 @@ it.skipIf(!required && !chrome)(
 									),
 								"the selected turn offers to load earlier activity",
 							)
-							expect(olderCursors).toHaveLength(1)
+							expect(olderCursors).toHaveLength(scannedPages)
 							await openSearch()
 							await send("Input.insertText", { text: "River Maps" })
 							await until(
@@ -334,7 +391,7 @@ it.skipIf(!required && !chrome)(
 							await click("Next match")
 							await selected("2 of 2 matching messages", `Echo: ${older}`, "Agent")
 							expect(await copySelectedReply()).toBe(savedReplies[0])
-							expect(olderCursors).toHaveLength(2)
+							expect(olderCursors).toHaveLength(scannedPages + 1)
 							const readActivity = async (turn: number) => {
 								const region = `[aria-label="Turn ${turn} activity"]`
 								return until(

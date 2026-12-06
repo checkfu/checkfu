@@ -183,6 +183,7 @@ const Message = UiSchema.TaggedEnum({
 	ToggleResources: { open: Schema.Boolean },
 	JumpToLatest: {},
 	ToggleFind: {},
+	ToggleSearchEarlier: {},
 	SearchTranscript: { text: Schema.String },
 	MoveTranscriptMatch: { step: Schema.Literals([-1, 1]) },
 	SetDraft: { text: Schema.String },
@@ -218,6 +219,7 @@ const Model = Schema.Struct({
 	reconnecting: Schema.Boolean,
 	recovery: Schema.Int,
 	finding: Schema.Boolean,
+	searchingEarlier: Schema.Boolean,
 	search: Schema.String,
 	selectedMatch: Schema.NullOr(Schema.Int),
 	resourcesOpen: Schema.Boolean,
@@ -301,6 +303,7 @@ export const SessionDetail = Html.component({
 			reconnecting: false,
 			recovery: 0,
 			finding: false,
+			searchingEarlier: false,
 			search: "",
 			selectedMatch: null,
 			resourcesOpen: false,
@@ -382,10 +385,14 @@ export const SessionDetail = Html.component({
 				model.signInRequired
 					? model
 					: hasDraft()
-						? $.evolve({ signInRequired: true })
+						? $.evolve({ signInRequired: true, searchingEarlier: false })
 						: $.run(redirect)
 			const selectMatch = (search: string, selectedMatch: number | null) => {
-				const next = $.evolve({ search, selectedMatch })
+				const next = $.evolve({
+					search,
+					selectedMatch,
+					searchingEarlier: model.searchingEarlier && search.trim() !== "",
+				})
 				return selectedMatch === null ? next : next.run(scrollToMatch(selectedMatch))
 			}
 			const firstUnselected = (loaded: typeof events) =>
@@ -436,7 +443,18 @@ export const SessionDetail = Html.component({
 					) {
 						return requestSignIn()
 					}
-					if (seekEarlier && history?.more._tag === "Available") {
+					const more = history?.more._tag
+					if (model.searchingEarlier && more !== "Loading") {
+						const searchingEarlier = more === "Available"
+						const first = firstUnselected(events)
+						const next = $.evolve({
+							searchingEarlier,
+							selectedMatch: first?.seq ?? model.selectedMatch,
+						})
+						const selected = first === undefined ? next : next.run(scrollToMatch(first.seq))
+						return searchingEarlier ? selected.loadMore("history") : selected
+					}
+					if (seekEarlier && more === "Available") {
 						return $.loadMore("history")
 					}
 					const first = firstUnselected(events)
@@ -515,10 +533,27 @@ export const SessionDetail = Html.component({
 						}),
 					)
 				case "ToggleFind": {
-					const next = $.evolve({ finding: !model.finding, search: "", selectedMatch: null })
+					const next = $.evolve({
+						finding: !model.finding,
+						searchingEarlier: false,
+						search: "",
+						selectedMatch: null,
+					})
 					return model.finding
 						? next.run(HtmlCommand.focus(FindTrigger, () => Component.noop))
 						: next
+				}
+				case "ToggleSearchEarlier": {
+					if (model.searchingEarlier) {
+						return $.evolve({ searchingEarlier: false })
+					}
+					const more = history?.more._tag
+					const next = $.evolve({ searchingEarlier: true })
+					return more === "Available" || more === "Failed"
+						? next.loadMore("history")
+						: more === "Loading"
+							? next
+							: model
 				}
 				case "SearchTranscript":
 					return selectMatch(message.text, transcriptMatches(events, message.text)[0]?.seq ?? null)
@@ -1017,10 +1052,22 @@ export const SessionDetail = Html.component({
 											: null,
 									model.finding
 										? SessionFind(h, {
-												props: { text: model.search, index, count: matches.length },
+												props: {
+													text: model.search,
+													index,
+													count: matches.length,
+													scope: model.searchingEarlier
+														? "searching"
+														: blocked
+															? "unavailable"
+															: hasEarlier
+																? "partial"
+																: "complete",
+												},
 												onEmit: {
 													Changed: Message.SearchTranscript,
 													Moved: Message.MoveTranscriptMatch,
+													ToggledEarlier: () => Message.ToggleSearchEarlier(),
 													Closed: () => Message.ToggleFind(),
 												},
 												fallback: (result) =>
