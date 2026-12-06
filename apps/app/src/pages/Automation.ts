@@ -43,7 +43,7 @@ import {
 	automationRunHistoryEntries,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
-import { FocusHistoryRow } from "../effect-ui/FocusOnMount.ts"
+import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -1037,7 +1037,7 @@ export const Automation = Html.component({
 					const anchor = automationRunHistoryAnchor(run)
 					return routeLink(h, href, Message.Link({ href }))
 						.attrs({ id: anchor, ...sx(ui.link) })
-						.onMount(FocusHistoryRow({ anchor }))
+						.onMount(FocusFragmentTarget({ anchor }))
 						.children(label)
 				}
 				const when = ({ created_at }: RunRow) =>

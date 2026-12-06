@@ -24,28 +24,40 @@ export const FocusOnMount = Mount.make(
 		}),
 )
 
-export const FocusHistoryRow = Mount.make(
-	"dashboard/FocusHistoryRow",
-	{ args: { anchor: Schema.String } },
-	(element: HTMLElement, { anchor }) =>
+export const FocusFragmentTarget = Mount.make(
+	"dashboard/FocusFragmentTarget",
+	{
+		args: {
+			anchor: Schema.optionalKey(Schema.String),
+			pathname: Schema.optionalKey(Schema.String),
+		},
+	},
+	(element: HTMLElement, { anchor, pathname }) =>
 		Effect.sync(() => {
+			if (anchor === undefined) {
+				return Component.noop
+			}
 			const document = element.ownerDocument
 			const view = document.defaultView
 			const hash = `#${encodeURIComponent(anchor)}`
-			if (view?.location.hash === hash) {
+			if (
+				view?.location.hash === hash &&
+				(pathname === undefined || view.location.pathname === pathname)
+			) {
 				const href = view.location.href
 				view.requestAnimationFrame(() => {
 					const active = document.activeElement
-					const focusAtPageStart =
+					const canFocus =
 						active === null ||
 						active === document.body ||
 						active === element ||
-						active.matches("main, main h1")
+						active.matches("main, main h1") ||
+						(pathname !== undefined && active.closest<HTMLAnchorElement>("a[href]")?.href === href)
 					if (
 						view.location.href === href &&
 						element.isConnected &&
 						element.getClientRects().length > 0 &&
-						focusAtPageStart
+						canFocus
 					) {
 						element.focus()
 					}

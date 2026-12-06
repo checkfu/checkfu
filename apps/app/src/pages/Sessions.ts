@@ -20,7 +20,7 @@ import {
 	Plus,
 	routeLink,
 } from "../effect-ui/Collection.ts"
-import { FocusHistoryRow } from "../effect-ui/FocusOnMount.ts"
+import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
@@ -337,7 +337,7 @@ const Sessions = Html.component({
 			const anchor = sessionHistoryAnchor(session.id)
 			return routeLink(h, href, link(href))
 				.attrs({ id: anchor, title: label, ...sx(ui.link, styles.rowLink) })
-				.onMount(FocusHistoryRow({ anchor }))
+				.onMount(FocusFragmentTarget({ anchor }))
 				.children(h.span.attrs(sx(styles.rowLabel)).children(label))
 		}
 		const statusBadge = (session: SessionRow) => {

@@ -7,6 +7,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { automationRunStepAnchor } from "../automation-run-path.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const styles = stylex.create({
@@ -40,6 +41,7 @@ export function automationTrace<M>(
 			navigation === undefined ? h.a.attr("href", href) : routeLink(h, href, navigation.open(href))
 		return link.attrs(sx(ui.underlined)).children("Open session")
 	}
+	const pathname = navigation?.from.split("?", 1)[0]
 	return h.ol.attrs(sx(styles.stack)).children(
 		steps.map((step, index) =>
 			h.li
@@ -50,6 +52,11 @@ export function automationTrace<M>(
 					id: navigation === undefined ? undefined : automationRunStepAnchor(index),
 					tabindex: navigation === undefined ? undefined : "-1",
 				})
+				.onMount(
+					FocusFragmentTarget(
+						pathname === undefined ? {} : { anchor: automationRunStepAnchor(index), pathname },
+					),
+				)
 				.children(
 					h.span.children(
 						h.strong.children(step.node),
