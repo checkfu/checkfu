@@ -6,6 +6,7 @@ import type { EnvironmentState } from "../Environment/Environment.aggregate.ts"
 import type { EnvironmentId } from "../Environment/Environment.id.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
+import { SelfHostedRunnersUnavailable } from "../Environment/SelfHostedRunnersUnavailable.rejection.ts"
 import { AgentVersionNotFound } from "./AdmitSession.command.ts"
 
 export const agentRefusal = (
@@ -41,4 +42,9 @@ export const admissionRefusal = (
 	agent: { readonly id: AgentId; readonly state: AgentState },
 	environment: { readonly id: EnvironmentId; readonly state: EnvironmentState },
 	pinned: number,
-) => agentRefusal(agent, pinned) ?? environmentRefusal(environment)
+) =>
+	agentRefusal(agent, pinned) ??
+	environmentRefusal(environment) ??
+	(environment.state.config !== null && environment.state.config.type === "self_hosted"
+		? new SelfHostedRunnersUnavailable({ environment_id: environment.id })
+		: undefined)

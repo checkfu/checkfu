@@ -472,6 +472,97 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("keeps a self_hosted environment's type fixed and refuses its sessions until runners exist", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						Effect.flatMap(
+							sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as {
+										id: string
+										config: unknown
+										error: { message: string }
+									},
+								})),
+						)
+					const limited = yield* post("/v1/environments", {
+						name: "Runner",
+						config: {
+							type: "self_hosted",
+							networking: {
+								type: "limited",
+								allow_mcp_servers: false,
+								allow_package_managers: false,
+								allowed_hosts: [],
+							},
+						},
+					})
+					expect(limited.status).toBe(400)
+					expect(limited.body.error.message).toContain("unrestricted networking")
+					const created = yield* post("/v1/environments", {
+						name: "Runner",
+						config: { type: "self_hosted" },
+					})
+					expect(created.status).toBe(201)
+					expect(created.body.config).toEqual({
+						type: "self_hosted",
+						networking: { type: "unrestricted" },
+					})
+					const path = `/v1/environments/${created.body.id}`
+					const toCloud = yield* post(path, {
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					})
+					expect(toCloud.status).toBe(400)
+					expect(toCloud.body.error.message).toContain("type cannot change")
+					const keptNetworking = yield* post(path, { config: { type: "cloud" } })
+					expect(keptNetworking.status).toBe(400)
+					const renamed = yield* post(path, {
+						name: "Runner 2",
+						config: { type: "self_hosted", setup: { script: "true" } },
+					})
+					expect(renamed.status).toBe(200)
+					const agent = yield* post("/v1/agents", {
+						name: "Agent",
+						model: "anthropic/claude-sonnet-4-5",
+					})
+					expect(agent.status).toBe(201)
+					const target = { agent: agent.body.id, environment_id: created.body.id }
+					const refused = yield* post("/v1/sessions", target)
+					expect(refused.status).toBe(400)
+					expect(refused.body.error.message).toContain("Self-hosted runners are not available yet")
+					const machine = yield* post("/v1/sessions", {
+						...target,
+						machine_credentials: [{ credential_id: "cred_missing", env: "GH_TOKEN" }],
+					})
+					expect(machine.status).toBe(400)
+					expect(machine.body.error.message).toContain("Machine credentials")
+					const repository = yield* post("/v1/sessions", {
+						...target,
+						resources: [
+							{
+								type: "github_repository",
+								url: "https://github.com/acme/reports",
+								authorization_token: "ghp_secret",
+							},
+						],
+					})
+					expect(repository.status).toBe(400)
+					expect(repository.body.error.message).toContain("authorization_token")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("uses one environment config for workspace setup, preparation and MCP until the next turn", async () => {
 		const preparing = Deferred.makeUnsafe<void>()
 		const release = Deferred.makeUnsafe<void>()

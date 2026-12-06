@@ -701,8 +701,14 @@ export const EnvironmentSetup = Schema.Struct({
 })
 export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
+export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotate({
+	description:
+		"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet.",
+})
+export type EnvironmentType = typeof EnvironmentType.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
-	type: Schema.Literal("cloud"),
+	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworking),
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
@@ -710,7 +716,7 @@ export const EnvironmentConfigInput = Schema.Struct({
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
 
 export const EnvironmentConfig = Schema.Struct({
-	type: Schema.Literal("cloud"),
+	type: EnvironmentType,
 	networking: EnvironmentNetworking,
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),

@@ -11751,7 +11751,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
-									enum: ["cloud"],
+									enum: ["cloud", "self_hosted"],
+									description:
+										"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet.",
 								},
 								networking: {
 									anyOf: [
@@ -12063,7 +12065,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
-									enum: ["cloud"],
+									enum: ["cloud", "self_hosted"],
+									description:
+										"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet.",
 								},
 								networking: {
 									anyOf: [
@@ -12167,7 +12171,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							required: ["type"],
 							additionalProperties: false,
 							description:
-								"Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+								"The type must match the saved type. Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 						},
 					},
 					additionalProperties: false,

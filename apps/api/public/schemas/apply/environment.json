@@ -37,7 +37,8 @@
 			"properties": {
 				"type": {
 					"type": "string",
-					"enum": ["cloud"]
+					"enum": ["cloud", "self_hosted"],
+					"description": "Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet."
 				},
 				"networking": {
 					"anyOf": [

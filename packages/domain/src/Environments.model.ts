@@ -43,6 +43,7 @@ export class Environments extends Domain.Model("Environments", {
 				const committed = e.state.config.networking
 				return [
 					view.state.description === e.state.description,
+					view.state.config.type === e.state.config.type,
 					projected.type === committed.type,
 					projected.type !== "limited" ||
 						committed.type !== "limited" ||

@@ -3804,7 +3804,7 @@ const environmentsUpdateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
+				"The type must match the saved type. Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

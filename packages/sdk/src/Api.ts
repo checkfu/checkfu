@@ -893,7 +893,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
 			description:
-				"Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+				"The type must match the saved type. Without networking, the saved networking policy is kept and packages or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
 		}),
 	),
 })
