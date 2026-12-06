@@ -85,6 +85,36 @@ const model = await run(["models", "retrieve", "--model-id", modelPage.data[0].i
 assert.deepEqual(model, modelPage.data[0])
 assert.deepEqual(model, await get(`models/${encodeURIComponent(model.id)}`))
 
+const workspace = await run(["workspaces", "create", "--name", "Review queue"])
+const workspaceId = ["--workspace-id", workspace.id]
+const workspacePath = `workspaces/${workspace.id}`
+assert.equal(workspace.status, "active")
+assert.deepEqual(await run(["workspaces", "retrieve", ...workspaceId]), await get(workspacePath))
+await run(["workspaces", "update", ...workspaceId, "--name", "Editorial queue"])
+assert.equal((await get(workspacePath)).name, "Editorial queue")
+const activeWorkspaces = await listed(
+	["workspaces", "list", "--name", "Editorial queue"],
+	workspace.id,
+)
+assert.deepEqual(
+	activeWorkspaces.data.map(({ id }) => id),
+	[workspace.id],
+)
+assert.equal((await run(["workspaces", "archive", ...workspaceId])).status, "archived")
+assert.equal((await get(workspacePath)).status, "archived")
+await fails(
+	["workspaces", "update", ...workspaceId, "--name", "Changed while archived"],
+	5,
+	/archived/i,
+)
+assert.equal((await get(workspacePath)).name, "Editorial queue")
+assert.equal((await run(["workspaces", "restore", ...workspaceId])).status, "active")
+assert.equal((await get(workspacePath)).status, "active")
+const removedWorkspace = { id: workspace.id, type: "workspace_deleted" }
+assert.deepEqual(await run(["workspaces", "delete", ...workspaceId]), removedWorkspace)
+assert.deepEqual(await run(["workspaces", "delete", ...workspaceId]), removedWorkspace)
+assert.equal((await fetchResource(workspacePath)).status, 404)
+
 const agent = await run([
 	"agents",
 	"create",

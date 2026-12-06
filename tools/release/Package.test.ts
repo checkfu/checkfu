@@ -36,6 +36,7 @@ import {
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
+import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
 import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 
 const decodeResourceId = Schema.decodeSync(
@@ -913,6 +914,71 @@ it(
 	},
 )
 
+it(
+	"honors the selected workspace's lifecycle through the installed CLI",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		const delivered: Array<string | null> = []
+		await withTestApi(
+			async (url) => {
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+				let reader: Checkfu | undefined
+				const createEnvironment = (workspace: string) => {
+					const child = execute(
+						consumerNode,
+						[cli, "--format", "json", "environments", "create", "--name", "Report workspace"],
+						{
+							cwd: consumer,
+							env: env({
+								CHECKFU_BASE_URL: url,
+								CHECKFU_API_KEY: TEST_API_KEY,
+								CHECKFU_WORKSPACE: workspace,
+							}),
+							timeout: 15_000,
+						},
+					)
+					child.child.stdin?.end()
+					return child
+				}
+				try {
+					const workspace = await owner.workspaces.create({ name: "Editorial" })
+					reader = owner.withOptions({ workspace: workspace.id })
+					await owner.workspaces.archive(workspace.id)
+					const archived = await createEnvironment(` ${workspace.id} `).catch(
+						(error: unknown) => error,
+					)
+					expect(delivered).toEqual([workspace.id])
+					expect(archived).toMatchObject({
+						code: CONFLICT_EXIT_CODE,
+						stderr: expect.stringContaining(`Workspace ${workspace.id} is archived`),
+					})
+					expect((await reader.environments.list()).data).toEqual([])
+					await expect(createEnvironment("editorial/another")).rejects.toMatchObject({
+						code: USAGE_EXIT_CODE,
+						stderr: expect.stringContaining("Invalid workspace ID"),
+					})
+					await owner.workspaces.restore(workspace.id)
+					const { stdout } = await createEnvironment(workspace.id)
+					const { id } = decodeResourceId(stdout)
+					expect(await reader.environments.retrieve(id)).toMatchObject({
+						id,
+						name: "Report workspace",
+					})
+					expect(delivered).toEqual([workspace.id, workspace.id])
+				} finally {
+					await Promise.all([reader?.close(), owner.close()])
+				}
+			},
+			(request, apiFetch) => {
+				if (request.method === "POST" && new URL(request.url).pathname === "/v1/environments") {
+					delivered.push(request.headers.get("x-checkfu-workspace"))
+				}
+				return apiFetch(request)
+			},
+		)
+	},
+)
+
 const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
 	withTestApi(use, undefined, makeRuntimeSelectionTestServer)
 
@@ -1462,7 +1528,7 @@ it(
 
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
-	{ timeout: 180_000, tags: ["acceptance"] },
+	{ timeout: 270_000, tags: ["acceptance"] },
 	async ({ task }) => {
 		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
 		expect(guide).toContain(
@@ -1662,16 +1728,15 @@ it(
 				after: stale.before,
 				status: 409,
 			})
-			// One Node process per generated command (about 95). macOS on Node 22.0.0 is the
-			// slowest leg: the journey took 48-84 s there and was killed at 90 s, while the
-			// other legs finish the whole test in 30-55 s. The test budget covers the setup before it.
+			// Each command has its own deadline in Cli.mjs. The subprocess budget covers the
+			// full sequence of separate Node invocations, including workspace and project operations.
 			const journey = await execute(
 				consumerNode,
 				[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
 				{
 					cwd: hostile,
 					env: env({ CHECKFU_CONFIG_DIR: config }),
-					timeout: 150_000,
+					timeout: 240_000,
 					maxBuffer: 4 * 1024 * 1024,
 				},
 			)
