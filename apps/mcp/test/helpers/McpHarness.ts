@@ -9,6 +9,7 @@ import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMem
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
 import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
@@ -79,6 +80,7 @@ export const WorkflowHttpInTest = Context.Reference<WorkflowHttp["Service"] | nu
 )
 
 export const makeTestServer = Effect.gen(function* () {
+	const providerCredentials = yield* ProviderCredentialRegistry
 	const memoryIndexInTest = yield* MemoryIndexInTest
 	const customHarnessEnabled = yield* CustomHarnessEnabledInTest
 	const judgmentNetwork = yield* JudgmentNetworkInTest
@@ -166,6 +168,7 @@ export const makeTestServer = Effect.gen(function* () {
 	const index = yield* MemoryIndex.pipe(Effect.provide(apiContext))
 	const api = yield* makeApiHandler.pipe(
 		Effect.provideService(MemoryIndex, memoryIndexInTest(index)),
+		Effect.provideService(ProviderCredentialRegistry, providerCredentials),
 		Effect.provide(apiContext),
 	)
 	const runWithApi = Effect.runPromiseWith(apiContext)

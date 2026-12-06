@@ -646,7 +646,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				],
 				[
 					"sessions_listUsageRequests",
-					{ path: session, query: { limit: 11 } },
+					{ path: session, query: { limit: 101 } },
 					'["query"]["limit"]',
 				],
 				[
