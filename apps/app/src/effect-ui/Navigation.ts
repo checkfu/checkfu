@@ -3,11 +3,7 @@ import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
 export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {
-	args: {
-		href: Schema.String,
-		replace: Schema.optionalKey(Schema.Boolean),
-		focusAnchor: Schema.optionalKey(Schema.String),
-	},
+	args: { href: Schema.String, replace: Schema.optionalKey(Schema.Boolean) },
 }) {
 	static layer(navigate: (href: string, replace: boolean) => Promise<void>) {
 		return this.toLayer(({ href, replace }) =>
@@ -19,16 +15,8 @@ export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", 
 		Effect.map(
 			Router.Router,
 			(router) =>
-				({ href, replace, focusAnchor }) =>
-					router
-						.navigate(href, { replace })
-						.pipe(
-							Effect.tap(() =>
-								focusAnchor === undefined
-									? Effect.void
-									: Effect.sync(() => document.getElementById(focusAnchor)?.focus()),
-							),
-						),
+				({ href, replace }) =>
+					router.navigate(href, { replace }),
 		),
 	)
 }

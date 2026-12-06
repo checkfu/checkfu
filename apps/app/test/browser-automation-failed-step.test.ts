@@ -111,7 +111,18 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
 									await text(problem)
-									await click("Show failed step", "a")
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("main a")].some(link => {
+												if (link.textContent !== "Show failed step") return false;
+												link.focus();
+												return document.activeElement === link;
+											})`),
+										"keyboard focus on the failed-step link",
+									)
+									const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
 									await until(
 										() =>
 											evaluate<boolean>(`(() => {
