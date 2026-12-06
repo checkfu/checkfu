@@ -248,7 +248,7 @@ export const renderCoreRoute = <M>(
 		}
 		case "VaultDetail":
 			return VaultDetail(h, {
-				key: JSON.stringify([route.params.vaultId, route.search.connector, route.search.server]),
+				key: JSON.stringify([route.params.vaultId, route.search]),
 				props: { ...route.params, ...route.search },
 				fallback,
 			})

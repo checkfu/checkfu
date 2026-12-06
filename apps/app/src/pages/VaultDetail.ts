@@ -4,17 +4,20 @@ import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Head, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Head, Query, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
-import { Schema, Stream } from "effect"
-import { routeLink } from "../effect-ui/Collection.ts"
+import { Effect, Schema, Stream } from "effect"
+import { checkfu } from "../api.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
 import { VaultCredentialActions } from "../effect-ui/VaultCredentialActions.ts"
 import {
+	Credential,
 	credentialErasing,
+	credentialView,
 	Custody,
 	GetVault,
 	ListVaultCredentials,
@@ -24,7 +27,6 @@ import {
 	Vault,
 	WriteVault,
 } from "../effect-ui/VaultData.ts"
-import type { Credential } from "../effect-ui/VaultData.ts"
 import { VaultOAuth } from "../effect-ui/VaultOAuth.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
@@ -181,12 +183,46 @@ function InspectConnection(
 	)
 }
 
+const CredentialKey = { vaultId: Schema.String, credentialId: Schema.String }
+
+class GetVaultCredential extends Query.Service<GetVaultCredential>()(
+	"dashboard/GetVaultCredential",
+	{
+		args: CredentialKey,
+		success: Credential,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ vaultId, credentialId }) =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				credentialView(await checkfu.vaults.credentials.retrieve(vaultId, credentialId, signal)),
+			catch: collectionError,
+		}),
+	)
+}
+
+class RefreshSelectedCredential extends Command.Service<RefreshSelectedCredential>()(
+	"dashboard/RefreshSelectedCredential",
+	{
+		args: CredentialKey,
+		invalidates: (args) => [
+			GetVault.entry({ vaultId: args.vaultId }),
+			GetVaultCredential.entry(args),
+		],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 export const VaultDetail = Html.component({
 	name: "VaultDetail",
 	props: Schema.Struct({
 		vaultId: Schema.String,
 		connector: Schema.optionalKey(Schema.String),
 		server: Schema.optionalKey(Schema.String),
+		credential: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({
 		watch: Schema.NullOr(Watch),
@@ -209,7 +245,19 @@ export const VaultDetail = Html.component({
 		},
 		credentials: {
 			query: ListVaultCredentials,
-			args: ({ model, props }) => (model.removed === null ? { vaultId: props.vaultId } : undefined),
+			args: ({ model, props }) =>
+				model.removed === null && props.credential === undefined
+					? { vaultId: props.vaultId }
+					: undefined,
+			restore: false,
+			onChange: (result) => Message.Observed({ signedOut: errorOf(result)?.signedOut === true }),
+		},
+		focusedCredential: {
+			query: GetVaultCredential,
+			args: ({ model, props }) =>
+				model.removed === null && props.credential !== undefined
+					? { vaultId: props.vaultId, credentialId: props.credential }
+					: undefined,
 			restore: false,
 			onChange: (result) => Message.Observed({ signedOut: errorOf(result)?.signedOut === true }),
 		},
@@ -236,7 +284,8 @@ export const VaultDetail = Html.component({
 		}),
 		subscriptions: ({ model, queries }) => {
 			const vault = valueOf(queries.vault)
-			const rows = valueOf(queries.credentials)?.items ?? []
+			const focused = valueOf(queries.focusedCredential)
+			const rows = focused === undefined ? (valueOf(queries.credentials)?.items ?? []) : [focused]
 			return [
 				model.removed === null &&
 					(tracksErasure(vault, model.watch) ||
@@ -251,9 +300,12 @@ export const VaultDetail = Html.component({
 		},
 		update: ($, message) => {
 			const vault = valueOf($.queries.vault)
-			const { vaultId, connector, server } = $.props
+			const { vaultId, connector, server, credential } = $.props
 			const { watch, before, pending, confirming, removed } = $.model
-			const refresh = RefreshVault.make({ vaultId })
+			const refresh =
+				credential === undefined
+					? RefreshVault.make({ vaultId })
+					: RefreshSelectedCredential.make({ vaultId, credentialId: credential })
 			const write = (action: typeof Pending.Type) =>
 				WriteVault.make({ vaultId, action: { _tag: action } }).pipe(
 					Command.map((result) => Message.Written({ result })),
@@ -277,6 +329,7 @@ export const VaultDetail = Html.component({
 						const destination = hrefWith(`/vaults/${encodeURIComponent(vaultId)}`, {
 							connector,
 							server,
+							credential,
 						})
 						return $.run(
 							Navigate.make({
@@ -354,10 +407,14 @@ export const VaultDetail = Html.component({
 		view: (h, { pending, confirming, watch, removed, error, inspection, credentialForm }) => {
 			const vault = removed ?? valueOf(h.queries.vault)
 			const readError = errorOf(h.queries.vault)
+			const focusedView = h.props.credential !== undefined
+			const focused = valueOf(h.queries.focusedCredential)
 			const listed = valueOf(h.queries.credentials)
-			const listError =
-				errorOf(h.queries.credentials) ??
-				(listed?.more._tag === "Failed" ? listed.more.error : undefined)
+			const rows = focusedView ? (focused === undefined ? undefined : [focused]) : listed?.items
+			const loadError = focusedView
+				? errorOf(h.queries.focusedCredential)
+				: (errorOf(h.queries.credentials) ??
+					(listed?.more._tag === "Failed" ? listed.more.error : undefined))
 			const vaultsPath = hrefWith("/vaults", { connector: h.props.connector })
 			const toVaults = Message.Navigate({ href: vaultsPath })
 			const breadcrumb = [routeLink(h, vaultsPath, toVaults).children("Vaults")]
@@ -386,9 +443,10 @@ export const VaultDetail = Html.component({
 					)
 			}
 			const writable = vault.archived_at === null
+			const allCredentialsPath = `/vaults/${encodeURIComponent(vault.id)}`
 			const inspected =
 				writable && inspection !== null
-					? listed?.items.find(
+					? rows?.find(
 							({ id, archived_at, custody }) =>
 								id === inspection.id && archived_at === null && custody === "held",
 						)
@@ -408,21 +466,30 @@ export const VaultDetail = Html.component({
 					id: vault.id,
 					breadcrumb,
 					accessory: [lifecycle(h, vault.archived_at)],
-					actions: [
-						writable
-							? Button(h, { variant: "outline", size: "sm" })
-									.disabled(blocked)
-									.on("click", Message.Archive())
-									.children("Archive")
-							: null,
-						confirming
-							? null
-							: Button(h, { variant: "destructive", size: "sm" })
-									.ref(DeleteTrigger)
-									.disabled(blocked)
-									.on("click", Message.AskDelete())
-									.children("Delete"),
-					],
+					actions: focusedView
+						? [
+								actionLink(
+									h,
+									allCredentialsPath,
+									Message.Navigate({ href: allCredentialsPath }),
+									"outline",
+								).children("Show all credentials"),
+							]
+						: [
+								writable
+									? Button(h, { variant: "outline", size: "sm" })
+											.disabled(blocked)
+											.on("click", Message.Archive())
+											.children("Archive")
+									: null,
+								confirming
+									? null
+									: Button(h, { variant: "destructive", size: "sm" })
+											.ref(DeleteTrigger)
+											.disabled(blocked)
+											.on("click", Message.AskDelete())
+											.children("Delete"),
+							],
 				}),
 				confirming
 					? ConfirmAction(h, {
@@ -444,29 +511,43 @@ export const VaultDetail = Html.component({
 								: `${owed} secrets are still being erased.`,
 							" Erasure continues in the background. New requests using these credentials are refused.",
 						]),
-				DescriptionList(h, [
-					...Description(h, "Secrets being stored", [String(vault.custody.storing)]),
-					...Description(h, "Secrets held", [String(vault.custody.held)]),
-					...Description(h, "Secrets being erased", [String(vault.custody.erasing)]),
-					...Description(h, "Created", [timeAgo(vault.created_at)]),
-					...Description(h, "Updated", [timeAgo(vault.updated_at)]),
-				]),
+				focusedView
+					? null
+					: DescriptionList(h, [
+							...Description(h, "Secrets being stored", [String(vault.custody.storing)]),
+							...Description(h, "Secrets held", [String(vault.custody.held)]),
+							...Description(h, "Secrets being erased", [String(vault.custody.erasing)]),
+							...Description(h, "Created", [timeAgo(vault.created_at)]),
+							...Description(h, "Updated", [timeAgo(vault.updated_at)]),
+						]),
 				h.section.attrs({ id: "vault-credentials", ...sx(styles.section) }).children(
-					h.h2.attrs(sx(ui.label)).children("Credentials"),
-					connector === undefined || !writable
+					h.h2.attrs(sx(ui.label)).children(focusedView ? "Selected credential" : "Credentials"),
+					focusedView || connector === undefined || !writable
 						? null
 						: h.p
 								.attrs(sx(ui.hint))
 								.children(
 									`Save the ${connector.name} connection here. Then choose Use with an Agent beside the account.`,
 								),
-					listError === undefined ? null : Callout(h, "error", [listError.message]),
-					listed === undefined
-						? listError === undefined
-							? h.p.attr("role", "status").children("Loading credentials…")
+					loadError === undefined
+						? null
+						: Callout(h, "error", [
+								loadError.message,
+								focusedView &&
+									!loadError.unavailable &&
+									Button(h, { variant: "outline", size: "sm" })
+										.on("click", refresh)
+										.children("Try again"),
+							]),
+					rows === undefined
+						? loadError === undefined
+							? h.p
+									.attr("role", "status")
+									.children(focusedView ? "Loading credential…" : "Loading credentials…")
 							: null
 						: DataTable(h, {
-								rows: listed.items,
+								rows,
+								stackOnSmall: focusedView,
 								rowKey: (row) => row.id,
 								empty: "No credentials in this vault.",
 								columns: [
@@ -606,13 +687,13 @@ export const VaultDetail = Html.component({
 								.disabled(listed.more._tag === "Loading" || h.queries.credentials.waiting)
 								.on("click", Message.LoadMore())
 								.children("Load older credentials"),
-					writable
+					writable && !focusedView
 						? VaultOAuth(h, {
 								props: setupProps,
 								onEmit: { ChangedConnection: () => refresh },
 							})
 						: null,
-					writable
+					writable && !focusedView
 						? h.details
 								.open(credentialForm === "open")
 								.on("toggle", ({ open }) => Message.CredentialFormToggled({ open }))
@@ -641,6 +722,8 @@ export const VaultDetail = Html.component({
 	.pipe(
 		Component.provide([
 			GetVault.layer,
+			GetVaultCredential.layer,
+			RefreshSelectedCredential.layer,
 			ListVaultCredentials.layer,
 			RefreshVault.layer,
 			WriteVault.layer,

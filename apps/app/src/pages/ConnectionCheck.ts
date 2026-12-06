@@ -173,6 +173,7 @@ export const ConnectionCheck = Html.component({
 						model,
 						detail.waiting ? undefined : valueOf(detail),
 						detail.waiting,
+						reconnectHref,
 					),
 				model.checked &&
 					!catalog.waiting &&
@@ -180,20 +181,7 @@ export const ConnectionCheck = Html.component({
 					!checkFailed(result) &&
 					result.status !== "listed" &&
 					result.status !== "schema" &&
-					h.div.attrs(sx(styles.row)).children(
-						h.p.attr("role", "status").attrs(sx(ui.controlHint)).children(MESSAGES[result.status]),
-						reconnectHref !== undefined &&
-							(result.status === "sign_in_required" ||
-								result.status === "oauth_tokens_required" ||
-								result.status === "unavailable") &&
-							ButtonLink(h, reconnectHref, { size: "sm", variant: "outline" })
-								.attrs(reconnectHref.startsWith("#") ? {} : { target: "_blank", rel: "noopener" })
-								.children(
-									reconnectHref.startsWith("#")
-										? "Open account in Vault"
-										: "Open account in Vault (new tab)",
-								),
-					),
+					ConnectionNotice(h, result.status, reconnectHref),
 			)
 		},
 	})
@@ -201,6 +189,25 @@ export const ConnectionCheck = Html.component({
 
 function SignInToRetry(h: Html.H<typeof Message.Type>) {
 	return h.span.children("Sign in to Checkfu, then retry here. ", SignInNewTab(h))
+}
+
+const isAccountFailure = (status: keyof typeof MESSAGES) =>
+	status === "sign_in_required" || status === "oauth_tokens_required" || status === "unavailable"
+
+function ConnectionNotice(
+	h: Html.H<typeof Message.Type>,
+	status: keyof typeof MESSAGES,
+	reconnectHref: string | undefined,
+) {
+	const inVault = reconnectHref?.startsWith("#") === true
+	return h.div.attrs(sx(styles.row)).children(
+		h.p.attr("role", "status").attrs(sx(ui.controlHint)).children(MESSAGES[status]),
+		reconnectHref !== undefined &&
+			isAccountFailure(status) &&
+			ButtonLink(h, reconnectHref, { size: "sm", variant: "outline" })
+				.attrs(inVault ? {} : { target: "_blank", rel: "noopener" })
+				.children(inVault ? "Open account in Vault" : "Open account in Vault (new tab)"),
+	)
 }
 
 function ListedTools(
@@ -217,6 +224,7 @@ function ListedTools(
 	}: { readonly search: string; readonly offset: number; readonly tool: string | null },
 	detail: typeof CheckResult.Type | undefined,
 	waiting: boolean,
+	reconnectHref: string | undefined,
 ) {
 	if (tools.length === 0) {
 		return h.p
@@ -327,7 +335,15 @@ function ListedTools(
 										!checkFailed(detail) &&
 										detail.status !== "schema" &&
 										detail.status !== "listed" &&
-										h.p.attr("role", "status").children(MESSAGES[detail.status]),
+										h.div
+											.attrs(sx(styles.section))
+											.children(
+												ConnectionNotice(h, detail.status, reconnectHref),
+												isAccountFailure(detail.status) &&
+													Button(h, { size: "sm", variant: "outline" })
+														.on("click", Message.RetrySchema())
+														.children("Retry schema"),
+											),
 								),
 					)
 			}),

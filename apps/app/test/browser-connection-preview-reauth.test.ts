@@ -13,7 +13,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"renews tool preview sign-in without losing the Agent draft or contacting the account on focus",
+	"recovers tool preview sign-in and opens the exact Vault account without discarding either editor",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -39,6 +39,28 @@ it.skipIf(!required && !chrome)(
 									token: Redacted.make("fixture-shelf-credential"),
 								},
 							})
+							const other = await owner.vaults.credentials.create(vault.id, {
+								display_name: "Other shelf account",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [server + "/other"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("fixture-other-shelf-credential"),
+								},
+							})
+							const credentialLists: Array<string> = []
+							const fetchDashboard: typeof fetch = (input, init) => {
+								const request = new Request(input, init)
+								const url = new URL(request.url)
+								if (
+									request.method === "GET" &&
+									url.pathname === `/v1/vaults/${vault.id}/credentials`
+								) {
+									credentialLists.push(url.href)
+								}
+								return apiFetch(request)
+							}
+							let reconnectRequired = false
 							const agent = await owner.agents.create({
 								name: "Reading assistant",
 								model: "gpt-4o-mini",
@@ -47,6 +69,9 @@ it.skipIf(!required && !chrome)(
 							const requests: Array<McpPreviewRequest> = []
 							const previewMcpTools = async (input: McpPreviewRequest): Promise<McpPreview> => {
 								requests.push(input)
+								if (reconnectRequired) {
+									return { status: "sign_in_required" }
+								}
 								return input.tool_name === undefined
 									? {
 											status: "listed",
@@ -59,7 +84,7 @@ it.skipIf(!required && !chrome)(
 										}
 							}
 							await withDashboard(
-								apiFetch,
+								fetchDashboard,
 								(origin) =>
 									withChrome(chrome, async (browser) => {
 										const page = connectionControls(browser)
@@ -118,12 +143,126 @@ it.skipIf(!required && !chrome)(
 										await page.text("lookup_book")
 										expect(requests).toEqual([selection, schema, selection])
 
+										reconnectRequired = true
+										await page.click("Refresh tools")
+										const account = await page.link("Open account in Vault (new tab)")
+										expect(new URL(account).searchParams.get("credential")).toBe(credential.id)
+										const listsBeforeRecovery = credentialLists.length
+										const point = await until(
+											() =>
+												evaluate<{ x: number; y: number } | undefined>(`(() => {
+												const link = [...document.querySelectorAll('a')].find(link => link.href === ${JSON.stringify(account)});
+												if (!link || link.target !== '_blank') return undefined;
+												link.scrollIntoView({ block: 'center' });
+												const box = link.getBoundingClientRect();
+												return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+											})()`),
+											"the exact new-tab account link",
+										)
+										const pointer = { ...point, button: "left", clickCount: 1 }
+										await send("Input.dispatchMouseEvent", { type: "mousePressed", ...pointer })
+										await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pointer })
+										const recovery = await browser.waitForTab(account)
+										const vaultPage = connectionControls(recovery)
+										await recovery.send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await vaultPage.text("Shelf lookup")
+										const rowIds = await recovery.evaluate<Array<string>>(
+											`Array.from(document.querySelectorAll('tbody span[id^="vault-credential-"]'), row => row.id)`,
+										)
+										expect(rowIds).toEqual([`vault-credential-${credential.id}`])
+										expect(credentialLists).toHaveLength(listsBeforeRecovery)
+										expect(
+											await recovery.evaluate<boolean>(`(() => {
+											const button = [...document.querySelectorAll("#vault-credentials button")]
+												.find(button => button.textContent.trim() === "Replace token");
+											const bounds = button?.getBoundingClientRect();
+											return bounds !== undefined && bounds.width > 0 && bounds.left >= 0 && bounds.right <= innerWidth;
+										})()`),
+										).toBe(true)
+										await vaultPage.click("Replace token")
+										await vaultPage.fill(
+											`#vault-credential-${credential.id}-token`,
+											"fixture-replacement",
+										)
+										await vaultPage.click("Save new token")
+										const updated = await until(async () => {
+											const item = await owner.vaults.credentials.retrieve(vault.id, credential.id)
+											return item.updated_at !== credential.updated_at ? item : undefined
+										}, "replacement of the selected credential")
+										expect(updated.id).toBe(credential.id)
+										expect(
+											(await owner.vaults.credentials.retrieve(vault.id, other.id)).updated_at,
+										).toBe(other.updated_at)
+										await vaultPage.click("Show all credentials", "a")
+										await vaultPage.text(other.display_name ?? "Other shelf account")
+
+										await send("Page.bringToFront")
+										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+										expect(
+											await evaluate<string>('document.querySelector("#agent-name")?.value'),
+										).toBe(name)
+										reconnectRequired = false
+										await page.click("Refresh tools")
+										await page.text("lookup_book")
+										expect(requests).toEqual([selection, schema, selection, selection, selection])
+
+										reconnectRequired = true
+										await page.click("Inspect lookup_book")
+										expect(await page.link("Open account in Vault (new tab)")).toBe(account)
+										reconnectRequired = false
+										await page.click("Retry schema")
+										await page.text("Input schema")
+										expect(requests.slice(-2)).toEqual([schema, schema])
+
 										await page.click("Save new version")
 										const saved = await until(async () => {
 											const latest = await owner.agents.retrieve(agent.id)
 											return latest.version === 2 ? latest : undefined
 										}, "the saved Agent version")
 										expect(saved.name).toBe(name)
+
+										const environment = await owner.environments.create({ name: "Library desk" })
+										const automation = await owner.automations.create({
+											name: "Find a book",
+											agent: agent.id,
+											environment_id: environment.id,
+											initial_events: [
+												{ type: "user.message", content: [{ type: "text", text: "Find a book." }] },
+											],
+											start: "lookup",
+											nodes: {
+												lookup: {
+													type: "tool",
+													target: { type: "mcp", url: server, name: "lookup_book" },
+													vault_id: vault.id,
+													credential_id: credential.id,
+													arguments: { title: "The Garden" },
+													then: { out: "done", error: "unavailable" },
+												},
+												done: { type: "end", result: "Checked the shelf" },
+												unavailable: { type: "end", result: "Shelf unavailable" },
+											},
+										})
+										await send("Page.navigate", { url: origin + "/automations/" + automation.id })
+										await page.click("Edit workflow")
+										await page.fill("#workflow-lookup-arguments", '{"title":"A different book"}')
+										reconnectRequired = true
+										await page.click("List tools")
+										expect(await page.link("Open account in Vault (new tab)")).toBe(account)
+										expect(
+											await evaluate<string>(
+												'document.querySelector("#workflow-lookup-arguments")?.value',
+											),
+										).toBe('{"title":"A different book"}')
+										expect(requests.at(-1)).toEqual(selection)
+										expect((await owner.automations.retrieve(automation.id)).revision).toBe(
+											automation.revision,
+										)
 									}),
 								TEST_API_KEY,
 								undefined,
