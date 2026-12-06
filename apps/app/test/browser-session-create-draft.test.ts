@@ -51,6 +51,16 @@ it.skipIf(!required && !chrome)(
 									expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
 									await click("Keep editing")
 								}
+								const guardSetupEdit = async (selector: string, value: string) => {
+									await send("Emulation.setCPUThrottlingRate", { rate: 6 })
+									try {
+										await fill(selector, value)
+										await abandon()
+										await keepDraft()
+									} finally {
+										await send("Emulation.setCPUThrottlingRate", { rate: 1 })
+									}
+								}
 								const openDraft = () => openDashboardLink(evaluate, "/sessions/new")
 								const agentName = "Reading room assistant"
 								const environmentName = "Reading room"
@@ -69,9 +79,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await openDashboardLink(evaluate, "/sessions")
 								await openDraft()
-								await fill("#session-setup-agent", agentName)
-								await abandon()
-								await keepDraft()
+								await guardSetupEdit("#session-setup-agent", agentName)
 								expect(
 									await evaluate<string>(`document.getElementById('session-setup-agent')?.value`),
 								).toBe(agentName)
@@ -79,9 +87,7 @@ it.skipIf(!required && !chrome)(
 								await fill("#session-setup-model", "fixture")
 								await click("Create agent")
 								await text("Create your first environment")
-								await fill("#session-setup-environment", environmentName)
-								await abandon()
-								await keepDraft()
+								await guardSetupEdit("#session-setup-environment", environmentName)
 								expect(
 									await evaluate<string>(
 										`document.getElementById('session-setup-environment')?.value`,

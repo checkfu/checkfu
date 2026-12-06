@@ -5,10 +5,10 @@ import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/con
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import {
 	AgentCredentials,
@@ -73,7 +73,7 @@ const Submission = Schema.Struct({
 	key: Schema.String,
 	outcomeUnknown: Schema.Boolean,
 })
-const proposedName = (kind: typeof Kind.Type) => (kind === "agent" ? "Assistant" : "Workspace")
+const proposedName = (kind: Kind) => (kind === "agent" ? "Assistant" : "Workspace")
 const SetupDraftChange = { kind: Kind, state: SetupDraft }
 const Message = UiSchema.TaggedEnum({
 	ChangedName: { name: Schema.String },
@@ -94,7 +94,6 @@ const Message = UiSchema.TaggedEnum({
 	Saved: { choice: SetupChoice },
 	Failed: { error: Schema.String, refused: Schema.Boolean, signedOut: Schema.Boolean },
 	Authenticated: {},
-	DraftChanged: SetupDraftChange,
 })
 const Events = UiSchema.TaggedEnum({
 	Started: { kind: Kind },
@@ -157,29 +156,57 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 	)
 }
 
+const SetupModel = Schema.Struct({
+	name: Schema.String,
+	harness: AgentHarness,
+	model: Schema.String,
+	credential: ModelCredential,
+	instructions: Schema.String,
+	finding: Schema.Boolean,
+	modelSearch: Schema.String,
+	pending: Schema.Boolean,
+	submission: Schema.NullOr(Submission),
+	error: Schema.NullOr(Schema.String),
+	signInRequired: Schema.Boolean,
+	addingCredential: Schema.Boolean,
+})
+
+type SetupModel = typeof SetupModel.Type
+type Kind = typeof Kind.Type
+const draftState = (kind: Kind, model: SetupModel): typeof SetupDraft.Type => {
+	if (model.pending) {
+		return "saving"
+	}
+	return model.name !== proposedName(kind) ||
+		model.harness !== DEFAULT_AGENT_HARNESS ||
+		model.model !== "" ||
+		model.credential !== null ||
+		model.instructions !== "" ||
+		model.addingCredential ||
+		model.submission?.outcomeUnknown === true
+		? "edited"
+		: "clean"
+}
+
+const reportDraft = <R, L>(
+	context: { readonly props: { readonly kind: Kind }; readonly model: SetupModel },
+	step: Component.Step<SetupModel, typeof Message.Type, typeof Events.Type, R, L>,
+) => {
+	const { kind } = context.props
+	const next = draftState(kind, step.model)
+	return next === draftState(kind, context.model)
+		? step
+		: step.emit(Events.DraftChanged({ kind, state: next }))
+}
+
 export const SessionResourceSetup = Html.component({
 	name: "SessionResourceSetup",
 	props: Schema.Struct({
 		kind: Kind,
 		optional: Schema.Boolean,
 		focusNext: Schema.optionalKey(Schema.Boolean),
-		trackDraft: Schema.optionalKey(Schema.Boolean),
 	}),
-	model: Schema.Struct({
-		name: Schema.String,
-		harness: AgentHarness,
-		model: Schema.String,
-		credential: ModelCredential,
-		instructions: Schema.String,
-		finding: Schema.Boolean,
-		modelSearch: Schema.String,
-		pending: Schema.Boolean,
-		created: Schema.Boolean,
-		submission: Schema.NullOr(Submission),
-		error: Schema.NullOr(Schema.String),
-		signInRequired: Schema.Boolean,
-		addingCredential: Schema.Boolean,
-	}),
+	model: SetupModel,
 	message: Message,
 	events: Events,
 	restore: false,
@@ -210,7 +237,6 @@ export const SessionResourceSetup = Html.component({
 				finding: false,
 				modelSearch: "",
 				pending: false,
-				created: false,
 				submission: null,
 				error: null,
 				signInRequired: false,
@@ -220,35 +246,16 @@ export const SessionResourceSetup = Html.component({
 				? $.set(initial).run(HtmlCommand.focus(Name, () => Component.noop))
 				: initial
 		},
-		subscriptions: ({ model, props: { kind, trackDraft } }) => {
-			if (trackDraft !== true || model.created) {
-				return []
-			}
-			const edited =
-				model.name !== proposedName(kind) ||
-				model.harness !== DEFAULT_AGENT_HARNESS ||
-				model.model !== "" ||
-				model.credential !== null ||
-				model.instructions !== "" ||
-				model.addingCredential ||
-				model.submission?.outcomeUnknown === true
-			const state = model.pending ? "saving" : edited ? "edited" : "clean"
-			return [
-				Subscription.make("session-resource-draft", [kind, state], () =>
-					Stream.make(Message.DraftChanged({ kind, state })),
-				),
-			]
-		},
 		update: {
-			DraftChanged: ($, { kind, state }) => $.emit(Events.DraftChanged({ kind, state })),
-			ChangedName: ($, { name }) => $.evolve({ name }),
+			ChangedName: ($, { name }) => reportDraft($, $.evolve({ name })),
 			ChangedHarness: ($, { harness }) =>
 				harness === $.model.harness
 					? $.model
-					: $.evolve({ harness, model: "", modelSearch: "", credential: null }),
-			ChangedModel: ($, { model }) => $.evolve({ model, modelSearch: model.trim() }),
-			ChangedCredential: ($, { credential }) => $.evolve({ credential }),
-			ChangedInstructions: ($, { instructions }) => $.evolve({ instructions }),
+					: reportDraft($, $.evolve({ harness, model: "", modelSearch: "", credential: null })),
+			ChangedModel: ($, { model }) =>
+				reportDraft($, $.evolve({ model, modelSearch: model.trim() })),
+			ChangedCredential: ($, { credential }) => reportDraft($, $.evolve({ credential })),
+			ChangedInstructions: ($, { instructions }) => reportDraft($, $.evolve({ instructions })),
 			FindModels: ($) =>
 				$.model.finding
 					? $.evolve({ finding: false })
@@ -256,20 +263,23 @@ export const SessionResourceSetup = Html.component({
 							HtmlCommand.focus(ModelId, () => Component.noop),
 						),
 			SelectedModel: ($, { model }) =>
-				$.evolve({ model, finding: false }).run(HtmlCommand.focus(ModelId, () => Component.noop)),
+				reportDraft($, $.evolve({ model, finding: false })).run(
+					HtmlCommand.focus(ModelId, () => Component.noop),
+				),
 			MoreModels: ($) => $.loadMore("models"),
 			RetryModels: ($) =>
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
 					: $.run(RefreshModels.make({ search: $.model.modelSearch, harness: $.model.harness })),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
-			AddCredential: ($) => $.evolve({ addingCredential: true }),
+			AddCredential: ($) => reportDraft($, $.evolve({ addingCredential: true })),
 			CredentialAdded: ($, { id }) =>
-				$.evolve({ addingCredential: false, credential: id }).run(
+				reportDraft($, $.evolve({ addingCredential: false, credential: id })).run(
 					RefreshModelKeys.make(),
 					focusProviderKey(),
 				),
-			CredentialCanceled: ($) => $.evolve({ addingCredential: false }).run(focusProviderKey()),
+			CredentialCanceled: ($) =>
+				reportDraft($, $.evolve({ addingCredential: false })).run(focusProviderKey()),
 			Cancel: ($) => {
 				const { pending, submission } = $.model
 				return pending || submission?.outcomeUnknown === true
@@ -290,7 +300,7 @@ export const SessionResourceSetup = Html.component({
 					submission?.body === body
 						? submission
 						: { body, key: newIdempotencyKey(), outcomeUnknown: false }
-				return $.evolve({ pending: true, submission: attempt, error: null })
+				return reportDraft($, $.evolve({ pending: true, submission: attempt, error: null }))
 					.emit(Events.Started({ kind }))
 					.run(
 						CreateChoice.make({
@@ -305,19 +315,19 @@ export const SessionResourceSetup = Html.component({
 					)
 			},
 			Saved: ($, { choice }) =>
-				$.evolve({ pending: false, created: true, submission: null }).emit(
+				$.evolve({ pending: false, submission: null }).emit(
 					Events.Selected({ kind: $.props.kind, choice }),
 				),
 			Failed: ($, { error, refused, signedOut }) => {
 				if (signedOut) {
-					return $.evolve({ pending: false, signInRequired: true })
+					return reportDraft($, $.evolve({ pending: false, signInRequired: true }))
 				}
 				const previous = $.model.submission
 				// A refused retry cannot establish whether the earlier create committed.
 				const confirmedRefusal = refused && previous?.outcomeUnknown !== true
 				const submission =
 					previous === null || confirmedRefusal ? null : { ...previous, outcomeUnknown: true }
-				const next = $.evolve({ pending: false, error, submission })
+				const next = reportDraft($, $.evolve({ pending: false, error, submission }))
 				return confirmedRefusal ? next.emit(Events.Refused({ kind: $.props.kind })) : next
 			},
 			Authenticated: ($) =>

@@ -1256,7 +1256,6 @@ const SessionForm = Html.component({
 						kind,
 						optional,
 						focusNext: !optional && otherCreated !== null,
-						trackDraft: true,
 					},
 					onEmit: {
 						Started: ({ kind }) => Message.StartSetup({ kind }),
