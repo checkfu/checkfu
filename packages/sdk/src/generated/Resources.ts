@@ -27,12 +27,12 @@ import type {
 } from "../PromiseRuntime.ts"
 import {
 	decodeEndpointParams,
-	dropUndefinedKeys,
 	executeEndpointSseEffect,
 	executePaginatedPagesEffect,
 	executePaginatedStreamEffect,
 	executeWithRetries,
 	forbidIdempotencyKey,
+	requestPayload,
 	resolveCallIdempotencyKey,
 	snapshotRequestOptions,
 	unwrapResponse,
@@ -42,7 +42,6 @@ import type {
 	AnyRequestOptions,
 	AnySessionEventsStreamOptions,
 	EffectSdkRuntime,
-	EndpointBody,
 	EndpointJsonBody,
 	EndpointJsonResult,
 	EndpointJsonSuccess,
@@ -1269,7 +1268,7 @@ export class EffectAgentsResource {
 					() =>
 						this.#runtime.raw.agents.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"agents", "create">>(params),
+							payload: requestPayload("agents", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "agents", endpoint: "create" }),
@@ -1414,7 +1413,7 @@ export class EffectAgentsResource {
 						() =>
 							this.#runtime.raw.agents.update({
 								params: pathParams,
-								payload: dropUndefinedKeys<EndpointBody<"agents", "update">>(params),
+								payload: requestPayload("agents", "update", params),
 								responseMode: "decoded-and-response",
 							}),
 						decodeResponse(CheckfuApi, { group: "agents", endpoint: "update" }),
@@ -1473,7 +1472,7 @@ export class EffectArtifactsDataResource {
 								this.#runtime.raw.artifact_data.addDocument({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: dropUndefinedKeys<EndpointBody<"artifact_data", "addDocument">>(params),
+									payload: requestPayload("artifact_data", "addDocument", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "artifact_data", endpoint: "addDocument" }),
@@ -1717,7 +1716,7 @@ export class EffectArtifactsDataResource {
 							() =>
 								this.#runtime.raw.artifact_data.putDocument({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"artifact_data", "putDocument">>(params),
+									payload: requestPayload("artifact_data", "putDocument", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "artifact_data", endpoint: "putDocument" }),
@@ -1820,7 +1819,7 @@ export class EffectArtifactsVersionsResource {
 							() =>
 								this.#runtime.raw.artifacts.createVersion({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"artifacts", "createVersion">>(params),
+									payload: requestPayload("artifacts", "createVersion", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "createVersion" }),
@@ -1916,7 +1915,7 @@ export class EffectArtifactsVersionsResource {
 							() =>
 								this.#runtime.raw.artifacts.createLink({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"artifacts", "createLink">>(params),
+									payload: requestPayload("artifacts", "createLink", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "createLink" }),
@@ -2008,7 +2007,7 @@ export class EffectArtifactsResource {
 					() =>
 						this.#runtime.raw.artifacts.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"artifacts", "create">>(params),
+							payload: requestPayload("artifacts", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "create" }),
@@ -2199,7 +2198,7 @@ export class EffectArtifactsResource {
 								this.#runtime.raw.artifacts.publish({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: dropUndefinedKeys<EndpointBody<"artifacts", "publish">>(params),
+									payload: requestPayload("artifacts", "publish", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "publish" }),
@@ -2478,7 +2477,7 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.labelDecision({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"automations", "labelDecision">>(params),
+									payload: requestPayload("automations", "labelDecision", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "labelDecision" }),
@@ -2661,8 +2660,7 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.resolveApproval({
 									params: pathParams,
-									payload:
-										dropUndefinedKeys<EndpointBody<"automations", "resolveApproval">>(params),
+									payload: requestPayload("automations", "resolveApproval", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "resolveApproval" }),
@@ -2707,7 +2705,7 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.resumeRun({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"automations", "resumeRun">>(params),
+									payload: requestPayload("automations", "resumeRun", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "resumeRun" }),
@@ -3117,7 +3115,7 @@ export class EffectAutomationsResource {
 					() =>
 						this.#runtime.raw.automations.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"automations", "create">>(params),
+							payload: requestPayload("automations", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "automations", endpoint: "create" }),
@@ -3347,7 +3345,7 @@ export class EffectAutomationsResource {
 								this.#runtime.raw.automations.runWithInput({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: dropUndefinedKeys<EndpointBody<"automations", "runWithInput">>(params),
+									payload: requestPayload("automations", "runWithInput", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "runWithInput" }),
@@ -3385,7 +3383,7 @@ export class EffectAutomationsResource {
 					options,
 					() =>
 						this.#runtime.raw.automations.testAutomation({
-							payload: dropUndefinedKeys<EndpointBody<"automations", "testAutomation">>(params),
+							payload: requestPayload("automations", "testAutomation", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "automations", endpoint: "testAutomation" }),
@@ -3422,7 +3420,7 @@ export class EffectAutomationsResource {
 					options,
 					() =>
 						this.#runtime.raw.automations.testTools({
-							payload: dropUndefinedKeys<EndpointBody<"automations", "testTools">>(params),
+							payload: requestPayload("automations", "testTools", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "automations", endpoint: "testTools" }),
@@ -3506,7 +3504,7 @@ export class EffectAutomationsResource {
 							() =>
 								this.#runtime.raw.automations.update({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"automations", "update">>(params),
+									payload: requestPayload("automations", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "update" }),
@@ -3596,7 +3594,7 @@ export class EffectEnvironmentsResource {
 					() =>
 						this.#runtime.raw.environments.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"environments", "create">>(params),
+							payload: requestPayload("environments", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "environments", endpoint: "create" }),
@@ -3867,7 +3865,7 @@ export class EffectEnvironmentsResource {
 							() =>
 								this.#runtime.raw.environments.update({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"environments", "update">>(params),
+									payload: requestPayload("environments", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "environments", endpoint: "update" }),
@@ -4058,7 +4056,7 @@ export class EffectInboundBindingsResource {
 							() =>
 								this.#runtime.raw.inbound_bindings.confirm({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"inbound_bindings", "confirm">>(params),
+									payload: requestPayload("inbound_bindings", "confirm", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "confirm" }),
@@ -4096,7 +4094,7 @@ export class EffectInboundBindingsResource {
 					options,
 					() =>
 						this.#runtime.raw.inbound_bindings.create({
-							payload: dropUndefinedKeys<EndpointBody<"inbound_bindings", "create">>(params),
+							payload: requestPayload("inbound_bindings", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "create" }),
@@ -4289,10 +4287,7 @@ export class EffectInboundBindingsResource {
 							() =>
 								this.#runtime.raw.inbound_bindings.set_signing_secret({
 									params: pathParams,
-									payload:
-										dropUndefinedKeys<EndpointBody<"inbound_bindings", "set_signing_secret">>(
-											params,
-										),
+									payload: requestPayload("inbound_bindings", "set_signing_secret", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, {
@@ -4380,7 +4375,7 @@ export class EffectInboundBindingsResource {
 							() =>
 								this.#runtime.raw.inbound_bindings.update({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"inbound_bindings", "update">>(params),
+									payload: requestPayload("inbound_bindings", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "update" }),
@@ -4433,7 +4428,7 @@ export class EffectMemoryStoresMemoriesResource {
 							() =>
 								this.#runtime.raw.memory_stores.createMemory({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"memory_stores", "createMemory">>(params),
+									payload: requestPayload("memory_stores", "createMemory", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "createMemory" }),
@@ -4724,7 +4719,7 @@ export class EffectMemoryStoresMemoriesResource {
 							() =>
 								this.#runtime.raw.memory_stores.updateMemory({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"memory_stores", "updateMemory">>(params),
+									payload: requestPayload("memory_stores", "updateMemory", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "updateMemory" }),
@@ -4819,7 +4814,7 @@ export class EffectMemoryStoresResource {
 					() =>
 						this.#runtime.raw.memory_stores.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"memory_stores", "create">>(params),
+							payload: requestPayload("memory_stores", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "create" }),
@@ -5010,7 +5005,7 @@ export class EffectMemoryStoresResource {
 							() =>
 								this.#runtime.raw.memory_stores.update({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"memory_stores", "update">>(params),
+									payload: requestPayload("memory_stores", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "update" }),
@@ -5161,7 +5156,7 @@ export class EffectProviderCredentialsResource {
 					() =>
 						this.#runtime.raw.provider_credentials.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"provider_credentials", "create">>(params),
+							payload: requestPayload("provider_credentials", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "provider_credentials", endpoint: "create" }),
@@ -5354,8 +5349,7 @@ export class EffectProviderCredentialsResource {
 							() =>
 								this.#runtime.raw.provider_credentials.update({
 									params: pathParams,
-									payload:
-										dropUndefinedKeys<EndpointBody<"provider_credentials", "update">>(params),
+									payload: requestPayload("provider_credentials", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "provider_credentials", endpoint: "update" }),
@@ -5511,7 +5505,7 @@ export class EffectSessionsEventsResource {
 								this.#runtime.raw.sessions.sendEvents({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: dropUndefinedKeys<EndpointBody<"sessions", "sendEvents">>(params),
+									payload: requestPayload("sessions", "sendEvents", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "sendEvents" }),
@@ -5918,7 +5912,7 @@ export class EffectSessionsResourcesResource {
 							() =>
 								this.#runtime.raw.sessions.updateResource({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"sessions", "updateResource">>(params),
+									payload: requestPayload("sessions", "updateResource", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "updateResource" }),
@@ -6110,8 +6104,7 @@ export class EffectSessionsUsageResource {
 							() =>
 								this.#runtime.raw.sessions.setModelSpendLimit({
 									params: pathParams,
-									payload:
-										dropUndefinedKeys<EndpointBody<"sessions", "setModelSpendLimit">>(params),
+									payload: requestPayload("sessions", "setModelSpendLimit", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "setModelSpendLimit" }),
@@ -6203,7 +6196,7 @@ export class EffectSessionsResource {
 					() =>
 						this.#runtime.raw.sessions.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"sessions", "create">>(params),
+							payload: requestPayload("sessions", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "create" }),
@@ -6419,7 +6412,7 @@ export class EffectSessionsResource {
 							() =>
 								this.#runtime.raw.sessions.selectRuntime({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"sessions", "selectRuntime">>(params),
+									payload: requestPayload("sessions", "selectRuntime", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "selectRuntime" }),
@@ -6463,7 +6456,7 @@ export class EffectSessionsResource {
 							() =>
 								this.#runtime.raw.sessions.update({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"sessions", "update">>(params),
+									payload: requestPayload("sessions", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "update" }),
@@ -6577,7 +6570,7 @@ export class EffectVaultsCredentialsResource {
 								this.#runtime.raw.vaults.createCredential({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: dropUndefinedKeys<EndpointBody<"vaults", "createCredential">>(params),
+									payload: requestPayload("vaults", "createCredential", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createCredential" }),
@@ -6864,7 +6857,7 @@ export class EffectVaultsCredentialsResource {
 							() =>
 								this.#runtime.raw.vaults.updateCredential({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"vaults", "updateCredential">>(params),
+									payload: requestPayload("vaults", "updateCredential", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "updateCredential" }),
@@ -6952,7 +6945,7 @@ export class EffectVaultsResource {
 					() =>
 						this.#runtime.raw.vaults.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"vaults", "create">>(params),
+							payload: requestPayload("vaults", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "vaults", endpoint: "create" }),
@@ -7124,7 +7117,7 @@ export class EffectVaultsResource {
 						() =>
 							this.#runtime.raw.vaults.update({
 								params: pathParams,
-								payload: dropUndefinedKeys<EndpointBody<"vaults", "update">>(params),
+								payload: requestPayload("vaults", "update", params),
 								responseMode: "decoded-and-response",
 							}),
 						decodeResponse(CheckfuApi, { group: "vaults", endpoint: "update" }),
@@ -7360,7 +7353,7 @@ export class EffectWebhooksResource {
 					() =>
 						this.#runtime.raw.webhooks.create({
 							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: dropUndefinedKeys<EndpointBody<"webhooks", "create">>(params),
+							payload: requestPayload("webhooks", "create", params),
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "webhooks", endpoint: "create" }),
@@ -7698,7 +7691,7 @@ export class EffectWebhooksResource {
 							() =>
 								this.#runtime.raw.webhooks.update({
 									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"webhooks", "update">>(params),
+									payload: requestPayload("webhooks", "update", params),
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "webhooks", endpoint: "update" }),

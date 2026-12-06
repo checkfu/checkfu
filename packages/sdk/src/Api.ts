@@ -21,13 +21,13 @@ import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
 import {
-	BEARER_SEND,
 	CredentialHostsInput,
 	CredentialSend,
 	CredentialSendInput,
 	CredentialTargetsInput,
 } from "./CredentialTarget.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
+import { secretText } from "./Secret.ts"
 import * as Struct from "effect/Struct"
 import { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
@@ -1453,36 +1453,17 @@ const ScopedCredentialAuthInput = Schema.Struct({
 	]),
 	send: CredentialSendInput,
 	token: CredentialSecret.annotate({
-		description: "Token filled into the send rule. Never returned.",
+		description: "Token filled into the send rule, at least 8 characters. Never returned.",
 	}),
 }).annotate({ description: "The credential's fixed targets, send rule, and token" })
 
-const LegacyBearerAuthInput = Schema.Struct({
+const BearerCredentialAuthInput = Schema.Struct({
 	type: Schema.Literal("static_bearer"),
-	mcp_server_url: Schema.String,
+	mcp_server_url: McpServerUrlInput,
 	token: CredentialSecret.annotate({
-		description: "Bearer token for the MCP server. Never returned.",
+		description: "Bearer token for the MCP server, at least 8 characters. Never returned.",
 	}),
-})
-	.annotate({
-		description:
-			"Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL.",
-	})
-	.pipe(
-		Schema.decodeTo(ScopedCredentialAuthInput, {
-			decode: SchemaGetter.transform((legacy) => ({
-				type: "static_secret" as const,
-				scope: { match: "exact" as const, targets: [legacy.mcp_server_url] as const },
-				send: BEARER_SEND,
-				token: legacy.token,
-			})),
-			encode: SchemaGetter.transform((scoped) => ({
-				type: "static_bearer" as const,
-				mcp_server_url: scoped.scope.targets[0] ?? "",
-				token: scoped.token,
-			})),
-		}),
-	)
+}).annotate({ description: "A bearer token sent to one MCP server URL" })
 
 export const OAuthTokenEndpointAuth = Schema.Literals([
 	"none",
@@ -1587,7 +1568,7 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 	),
 	token: CredentialSecret.annotate({
 		description:
-			"Token added outside the machine to its requests to allowed_hosts. Never returned and never set on the machine.",
+			"Token added outside the machine to its requests to allowed_hosts, at least 8 characters. Never returned and never set on the machine.",
 	}),
 }).annotate({
 	description:
@@ -1597,7 +1578,7 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 export const CreateCredentialBody = Schema.Struct({
 	auth: Schema.Union([
 		ScopedCredentialAuthInput,
-		LegacyBearerAuthInput,
+		BearerCredentialAuthInput,
 		OAuthCredentialAuthInput,
 		EnvironmentVariableCredentialAuthInput,
 	]),
@@ -1612,11 +1593,12 @@ export const CreateCredentialBody = Schema.Struct({
 })
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
-const UpdateCredentialFields = Schema.Struct({
+export const UpdateCredentialBody = Schema.Struct({
 	token: Schema.optionalKey(
-		CredentialSecret.annotate({ description: "Replacement token. Never returned." }),
+		CredentialSecret.annotate({
+			description: "Replacement token, at least 8 characters. Never returned.",
+		}),
 	),
-	oauth: Schema.optionalKey(OAuthTokenReplacement),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Updated credential name, or null to clear it",
@@ -1627,17 +1609,13 @@ const UpdateCredentialFields = Schema.Struct({
 			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 		}),
 	),
-})
-const { oauth: _oauth, ...UpdateCredentialInputFields } = UpdateCredentialFields.fields
-export const UpdateCredentialBody = Schema.Struct({
-	...UpdateCredentialInputFields,
 	auth: Schema.optionalKey(
 		Schema.Union([
 			Schema.Struct({
 				type: Schema.Literal("static_bearer"),
 				token: Schema.optionalKey(Schema.NullOr(CredentialSecret)),
 			}).annotate({
-				description: "Earlier form of a bearer token update",
+				description: "A replacement bearer token, the same as token",
 				"x-forge-sensitive": true,
 			}),
 			Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokenReplacementInput }).annotate({
@@ -1647,32 +1625,14 @@ export const UpdateCredentialBody = Schema.Struct({
 			}),
 		]),
 	),
-})
-	.check(
-		Schema.makeFilter(
-			({ token, auth }) =>
-				token === undefined ||
-				auth === undefined ||
-				"Specify either token or auth for a credential update",
-		),
-	)
-	.pipe(
-		Schema.decodeTo(Schema.toType(UpdateCredentialFields), {
-			decode: SchemaGetter.transform(({ auth, token, ...update }) => {
-				if (auth?.type === "mcp_oauth") {
-					const { type: _type, ...oauth } = auth
-					return { ...update, oauth }
-				}
-				const replacement = token ?? auth?.token ?? undefined
-				return replacement === undefined ? update : { ...update, token: replacement }
-			}),
-			encode: SchemaGetter.transform(({ oauth, ...update }) =>
-				oauth === undefined
-					? update
-					: { ...update, auth: { type: "mcp_oauth" as const, ...oauth } },
-			),
-		}),
-	)
+}).check(
+	Schema.makeFilter(
+		({ token, auth }) =>
+			token === undefined ||
+			auth === undefined ||
+			"Specify either token or auth for a credential update",
+	),
+)
 export type UpdateCredentialBody = typeof UpdateCredentialBody.Type
 
 export const VaultResource = VaultSnapshot.annotate({ identifier: "Vault" })
@@ -3092,16 +3052,21 @@ const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
 const InboundAccountId = Schema.String.check(
 	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
 )
-const NotionVerificationToken = Schema.Redacted(
-	Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }).check(
-		Schema.isPattern(/^[A-Za-z0-9_-]{20,512}$/u),
-	),
-)
-const InboundSigningSecret = Schema.Redacted(
-	Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }).check(
-		Schema.isPattern(/^[!-~]{16,512}$/u),
-	),
-)
+const NotionVerificationToken = secretText([
+	{
+		accepts: (value) => /^[A-Za-z0-9_-]{20,512}$/u.test(value),
+		message: "A Notion verification token has 20 to 512 letters, digits, underscores or hyphens.",
+		jsonSchema: { pattern: "^[A-Za-z0-9_-]{20,512}$" },
+	},
+])
+const InboundSigningSecret = secretText([
+	{
+		accepts: (value) => /^[!-~]{16,512}$/u.test(value),
+		message:
+			"A signing secret has 16 to 512 visible ASCII characters, with no spaces or line breaks.",
+		jsonSchema: { pattern: "^[!-~]{16,512}$" },
+	},
+])
 
 const InboundBindingMetadata = Schema.optionalKey(
 	ResourceMetadata.annotate({ description: "Key-value metadata for the incoming endpoint." }),
@@ -4921,9 +4886,18 @@ const Automations = HttpApiGroup.make("automations")
 			payload: Schema.Struct({
 				node: AutomationNodeId,
 				visit: Schema.optionalKey(PositiveInt),
-				token: Schema.Redacted(
-					ResourceId.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }),
-				),
+				token: secretText([
+					{
+						accepts: (value) => value.length >= 1,
+						message: "A resume token is not empty.",
+						jsonSchema: { minLength: 1 },
+					},
+					{
+						accepts: (value) => value.length <= MAX_IDENTIFIER_LENGTH,
+						message: `A resume token has at most ${MAX_IDENTIFIER_LENGTH} characters.`,
+						jsonSchema: { maxLength: MAX_IDENTIFIER_LENGTH },
+					},
+				]),
 			}),
 			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("received") }),
 			error: BodyErrors,

@@ -15,6 +15,7 @@ import {
 	dropUndefinedKeys,
 	endpointParamsCodec,
 	lookupRawSseMethod,
+	prepareSecretInput,
 } from "./Boundary.ts"
 import type {
 	ApiEndpoint,
@@ -396,6 +397,18 @@ export const withResolvedIdempotencyKey = (
 }
 
 const ERROR_BODY_TIMEOUT_MS = 2000
+
+export const requestPayload = <G extends ApiGroupName, E extends ApiEndpointName<G>>(
+	group: G,
+	endpoint: E,
+	body: RequestBody<G, E>,
+): EndpointBody<G, E> => {
+	const payload = dropUndefinedKeys<EndpointBody<G, E>>(body)
+	const schemas = lookupCheckfuEndpoint(String(group), String(endpoint))?.payload.get(
+		"application/json",
+	)?.schemas
+	return schemas?.length === 1 ? prepareSecretInput(schemas[0].ast, payload) : payload
+}
 
 const unreadErrorResponse = (error: unknown): HttpClientResponse.HttpClientResponse | undefined =>
 	HttpClientError.isHttpClientError(error) &&

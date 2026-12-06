@@ -92,7 +92,7 @@ const rejectsMissingId: Omit<ArtifactMount, "artifact_id"> extends ArtifactMount
 const keepsDiscriminator: ArtifactMount["type"] = "artifact"
 const keepsResponseId: Record<never, never> extends Pick<JsonSession, "id"> ? true : false = false
 type CredentialToken = NonNullable<BodyOf<Op<"vaults.credentials.update">>["token"]>
-const rejectsPlainSecret: string extends CredentialToken ? true : false = false
+const acceptsPlainSecret: string extends CredentialToken ? true : false = true
 const sessionDraft = (
 	mountPath: string | undefined,
 	version: number | undefined,
@@ -210,7 +210,7 @@ export {
 	rejectsMissingId,
 	keepsDiscriminator,
 	keepsResponseId,
-	rejectsPlainSecret,
+	acceptsPlainSecret,
 	promiseNestedOptions,
 	effectNestedOptions,
 }

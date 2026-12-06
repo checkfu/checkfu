@@ -219,7 +219,6 @@ const generateResourcesFile = (
 	const AnyRequestOptions = runtimeMod.ident("AnyRequestOptions").ty()
 	const AnySessionEventsStreamOptions = runtimeMod.ident("AnySessionEventsStreamOptions").ty()
 	const EffectSdkRuntime = runtimeMod.ident("EffectSdkRuntime").ty()
-	const EndpointBody = runtimeMod.ident("EndpointBody").ty()
 	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
 	const EndpointJsonResult = runtimeMod.ident("EndpointJsonResult").ty()
 	const EndpointJsonBody = runtimeMod.ident("EndpointJsonBody").ty()
@@ -238,7 +237,7 @@ const generateResourcesFile = (
 	const WithResponseRequestOptions = runtimeMod.ident("WithResponseRequestOptions").ty()
 
 	const decodeEndpointParams = runtimeMod.ident("decodeEndpointParams")
-	const dropUndefinedKeys = runtimeMod.ident("dropUndefinedKeys")
+	const requestPayload = runtimeMod.ident("requestPayload")
 	const RequestBody = runtimeMod.ident("RequestBody").ty()
 	const executeEndpointSseEffect = runtimeMod.ident("executeEndpointSseEffect")
 	const executePaginatedPagesEffect = runtimeMod.ident("executePaginatedPagesEffect")
@@ -758,18 +757,7 @@ const generateResourcesFile = (
 						}
 						if (op.hasBody) {
 							const bVar = hasBodyAndQuery ? "body" : "params"
-							const payload = [
-								dropUndefinedKeys,
-								"<",
-								EndpointBody,
-								"<",
-								g,
-								", ",
-								e,
-								">>(",
-								bVar,
-								")",
-							]
+							const payload = [requestPayload, "(", g, ", ", e, ", ", bVar, ")"]
 							if (op.bodyRequired) {
 								out("payload: ", ...payload, ",")
 							} else {

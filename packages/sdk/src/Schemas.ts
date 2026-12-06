@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
+import { secretText } from "./Secret.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
@@ -1111,7 +1112,18 @@ export const RepositoryTokenText = Schema.String.annotate({ format: "password" }
 	Schema.isMinLength(1, { toJsonSchema: () => ({ minLength: 1, "x-forge-sensitive": true }) }),
 	Schema.isMaxLength(MAX_REPOSITORY_TOKEN_LENGTH),
 )
-export const RepositoryToken = Schema.Redacted(RepositoryTokenText)
+export const RepositoryToken = secretText([
+	{
+		accepts: (value) => value.length >= 1,
+		message: "A repository token is not empty.",
+		jsonSchema: { minLength: 1 },
+	},
+	{
+		accepts: (value) => value.length <= MAX_REPOSITORY_TOKEN_LENGTH,
+		message: `A repository token has at most ${MAX_REPOSITORY_TOKEN_LENGTH} characters.`,
+		jsonSchema: { maxLength: MAX_REPOSITORY_TOKEN_LENGTH },
+	},
+])
 export type RepositoryToken = typeof RepositoryToken.Type
 
 export const RepositoryCheckout = Schema.Union([
@@ -2078,14 +2090,28 @@ export type CredentialAuth = typeof CredentialAuth.Type
 
 export const MIN_CREDENTIAL_SECRET_LENGTH = 8
 
-export const CredentialSecret = Schema.Redacted(
-	Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }).check(
-		Schema.isMinCodePoints(MIN_CREDENTIAL_SECRET_LENGTH),
-		Schema.isMaxLength(MAX_CREDENTIAL_SECRET_LENGTH),
-		Schema.isPattern(/^[!-~]+$/u, {
-			description: "visible ASCII characters, with no spaces or line breaks",
-		}),
-	),
+export const CredentialSecret = secretText(
+	[
+		{
+			accepts: (value) => value.length >= MIN_CREDENTIAL_SECRET_LENGTH,
+			message: `A credential token has at least ${MIN_CREDENTIAL_SECRET_LENGTH} characters.`,
+			jsonSchema: { minLength: MIN_CREDENTIAL_SECRET_LENGTH },
+		},
+		{
+			accepts: (value) => value.length <= MAX_CREDENTIAL_SECRET_LENGTH,
+			message: `A credential token has at most ${MAX_CREDENTIAL_SECRET_LENGTH} characters.`,
+			jsonSchema: { maxLength: MAX_CREDENTIAL_SECRET_LENGTH },
+		},
+		{
+			accepts: (value) => /^[!-~]*$/u.test(value),
+			message:
+				"A credential token has only visible ASCII characters, with no spaces or line breaks.",
+			jsonSchema: { pattern: "^[!-~]+$" },
+		},
+	],
+	{
+		description: `${MIN_CREDENTIAL_SECRET_LENGTH} to ${MAX_CREDENTIAL_SECRET_LENGTH} visible ASCII characters, with no spaces or line breaks`,
+	},
 )
 export type CredentialSecret = typeof CredentialSecret.Type
 

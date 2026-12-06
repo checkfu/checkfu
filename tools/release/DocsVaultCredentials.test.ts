@@ -136,7 +136,9 @@ it(
 				expect(result.stdout.includes(token) || result.stderr.includes(token)).toBe(false)
 				return {
 					status: result.status,
-					crossInstanceError: result.stderr.includes("Unable to get redacted value"),
+					foreignRefused: result.stderr.includes(
+						'Expected a string or secret(value) from @checkfu/sdk\n  at ["auth"]["token"]',
+					),
 					requests: result.stdout
 						.trim()
 						.split("\n")
@@ -149,13 +151,13 @@ it(
 			expect(run('import * as ConsumerRedacted from "effect/Redacted"\n' + foreignWrapper)).toEqual(
 				{
 					status: 1,
-					crossInstanceError: true,
+					foreignRefused: true,
 					requests: [vaultRequest],
 				},
 			)
-			expect(run(example)).toEqual({
+			const sent = {
 				status: 0,
-				crossInstanceError: false,
+				foreignRefused: false,
 				requests: [
 					vaultRequest,
 					{
@@ -169,7 +171,14 @@ it(
 						tokenMatches: true,
 					},
 				],
-			})
+			}
+			expect(run(example)).toEqual(sent)
+			const plain = example.replace(
+				"token: secret(process.env.DOCS_MCP_TOKEN!)",
+				"token: process.env.DOCS_MCP_TOKEN!",
+			)
+			expect(plain).not.toBe(example)
+			expect(run(plain)).toEqual(sent)
 		} finally {
 			rmSync(directory, { recursive: true, force: true })
 		}
