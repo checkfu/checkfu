@@ -231,6 +231,9 @@ describe("stable JSON retry", () => {
 				id,
 				path: `/v1/incoming/${id}`,
 				signing_secret: "fixture",
+				metadata: {},
+				created_at: "2026-01-01T00:00:00.000Z",
+				updated_at: "2026-01-01T00:00:00.000Z",
 			}
 			const fetch: typeof globalThis.fetch = async (input, init) => {
 				const request = toWebRequest(input, init)
@@ -269,7 +272,15 @@ describe("stable JSON retry", () => {
 				await firstRequest.promise
 				draft.automation_id = editedId
 				retry.resolve()
-				expect(await inFlight).toMatchObject({ data: receipt, status: 201 })
+				const expected =
+					facade === "promise"
+						? receipt
+						: {
+								...receipt,
+								created_at: DateTime.makeUnsafe(receipt.created_at),
+								updated_at: DateTime.makeUnsafe(receipt.updated_at),
+							}
+				expect(await inFlight).toMatchObject({ data: expected, status: 201 })
 				expect(writes).toEqual(
 					Array.from({ length: 2 }, () => ({ body: JSON.stringify(original), key: null })),
 				)
@@ -1977,7 +1988,7 @@ describe("@checkfu/sdk", () => {
 				if (req.method === "GET" && url.pathname === "/v1/agents/missing") {
 					return jsonResponse(apiErrorBody("not_found_error", "Agent missing not found."), 404)
 				}
-				return jsonResponse(sampleEnvironment(), 201)
+				return jsonResponse({ ...sampleEnvironment(), runner_key: null }, 201)
 			}) as typeof globalThis.fetch
 
 			const client = new Checkfu({
@@ -2642,16 +2653,13 @@ describe("@checkfu/sdk", () => {
 		})
 
 		it("exports complete Forge-generated SDK_OPERATION_BINDINGS and Op type helpers", () => {
-			const ungenerated = new Set(["health", "auth"])
+			const ungenerated = new Set(["health", "auth", "runner"])
 			const internalEndpoints = new Set([
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",
 				"files.upload",
 				"inbound_deliveries.receive",
-				"provider_credentials.create",
-				"provider_credentials.list",
-				"provider_credentials.revoke",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)
 				.filter(([group]) => !ungenerated.has(group))
