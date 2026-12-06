@@ -1741,6 +1741,9 @@ export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
 	automation_id: AutomationId,
+	automation_name: Schema.optionalKey(
+		AutomationName.annotate({ description: "Name of the automation when this run was accepted." }),
+	),
 	run: PositiveInt,
 	status: AutomationRunStatus.annotate({
 		description:

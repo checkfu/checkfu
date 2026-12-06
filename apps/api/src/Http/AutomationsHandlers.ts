@@ -274,9 +274,14 @@ const incomingOf = (fired: AutomationFired | undefined): Pick<AutomationRun, "in
 		: {}
 }
 
-type RunFiring = Pick<AutomationRun, "incoming" | "created_at">
-const summarizeFiring = (event: AutomationFired, created_at: DateTime.Utc): RunFiring => ({
+type RunFiring = Pick<AutomationRun, "automation_name" | "incoming" | "created_at">
+const summarizeFiring = (
+	event: AutomationFired,
+	created_at: DateTime.Utc,
+	automation_name?: AutomationSnapshot["name"],
+): RunFiring => ({
 	created_at,
+	...(automation_name === undefined ? {} : { automation_name }),
 	...incomingOf(event),
 })
 
@@ -921,12 +926,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			let firing = knownFiring
 			if (firing === undefined) {
 				if (entry.event.steps !== undefined) {
-					const { fired, created_at } = yield* readFiring(position)
-					firing = summarizeFiring(fired, created_at)
+					const { fired, created_at, snapshot } = yield* readFiring(position)
+					firing = summarizeFiring(fired, created_at, snapshot.name)
 				} else if (entry.event.trigger === "manual") {
 					const entry = yield* findFiringEntry(position)
 					if (entry !== undefined) {
-						firing = summarizeFiring(entry.event, entry.envelope.at)
+						firing = summarizeFiring(entry.event, entry.envelope.at, entry.state?.name)
 					}
 				}
 			}
@@ -937,6 +942,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						? resourceAtReport.created_at
 						: (firing?.created_at ?? resourceAtReport.created_at),
 				...(firing?.incoming === undefined ? {} : { incoming: firing.incoming }),
+				...(firing?.automation_name === undefined
+					? {}
+					: { automation_name: firing.automation_name }),
 			}
 			const first_turn =
 				entry.event._tag === "automation.run_started"
@@ -1115,7 +1123,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				})
 				for (const { event, envelope, state } of page.entries) {
 					if (event._tag === "automation.fired" && state !== null) {
-						firings.set(event.run, summarizeFiring(event, envelope.at))
+						firings.set(event.run, summarizeFiring(event, envelope.at, state.name))
 					}
 				}
 			}
@@ -1209,6 +1217,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return {
 				id: raw,
 				automation_id: id,
+				automation_name: snapshot.name,
 				type: "automation_run" as const,
 				run: fired.run,
 				status: runStatus,
