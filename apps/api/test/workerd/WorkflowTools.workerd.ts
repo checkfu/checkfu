@@ -263,12 +263,12 @@ it(
 			startAlchemyDev(upstream.url, upstream.url, stage, {
 				oauthProviderUrl: upstream.url,
 				signal,
+				waitForApply: true,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
 					worker: "ApiWorker",
 					harness: true,
-					waitForApply: true,
 				},
 			})
 		let worker: Awaited<ReturnType<typeof start>> | undefined
