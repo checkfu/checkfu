@@ -1,8 +1,9 @@
 import { checkfu, isSignedOut } from "./api.ts"
 import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
+import { savedAgentBindings } from "./session-connection-copy.ts"
 import { sessionResourceInput } from "./session-resources.ts"
-import { sessionTitle } from "./session-summary.ts"
+import { hasSessionToolOverrides, sessionTitle } from "./session-summary.ts"
 import { editModelSpendLimit } from "./session-usage-format.ts"
 
 export async function readSourceMessage(id: string, signal: AbortSignal) {
@@ -18,6 +19,7 @@ export async function readSourceMessage(id: string, signal: AbortSignal) {
 export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 	const session = await checkfu.sessions.retrieve(id, signal)
 	const runtime = session.runtime
+	const bindings = await savedAgentBindings(session, signal)
 	return {
 		sessionId: session.id,
 		title: sessionTitle(session) ?? "Source session",
@@ -28,7 +30,7 @@ export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 			...emptyWorkspace,
 			resources: resourceDraftsOf(session.resources.map(sessionResourceInput)),
 			explicit: Object.fromEntries(
-				session.mcp_server_credentials.flatMap(({ mcp_server_name, credential_id, vault_id }) =>
+				bindings.flatMap(({ mcp_server_name, credential_id, vault_id }) =>
 					vault_id === undefined ? [] : [[mcp_server_name, { credential_id, vault_id }]],
 				),
 			),
@@ -36,8 +38,12 @@ export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 		repositoryAccess: session.resources.some(({ type }) => type === "github_repository"),
 		credentialReview:
 			session.machine_credentials.length > 0 ||
-			session.mcp_server_credentials.some(({ vault_id }) => vault_id === undefined),
-		customizedAgent: Object.keys(session.overrides ?? {}).length > 0,
+			bindings.some(({ vault_id }) => vault_id === undefined),
+		customizedTools: hasSessionToolOverrides(session.overrides),
+		customizedAgent:
+			session.overrides?.model !== undefined ||
+			session.overrides?.effort !== undefined ||
+			session.overrides?.system !== undefined,
 		switchedRuntime:
 			runtime !== undefined &&
 			(runtime.harness !== session.agent.harness || runtime.model.id !== session.agent.model.id),

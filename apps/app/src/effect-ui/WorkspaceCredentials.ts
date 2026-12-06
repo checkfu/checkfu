@@ -95,7 +95,9 @@ export const credentialsProblem = ({
 	failed: failedVaults.length > 0 || failedLists.length > 0 || failedServers.length > 0,
 })
 
-export const findServers = (agent: typeof Agent.Type | undefined): ReadonlyArray<Server> =>
+export const findServers = (
+	agent: Pick<typeof Agent.Type, "mcp_servers" | "tools"> | undefined,
+): ReadonlyArray<Server> =>
 	agent === undefined
 		? []
 		: [

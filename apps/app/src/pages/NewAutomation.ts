@@ -89,6 +89,9 @@ export const NewAutomation = Html.component({
 							seed.draft.context.forMachine
 								? h.p.children("Select Vaults for copied credential bindings.")
 								: null,
+							seed.customizedTools
+								? h.p.children("The saved Agent’s tools and connections apply to this draft.")
+								: null,
 							seed.hasRepositories
 								? h.p.children("Repository credentials are not copied. Use public repositories.")
 								: null,
