@@ -2263,6 +2263,107 @@ it(
 )
 
 it(
+	"sends OpenCode Session image bytes through the pinned model",
+	{ tags: ["acceptance"], timeout: 90_000 },
+	async () => {
+		const { apiFetch, createResource, fileBytes, listAllEvents, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "OpenCode images",
+			harness: "opencode",
+			model: productModels.opencode,
+		})
+		const environment = await createResource("/v1/environments", { name: "OpenCode images" })
+		const firstPrompt = "Inspect the PNG on OpenCode Session creation."
+		const nextPrompt = "Inspect the same PNG using its Checkfu file reference."
+		const image = {
+			type: "image",
+			source: { type: "base64", media_type: "image/png", data: mcpSamplePng },
+		}
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: firstPrompt }, image] },
+			],
+		})
+		const eventsPath = `/v1/sessions/${session.id}/events`
+		const decodeImage = Schema.decodeUnknownOption(
+			Schema.Struct({ type: Schema.Literal("image"), file_id: Schema.String }),
+		)
+		const modelEnvelope = Schema.decodeUnknownSync(
+			Schema.fromJsonString(
+				Schema.Struct({
+					messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.Unknown })),
+				}),
+			),
+		)
+		const delivered = async (turn: number, prompt: string) => {
+			await waitForSession(session.id, (state) => state.status === "idle" && state.turn === turn)
+			const call = provider.calls.find(({ body }) => body.includes(prompt))
+			assert.ok(call)
+			expect(call.path).toBe("/v1/messages")
+			const input = modelEnvelope(call.body).messages.find(
+				({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
+			)
+			expect(input?.content).toContainEqual(
+				expect.objectContaining({
+					type: "image",
+					source: { type: "base64", media_type: "image/png", data: mcpSamplePng },
+				}),
+			)
+			await expect
+				.poll(
+					async () => {
+						const events = await listAllEvents(session.id)
+						return events
+							.filter((event) => event.type === "agent.message")
+							.flatMap((event) => event.content?.map(({ text }) => text) ?? [])
+					},
+					{ timeout: 20_000 },
+				)
+				.toEqual(Array.from({ length: turn }, () => "OpenCode remembered indigo."))
+		}
+		await delivered(1, firstPrompt)
+		const firstMessage = (await listAllEvents(session.id)).find(
+			(event) => event.type === "user.message",
+		)
+		const saved = firstMessage?.content
+			?.map((block) => decodeImage(block))
+			.find((item) => item._tag === "Some")
+		assert.ok(saved)
+		expect(await fileBytes(saved.value.file_id)).toEqual(Buffer.from(mcpSamplePng, "base64"))
+
+		const sent = await apiFetch(eventsPath, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						type: "user.message",
+						content: [
+							{ type: "text", text: nextPrompt },
+							{ type: "image", source: { type: "file", file_id: saved.value.file_id } },
+						],
+					},
+				],
+			},
+		})
+		expect(sent.status, await sent.text()).toBe(200)
+		await delivered(2, nextPrompt)
+
+		const refused = await apiFetch(eventsPath, {
+			method: "POST",
+			body: {
+				events: [
+					{ type: "user.custom_tool_result", custom_tool_use_id: "tu_2_1", content: [image] },
+				],
+			},
+		})
+		expect(refused.status).toBe(400)
+		expect(await refused.text()).toContain("does not accept images in custom tool results")
+	},
+)
+
+it(
 	"runs OpenCode on the pinned version and saves workspace bytes",
 	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {

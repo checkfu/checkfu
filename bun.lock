@@ -252,7 +252,7 @@
     "@alchemy.run/docker": "2.0.0-beta.88",
     "@alchemy.run/domain": "2.0.0-beta.88",
     "@alchemy.run/sql": "2.0.0-beta.88",
-    "@checkfu/harnesses": "0.0.23",
+    "@checkfu/harnesses": "0.0.24",
     "@checkfu/integrations": "0.0.2",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
@@ -444,7 +444,7 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/harnesses": ["@checkfu/harnesses@0.0.23", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "0.0.3", "@checkfu/integrations": "0.0.2", "@checkfu/sdk": "0.0.2", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-aelD7n/CuvdNYmKwrECtAVxSnWWGOPeC6A7TyyQXOXrCxqY4d6YlbxRoRAE5befdcuz6kS/91I6zLeTGArGeSQ=="],
+    "@checkfu/harnesses": ["@checkfu/harnesses@0.0.24", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "0.0.3", "@checkfu/integrations": "0.0.2", "@checkfu/sdk": "0.0.2", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-ubjy8YPwyDw/H9Fvtvdhc1X4NXgQE/X/1u8T/fDIMdzQ6PWPTGPxXF+DPMZmlOuq56Ft8znyeUggPOkE2xoM4Q=="],
 
     "@checkfu/integrations": ["@checkfu/integrations@0.0.2", "", {}, "sha512-XkdgB6aWBB3/qOJRTieUuLRGYKXPpgDTi8pHCfTQ/aoNn88FdI4c6K3VC7zVwmBQ/rrjXq+QDW3+r+i49MQJkg=="],
 

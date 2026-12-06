@@ -56,7 +56,7 @@ Base64 images are saved as Files when Checkfu receives them. Event history and r
 - At most 8 images per message or tool result. A message can be only images.
 - **Size limit: one message or tool result, its text and its images in base64 together, takes at most 1,500,000 bytes of JSON.** An image of about 1.1 MB is the largest that fits alone. A larger request returns `400`; Checkfu never shrinks or drops an image. The initial events of a Session count as one message. Messages queued behind a running turn are read together by the next turn, so a message that would take the queue past the limit returns `400`; wait for the turn to finish and send it then.
 - Base64 images also count against the request body limit (784 KiB for a batch of events). Upload larger images with `POST /v1/files` and send their `file_id`.
-- The Session's model must accept images, on the Pi harness. Otherwise the request returns `400` before anything is stored.
+- Pi and OpenCode accept images in user messages. Pi also accepts images in custom tool results. The Session's model must support images. Unsupported input returns `400` before Checkfu stores it.
 
 A `system.message` affects turns that start after it in the event history. Each turn keeps its starting context through tool pauses and continuations. In a batch that starts a turn, send the system message before the user message to include its context in that turn.
 
