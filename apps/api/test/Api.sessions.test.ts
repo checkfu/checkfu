@@ -5756,17 +5756,28 @@ describe("Session delete", () => {
 	)
 
 	it("stops a running turn before erasing the session", async () => {
+		const modelStarted = Promise.withResolvers<void>()
 		const modelRelease = Promise.withResolvers<void>()
+		let modelAborted = false
 		const { layer, closeAll, erasedConversations } = makePiDurableTestLayer(
 			async (model, _context, signal) => {
 				await Promise.race([
 					modelRelease.promise,
 					new Promise<void>((resolve) => {
-						signal?.addEventListener("abort", () => resolve())
+						signal?.addEventListener(
+							"abort",
+							() => {
+								modelAborted = true
+								resolve()
+							},
+							{ once: true },
+						)
+						modelStarted.resolve()
 					}),
 				])
 				return makeAssistantReply(model, null, "late", 1, 1)
 			},
+			{ interruptTimeout: "2 seconds" },
 		)
 		try {
 			await Effect.runPromise(
@@ -5781,6 +5792,7 @@ describe("Session delete", () => {
 						body: { events: [{ type: "user.message", content: messageContent("Work") }] },
 					})
 					expect(sent.status).toBe(200)
+					yield* Effect.promise(() => modelStarted.promise)
 					yield* waitForSession(apiFetch, session.id, (head) => head.status === "running")
 					const removed = yield* sendRequest(apiFetch, {
 						method: "DELETE",
@@ -5788,6 +5800,7 @@ describe("Session delete", () => {
 						headers: AUTH_HEADERS,
 					})
 					expect(removed.status).toBe(200)
+					expect(modelAborted).toBe(true)
 					expect(erasedConversations).toEqual([session.id])
 					const read = yield* sendRequest(apiFetch, { method: "GET", path, headers: AUTH_HEADERS })
 					expect(read.status).toBe(404)
