@@ -211,7 +211,15 @@ it.skipIf(!required && !chrome)(
 						await evaluate<ReadonlyArray<string>>(`
 							[...document.querySelectorAll("details[open] code")].map(code => code.textContent)
 						`),
-					).toEqual(["checkfu deploy", "api_key", "CHECKFU_API_KEY"])
+					).toEqual([
+						"checkfu deploy",
+						"api_key",
+						"~/.config/checkfu/config.json",
+						String.raw`%APPDATA%\checkfu\config.json`,
+						"CHECKFU_CONFIG_DIR",
+						"$XDG_CONFIG_HOME/checkfu",
+						"CHECKFU_API_KEY",
+					])
 					expect(await sessionStatus()).toBe(401)
 					expect(apiRequests).toBe(0)
 					expect(await evaluate<string>("location.pathname")).toBe("/sign-in")
