@@ -12,6 +12,8 @@ export const automationPath = (id: string, filter: RunHistoryStatus = "all", pag
 
 export const automationRunHistoryAnchor = (run: number) => `run-history-${run}`
 
+export const automationRunStepAnchor = (index: number) => `run-step-${index + 1}`
+
 export const automationRunPath = (
 	id: string,
 	run: number,

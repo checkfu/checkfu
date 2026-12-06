@@ -5,6 +5,7 @@ import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { automationRunStepAnchor } from "../automation-run-path.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { sessionPath } from "../session-navigation.ts"
 
@@ -44,7 +45,11 @@ export function automationTrace<M>(
 			h.li
 				.key(`${step.node}-${index}`)
 				.ref(WorkflowTraceStep.at(String(index)))
-				.attrs({ ...sx(styles.node), tabindex: navigation === undefined ? undefined : "-1" })
+				.attrs({
+					...sx(styles.node),
+					id: navigation === undefined ? undefined : automationRunStepAnchor(index),
+					tabindex: navigation === undefined ? undefined : "-1",
+				})
 				.children(
 					h.span.children(
 						h.strong.children(step.node),

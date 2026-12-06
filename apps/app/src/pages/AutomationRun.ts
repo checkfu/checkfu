@@ -16,6 +16,7 @@ import {
 	automationPath,
 	automationRunHistoryAnchor,
 	automationRunPath,
+	automationRunStepAnchor,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
@@ -65,7 +66,7 @@ const RunKey = { id: Schema.String, run: Schema.Finite }
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: RunSessionActivity })
 const Model = Schema.Struct({ taskOpen: Schema.Boolean, live: Schema.NullOr(SessionUpdate) })
 const Message = UiSchema.TaggedEnum({
-	Link: { href: Schema.String },
+	Link: { href: Schema.String, focusAnchor: Schema.optionalKey(Schema.String) },
 	Retry: {},
 	PollRun: {},
 	RefreshStatus: {},
@@ -255,7 +256,8 @@ export const AutomationRun = Html.component({
 					? $.model
 					: $.run(ReloadRunToolOutcome.make(outcome))
 			},
-			Link: ($, { href }) => $.run(Navigate.make({ href })),
+			Link: ($, { href, focusAnchor }) =>
+				$.run(Navigate.make({ href, ...(focusAnchor === undefined ? {} : { focusAnchor }) })),
 			Retry: ($) => {
 				const args = target($.props)
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
@@ -300,6 +302,24 @@ export const AutomationRun = Html.component({
 			const schedule = automation?.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
 			const result = run === undefined ? undefined : runResult(run)
+			const failedStep =
+				run?.status === "failed" && run.steps !== undefined && run.steps.at(-1)?.error !== undefined
+					? automationRunStepAnchor(run.steps.length - 1)
+					: undefined
+			const failedStepHref =
+				failedStep === undefined || run === undefined
+					? undefined
+					: withAnchor(automationRunPath(id, run.run, filter, page), failedStep)
+			const failedStepLink =
+				failedStep === undefined || failedStepHref === undefined
+					? null
+					: routeLink(
+							h,
+							failedStepHref,
+							Message.Link({ href: failedStepHref, focusAnchor: failedStep }),
+						)
+							.attrs(sx(ui.underlined))
+							.children("Show failed step")
 			const failedTurn = run?.first_turn?.status === "failed" ? run.first_turn.stop_reason : null
 			const failure = failedTurn === null ? null : runSessionStopIssue[failedTurn]
 			const recovery =
@@ -387,6 +407,7 @@ export const AutomationRun = Html.component({
 									? null
 									: Callout(h, "error", [
 											h.p.children(run.error.message),
+											failedStepLink,
 											recovery === undefined
 												? null
 												: h.div
