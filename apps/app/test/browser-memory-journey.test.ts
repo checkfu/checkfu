@@ -194,7 +194,8 @@ it.skipIf(!required && !chrome)(
 								const [note] = notes.data
 								expect(notes.data).toHaveLength(1)
 								assert.ok(note)
-								const retrieve = () => client.memoryStores.memories.retrieve(store.id, note.id)
+								const retrieve = () =>
+									client.memoryStores.memories.retrieve(note.id, { memory_store_id: store.id })
 								const memory = await retrieve()
 								expect(memory).toMatchObject({ path: notePath, version: 1, content: original })
 								const path = `/memory-stores/${store.id}/memories/${memory.id}`
@@ -225,7 +226,8 @@ it.skipIf(!required && !chrome)(
 								const editDocument = await expireSignIn()
 								await click("Save")
 								await hasText("Sign in to continue")
-								const updated = await client.memoryStores.memories.update(store.id, memory.id, {
+								const updated = await client.memoryStores.memories.update(memory.id, {
+									memory_store_id: store.id,
 									content: newer,
 									precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
 								})
@@ -481,7 +483,9 @@ it.skipIf(!required && !chrome)(
 									return data.find(({ path }) => path === addedPath)
 								}, "the new memory listed in the selected folder")
 								expect(
-									await client.memoryStores.memories.retrieve(store.id, addedId),
+									await client.memoryStores.memories.retrieve(addedId, {
+										memory_store_id: store.id,
+									}),
 								).toMatchObject({
 									path: addedPath,
 									content: contents,
@@ -667,7 +671,9 @@ it.skipIf(!required && !chrome)(
 										code: "EROFS",
 									})
 									expect(
-										await owner.memoryStores.memories.retrieve(store.id, note.id),
+										await owner.memoryStores.memories.retrieve(note.id, {
+											memory_store_id: store.id,
+										}),
 									).toMatchObject({
 										content_sha256: note.content_sha256,
 										version: note.version,
@@ -855,7 +861,9 @@ it.skipIf(!required && !chrome)(
 										code: "EROFS",
 									})
 									expect(
-										await owner.memoryStores.memories.retrieve(store.id, note.id),
+										await owner.memoryStores.memories.retrieve(note.id, {
+											memory_store_id: store.id,
+										}),
 									).toMatchObject({
 										content_sha256: note.content_sha256,
 										version: note.version,

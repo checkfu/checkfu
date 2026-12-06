@@ -407,15 +407,17 @@ const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 		if (memory === undefined) {
 			throw new Error("The UI-created memory was not persisted")
 		}
-		await otherUser.memoryStores.memories.update(store.id, memory.id, {
+		await otherUser.memoryStores.memories.update(memory.id, {
+			memory_store_id: store.id,
 			content: "A teammate's new version\n",
 		})
 		await click(button(page.container, "Save"))
 		await waitFor(() => expect(page.container.querySelector('[role="alert"]')).not.toBeNull())
 		expect(field(page.container, "Content").value).toBe("My unsaved draft\n")
-		expect((await otherUser.memoryStores.memories.retrieve(store.id, memory.id)).content).toBe(
-			"A teammate's new version\n",
-		)
+		expect(
+			(await otherUser.memoryStores.memories.retrieve(memory.id, { memory_store_id: store.id }))
+				.content,
+		).toBe("A teammate's new version\n")
 		await click(link(page.container, "Shared handbook"))
 		await waitFor(() => expect(button(page.container, "Discard and leave")).toBeDefined())
 		expect(field(page.container, "Content").value).toBe("My unsaved draft\n")
@@ -428,9 +430,10 @@ const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await type(field(page.container, "Content"), "A deliberate new edit\n")
 		await click(button(page.container, "Save"))
 		await waitFor(async () =>
-			expect((await otherUser.memoryStores.memories.retrieve(store.id, memory.id)).content).toBe(
-				"A deliberate new edit\n",
-			),
+			expect(
+				(await otherUser.memoryStores.memories.retrieve(memory.id, { memory_store_id: store.id }))
+					.content,
+			).toBe("A deliberate new edit\n"),
 		)
 	} finally {
 		await page.unmount()

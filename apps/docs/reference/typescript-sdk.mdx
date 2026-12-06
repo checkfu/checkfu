@@ -114,10 +114,10 @@ The binding delivers each request straight to the API Worker; `baseURL` still se
 
 ## Resources
 
-Methods mirror the API: path parameters first, then body or query, then request options.
+Methods mirror the API: path parameters first, then body or query, then request options. A nested resource (a session resource, vault credential or memory) takes its own ID first and its owner's ID inside the params object.
 
 ```ts
-const credential = await client.vaults.credentials.retrieve(vaultId, credentialId)
+const credential = await client.vaults.credentials.retrieve(credentialId, { vault_id: vaultId })
 await client.agents.archive(agentId, { version: 2 })
 ```
 

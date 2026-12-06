@@ -136,7 +136,7 @@ const resource = await client.sessions.resources.add(session.id, {
 	mount_path: "/q3/notes.md",
 })
 
-await client.sessions.resources.delete(session.id, resource.id)
+await client.sessions.resources.delete(resource.id, { session_id: session.id })
 ```
 
 The agent's next tool call sees the change, and the File list in the agent's instructions follows from its next turn. A mount path taken by another resource returns 400, an unknown File returns 404, and a Session that has ended returns 409. Removing a mount keeps the File.
