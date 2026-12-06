@@ -62,7 +62,7 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 	const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
 	const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
 	const configuredProviders = yield* loadEnvProviderConfig
-	const providerConfig = {
+	const providerConfig: AlternateSessionOptions["providerConfig"] = {
 		...configuredProviders,
 		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
 	}
