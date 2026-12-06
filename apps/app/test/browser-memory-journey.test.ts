@@ -43,7 +43,7 @@ const sessionApiFetch = Effect.gen(function* () {
 })
 
 it.skipIf(!required && !chrome)(
-	"keeps Memory drafts through sign-in and requires a deliberate overwrite of newer content",
+	"protects Memory edits through navigation and sign-in and requires a deliberate overwrite of newer content",
 	{
 		timeout: 100_000,
 		tags: ["acceptance"],
@@ -202,6 +202,26 @@ it.skipIf(!required && !chrome)(
 								await evaluate(`${field}.select()`)
 								await send("Input.insertText", { text: draft })
 								await contentIs(draft)
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('main a')].some(link => {
+										if (link.pathname !== ${JSON.stringify(`/memory-stores/${store.id}`)}) return false
+										link.click()
+										return true
+									})`),
+									"the link back to the store",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname !== ${JSON.stringify(path)} || document.querySelector('dialog:modal') !== null`,
+										),
+									"the dashboard to handle leaving the Memory editor",
+								)
+								expect(await evaluate<string>("location.pathname")).toBe(path)
+								await click("Keep editing")
+								await contentIs(draft)
+								expect(await retrieve()).toMatchObject({ version: 1, content: original })
 								const editDocument = await expireSignIn()
 								await click("Save")
 								await hasText("Sign in to continue")
@@ -233,6 +253,7 @@ it.skipIf(!required && !chrome)(
 									const current = await retrieve()
 									return current.version === 3 && current.content === draft
 								}, "the explicitly saved third revision")
+								await hasText("v3")
 								await send("Page.navigate", { url: origin + path })
 								await contentIs(draft)
 								const saved = await retrieve()
@@ -391,8 +412,20 @@ it.skipIf(!required && !chrome)(
 								).toBe("Unsaved working notes")
 								await follow(notePath)
 								await contentIs(draft)
+								await evaluate(`${field}.select()`)
+								await send("Input.insertText", { text: "Discard this draft.\n" })
+								await contentIs("Discard this draft.\n")
 								await follow(name)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+										),
+									"confirmation before discarding the changed Memory",
+								)
+								await click("Discard and leave")
 								await hasText(referencesPath)
+								expect(await retrieve()).toEqual(saved)
 								expect(
 									new URLSearchParams(await evaluate<string>("location.search")).get("folder"),
 								).toBe("/notes/")

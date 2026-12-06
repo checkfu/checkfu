@@ -8,14 +8,15 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Query, UiSchema } from "effect/ui"
+import { Command, Component, Head, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import { hrefWith, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -207,6 +208,10 @@ const Mutation = UiSchema.TaggedEnum({
 })
 const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
+	ReviewNavigation: { attempt: Router.Attempt },
+	KeepEditing: {},
+	DiscardAndLeave: {},
+	RetryBlocked: {},
 	ChangedDetails: { signedOut: Schema.Boolean },
 	Authenticated: {},
 	ClickedRetryRead: {},
@@ -299,6 +304,8 @@ const MemoryModel = Schema.Struct({
 	signInRequired: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 	deleteError: Schema.NullOr(Schema.String),
+	exit: Schema.NullOr(Router.Attempt),
+	leaving: Schema.Boolean,
 })
 
 const value = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
@@ -394,9 +401,34 @@ const Memory = Html.component({
 			signInRequired: false,
 			error: null,
 			deleteError: null,
+			exit: null,
+			leaving: false,
 		}),
+		subscriptions: ({ model: { edit, pending, leaving } }) => [
+			edit !== null &&
+				!leaving &&
+				(pending !== null || edit.text !== edit.base.content) &&
+				Router.blocked("memory-edit-draft", (attempt) =>
+					MemoryMessage.ReviewNavigation({ attempt }),
+				),
+		],
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
+			ReviewNavigation: ($, { attempt }) => $.evolve({ exit: attempt }),
+			KeepEditing: ($) => $.evolve({ exit: null }),
+			DiscardAndLeave: ($) => {
+				const { exit, pending } = $.model
+				return pending !== null || exit === null
+					? $.model
+					: $.evolve({ exit: null, leaving: true }).run(
+							RetryDiscardedNavigation.make({ attempt: exit }).pipe(
+								Command.map((outcome) =>
+									outcome === "navigated" ? Component.noop : MemoryMessage.RetryBlocked(),
+								),
+							),
+						)
+			},
+			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			ChangedDetails: ($, { signedOut }) => {
 				const { model } = $
 				if (!signedOut || model.signInRequired) {
@@ -514,7 +546,7 @@ const Memory = Html.component({
 			SucceededWriteMemory: ($, { operation }) => {
 				const next = $.evolve({
 					pending: null,
-					...(operation === "Save" ? { edit: null } : {}),
+					...(operation === "Save" || operation === "Delete" ? { edit: null, exit: null } : {}),
 				})
 				return operation === "Delete"
 					? next.run(Navigate.make({ href: storePath($.props.store, $.props.folder) }))
@@ -531,18 +563,32 @@ const Memory = Html.component({
 			},
 		},
 		view: (h, model) => {
+			const frame = h.div.attrs(sx(styles.root))
+			const reviewExit =
+				model.exit === null
+					? null
+					: draftDiscardDialog(h, {
+							resource: "memory",
+							closing: false,
+							pending: model.pending !== null,
+							keepEditing: MemoryMessage.KeepEditing(),
+							confirm: MemoryMessage.DiscardAndLeave(),
+						})
 			if (model.signInRequired) {
-				return SignIn(h, {
-					props: {
-						embedded: true,
-						idPrefix: "memory-sign-in",
-						description: hasDraft(model)
-							? "Your draft is still here. Sign in again to keep editing."
-							: "Sign in again to continue here.",
-					},
-					onEmit: { Authenticated: () => MemoryMessage.Authenticated() },
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
-				})
+				return frame.children(
+					reviewExit,
+					SignIn(h, {
+						props: {
+							embedded: true,
+							idPrefix: "memory-sign-in",
+							description: hasDraft(model)
+								? "Your draft is still here. Sign in again to keep editing."
+								: "Sign in again to continue here.",
+						},
+						onEmit: { Authenticated: () => MemoryMessage.Authenticated() },
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+				)
 			}
 			const { id } = h.props
 			const store = value(h.queries.store)
@@ -558,15 +604,18 @@ const Memory = Html.component({
 			const badFolder = directoryOf(folderDraft) === null
 			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
 			if (store === undefined || (id !== undefined && memory === undefined)) {
-				return readError === undefined
-					? h.p.attr("role", "status").children("Loading memory…")
-					: Callout(h, "error", [
-							readError.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", MemoryMessage.ClickedRetryRead())
-								.children("Try again"),
-						])
+				return frame.children(
+					reviewExit,
+					readError === undefined
+						? h.p.attr("role", "status").children("Loading memory…")
+						: Callout(h, "error", [
+								readError.message,
+								" ",
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", MemoryMessage.ClickedRetryRead())
+									.children("Try again"),
+							]),
+				)
 			}
 			if (memory === undefined) {
 				const list = value(h.queries.rows)
@@ -749,7 +798,8 @@ const Memory = Html.component({
 				)
 			}
 			const { text, base, overtaken, canSave } = editorOf(memory, model.edit ?? undefined)
-			return h.div.attrs(sx(styles.root)).children(
+			return frame.children(
+				reviewExit,
 				PageHeader(h, {
 					title: memory.path,
 					titleStyle: ui.code,
@@ -845,6 +895,13 @@ const Memory = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ListMemories.layer, RefreshMemory.layer, WriteMemory.layer]))
+	.pipe(
+		Component.provide([
+			ListMemories.layer,
+			RefreshMemory.layer,
+			WriteMemory.layer,
+			RetryDiscardedNavigation.layer,
+		]),
+	)
 
 export const MemoryScreen = Memory.pipe(Component.provide([GetMemoryStore.layer, GetMemory.layer]))
