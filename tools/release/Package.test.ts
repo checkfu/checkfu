@@ -1528,7 +1528,7 @@ it(
 
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
-	{ timeout: 180_000, tags: ["acceptance"] },
+	{ timeout: 270_000, tags: ["acceptance"] },
 	async ({ task }) => {
 		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
 		expect(guide).toContain(
@@ -1728,16 +1728,15 @@ it(
 				after: stale.before,
 				status: 409,
 			})
-			// One Node process per generated command (about 95). macOS on Node 22.0.0 is the
-			// slowest leg: the journey took 48-84 s there and was killed at 90 s, while the
-			// other legs finish the whole test in 30-55 s. The test budget covers the setup before it.
+			// Each command has its own deadline in Cli.mjs. The subprocess budget covers the
+			// full sequence of separate Node invocations, including workspace and project operations.
 			const journey = await execute(
 				consumerNode,
 				[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
 				{
 					cwd: hostile,
 					env: env({ CHECKFU_CONFIG_DIR: config }),
-					timeout: 150_000,
+					timeout: 240_000,
 					maxBuffer: 4 * 1024 * 1024,
 				},
 			)
