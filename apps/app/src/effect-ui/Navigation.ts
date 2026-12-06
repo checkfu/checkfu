@@ -2,6 +2,8 @@ import { Command, Router } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
+export const DraftDiscard = Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt]))
+
 export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {
 	args: { href: Schema.String, replace: Schema.optionalKey(Schema.Boolean) },
 }) {

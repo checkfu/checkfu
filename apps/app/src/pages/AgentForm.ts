@@ -4,7 +4,7 @@ import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Mount, Query, UiSchema } from "effect/ui"
+import { Command, Component, Mount, Query, Subscription, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
@@ -76,6 +76,7 @@ export type AgentCreateDraft = typeof DraftSnapshot.Type
 export type AgentCreateSubmission = typeof Submission.Type
 const Editable = Schema.Literals(["name", "model", "description", "system"])
 const Harness = Schema.Literals(AGENT_HARNESSES)
+const EditState = { dirty: Schema.Boolean, pending: Schema.Boolean }
 const Message = UiSchema.TaggedEnum({
 	OpenedCreateDraft: {
 		ticket: Schema.NullOr(Schema.Int),
@@ -108,6 +109,7 @@ const Message = UiSchema.TaggedEnum({
 	LoadModels: {},
 	RetryModels: {},
 	RefreshModelKeys: {},
+	ChangedEdit: EditState,
 	Submit: { test: Schema.Boolean },
 	Authenticated: {},
 	Cancel: {},
@@ -127,9 +129,10 @@ type Message = typeof Message.Type
 export type AgentWriteResult = Extract<Message, { _tag: "Saved" | "Failed" }>
 
 export const AgentEditorEventFields = {
-	Saved: { id: Schema.String },
+	Saved: { id: Schema.String, testHref: Schema.optionalKey(Schema.String) },
 	Cancelled: {},
 	ChangedCreate: { pending: Schema.Boolean },
+	ChangedEdit: EditState,
 }
 export const AgentEditorEvents = UiSchema.TaggedEnum(AgentEditorEventFields)
 
@@ -425,6 +428,14 @@ export const AgentForm = Html.component({
 			}
 			return openingDraft ? $.set(initial).run(OpenCreateDraft.make()) : initial
 		},
+		subscriptions: ({ model: { base, draft, source, pending } }) => [
+			base !== null &&
+				Subscription.make(
+					"agent-editor-changes",
+					[source?.touched === true || !same(draft, draftOf(base)), pending] as const,
+					([dirty, pending]) => Stream.succeed(Message.ChangedEdit({ dirty, pending })),
+				),
+		],
 		update: {
 			OpenedCreateDraft: ($, { ticket, scope, draft, submission }) => {
 				const next = $.evolve({
@@ -566,6 +577,8 @@ export const AgentForm = Html.component({
 					? $.loadMore("models")
 					: $.run(RefreshModels.make(modelArgs($.model))),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
+			ChangedEdit: ($, { dirty, pending }) =>
+				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending })),
 			Cancel: ($) => $.emit(AgentEditorEvents.Cancelled()),
 			ChangedTestAccount: ($, { row, account }) => {
 				const entries = Object.entries($.model.testAccounts).filter(([key]) => key !== row)
@@ -604,13 +617,17 @@ export const AgentForm = Html.component({
 					: saving
 			},
 			Saved: ($, { id, version }) => {
-				const { testRun } = $.model
+				const { base, testRun } = $.model
 				const saved = $.evolve({ pending: false, testRun: null }).run(
 					RefreshSavedAgent.make({ id }),
 				)
-				return testRun === null
-					? saved.emit(AgentEditorEvents.Saved({ id }))
-					: saved.run(Navigate.make({ href: testSessionPath(id, version, testRun) }))
+				if (testRun === null) {
+					return saved.emit(AgentEditorEvents.Saved({ id }))
+				}
+				const testHref = testSessionPath(id, version, testRun)
+				return base === null
+					? saved.run(Navigate.make({ href: testHref }))
+					: saved.emit(AgentEditorEvents.Saved({ id, testHref }))
 			},
 			Authenticated: ($) => {
 				const button = $.model.testRun === null ? SaveButton : TestButton

@@ -40,7 +40,7 @@ export default defineConfig({
 		client: {
 			build: {
 				minify: "terser",
-				terserOptions: { compress: { passes: 2 } },
+				terserOptions: { compress: { passes: 3 } },
 				modulePreload: { polyfill: false },
 				rolldownOptions: {
 					// Inline shared browser constants before measuring the production chunks.

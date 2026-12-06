@@ -53,6 +53,7 @@ export const NewAgent = Html.component({
 					Saved: Message.Created,
 					Cancelled: () => Message.Back(),
 					ChangedCreate: Message.ChangedCreate,
+					ChangedEdit: () => undefined,
 				},
 				fallback: (result) =>
 					h.p
