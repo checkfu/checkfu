@@ -175,6 +175,7 @@ it.skipIf(!required && !chrome)(
 									"focus restored to Retry run",
 								)
 								await click("Retry run")
+								await until(() => acknowledgements.length === 2, "the retried run receipt")
 								await text("Queued Handwritten notes")
 								expect(requests).toHaveLength(3)
 								const first = requests[0]
