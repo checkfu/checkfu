@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ConnectionCallFailed, ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import { harnessCall } from "../HarnessCall.ts"
+import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
 import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
 import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
@@ -114,6 +115,17 @@ export const CustomToolFaultsLive = Layer.effect(
 			harnessCall(Effect.suspend(() => harness.customToolFaults(tools, taken))).pipe(
 				Effect.mapError(() => ({ _tag: "CustomToolsUncheckable" as const })),
 				Effect.withSpan("PiHarness.customToolFaults"),
+			)
+	}),
+)
+
+export const ModelImageSupportLive = Layer.effect(
+	ModelImageSupport,
+	Effect.gen(function* () {
+		const worker = yield* Workers.bindWorker(SessionHostWorker)
+		return (provider, model) =>
+			harnessCall(Effect.suspend(() => worker.modelAcceptsImages(provider, model))).pipe(
+				Effect.orElseSucceed(() => null),
 			)
 	}),
 )

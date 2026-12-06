@@ -24,6 +24,7 @@ export default SessionHostWorker.make(
 			recoverTurn: unavailable,
 			closeUnsubmittedTurn: unavailable,
 			runTurn: unavailable,
+			modelAcceptsImages: unavailable,
 			abortTurn: unavailable,
 			eraseConversation: unavailable,
 			listOutputs: unavailable,

@@ -1,8 +1,8 @@
 import type { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
 import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
+import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
-import type { ProviderSpec } from "@checkfu/harnesses/providers"
 import { IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Context from "effect/Context"
@@ -12,8 +12,8 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
-import { createPiModels } from "../Pi/PiModels.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
+import { MessageImageAccess } from "./MessageImageAccess.ts"
 
 const utf8 = new TextEncoder()
 const IMAGE_OVERHEAD_BYTES = 64
@@ -28,21 +28,6 @@ const EXTENSIONS: Record<ImageMediaType, string> = {
 	"image/jpeg": "jpg",
 	"image/gif": "gif",
 	"image/webp": "webp",
-}
-
-const models = new WeakMap<ReadonlyArray<ProviderSpec>, ReturnType<typeof createPiModels>>()
-
-export const modelAcceptsImages = (
-	provider: string,
-	modelId: string,
-	customProviders: ReadonlyArray<ProviderSpec>,
-): boolean => {
-	let registry = models.get(customProviders)
-	if (registry === undefined) {
-		registry = createPiModels({ openai: null, anthropic: null }, undefined, { customProviders })
-		models.set(customProviders, registry)
-	}
-	return registry.getModel(provider, modelId)?.input.includes("image") === true
 }
 
 /** At least the JSON size the harness measures for this text with these images. */
@@ -109,7 +94,12 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 			})
 			continue
 		}
-		const state = yield* intake.files.get(FileId.make(source.file_id))
+		const fileId = FileId.make(source.file_id)
+		const access = yield* MessageImageAccess
+		if (!(yield* access.canRead(fileId))) {
+			return yield* reject(404, `File ${fileId} not found.`)
+		}
+		const state = yield* intake.files.get(fileId)
 		if (state.status !== "ready") {
 			return yield* reject(404, `File ${source.file_id} not found.`)
 		}
@@ -140,7 +130,7 @@ export const checkImageBytes = (
 export const storeImages = Effect.fn("MessageImages.store")(function* (
 	intake: ImageIntake,
 	pending: ReadonlyArray<PendingImage>,
-	scope: ReadonlyArray<unknown>,
+	scope: readonly [sessionId: SessionId, ...coordinates: ReadonlyArray<unknown>],
 ) {
 	const images: Array<MessageImage> = []
 	for (const [index, image] of pending.entries()) {
@@ -155,6 +145,10 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 				"file_".length + 32,
 			),
 		)
+		const access = yield* MessageImageAccess
+		if (!(yield* access.admitUpload(scope[0], id))) {
+			return yield* reject(503, "Image storage is unavailable. Retry the request.")
+		}
 		const outcome = yield* intake
 			.storeFile({
 				id,

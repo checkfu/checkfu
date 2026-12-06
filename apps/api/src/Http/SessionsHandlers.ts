@@ -66,13 +66,8 @@ import {
 import type { MessageImage, MessageImages } from "@checkfu/domain/Session/SendUserMessage.command"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
-import {
-	checkImageBytes,
-	modelAcceptsImages,
-	queuedImagesTooLarge,
-	splitImages,
-	storeImages,
-} from "./MessageImages.ts"
+import { checkImageBytes, queuedImagesTooLarge, splitImages, storeImages } from "./MessageImages.ts"
+import { ModelImageSupport } from "./ModelImageSupport.ts"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	SessionId,
@@ -767,22 +762,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return yield* waitForPinnedAgentVersion(agentId, version, timeout)
 			})
 
-		const requireImageInput = (harness: string, modelId: string) => {
-			if (harness !== "pi") {
-				return reject(
-					400,
-					`The ${harness} harness cannot pass images to its model. Use an agent on the Pi harness or send text only.`,
-				)
-			}
-			const resolved = resolveCatalogModel(modelId, customProviders)
-			return resolved !== null &&
-				modelAcceptsImages(resolved.provider, resolved.modelId, customProviders)
-				? Effect.void
-				: reject(
+		const requireImageInput = (harness: string, modelId: string) =>
+			Effect.gen(function* () {
+				if (harness !== "pi") {
+					return yield* reject(
+						400,
+						`The ${harness} harness cannot pass images to its model. Use an agent on the Pi harness or send text only.`,
+					)
+				}
+				const resolved = resolveCatalogModel(modelId, customProviders)
+				const canReadImages = yield* ModelImageSupport
+				const supported =
+					resolved === null ? false : yield* canReadImages(resolved.provider, resolved.modelId)
+				if (supported === null) {
+					return yield* reject(503, "Image capability could not be checked. Retry the request.")
+				}
+				if (!supported) {
+					return yield* reject(
 						400,
 						`The model "${modelId}" does not accept images. Choose a model with image input or send text only.`,
 					)
-		}
+				}
+			})
 
 		const requireSessionImageInput = (id: SessionId) =>
 			Effect.gen(function* () {
@@ -834,7 +835,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			{ text, pending }: Effect.Success<ReturnType<typeof splitImages>>,
 			where: string,
 			admit: Effect.Effect<void, E, R>,
-			scope: ReadonlyArray<unknown>,
+			scope: readonly [sessionId: SessionId, ...coordinates: ReadonlyArray<unknown>],
 		) {
 			if (pending.length === 0) {
 				return [] as MessageImages

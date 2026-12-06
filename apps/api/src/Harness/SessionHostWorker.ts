@@ -9,6 +9,7 @@ import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredent
 import { placedStub, placement } from "../Placement.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
+import { makePiModelImageSupport } from "../Pi/PiModelImageSupport.ts"
 import { scopedSecretCall } from "./SessionHostCalls.ts"
 import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { readSkill } from "../Skills/ReadSkill.ts"
@@ -36,6 +37,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const connection = placedStub(yield* Connection, where)
 		const network = yield* ConnectionNetwork
 		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
+		const modelAcceptsImages = yield* makePiModelImageSupport
 		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
 			listProviderCredentials: () => Effect.orDie(providerCredentials().listProviderCredentials()),
@@ -72,6 +74,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
 			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
+			modelAcceptsImages,
 			abortTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).abortTurn(operationId)),
 			eraseConversation: (conversation) =>
