@@ -232,7 +232,7 @@ function ListedTools(
 			.children(publicAccess ? "This server has no public tools." : "This account has no tools.")
 	}
 	const pageSize = 10
-	const page = searchToolCatalog(tools, search, { offset, limit: pageSize })
+	const page = searchToolCatalog(tools, search, { offset, limit: pageSize, match: "all" })
 	return h.div.attrs(sx(styles.section, styles.previewResults)).children(
 		Field(h, { id: `${id}-search`, label: "Find a tool" }, (attrs) => [
 			Input(h)
