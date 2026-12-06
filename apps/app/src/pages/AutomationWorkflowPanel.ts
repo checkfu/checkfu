@@ -42,7 +42,7 @@ const Message = UiSchema.TaggedEnum({
 	SelectNode: { node: Schema.String },
 })
 
-const Events = UiSchema.TaggedEnum({ Saved: {} })
+const Events = UiSchema.TaggedEnum({ Editing: { active: Schema.Boolean }, Saved: {} })
 
 export const AutomationWorkflowPanel = Html.component({
 	name: "AutomationWorkflowPanel",
@@ -73,8 +73,8 @@ export const AutomationWorkflowPanel = Html.component({
 		saved: null,
 	}),
 	update: {
-		Edit: ($) => $.evolve({ editing: true }),
-		Closed: ($) => $.evolve({ editing: false }),
+		Edit: ($) => $.evolve({ editing: true }).emit(Events.Editing({ active: true })),
+		Closed: ($) => $.evolve({ editing: false }).emit(Events.Editing({ active: false })),
 		Saved: ($, { selected, snapshot }) =>
 			$.evolve({ editing: false, selected, saved: snapshot ?? $.model.saved }).emit(Events.Saved()),
 		ToggleMap: ($) => $.evolve({ map: !$.model.map }),

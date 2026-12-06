@@ -7,7 +7,7 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Queue, Schema, Stream } from "effect"
@@ -47,6 +47,7 @@ import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { DashboardRoute } from "../effect-ui/routes.ts"
 import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
 import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
@@ -207,6 +208,8 @@ const Message = UiSchema.TaggedEnum({
 	ToggleInputs: { open: Schema.Boolean },
 	EditTriggers: {},
 	EditWorkflow: {},
+	WorkflowEditing: { active: Schema.Boolean },
+	WorkflowSaved: {},
 	FilterRuns: { filter: RunHistoryFilter },
 	Edit: {},
 	Closed: {},
@@ -391,6 +394,7 @@ export const Automation = Html.component({
 		inputsOpen: Schema.Boolean,
 		editTriggers: Schema.Boolean,
 		editWorkflow: Schema.Boolean,
+		editingWorkflow: Schema.Boolean,
 	}),
 	message: Message,
 	restore: false,
@@ -475,6 +479,7 @@ export const Automation = Html.component({
 			inputsOpen: false,
 			editTriggers: false,
 			editWorkflow: false,
+			editingWorkflow: false,
 		}),
 
 		subscriptions: ({ props, model, queries }) => {
@@ -582,7 +587,10 @@ export const Automation = Html.component({
 			MoreRuns: ($) => $.loadMore("runs"),
 			ToggleInputs: ($, { open }) => $.evolve({ inputsOpen: open }),
 			EditTriggers: ($) => $.evolve({ editTriggers: true }),
-			EditWorkflow: ($) => $.evolve({ editWorkflow: true }),
+			EditWorkflow: ($) => $.evolve({ editWorkflow: true, editingWorkflow: true }),
+			WorkflowEditing: ($, { active }) => $.evolve({ editingWorkflow: active }),
+			WorkflowSaved: ($) =>
+				$.evolve({ editingWorkflow: false }).run(ReloadAutomation.make({ id: $.props.id })),
 			TogglePath: ($, { id, open }) =>
 				$.model.runPaths[id] === open
 					? $.model
@@ -595,10 +603,18 @@ export const Automation = Html.component({
 					? $.model
 					: $.run(ReloadRequestedRun.make({ id: $.props.id, ...$.model.runReceipt })),
 			FilterRuns: ($, { filter }) =>
-				$.run(Navigate.make({ href: automationPath($.props.id, filter) })),
+				$.run(
+					Router.patchSearch(
+						DashboardRoute,
+						{ _tag: "Automation", params: { id: $.props.id }, search: {} },
+						{ runs: filter === "all" ? undefined : filter, page: undefined },
+						{ history: "push" },
+					).pipe(Command.asNoop),
+				),
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
 				return $.model.pending ||
+					$.model.editingWorkflow ||
 					$.model.runInput !== null ||
 					$.model.archiveReview !== null ||
 					edit?.type !== "automation" ||
@@ -1080,7 +1096,11 @@ export const Automation = Html.component({
 													.children(runHistoryFilterLabel(filter))
 											: null,
 									),
-						page === undefined ? null : link(automationPath(automation.id, filter), "Latest runs"),
+						page === undefined
+							? null
+							: routeLink(h, automationPath(automation.id, filter), Message.FilterRuns({ filter }))
+									.attrs(sx(ui.link))
+									.children("Latest runs"),
 						Button(h, { size: "sm", variant: "outline" })
 							.disabled(h.queries.runs.waiting)
 							.on("click", Message.RefreshRuns())
@@ -1212,10 +1232,12 @@ export const Automation = Html.component({
 									...(archived
 										? []
 										: [
-												Button(h, { size: "sm", variant: "outline" })
-													.disabled(controlsBlocked)
-													.on("click", Message.Edit())
-													.children("Edit"),
+												model.editingWorkflow
+													? null
+													: Button(h, { size: "sm", variant: "outline" })
+															.disabled(controlsBlocked)
+															.on("click", Message.Edit())
+															.children("Edit"),
 												Button(h, { size: "sm", variant: "outline" })
 													.ref(RunInputTrigger)
 													.attrs({
@@ -1443,7 +1465,10 @@ export const Automation = Html.component({
 												workflow: automation.workflow,
 												runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
 											},
-											onEmit: { Saved: () => Message.Retry() },
+											onEmit: {
+												Editing: Message.WorkflowEditing,
+												Saved: () => Message.WorkflowSaved(),
+											},
 											fallback: () => h.p.attr("role", "status").children("Loading workflow…"),
 										})
 									: h.section.attr("aria-labelledby", "automation-workflow-heading").children(
@@ -1506,5 +1531,6 @@ export const Automation = Html.component({
 			ApplyAction.layer,
 			ResolveWait.layer,
 			Export.layer,
+			Router.PatchSearch.layer,
 		]),
 	)
