@@ -10,7 +10,7 @@ import type { Rolldown } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 
-const COLD_ENTRY_JS = 153_500
+const COLD_ENTRY_JS = 154_000
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 

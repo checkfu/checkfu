@@ -157,6 +157,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "artifacts:versions",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/artifacts/{artifact_id}/versions",
+			},
+			{
+				group: "artifacts:versions",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/artifacts/{artifact_id}/versions/{version}",

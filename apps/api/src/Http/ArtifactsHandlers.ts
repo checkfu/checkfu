@@ -69,7 +69,7 @@ import { FileStore } from "../Files/FileStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { ArtifactReadWaitTimeout, stored } from "./ArtifactReadSupport.ts"
-import { byResourceName, makeLister } from "./Listing.ts"
+import { byResourceName, hydratePage, listPage, makeLister } from "./Listing.ts"
 import {
 	reusedKey,
 	verifyIdempotencyClaim,
@@ -104,6 +104,8 @@ interface LocatedVersion {
 	readonly manifest: string
 	readonly capabilities: string
 	readonly made_from: string
+	readonly file_count: number
+	readonly total_bytes: number
 	readonly created_at: DateTime.Utc
 }
 
@@ -167,6 +169,20 @@ const versionResource = (id: ArtifactId, found: LocatedVersion, manifest: Artifa
 	...filesOf(manifest),
 	created_at: found.created_at,
 })
+
+const versionSummary = (id: ArtifactId, found: LocatedVersion) => ({
+	type: "artifact_version" as const,
+	artifact_id: id,
+	version: found.version,
+	capabilities: decodeCapabilities(found.capabilities),
+	made_from: decodeMadeFrom(found.made_from),
+	file_count: found.file_count,
+	total_bytes: found.total_bytes,
+	created_at: found.created_at,
+})
+
+const versionPage = (id: ArtifactId, version: number): string =>
+	`page_${encodeURIComponent(id)}:${version}`
 
 const interrupted = reject(503, "The create took too long; retry the request.")
 
@@ -561,6 +577,8 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						manifest: state.manifest,
 						capabilities: state.capabilities,
 						made_from: state.made_from,
+						file_count: state.file_count,
+						total_bytes: state.total_bytes,
 						created_at: DateTime.makeUnsafe(state.updated_at),
 					}
 					return head
@@ -881,6 +899,33 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					Effect.catchTag("ArtifactReservationStale", () => interrupted),
 					handled,
 				),
+			)
+			.handle("listVersions", ({ params, query }) =>
+				Effect.gen(function* () {
+					const id = params.artifact_id
+					const state = yield* requireActive(id)
+					const start =
+						query.page === undefined
+							? state.version
+							: Number(query.page.slice(query.page.lastIndexOf(":") + 1))
+					if (
+						query.page !== undefined &&
+						(!Number.isSafeInteger(start) ||
+							start < 1 ||
+							start > state.version ||
+							versionPage(id, start) !== query.page)
+					) {
+						return yield* reject(400, "Invalid artifact version page.")
+					}
+					const size = Math.min(start, query.limit ?? 50)
+					const { data, firstOmitted } = yield* hydratePage(
+						Array.from({ length: size }, (_, index) => start - index),
+						(version) =>
+							Effect.map(locateVersion(id, state, version), (found) => versionSummary(id, found)),
+					)
+					const next = firstOmitted ?? start - size
+					return listPage(data, next > 0 ? versionPage(id, next) : null)
+				}).pipe(handled),
 			)
 			.handle("getVersion", ({ params }) =>
 				Effect.gen(function* () {

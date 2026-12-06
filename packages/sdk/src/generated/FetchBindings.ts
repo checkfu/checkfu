@@ -63,6 +63,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		["file"],
 	],
 	["artifacts.versions.link", "POST", "/v1/artifacts/{artifact_id}/versions/{version}/links", 24],
+	["artifacts.versions.list", "GET", "/v1/artifacts/{artifact_id}/versions", 0, ["page", "limit"]],
 	["artifacts.versions.retrieve", "GET", "/v1/artifacts/{artifact_id}/versions/{version}", 0],
 	[
 		"automationRuns.cancel",
