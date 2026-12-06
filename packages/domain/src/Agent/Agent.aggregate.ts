@@ -12,6 +12,7 @@ import {
 import { AgentMetadata, NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { NO_AGENT_SKILLS, NO_SKILL_HISTORY, appendSkillHistory } from "./AgentSkills.ts"
+import { NO_AGENT_SUBAGENTS } from "./AgentSubagents.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
 import { AgentCreated } from "./CreateAgent.command.ts"
@@ -37,6 +38,7 @@ export const AgentState = Schema.Struct({
 	skill_history: Schema.String.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(NO_SKILL_HISTORY)),
 	),
+	subagents: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SUBAGENTS))),
 	metadata: AgentMetadata,
 	...resourceTimestampFields,
 })
@@ -69,6 +71,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		tools: "",
 		skills: NO_AGENT_SKILLS,
 		skill_history: NO_SKILL_HISTORY,
+		subagents: NO_AGENT_SUBAGENTS,
 		metadata: EMPTY_RESOURCE_METADATA,
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
@@ -132,6 +135,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.tools === before.tools,
 					after.skills === before.skills,
 					after.skill_history === before.skill_history,
+					after.subagents === before.subagents,
 					after.metadata === before.metadata,
 				].every((ok) => ok),
 			].some((ok) => ok),
@@ -209,6 +213,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 							e.version,
 							e.skills,
 						),
+						subagents: e.subagents,
 						metadata: e.metadata,
 						created_at: millisOf(envelope),
 						updated_at: millisOf(envelope),
@@ -240,6 +245,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 							e.version,
 							e.skills,
 						),
+						subagents: e.subagents,
 						metadata: e.metadata,
 						updated_at: millisOf(envelope),
 					}

@@ -38,6 +38,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				configuration.mcp_servers === head.mcp_servers,
 				configuration.tools === head.tools,
 				configuration.skills === head.skills,
+				configuration.subagents === head.subagents,
 				configuration.metadata === head.metadata,
 			].every((same) => same)
 		) {
@@ -72,6 +73,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				config.mcp_servers === before.agent.mcp_servers,
 				config.tools === before.agent.tools,
 				config.skills === before.agent.skills,
+				config.subagents === before.agent.subagents,
 				config.metadata === before.agent.metadata,
 			].every((same) => same)
 			return [
@@ -100,6 +102,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 						after.agent.mcp_servers === config.mcp_servers,
 						after.agent.tools === config.tools,
 						after.agent.skills === config.skills,
+						after.agent.subagents === config.subagents,
 						after.agent.metadata === config.metadata,
 					].every((ok) => ok),
 				].some((ok) => ok),
@@ -121,6 +124,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				config.mcp_servers !== before.agent.mcp_servers,
 				config.tools !== before.agent.tools,
 				config.skills !== before.agent.skills,
+				config.subagents !== before.agent.subagents,
 				config.metadata !== before.agent.metadata,
 				[
 					after.agent.status === "active",

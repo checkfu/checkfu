@@ -21,6 +21,7 @@ const open = (model: string) => {
 		description: null,
 		mcp_servers: [],
 		skills: [],
+		subagents: null,
 		tools: [],
 		created_at: date,
 		updated_at: date,

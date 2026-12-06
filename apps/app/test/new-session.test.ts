@@ -42,6 +42,7 @@ const agent: JsonAgent = {
 	description: null,
 	mcp_servers: [{ type: "url", name: "github", url: "https://mcp.github.com/mcp" }],
 	skills: [],
+	subagents: null,
 	tools: [],
 	created_at: AT,
 	updated_at: AT,

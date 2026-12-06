@@ -18,7 +18,8 @@ import {
 } from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
-import { conversationName } from "@checkfu/harnesses/session-protocol"
+import { conversationName, subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
+import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type {
@@ -579,6 +580,9 @@ export const serializeSessionEvent = (
 				...(event.truncated === true ? { truncated: true as const } : {}),
 				...(event.rejected === undefined ? {} : { rejected: event.rejected }),
 				...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
+				...(event.subagent_id === undefined
+					? {}
+					: { subagent_id: toolUseEventId(id, event.subagent_id) }),
 			}
 		}
 		default: {
@@ -592,6 +596,9 @@ export const serializeSessionEvent = (
 				) {
 					payload.id = payload.tool_use_id
 				}
+			}
+			if ("subagent_id" in payload && payload.subagent_id !== undefined) {
+				payload.subagent_id = toolUseEventId(id, payload.subagent_id)
 			}
 			if ("custom_tool_use_id" in payload) {
 				payload.custom_tool_use_id = toolUseEventId(id, payload.custom_tool_use_id)
@@ -868,6 +875,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(400, conflict)
 				}
 				const credentialId = agent.model.provider_credential_id
+				if (harness === "pi" && agent.subagents !== null) {
+					const listed = yield* Effect.forEach(
+						agent.subagents.agents ?? [],
+						(entry) => resolvePinnedAgent(entry.agent_id, entry.version ?? 0),
+						{ concurrency: 8 },
+					)
+					const roster = listed.flatMap((version) => {
+						const subagent = subagentAgentOf(version, customProviders)
+						return subagent === null ? [] : [subagent]
+					})
+					const conflict = subagentCredentialConflict(
+						{
+							provider: resolved.provider,
+							...(credentialId === "" ? {} : { modelCredentialId: credentialId }),
+						},
+						{ maxConcurrent: agent.subagents.max_concurrent, agents: roster },
+					)
+					if (conflict !== undefined) {
+						return yield* reject(400, conflict)
+					}
+				}
 				if (credentialId !== "") {
 					const registry = yield* ProviderCredentialRegistry
 					const credential =

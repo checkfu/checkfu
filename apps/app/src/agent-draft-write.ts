@@ -64,6 +64,7 @@ export const bodyOf = (draft: AgentDraft) => ({
 	mcp_servers: serversOf(draft, false),
 	tools: toolsOf(draft, false),
 	...(draft.skills === undefined ? {} : { skills: draft.skills }),
+	...(draft.subagents === undefined ? {} : { subagents: draft.subagents }),
 })
 
 export const editSourceBody = (draft: AgentDraft) =>
@@ -80,6 +81,7 @@ export const editSourceBody = (draft: AgentDraft) =>
 		mcp_servers: serversOf(draft, true),
 		tools: toolsOf(draft, true),
 		...(draft.skills === undefined ? {} : { skills: draft.skills }),
+		...(draft.subagents === undefined ? {} : { subagents: draft.subagents }),
 	}) satisfies CreateAgentBody
 
 export const changesFrom = (base: JsonAgent, draft: AgentDraft) =>
@@ -105,6 +107,7 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	const servers = body.mcp_servers ?? []
 	const tools = body.tools ?? []
 	const skills = body.skills ?? []
+	const subagents = body.subagents ?? null
 	const metadata = metadataEdits(from.metadata, body.metadata)
 	const repliesOnly = body.replies_only === true
 	return {
@@ -130,5 +133,6 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 			? {}
 			: { mcp_servers: servers, tools }),
 		...(same(skills, from.skills) ? {} : { skills }),
+		...(same(subagents, from.subagents) ? {} : { subagents }),
 	}
 }

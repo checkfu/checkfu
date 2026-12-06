@@ -566,6 +566,7 @@ const sampleAgent = (overrides?: {
 	mcp_servers: [],
 	tools: [],
 	skills: [],
+	subagents: null,
 	version: 1,
 	name: "Assistant",
 	model: { id: "gpt-6.2-sol" },

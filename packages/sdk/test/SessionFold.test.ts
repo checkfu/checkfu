@@ -585,4 +585,20 @@ describe("the session fold", () => {
 		expect(state.turn).toEqual({ status: "settled", turn: 1, stopReason: "interrupted" })
 		expect(fold(events, "waiting").calls.size).toBe(0)
 	})
+
+	it("keeps the subagent call a tool call came from", () => {
+		const fold = foldSessionEvents(emptySessionFold(), [
+			{ type: "agent.tool_use", tool_use_id: "tu_1", name: "subagent", input: { task: "t" } },
+			{
+				type: "agent.mcp_tool_use",
+				tool_use_id: "tu_2",
+				mcp_server_name: "docs",
+				name: "search",
+				input: {},
+				subagent_id: "tu_1",
+			},
+		])
+		expect(fold.calls.get("tu_1")?.subagentId).toBeUndefined()
+		expect(fold.calls.get("tu_2")?.subagentId).toBe("tu_1")
+	})
 })

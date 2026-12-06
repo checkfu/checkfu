@@ -970,6 +970,48 @@
 											},
 											"maxItems": 16
 										},
+										"subagents": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"max_concurrent": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 8,
+															"description": "How many subagents may run at once"
+														},
+														"agents": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"agent_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"version": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991,
+																		"description": "Version to use (default: the current version)"
+																	}
+																},
+																"required": ["agent_id"],
+																"additionalProperties": false
+															},
+															"maxItems": 8
+														}
+													},
+													"required": ["max_concurrent"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -1011,6 +1053,7 @@
 										"mcp_servers",
 										"tools",
 										"skills",
+										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -2259,6 +2302,49 @@
 											"additionalProperties": false
 										},
 										"maxItems": 16
+									},
+									"subagents": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"max_concurrent": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 8,
+														"description": "How many subagents may run at once"
+													},
+													"agents": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"agent_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"version": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "Version to use (default: the current version)"
+																}
+															},
+															"required": ["agent_id"],
+															"additionalProperties": false
+														},
+														"maxItems": 8
+													}
+												},
+												"required": ["max_concurrent"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
 									}
 								},
 								"required": ["name", "model"],
@@ -2950,6 +3036,48 @@
 														},
 														"maxItems": 16
 													},
+													"subagents": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"max_concurrent": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 8,
+																		"description": "How many subagents may run at once"
+																	},
+																	"agents": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"agent_id": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 256
+																				},
+																				"version": {
+																					"type": "integer",
+																					"minimum": 1,
+																					"maximum": 9007199254740991,
+																					"description": "Version to use (default: the current version)"
+																				}
+																			},
+																			"required": ["agent_id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 8
+																	}
+																},
+																"required": ["max_concurrent"],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
 													"metadata": {
 														"type": "object",
 														"additionalProperties": {
@@ -2991,6 +3119,7 @@
 													"mcp_servers",
 													"tools",
 													"skills",
+													"subagents",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -3992,6 +4121,48 @@
 											},
 											"maxItems": 16
 										},
+										"subagents": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"max_concurrent": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 8,
+															"description": "How many subagents may run at once"
+														},
+														"agents": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"agent_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"version": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991,
+																		"description": "Version to use (default: the current version)"
+																	}
+																},
+																"required": ["agent_id"],
+																"additionalProperties": false
+															},
+															"maxItems": 8
+														}
+													},
+													"required": ["max_concurrent"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -4033,6 +4204,7 @@
 										"mcp_servers",
 										"tools",
 										"skills",
+										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -5005,6 +5177,48 @@
 											},
 											"maxItems": 16
 										},
+										"subagents": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"max_concurrent": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 8,
+															"description": "How many subagents may run at once"
+														},
+														"agents": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"agent_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"version": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991,
+																		"description": "Version to use (default: the current version)"
+																	}
+																},
+																"required": ["agent_id"],
+																"additionalProperties": false
+															},
+															"maxItems": 8
+														}
+													},
+													"required": ["max_concurrent"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -5046,6 +5260,7 @@
 										"mcp_servers",
 										"tools",
 										"skills",
+										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -6314,6 +6529,49 @@
 											"additionalProperties": false
 										},
 										"maxItems": 16
+									},
+									"subagents": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"max_concurrent": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 8,
+														"description": "How many subagents may run at once"
+													},
+													"agents": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"agent_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"version": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991,
+																	"description": "Version to use (default: the current version)"
+																}
+															},
+															"required": ["agent_id"],
+															"additionalProperties": false
+														},
+														"maxItems": 8
+													}
+												},
+												"required": ["max_concurrent"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Replacement subagent settings. null turns subagents off."
 									}
 								},
 								"additionalProperties": false
@@ -6975,6 +7233,48 @@
 														},
 														"maxItems": 16
 													},
+													"subagents": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"max_concurrent": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 8,
+																		"description": "How many subagents may run at once"
+																	},
+																	"agents": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"agent_id": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 256
+																				},
+																				"version": {
+																					"type": "integer",
+																					"minimum": 1,
+																					"maximum": 9007199254740991,
+																					"description": "Version to use (default: the current version)"
+																				}
+																			},
+																			"required": ["agent_id"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 8
+																	}
+																},
+																"required": ["max_concurrent"],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
 													"metadata": {
 														"type": "object",
 														"additionalProperties": {
@@ -7016,6 +7316,7 @@
 													"mcp_servers",
 													"tools",
 													"skills",
+													"subagents",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -8019,6 +8320,48 @@
 											},
 											"maxItems": 16
 										},
+										"subagents": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"max_concurrent": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 8,
+															"description": "How many subagents may run at once"
+														},
+														"agents": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"agent_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"version": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991,
+																		"description": "Version to use (default: the current version)"
+																	}
+																},
+																"required": ["agent_id"],
+																"additionalProperties": false
+															},
+															"maxItems": 8
+														}
+													},
+													"required": ["max_concurrent"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -8060,6 +8403,7 @@
 										"mcp_servers",
 										"tools",
 										"skills",
+										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -88868,6 +89212,12 @@
 							"truncated": {
 								"type": "boolean",
 								"enum": [true]
+							},
+							"subagent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on calls a subagent made: the tool_use_id of the subagent call that started it."
 							}
 						},
 						"required": [
@@ -88948,6 +89298,12 @@
 								"type": "boolean",
 								"enum": [true],
 								"description": "The remote operation may have taken effect. Check provider state before retrying."
+							},
+							"subagent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on calls a subagent made: the tool_use_id of the subagent call that started it."
 							}
 						},
 						"required": [
@@ -89018,6 +89374,12 @@
 							"truncated": {
 								"type": "boolean",
 								"enum": [true]
+							},
+							"subagent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on calls a subagent made: the tool_use_id of the subagent call that started it."
 							}
 						},
 						"required": [
@@ -89100,6 +89462,12 @@
 								"enum": [true],
 								"description": "The remote operation may have taken effect. Check provider state before retrying."
 							},
+							"subagent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on calls a subagent made: the tool_use_id of the subagent call that started it."
+							},
 							"mcp_tool_use_id": {
 								"type": "string",
 								"minLength": 1,
@@ -89159,6 +89527,12 @@
 							},
 							"input": {
 								"type": "object"
+							},
+							"subagent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "Set on calls a subagent made: the tool_use_id of the subagent call that started it."
 							}
 						},
 						"required": [

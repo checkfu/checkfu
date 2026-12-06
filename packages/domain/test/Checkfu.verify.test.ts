@@ -3,6 +3,7 @@ import {
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
+import { decodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
 import {
@@ -752,6 +753,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					decodeMachineCredentials,
 					decodeAgentTools,
 					decodeAgentSkills,
+					decodeAgentSubagents,
 					appendSkillHistory,
 					pinnedAgentSkills,
 					addToolUseId,

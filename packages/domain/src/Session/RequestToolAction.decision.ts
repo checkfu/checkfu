@@ -42,15 +42,22 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 		if (state.interrupted || call.state.status !== "") {
 			return []
 		}
+		const subagent = cmd.subagent_id === undefined ? {} : { subagent_id: cmd.subagent_id }
 		const use =
 			cmd.awaits === "result"
-				? new AgentCustomToolUse({ tool_use_id: cmd.tool_use_id, name: cmd.name, input: cmd.input })
+				? new AgentCustomToolUse({
+						tool_use_id: cmd.tool_use_id,
+						name: cmd.name,
+						input: cmd.input,
+						...subagent,
+					})
 				: new AgentMcpToolUse({
 						tool_use_id: cmd.tool_use_id,
 						mcp_server_name: cmd.mcp_server_name,
 						name: cmd.name,
 						input: cmd.input,
 						evaluated_permission: "ask",
+						...subagent,
 					})
 		return [
 			call.record(

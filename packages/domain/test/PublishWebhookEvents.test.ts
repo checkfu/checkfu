@@ -321,6 +321,7 @@ describe("PublishWebhookEvents policy", () => {
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					skills: NO_AGENT_SKILLS,
+					subagents: "",
 					agent_id: agentId,
 					version_id: AgentVersionId.make("aver_pub_1"),
 					name: "Publisher Agent",

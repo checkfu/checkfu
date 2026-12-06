@@ -25,6 +25,7 @@ export class RequestToolAction extends Domain.Command("RequestToolAction", {
 		input: ActionInput,
 		awaits: ToolCallAwaits,
 		mcp_server_name: Schema.String,
+		subagent_id: Schema.optionalKey(ResourceId),
 	},
 	events: [
 		ToolConfirmationRequested,

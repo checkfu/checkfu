@@ -143,6 +143,7 @@ import {
 	GitHubRepositoryResource,
 	MAX_SESSION_RESOURCES,
 	AgentSkills,
+	AgentSubagents,
 	MAX_AGENT_SKILLS,
 	MemoryStoreResource,
 	MemoryContent,
@@ -586,6 +587,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	...BUILTIN_TOOL_NAMES,
 	"run_code",
 	"tool_search",
+	"subagent",
 ]
 
 const McpToolsetInput = Schema.Struct({
@@ -795,6 +797,12 @@ export const CreateAgentBody = Schema.Struct({
 			description: `Skills mounted into every session of this agent, up to ${MAX_AGENT_SKILLS}. A session's own skill resource for the same artifact replaces the agent's.`,
 		}),
 	),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(AgentSubagents).annotate({
+			description:
+				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off).",
+		}),
+	),
 })
 export type CreateAgentBody = typeof CreateAgentBody.Type
 
@@ -837,6 +845,11 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	skills: Schema.optionalKey(
 		AgentSkills.annotate({ description: "Replacement list of the agent's skills" }),
+	),
+	subagents: Schema.optionalKey(
+		Schema.NullOr(AgentSubagents).annotate({
+			description: "Replacement subagent settings. null turns subagents off.",
+		}),
 	),
 })
 export type UpdateAgentBody = typeof UpdateAgentBody.Type

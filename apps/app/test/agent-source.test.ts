@@ -24,6 +24,7 @@ const agent: JsonAgent & { readonly harness: "pi" } = {
 	description: "",
 	mcp_servers: [{ type: "url", name: "reports", url: "https://reports.example/mcp" }],
 	skills: [],
+	subagents: null,
 	tools: [{ type: "mcp_toolset", mcp_server_name: "reports" }],
 	created_at: "2026-11-24T00:00:00Z",
 	updated_at: "2026-11-24T00:00:00Z",

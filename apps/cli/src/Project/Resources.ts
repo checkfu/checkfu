@@ -198,12 +198,32 @@ const matchingSkillPins = (saved: Schema.JsonArray, desired: Schema.JsonArray): 
 			: skill
 	})
 
+const comparableSubagents = (saved: unknown, desired: Schema.Json): string =>
+	canonicalProjectJson(
+		typeof saved === "object" &&
+			saved !== null &&
+			"agents" in saved &&
+			isJsonArray(saved.agents) &&
+			isJsonObject(desired) &&
+			isJsonArray(desired["agents"])
+			? { ...saved, agents: matchingSkillPins(saved.agents, desired["agents"]) }
+			: saved,
+	)
+
 export const configurationFields = (
 	kind: ResourceKind,
 	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
 ) =>
 	kind === "agent"
-		? { mcp_servers: [], tools: [], skills: [], replies_only: false, metadata: {}, ...body }
+		? {
+				mcp_servers: [],
+				tools: [],
+				skills: [],
+				subagents: null,
+				replies_only: false,
+				metadata: {},
+				...body,
+			}
 		: kind === "automation"
 			? {
 					...automationSessionDefaults,
@@ -243,6 +263,9 @@ export const configurationChanges = (
 					return (
 						canonicalProjectJson(matchingSkillPins(previous, value)) !== canonicalProjectJson(value)
 					)
+				}
+				if (current.type === "agent" && key === "subagents") {
+					return comparableSubagents(previous, value) !== canonicalProjectJson(value)
 				}
 				return canonicalProjectJson(previous) !== canonicalProjectJson(value)
 			},

@@ -53,6 +53,16 @@ import {
 	encodeAgentSkills,
 } from "@checkfu/domain/Agent/AgentSkills"
 import type { AgentSkills, StoredAgentSkill } from "@checkfu/domain/Agent/AgentSkills"
+import {
+	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
+	NO_AGENT_SUBAGENTS,
+	decodeAgentSubagents,
+	encodeAgentSubagents,
+} from "@checkfu/domain/Agent/AgentSubagents"
+import type { AgentSubagents } from "@checkfu/domain/Agent/AgentSubagents"
+import { subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
+import type { SubagentAgent } from "@checkfu/harnesses/session-protocol"
+import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.ts"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
@@ -278,6 +288,119 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return text
 		})
+		const listedVersion = Effect.fnUntraced(function* (
+			entry: NonNullable<AgentSubagents["agents"]>[number],
+		) {
+			const agentId = AgentId.make(entry.agent_id)
+			const head = yield* agents.get(agentId)
+			if (head.status !== "active") {
+				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
+			}
+			const version = entry.version ?? head.version
+			if (version > head.version) {
+				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
+			}
+			const key = agentVersionLookupKey(agentId, version)
+			const snapshot =
+				Option.getOrNull(yield* agentVersionsByNumber.get(key)) ??
+				(yield* agentVersionsByNumber.waitFor(
+					key,
+					{ version },
+					{ timeout: yield* AgentVersionWaitTimeout },
+				))
+			if (snapshot === null) {
+				return yield* reject(
+					503,
+					`Agent ${entry.agent_id} version ${version} projection is not ready.`,
+				)
+			}
+			return snapshot
+		})
+		const declaredSubagents = Effect.fnUntraced(function* (
+			subagents: AgentSubagents | null,
+			coordinator: {
+				readonly harness: AgentHarness
+				readonly repliesOnly: boolean | undefined
+				readonly model: AgentModelWithCredential
+			},
+		) {
+			if (subagents === null) {
+				return NO_AGENT_SUBAGENTS
+			}
+			if (coordinator.harness !== "pi") {
+				return yield* reject(400, "Subagents run only on the pi harness.")
+			}
+			if (coordinator.repliesOnly === true) {
+				return yield* reject(400, "A replies_only agent cannot run subagents.")
+			}
+			const pinned: Array<{ agent_id: string; version: number }> = []
+			const roster: Array<SubagentAgent> = []
+			for (const entry of subagents.agents ?? []) {
+				const listed = yield* listedVersion(entry)
+				const named = `Subagent ${entry.agent_id} (version ${listed.version})`
+				if (listed.harness !== "pi") {
+					return yield* reject(400, `${named} must use the pi harness.`)
+				}
+				if (listed.replies_only === true) {
+					return yield* reject(400, `${named} is replies_only and cannot work as a subagent.`)
+				}
+				if (listed.mcp_servers.length > 0 || harnessTools(listed.tools).length > 0) {
+					return yield* reject(
+						400,
+						`${named} declares MCP, OpenAPI or custom tools. Listed subagents can use only built-in tools for now.`,
+					)
+				}
+				if (listed.name.length > MAX_SUBAGENT_NAME_LENGTH) {
+					return yield* reject(
+						400,
+						`${named} has a name longer than ${MAX_SUBAGENT_NAME_LENGTH} characters, which subagents are called by.`,
+					)
+				}
+				if (roster.some((agent) => agent.name === listed.name)) {
+					return yield* reject(
+						400,
+						`Two listed subagents are named "${listed.name}". The model picks subagents by name.`,
+					)
+				}
+				const agent = subagentAgentOf(listed, customProviders)
+				if (agent === null) {
+					return yield* reject(400, `${named} uses an unsupported model "${listed.model.id}".`)
+				}
+				roster.push(agent)
+				pinned.push({ agent_id: entry.agent_id, version: listed.version })
+			}
+			const target = resolveHarnessModel(
+				"pi",
+				coordinator.model.id,
+				resolveCatalogModel(coordinator.model.id, customProviders),
+				customProviders,
+			)
+			const credentialId = coordinator.model.provider_credential_id ?? undefined
+			const conflict =
+				target === null
+					? undefined
+					: subagentCredentialConflict(
+							{
+								provider: target.provider,
+								...(credentialId === undefined ? {} : { modelCredentialId: credentialId }),
+							},
+							{ maxConcurrent: subagents.max_concurrent, agents: roster },
+						)
+			if (conflict !== undefined) {
+				return yield* reject(400, conflict)
+			}
+			const text = encodeAgentSubagents({
+				max_concurrent: subagents.max_concurrent,
+				...(pinned.length === 0 ? {} : { agents: pinned }),
+			})
+			if (text.length > MAX_AGENT_SUBAGENTS_TEXT_LENGTH) {
+				return yield* reject(
+					400,
+					`The agent's subagents are more than ${MAX_AGENT_SUBAGENTS_TEXT_LENGTH} characters of JSON.`,
+				)
+			}
+			return text
+		})
 		const automationViews = yield* AutomationView
 		const guardedArchive = yield* ArchiveAgentIfCurrentDecision
 
@@ -323,6 +446,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					mcp_servers: snapshot.mcp_servers,
 					tools: snapshot.tools,
 					skills: snapshot.skills,
+					subagents: snapshot.subagents,
 					...resourceMetadataFields(snapshot.metadata),
 					updated_at: snapshot.created_at,
 				}
@@ -411,6 +535,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					mcp_servers: decodeMcpServers(state.mcp_servers),
 					tools: decodeAgentTools(state.tools),
 					skills: decodeAgentSkills(state.skills),
+					subagents: decodeAgentSubagents(state.subagents),
 					metadata: state.metadata,
 					created_at: recordedAt(state.created_at),
 					updated_at: recordedAt(state.updated_at),
@@ -469,6 +594,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					mcp_servers: minted.mcp_servers,
 					tools: minted.tools,
 					skills: minted.skills,
+					subagents: minted.subagents,
 					...resourceMetadataFields(minted.metadata),
 					created_at: head.created_at,
 					updated_at: minted.created_at,
@@ -525,6 +651,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						mcp_servers,
 						tools: toolInput,
 						skills,
+						subagents,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -542,6 +669,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							mcp_servers: mcpServers.servers,
 							tools: toolInput ?? [],
 							...(skills === undefined ? {} : { skills }),
+							...(subagents === undefined ? {} : { subagents }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -554,9 +682,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
 					let toolsText: string
 					let skillsText: string
+					let subagentsText: string
 					if (existing !== undefined && existing.status !== "") {
 						toolsText = existing.tools
 						skillsText = existing.skills
+						subagentsText = existing.subagents
 					} else {
 						yield* validateExecution(harness, model, idempotencyKey !== undefined)
 						const declared = yield* declaredTools(
@@ -567,6 +697,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						yield* validateBuiltinToolset(repliesOnly, declared.tools)
 						toolsText = declared.text
 						skillsText = yield* declaredSkills(skills ?? [])
+						subagentsText = yield* declaredSubagents(subagents ?? null, {
+							harness,
+							repliesOnly,
+							model,
+						})
 					}
 					const sendOptions = identity.options
 					const receipt = yield* createAgent
@@ -583,6 +718,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								mcp_servers: mcpServers.text,
 								tools: toolsText,
 								skills: skillsText,
+								subagents: subagentsText,
 								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
 							}),
 							sendOptions,
@@ -643,6 +779,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						mcp_servers: servers,
 						tools: toolsInput,
 						skills: skillsInput,
+						subagents: subagentsInput,
 						metadata: metadataPatch,
 						...named
 					} = payload
@@ -725,6 +862,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						mcp_servers: declared?.text ?? head.mcp_servers,
 						tools: tools?.text ?? head.tools,
 						skills: skillsInput === undefined ? head.skills : yield* declaredSkills(skillsInput),
+						subagents:
+							subagentsInput === undefined &&
+							named.harness === undefined &&
+							named.replies_only === undefined &&
+							modelInput === undefined
+								? head.subagents
+								: yield* declaredSubagents(
+										subagentsInput === undefined
+											? decodeAgentSubagents(head.subagents)
+											: subagentsInput,
+										{ harness, repliesOnly, model },
+									),
 						metadata:
 							metadataPatch === undefined
 								? head.metadata

@@ -73,6 +73,20 @@ An update that sends `model` without `effort` keeps the current effort, and `eff
 
 `skills` lists [Skills](/concepts/sessions#resources) to mount in every Session of the Agent: `[{ "type": "skill", "artifact_id": "art_..." }]`. Each entry must be an Artifact with a `SKILL.md` at its root. Add `version` to pin an Artifact version; without it, the Agent version pins the Artifact's current version when it is saved, and the response lists that version. A Session that lists its own `skill` resource for the same Artifact uses that entry instead, and the merged list counts toward the Session's limit of 16 skills. Skills are part of the Agent version, so every Session, including one an Automation opens, mounts the skills of the Agent version it pins.
 
+## Subagents
+
+`subagents` lets a Pi Agent hand self-contained tasks to subagents. The model gets a `subagent` tool that takes a `task` and, optionally, the name of a listed agent. Each subagent shares the Session's workspace, works on its own context, and returns its final answer as the tool result. Calls in one response run in parallel, up to `max_concurrent` (1 to 8).
+
+```ts
+await client.agents.update(agent.id, {
+	subagents: { max_concurrent: 4, agents: [{ agent_id: researcher.id }] },
+})
+```
+
+Without `agents`, each subagent is a copy of the Agent with the same prompt, model, effort, and tools. `agents` lists up to 8 other Agents the model can delegate to by name; each runs with its own system prompt, model, effort, and built-in tool settings. A listed Agent must use the Pi harness, must not be `replies_only`, must have a name of at most 64 characters that no other listed Agent uses, and must not declare MCP servers, OpenAPI toolsets, or custom tools: listed Agents can use only built-in tools for now. Without `version`, the Agent version pins the listed Agent's current version when it is saved. All Agents of one provider must use the same provider credential, or none. A listed Agent's own `subagents` setting is ignored, so subagents cannot start subagents.
+
+Subagent tool calls appear in the Session's events with `subagent_id` set, and calls that need a confirmation pause the turn as usual. Interrupting or archiving the Session stops its subagents. Their model requests are recorded and priced one by one, with each request's own model, and count toward the Session's spend limit. `null` turns subagents off. Only the Pi harness and Agents that are not `replies_only` can enable them.
+
 ## Versions
 
 A change to the Agent definition saves a new version. An update with unchanged values keeps the current version. Each Session keeps its pinned version for its whole life.

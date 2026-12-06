@@ -68,6 +68,7 @@ describe("ListResources", () => {
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					skills: NO_AGENT_SKILLS,
+					subagents: "",
 					agent_id: AgentId.make(`agent_list_${n}`),
 					version_id: AgentVersionId.make(`aver_list_${n}`),
 					name: `Agent ${n}`,

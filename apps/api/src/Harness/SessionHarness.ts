@@ -1,4 +1,4 @@
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentSubagents } from "@checkfu/sdk/Schemas"
 import { conversationName, turnOperationId } from "@checkfu/harnesses/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
@@ -87,6 +87,7 @@ import type {
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { readTurnImages, storedImages } from "./TurnImages.ts"
+import { subagentAgentOf } from "./Subagents.ts"
 import { turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
@@ -364,6 +365,35 @@ export const SessionHarnessLive = boundedHarness(
 			return { version, harness }
 		})
 
+		const rosterOf = Effect.fn("TurnExecutor.rosterOf")(function* (config: AgentSubagents) {
+			const agents = yield* Effect.forEach(
+				config.agents ?? [],
+				(entry) =>
+					Effect.gen(function* () {
+						const { version: listed } = yield* pinnedVersion(
+							entry.agent_id,
+							entry.version ?? 0,
+							"pi",
+						)
+						const agent = subagentAgentOf(listed, customProviders)
+						if (agent === null) {
+							return yield* Effect.fail<TurnFailed>({
+								_tag: "TurnFailed",
+								error_type: "unknown_model_error",
+								message: `The subagent ${entry.agent_id} uses an unsupported model "${listed.model.id}".`,
+								terminal: true,
+							})
+						}
+						return agent
+					}),
+				{ concurrency: 8 },
+			)
+			return {
+				maxConcurrent: config.max_concurrent,
+				...(agents.length === 0 ? {} : { agents }),
+			}
+		})
+
 		type TurnArgs = {
 			readonly session_id: SessionId
 			readonly turn: number
@@ -405,6 +435,7 @@ export const SessionHarnessLive = boundedHarness(
 							input: call.input,
 							awaits: call.awaits,
 							mcp_server_name: call.mcp_server_name,
+							...(call.subagent_id === undefined ? {} : { subagent_id: call.subagent_id }),
 						}),
 					)
 					yield* retryRecording(
@@ -740,6 +771,10 @@ export const SessionHarnessLive = boundedHarness(
 					const tools =
 						repliesOnly || declaredTools.length === 0 ? undefined : encodeAgentTools(declaredTools)
 					const builtins = repliesOnly ? undefined : builtinToolsOf(version.tools)
+					const subagents =
+						harness !== "pi" || repliesOnly || version.subagents === null
+							? undefined
+							: yield* rosterOf(version.subagents)
 
 					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),
@@ -762,6 +797,7 @@ export const SessionHarnessLive = boundedHarness(
 						...(mcp === undefined ? {} : { mcp }),
 						...(tools === undefined ? {} : { tools }),
 						...(builtins === undefined ? {} : { builtins }),
+						...(subagents === undefined ? {} : { subagents }),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,

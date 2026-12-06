@@ -77,5 +77,6 @@ export const ToolCall = Schema.Struct({
 	result_truncated: Schema.optionalKey(Schema.Literal(true)),
 	rejected: Schema.optionalKey(ToolRejection),
 	unconfirmed: Schema.optionalKey(Schema.Literal(true)),
+	subagent_id: Schema.optionalKey(ResourceId),
 })
 export type ToolCall = typeof ToolCall.Type
