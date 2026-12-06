@@ -24,7 +24,7 @@ import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/con
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "effect/ui"
+import { Command, Component, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -179,6 +179,23 @@ const styles = stylex.create({
 	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
 	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+	discardDialog: {
+		boxSizing: "border-box",
+		width: "min(26rem, calc(100% - 2rem))",
+		maxWidth: "none",
+		maxHeight: "calc(100% - 2rem)",
+		margin: "auto",
+		padding: space.xxl,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+		backgroundColor: { default: color.background, "::backdrop": "rgb(0 0 0 / 24%)" },
+		boxShadow: "0 12px 36px rgb(0 0 0 / 16%)",
+		color: color.foreground,
+	},
+	discardTitle: { fontSize: font.lg, fontWeight: 600, lineHeight: "1.5rem" },
+	discardActions: { justifyContent: "flex-end", marginBlockStart: space.sm },
 })
 
 const Sample = Schema.Struct({
@@ -264,8 +281,10 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 }
 const Message = UiSchema.TaggedEnum({
 	Close: {},
+	Leave: { attempt: Router.Attempt },
 	KeepEditing: {},
 	Discard: {},
+	FinishDiscard: {},
 	Recipe: { id: Schema.Literals(workflowRecipeIds) },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
@@ -1455,6 +1474,55 @@ const Events = UiSchema.TaggedEnum({
 	Closed: {},
 	Saved: { selected: Schema.String, snapshot: Schema.optionalKey(WorkflowRevision) },
 })
+const WorkflowEditorModel = Schema.Struct({
+	map: Schema.Boolean,
+	selected: Schema.String,
+	graph: AutomationGraph,
+	invalidTimeouts: Schema.Record(Schema.String, Schema.String),
+	invalidWaitSignals: Schema.Record(Schema.String, Schema.String),
+	invalidScripts: Schema.Record(Schema.String, Schema.String),
+	httpDrafts: Schema.Record(Schema.String, HttpDraft),
+	configuredDrafts: Schema.Record(Schema.String, ConfiguredStepDraft),
+	newStep: Schema.NullOr(ConfiguredStepDraft),
+	guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
+	decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
+	criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
+	stepInsertKind: WorkflowStepKind,
+	stepInsertPosition: Schema.NullOr(Schema.String),
+	prompt: Schema.String,
+	source: Schema.NullOr(Schema.String),
+	baseSource: Schema.NullOr(Schema.String),
+	discard: Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt])),
+	leaving: Schema.Boolean,
+	removalReview: Schema.NullOr(RemovalReview),
+	sample: Schema.String,
+	sampleMeta: Sample,
+	preview: Schema.NullOr(Outcome),
+	toolCheck: Schema.NullOr(ToolCheck),
+	busy: Schema.Boolean,
+	error: Schema.NullOr(Schema.String),
+	baseRevision: Schema.Finite,
+	baseGraph: Schema.String,
+	basePrompt: Schema.String,
+	saveScope: Schema.NullOr(Schema.String),
+	saveRecovery: SaveRecovery,
+	saveReview: Schema.NullOr(SavedRevision),
+})
+
+const hasWorkflowChanges = (model: typeof WorkflowEditorModel.Type, automationId: string) =>
+	model.source !== model.baseSource ||
+	model.prompt !== model.basePrompt ||
+	canonicalJson(model.graph) !== model.baseGraph ||
+	Object.keys(model.invalidTimeouts).length > 0 ||
+	Object.keys(model.invalidWaitSignals).length > 0 ||
+	Object.keys(model.invalidScripts).length > 0 ||
+	invalidHttpStep(model.graph, model.httpDrafts) !== undefined ||
+	incompleteStepId(model.configuredDrafts, automationId) !== undefined ||
+	model.newStep !== null ||
+	invalidActionGuard(model.guardDrafts) !== undefined ||
+	Object.values(model.criterionDrafts).some(hasCriterionDraft) ||
+	invalidDecisionConfidence(model.graph, model.decisionConfidenceDrafts) !== undefined
+
 const AutomationWorkflow = Html.component({
 	name: "AutomationWorkflow",
 	props: Schema.Struct({
@@ -1468,39 +1536,7 @@ const AutomationWorkflow = Html.component({
 		selected: Schema.String,
 		runs: Schema.Array(Run),
 	}),
-	model: Schema.Struct({
-		map: Schema.Boolean,
-		selected: Schema.String,
-		graph: AutomationGraph,
-		invalidTimeouts: Schema.Record(Schema.String, Schema.String),
-		invalidWaitSignals: Schema.Record(Schema.String, Schema.String),
-		invalidScripts: Schema.Record(Schema.String, Schema.String),
-		httpDrafts: Schema.Record(Schema.String, HttpDraft),
-		configuredDrafts: Schema.Record(Schema.String, ConfiguredStepDraft),
-		newStep: Schema.NullOr(ConfiguredStepDraft),
-		guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
-		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
-		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
-		stepInsertKind: WorkflowStepKind,
-		stepInsertPosition: Schema.NullOr(Schema.String),
-		prompt: Schema.String,
-		source: Schema.NullOr(Schema.String),
-		baseSource: Schema.NullOr(Schema.String),
-		confirmDiscard: Schema.Boolean,
-		removalReview: Schema.NullOr(RemovalReview),
-		sample: Schema.String,
-		sampleMeta: Sample,
-		preview: Schema.NullOr(Outcome),
-		toolCheck: Schema.NullOr(ToolCheck),
-		busy: Schema.Boolean,
-		error: Schema.NullOr(Schema.String),
-		baseRevision: Schema.Finite,
-		baseGraph: Schema.String,
-		basePrompt: Schema.String,
-		saveScope: Schema.NullOr(Schema.String),
-		saveRecovery: SaveRecovery,
-		saveReview: Schema.NullOr(SavedRevision),
-	}),
+	model: WorkflowEditorModel,
 	message: Message,
 	events: Events,
 	queries: {
@@ -1535,7 +1571,8 @@ const AutomationWorkflow = Html.component({
 				prompt: props.prompt,
 				source: null,
 				baseSource: null,
-				confirmDiscard: false,
+				discard: null,
+				leaving: false,
 				removalReview: null,
 				sample: "{}",
 				sampleMeta: { body: null },
@@ -1554,6 +1591,11 @@ const AutomationWorkflow = Html.component({
 				? editor
 				: editor.run(revealWorkflowCard(props.selected))
 		},
+		subscriptions: ({ props, model }) => [
+			!model.leaving &&
+				hasWorkflowChanges(model, props.id) &&
+				Router.blocked(props.id, (attempt) => Message.Leave({ attempt })),
+		],
 		update: {
 			Recipe: ($, { id }) => {
 				const recipe = workflowRecipes[id]
@@ -1579,41 +1621,26 @@ const AutomationWorkflow = Html.component({
 					error: null,
 				}).run(HtmlCommand.focus(StepHeading.at(recipe.graph.start), () => Component.noop))
 			},
-			Close: ($) => {
-				const {
-					graph,
-					baseGraph,
-					source,
-					baseSource,
-					prompt,
-					basePrompt,
-					invalidTimeouts,
-					invalidWaitSignals,
-					invalidScripts,
-					httpDrafts,
-					configuredDrafts,
-					newStep,
-					guardDrafts,
-					decisionConfidenceDrafts,
-					criterionDrafts,
-				} = $.model
-				return source !== baseSource ||
-					prompt !== basePrompt ||
-					canonicalJson(graph) !== baseGraph ||
-					Object.keys(invalidTimeouts).length > 0 ||
-					Object.keys(invalidWaitSignals).length > 0 ||
-					Object.keys(invalidScripts).length > 0 ||
-					invalidHttpStep(graph, httpDrafts) !== undefined ||
-					incompleteStepId(configuredDrafts, $.props.id) !== undefined ||
-					newStep !== null ||
-					invalidActionGuard(guardDrafts) !== undefined ||
-					Object.values(criterionDrafts).some(hasCriterionDraft) ||
-					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
-					? $.evolve({ confirmDiscard: true })
-					: $.emit(Events.Closed())
+			Close: ($) =>
+				hasWorkflowChanges($.model, $.props.id)
+					? $.evolve({ discard: "close" })
+					: $.emit(Events.Closed()),
+			Leave: ($, { attempt }) => $.evolve({ discard: attempt }),
+			KeepEditing: ($) => $.evolve({ discard: null }),
+			Discard: ($) => {
+				const { busy, discard } = $.model
+				if (busy || discard === null) {
+					return $.model
+				}
+				return discard === "close"
+					? $.emit(Events.Closed())
+					: $.evolve({ discard: null, leaving: true }).run(
+							Router.Retry.make({ attempt: discard }).pipe(
+								Command.map(() => Message.FinishDiscard()),
+							),
+						)
 			},
-			KeepEditing: ($) => $.evolve({ confirmDiscard: false }),
-			Discard: ($) => $.emit(Events.Closed()),
+			FinishDiscard: ($) => $.emit(Events.Closed()),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 			SelectNode: ($, { node }) => $.evolve({ selected: node, removalReview: null }),
 			EditActionGuard: ($, { id, draft }) => {
@@ -2943,22 +2970,50 @@ const AutomationWorkflow = Html.component({
 												: "Save workflow",
 								),
 							Button(h, { size: "sm", variant: "outline" })
-								.attr("aria-expanded", model.confirmDiscard ? "true" : "false")
 								.disabled(model.busy)
 								.on("click", Message.Close())
 								.children("Cancel"),
 						),
-						model.confirmDiscard
-							? Callout(h, "info", [
-									h.p.children("Discard the unsaved workflow changes?"),
-									h.div
-										.attrs(sx(styles.row))
-										.children(
-											button("Keep editing", Message.KeepEditing()),
-											button("Discard changes", Message.Discard()),
+						model.discard === null
+							? null
+							: h.dialog
+									.attrs({
+										"aria-labelledby": "workflow-discard-heading",
+										"aria-describedby": "workflow-discard-detail",
+										...sx(styles.discardDialog),
+									})
+									.modal(true)
+									.on("cancel", Message.KeepEditing())
+									.children(
+										h.div.attrs(sx(styles.stack)).children(
+											h.h3
+												.attrs({ id: "workflow-discard-heading", ...sx(styles.discardTitle) })
+												.children(
+													model.discard === "close"
+														? "Discard the unsaved workflow changes?"
+														: "Leave without saving?",
+												),
+											h.p
+												.attrs({ id: "workflow-discard-detail", ...sx(ui.muted) })
+												.children(
+													model.discard === "close"
+														? "Your last saved revision will stay in place."
+														: "Your workflow changes will be lost when you leave this page.",
+												),
+											h.div.attrs(sx(styles.row, styles.discardActions)).children(
+												Button(h, { size: "sm", variant: "outline" })
+													.attr("autofocus", "")
+													.on("click", Message.KeepEditing())
+													.children("Keep editing"),
+												Button(h, { size: "sm", variant: "destructive" })
+													.disabled(model.busy)
+													.on("click", Message.Discard())
+													.children(
+														model.discard === "close" ? "Discard changes" : "Discard and leave",
+													),
+											),
 										),
-								])
-							: null,
+									),
 						model.busy ? h.p.attr("role", "status").children("Working…") : null,
 						model.toolCheck === null
 							? null
@@ -3002,7 +3057,15 @@ const AutomationWorkflow = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([Submit.layer, Load.layer, PlanRemoval.layer, AgentCredentials.layer]))
+	.pipe(
+		Component.provide([
+			Submit.layer,
+			Load.layer,
+			PlanRemoval.layer,
+			AgentCredentials.layer,
+			Router.Retry.layer,
+		]),
+	)
 
 const decodeGraph = Schema.decodeUnknownOption(AutomationGraph)
 

@@ -4,11 +4,212 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"protects a Workflow draft from navigation until it is saved or discarded",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const agent = await owner.agents.create({ name: "Inventory editor", model: "fixture" })
+						const environment = await owner.environments.create({ name: "Inventory workspace" })
+						const automation = await owner.automations.create({
+							name: "Check room inventory",
+							agent: agent.id,
+							environment_id: environment.id,
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Count the chairs." }] },
+							],
+						})
+						const path = `/automations/${automation.id}`
+						const draft = "Check the chair count and flag any damaged seats."
+						const savedGraph = {
+							start: "done",
+							nodes: { done: { type: "end", result: "Inventory confirmed" } },
+						}
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill } = connectionControls(browser)
+								const settings = () =>
+									evaluate<boolean>(
+										`[...document.querySelectorAll('main button')].some(button => button.textContent.trim() === 'Edit')`,
+									)
+								const prompt = () =>
+									evaluate<string | undefined>(`document.querySelector('#workflow-prompt')?.value`)
+								const at = (url: string) =>
+									until(
+										() => evaluate<boolean>(`location.pathname === ${JSON.stringify(url)}`),
+										`the ${url} route`,
+									)
+								const key = async (key: string, windowsVirtualKeyCode: number) => {
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key,
+										windowsVirtualKeyCode,
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key,
+										windowsVirtualKeyCode,
+									})
+								}
+								const review = () =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true && document.activeElement?.textContent.trim() === 'Keep editing'`,
+											),
+										"the draft review has opened and focused Keep editing",
+										5000,
+									)
+								await send("Page.navigate", { url: `${origin}/automations` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDashboardLink(evaluate, path)
+								await click("Edit workflow")
+								expect(await until(prompt, "the unchanged Workflow editor")).toBe(
+									"Count the chairs.",
+								)
+								await openDashboardLink(evaluate, "/sessions")
+								await at("/sessions")
+								await evaluate("history.back()")
+								await at(path)
+								await click("Edit workflow")
+								await fill("#workflow-prompt", draft)
+								await openDashboardLink(evaluate, "/sessions")
+								await review()
+								await at(path)
+								expect(await settings()).toBe(false)
+								await key("Escape", 27)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`!document.querySelector('dialog:modal') && document.querySelector('#workflow-prompt')?.value === ${JSON.stringify(draft)}`,
+										),
+									"the exact draft after choosing to stay",
+								)
+								expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+									revision: automation.revision,
+									initial_events: automation.initial_events,
+								})
+								let unload: unknown
+								browser.onEvent("Page.javascriptDialogOpening", (event) => {
+									unload = event
+								})
+								const reload = send("Page.reload")
+								expect(
+									await until(() => unload, "Chrome's beforeunload review", 5000),
+								).toMatchObject({ type: "beforeunload" })
+								await send("Page.handleJavaScriptDialog", { accept: false })
+								await reload
+								expect(await prompt()).toBe(draft)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 720,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await evaluate("history.back()")
+								await review()
+								await at(path)
+								expect(
+									await evaluate<boolean>(`(() => {
+									const { left, right } = document.querySelector('dialog:modal').getBoundingClientRect()
+									return left >= 12 && right <= innerWidth - 12
+								})()`),
+								).toBe(true)
+								await click("Discard and leave")
+								await at("/automations")
+								await openDashboardLink(evaluate, path)
+								await click("Edit workflow")
+								expect(await until(prompt, "the Workflow editor after discarding")).toBe(
+									"Count the chairs.",
+								)
+								await fill("#workflow-prompt", draft)
+								await click("Edit workflow YAML")
+								await fill("#workflow-yaml", JSON.stringify(savedGraph))
+								await click("Save workflow")
+								const saved = await until(async () => {
+									const resource = await owner.automations.retrieve(automation.id)
+									return resource.revision === automation.revision + 1 ? resource : undefined
+								}, "the single saved revision")
+								expect(saved).toMatchObject(savedGraph)
+								expect(saved.initial_events).toEqual([
+									{ type: "user.message", content: [{ type: "text", text: draft }] },
+								])
+								await until(
+									() => evaluate<boolean>(`document.querySelector('#workflow-prompt') === null`),
+									"the editor closes after saving",
+								)
+								await until(settings, "the Automation settings action after saving")
+								const receipt = await owner.automations.run(automation.id)
+								await until(async () => {
+									const run = await owner.automationRuns.retrieve(receipt.id)
+									return run.status === "succeeded"
+								}, "the completed inventory run")
+								await click("Refresh runs")
+								await click("Edit workflow")
+								expect(await until(prompt, "the saved Workflow editor")).toBe(draft)
+								expect(await settings()).toBe(false)
+								const nextDraft = "Check the inventory again."
+								await fill("#workflow-prompt", nextDraft)
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const filter = document.querySelector('select[aria-label="Run status"]')
+									if (!filter?.querySelector('option[value="failed"]')) return false
+									filter.value = 'failed'
+									filter.dispatchEvent(new Event('change', { bubbles: true }))
+									return true
+								})()`),
+									"the Run status filter",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.search === '?runs=failed' && document.querySelector('[aria-label="Runs"]')?.textContent.includes('No runs match this status')`,
+										),
+									"the filtered history on the editing page",
+								)
+								await evaluate("history.back()")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.search === '' && document.querySelector('#workflow-prompt')?.value === ${JSON.stringify(nextDraft)} && !document.querySelector('dialog:modal')`,
+										),
+									"the exact draft after changing the filter and going back",
+								)
+								await click("Cancel")
+								await click("Discard changes")
+								await until(settings, "the Automation settings action after closing")
+								await evaluate("history.back()")
+								await at("/automations")
+							}),
+						)
+					})
+				}),
+			),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome).each(["committed", "conflicting", "prompt-only"] as const)(
 	"keeps the exact Workflow draft through sign-in when the saved revision is %s",
