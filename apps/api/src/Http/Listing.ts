@@ -2,6 +2,7 @@ import * as Model from "@alchemy.run/domain/Model"
 import * as Query from "@alchemy.run/domain/Query"
 import { ListingEntry, listingCursor, listingSearchKey } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter, ListingKind, ListingOrder } from "@checkfu/domain/Listing/ListingStore"
+import { ListApiKeys } from "@checkfu/domain/ApiKeys/ListApiKeys.query"
 import { ListResources } from "@checkfu/domain/Listing/ListResources.query"
 import { ListCredentials } from "@checkfu/domain/Vault/ListCredentials.query"
 import { ListVaults } from "@checkfu/domain/Vault/ListVaults.query"
@@ -157,6 +158,58 @@ export const WorkspaceListingQueryLive = Layer.effect(
 		return {
 			page: (input, options) => runQuery(input, options),
 			lookup: (id) => runQuery({ order: "asc", include_archived: true, id }, { take: 1 }),
+			waitFor: (receipt) =>
+				Effect.asVoid(
+					runQuery({ order: "asc", include_archived: true }, { take: 1, atLeast: receipt }),
+				),
+		}
+	}),
+)
+
+export class ApiKeyListingTimeout extends Data.TaggedError("ApiKeyListingTimeout")<{
+	readonly receipt: Query.AtLeast
+}> {}
+
+export interface ApiKeyListingQueryService {
+	readonly page: (
+		input: { readonly order: ListingOrder; readonly include_archived: boolean },
+		options?: Query.RunOptions,
+	) => Effect.Effect<Query.Page<ListingEntry>, ApiKeyListingTimeout>
+	readonly waitFor: (receipt: Query.AtLeast) => Effect.Effect<void, ApiKeyListingTimeout>
+}
+
+export class ApiKeyListingQuery extends Context.Service<
+	ApiKeyListingQuery,
+	ApiKeyListingQueryService
+>()("@checkfu/api/ApiKeyListingQuery") {}
+
+export const ApiKeyListingQueryLive = Layer.effect(
+	ApiKeyListingQuery,
+	Effect.gen(function* () {
+		const query = (yield* Model.Internals).queries.get(ListApiKeys.queryName)
+		if (query === undefined) {
+			return yield* Effect.die(new Error("ListApiKeys is not hosted by the ApiKeys model."))
+		}
+		const runQuery = (
+			input: { readonly order: ListingOrder; readonly include_archived: boolean },
+			options: Query.RunOptions = {},
+		): Effect.Effect<Query.Page<ListingEntry>, ApiKeyListingTimeout> =>
+			Effect.gen(function* () {
+				const exit = yield* Effect.exit(Effect.orDie(query.run(input, options)))
+				if (Exit.isFailure(exit)) {
+					const error = Cause.squash(exit.cause)
+					if (isConsistencyTimeout(error) && options.atLeast !== undefined) {
+						const [receipt] = Query.receiptsOf(options.atLeast)
+						if (receipt !== undefined) {
+							return yield* new ApiKeyListingTimeout({ receipt })
+						}
+					}
+					return yield* Effect.failCause(exit.cause)
+				}
+				return yield* decodePage(exit.value).pipe(Effect.orDie)
+			})
+		return {
+			page: (input, options) => runQuery(input, options),
 			waitFor: (receipt) =>
 				Effect.asVoid(
 					runQuery({ order: "asc", include_archived: true }, { take: 1, atLeast: receipt }),

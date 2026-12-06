@@ -1,0 +1,81 @@
+// @vitest-environment happy-dom
+
+import { BrowserHost } from "effect/ui/html"
+import { waitFor } from "@testing-library/dom"
+import { Effect } from "effect"
+import { afterEach, expect, it, vi } from "vitest"
+import { ApiKeys } from "../src/pages/ApiKeys.ts"
+import { click, mountView, stubApi, submit, type } from "./native-dom.ts"
+
+afterEach(() => vi.unstubAllGlobals())
+
+const date = "2026-12-01T00:00:00.000Z"
+const key = (id: string, name: string, archived = false) => ({
+	id,
+	type: "api_key",
+	name,
+	hint: `cfu_${id.slice(-4)}`,
+	status: archived ? "archived" : "active",
+	created_at: date,
+	archived_at: archived ? date : null,
+})
+
+it("creates a key, shows its secret once, and archives a key after confirmation", async () => {
+	const keys = new Map([["key_0001", key("key_0001", "Deploy bot")]])
+	const secret = "cfu_secret_shown_once"
+	const sent = stubApi(({ method, path, body }) => {
+		if (method === "GET" && path.startsWith("/v1/api_keys?")) {
+			return { body: { data: [...keys.values()].toReversed(), next_page: null } }
+		}
+		if (method === "POST" && path === "/v1/api_keys") {
+			const { name } = body as { name: string }
+			const created = key("key_0002", name)
+			keys.set(created.id, created)
+			return { status: 201, body: { ...created, secret } }
+		}
+		if (method === "POST" && path === "/v1/api_keys/key_0001/archive") {
+			const archived = key("key_0001", "Deploy bot", true)
+			keys.delete(archived.id)
+			return { body: archived }
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	const page = await mountView("/api-keys", (container) =>
+		BrowserHost.mountEffect(ApiKeys, Effect.succeed({}), container),
+	)
+	await page.findByText("Deploy bot")
+	expect(sent[0]?.path).toBe("/v1/api_keys?limit=100&order=desc")
+
+	await click(page.getByRole("button", { name: "Create API key" }))
+	const name = page.getByLabelText<HTMLInputElement>("Name")
+	await type(name, "CI runner")
+	await submit(name.closest("form"))
+	await page.findByText(secret)
+	expect(page.getByText(/Store this key now/u)).toBeTruthy()
+	expect(page.getByRole("button", { name: "Copy API key" })).toBeTruthy()
+	await page.findByText("CI runner")
+	expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+		{ name: "CI runner" },
+	])
+
+	await click(page.getByRole("button", { name: "Done" }))
+	await waitFor(() => expect(page.queryByText(secret)).toBeNull())
+
+	await click(page.getByRole("button", { name: "Archive Deploy bot" }))
+	expect(page.getByText(/Archiving is permanent/u)).toBeTruthy()
+	await click(page.getByRole("button", { name: "Archive key" }))
+	await waitFor(() => expect(page.queryByText("Deploy bot")).toBeNull())
+	expect(sent.some(({ path }) => path === "/v1/api_keys/key_0001/archive")).toBe(true)
+})
+
+it("tells a named key that only the root key can manage API keys", async () => {
+	stubApi(() => ({
+		status: 403,
+		body: { type: "error", error: { type: "permission_error", message: "Forbidden." } },
+	}))
+	const page = await mountView("/api-keys", (container) =>
+		BrowserHost.mountEffect(ApiKeys, Effect.succeed({}), container),
+	)
+	await page.findByText(/Only this deployment's root key can manage API keys/u)
+	expect(page.queryByRole("button", { name: "Create API key" })).toBeNull()
+})

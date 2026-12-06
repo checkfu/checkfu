@@ -630,6 +630,169 @@ const agentsVersionsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsVersionsListCommandSpec, flags),
 ).pipe(CommandWithDescription("List the published versions of an agent, newest first."))
 
+const apiKeysArchiveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "api-keys archive",
+	apiGroup: "api_keys",
+	apiEndpoint: "archive",
+	hasBody: false,
+	flags: [
+		{
+			propName: "apiKeyId",
+			flagName: "api-key-id",
+			wireName: "api_key_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const apiKeysArchiveCommand = CommandMake(
+	"archive",
+	{
+		apiKeyId: FlagString("api-key-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("API key ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(apiKeysArchiveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Archive a named API key. It stops authenticating at once and cannot be restored.",
+	),
+)
+
+const apiKeysCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "api-keys create",
+	apiGroup: "api_keys",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const apiKeysCreateCommand = CommandMake(
+	"create",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription("A name that says where the key is used."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(apiKeysCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a named API key. The response holds the key in `secret`, the only time it is returned. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const apiKeysListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "api-keys list",
+	apiGroup: "api_keys",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "includeArchived",
+			flagName: "include-archived",
+			wireName: "include_archived",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const apiKeysListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(apiKeysListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List named API keys in creation order, newest first by default. Archived keys are excluded unless include_archived is true.",
+	),
+)
+
+const apiKeysRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "api-keys retrieve",
+	apiGroup: "api_keys",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "apiKeyId",
+			flagName: "api-key-id",
+			wireName: "api_key_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const apiKeysRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		apiKeyId: FlagString("api-key-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("API key ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(apiKeysRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a named API key by ID. The key itself is not returned."))
+
 const artifactsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "artifacts create",
 	apiGroup: "artifacts",
@@ -8272,6 +8435,7 @@ const workspacesUpdateCommand = CommandMake(
 export const buildGeneratedResourceCommands = <
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const ApiKeysExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ArtifactsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ArtifactsDataExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ArtifactsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -8299,6 +8463,7 @@ export const buildGeneratedResourceCommands = <
 >(extras?: {
 	readonly agents?: AgentsExtras
 	readonly "agents:versions"?: AgentsVersionsExtras
+	readonly "api-keys"?: ApiKeysExtras
 	readonly artifacts?: ArtifactsExtras
 	readonly "artifacts:data"?: ArtifactsDataExtras
 	readonly "artifacts:versions"?: ArtifactsVersionsExtras
@@ -8341,6 +8506,16 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				agentsVersionsListCommand,
 				...(extras?.["agents:versions"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("api-keys").pipe(
+			CommandWithDescription("Manage api-keys"),
+			CommandWithSubcommands([
+				apiKeysArchiveCommand,
+				apiKeysCreateCommand,
+				apiKeysListCommand,
+				apiKeysRetrieveCommand,
+				...(extras?.["api-keys"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("artifacts").pipe(

@@ -24,7 +24,6 @@ import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
-import * as Mac from "effect/crypto/Mac"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -37,18 +36,15 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
-import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
-import { optionalSecret } from "../Secrets.ts"
 import { MAX_ARTIFACT_BODY_BYTES } from "../Artifacts/ArtifactFiles.ts"
 import {
 	AgentBodyLimit,
 	FileBodyLimit,
 	ArtifactBodyLimit,
 	ArtifactDocumentBodyLimit,
-	Authentication,
 	ERROR_CODES,
 	EventBatchBodyLimit,
 	MemoryBodyLimit,
@@ -60,7 +56,7 @@ import {
 	redactApiErrorEnvelope,
 	statusOf,
 } from "./Api.ts"
-import type { ApiError, ERRORS, ErrorStatus, HandlerError, HandlerErrorStatus } from "./Api.ts"
+import type { ApiError, ErrorStatus, HandlerError, HandlerErrorStatus } from "./Api.ts"
 
 export const MAX_REQUEST_BODY_BYTES = 160 * 1024
 const ESCAPED_UNIT_BYTES = 6
@@ -400,42 +396,6 @@ export const archiveAndRead = <Receipt, S, E1, R1, E2, R2, E3, R3>(
 		const result = yield* read(yield* archive).pipe(orCommitted(Effect.asSome(committed)))
 		return yield* present(result, 404, `${label} ${id} not found.`)
 	})
-
-const prepareConfiguredCredential = (mac: Mac.Mac["Service"], secret: Redacted.Redacted<string>) =>
-	Effect.gen(function* () {
-		const key = yield* mac.generateKey(Mac.hmacSha256)
-		const tag = yield* mac.sign(key, utf8Encoder.encode(Redacted.value(secret)))
-		return { key, tag }
-	}).pipe(Effect.orDie)
-
-export const AuthenticationLive = Layer.effect(
-	Authentication,
-	Effect.gen(function* () {
-		const mac = yield* Mac.Mac
-		const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
-		const configured = secret === null ? null : yield* prepareConfiguredCredential(mac, secret)
-		const guard = <A, E, R>(
-			handler: Effect.Effect<A, E, R>,
-			credential: Redacted.Redacted<string>,
-		): Effect.Effect<A, E | (typeof ERRORS)[401 | 503]["Type"], R> =>
-			Effect.gen(function* () {
-				if (configured === null) {
-					return yield* reject(503, "API authentication is not configured. Set CHECKFU_API_KEY.")
-				}
-				const valid = yield* mac
-					.verify(configured.key, configured.tag, utf8Encoder.encode(Redacted.value(credential)))
-					.pipe(Effect.orDie)
-				if (!valid) {
-					return yield* reject(401, "Invalid or missing API key.")
-				}
-				return yield* handler
-			})
-		return {
-			bearer: (handler, { credential }) => guard(handler, credential),
-			apiKey: (handler, { credential }) => guard(handler, credential),
-		}
-	}),
-)
 
 export const AgentBodyLimitLive = Layer.succeed(AgentBodyLimit, (httpEffect) =>
 	Effect.provideService(

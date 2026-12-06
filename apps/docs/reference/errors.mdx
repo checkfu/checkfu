@@ -25,6 +25,7 @@ For provider deliveries at `POST /v1/incoming/{binding_id}`, the endpoint return
 | :----- | :----------------------- | :------------------------------------------------------------------------------------ | :------------------- |
 | `400`  | `invalid_request_error`  | Invalid input or invalid JSON                                                         | No                   |
 | `401`  | `authentication_error`   | Missing or wrong API key                                                              | No                   |
+| `403`  | `permission_error`       | A [named API key](/concepts/api-keys) called an API key route                         | No                   |
 | `404`  | `not_found_error`        | No such resource or route                                                             | No                   |
 | `409`  | `conflict_error`         | Stale `version`, archived resource, reused key, storage cap, or waiting on tool calls | No. Read and decide. |
 | `413`  | `payload_too_large`      | Body over the [limit](/reference/limits#request-bodies)                               | No                   |
@@ -65,7 +66,7 @@ Retry `429`, `500`, `503`, and network errors with backoff. Retry a write only w
 | :--------------------------- | :-------------------------------------------------------------------- | :-------------------- |
 | `BadRequestError`            | `400`, or client-side parameter / schema encoding validation failure  | No                    |
 | `AuthenticationError`        | `401`                                                                 | No                    |
-| `PermissionDeniedError`      | `403` (not returned by `/v1`)                                         | No                    |
+| `PermissionDeniedError`      | `403`                                                                 | No                    |
 | `NotFoundError`              | `404`                                                                 | No                    |
 | `ConflictError`              | `409`                                                                 | No                    |
 | `PayloadTooLargeError`       | `413`                                                                 | No                    |

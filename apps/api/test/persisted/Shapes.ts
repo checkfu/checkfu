@@ -4,6 +4,7 @@ import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/Automation
 import * as Schema from "effect/Schema"
 import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"
+import { ApiKeys } from "@checkfu/domain/ApiKeys.model"
 import { Workspaces } from "@checkfu/domain/Workspaces.model"
 import { ApiCalls } from "../../src/Api.ts"
 import { DOCUMENT_TABLES } from "../../src/ArtifactData/ArtifactDocuments.ts"
@@ -306,6 +307,7 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...shapesOfModel(Checkfu as unknown as PersistedModelClass),
 	...shapesOfModel(Workspaces as unknown as PersistedModelClass),
+	...shapesOfModel(ApiKeys as unknown as PersistedModelClass),
 	...shapesOfModel(Webhooks as unknown as PersistedModelClass),
 	...shapesOfModel(Vaults as unknown as PersistedModelClass),
 	...SAGA_STEPS,

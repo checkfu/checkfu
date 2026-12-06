@@ -2,6 +2,7 @@ import * as ByteSize from "effect/ByteSize"
 import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -23,6 +24,8 @@ import * as Path from "effect/Path"
 import * as References from "effect/References"
 import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
+import { ApiKeysLive } from "./ApiKeysHandlers.ts"
+import { AuthenticationLive } from "./ApiKeyAuth.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
 import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
@@ -36,7 +39,6 @@ import {
 	FileBodyLimitLive,
 	ArtifactBodyLimitLive,
 	ArtifactDocumentBodyLimitLive,
-	AuthenticationLive,
 	DEFAULT_RETRY_AFTER_SECONDS,
 	EventBatchBodyLimitLive,
 	MemoryBodyLimitLive,
@@ -118,7 +120,7 @@ const ProjectHandlersLive = Layer.mergeAll(
 )
 
 const ApiMiddlewareLive = Layer.mergeAll(
-	AuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+	AuthenticationLive.pipe(Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto])),
 	RunnerAuthenticationLive,
 	WorkBodyLimitLive,
 	RequestValidationLive,
@@ -132,11 +134,11 @@ const ApiMiddlewareLive = Layer.mergeAll(
 )
 
 const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
-	Layer.provide([ProjectHandlersLive, WorkspacesLive]),
+	Layer.provide([ProjectHandlersLive, WorkspacesLive, ApiKeysLive]),
 	Layer.provide(WorkspaceScopeLive),
 )
 
-const { health, workspaces: _workspaces, ...projectGroups } = CheckfuApi.groups
+const { health, workspaces: _workspaces, api_keys: _apiKeys, ...projectGroups } = CheckfuApi.groups
 const HostedApi = HttpApi.make(CheckfuApi.identifier)
 	.add(health, ...Object.values(projectGroups))
 	.annotateMerge(CheckfuApi.annotations)

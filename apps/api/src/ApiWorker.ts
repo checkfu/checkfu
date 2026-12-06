@@ -36,6 +36,7 @@ import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
+import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { TRACE_SAMPLING_RATE, TURN_WORKER_PROPS } from "./Compatibility.ts"
 import { CredentialSecretsLive, credentialAccessInVault } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
@@ -68,6 +69,7 @@ import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
 import { D1ListingStore } from "./D1ListingStore.ts"
 import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
 import {
+	ApiKeyListingQueryLive,
 	WebhookListingQueryLive,
 	WorkspaceListingQueryLive,
 	vaultListingQueriesFrom,
@@ -114,6 +116,12 @@ const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provid
 }).pipe(Layer.provide(PlacedDurableObjects))
 
 const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
+
+const ApiKeysLive = ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(ListingLive)), {
+	legacyData: false,
+}).pipe(Layer.provide(PlacedDurableObjects))
+
+const ApiKeyListingLive = ApiKeyListingQueryLive.pipe(Layer.provide(ApiKeysLive))
 
 const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(ListingLive)), {
 	legacyData: false,
@@ -202,6 +210,8 @@ const HarnessLive = SessionHarnessLive.pipe(
 export const ApiWorkerLive = Layer.mergeAll(
 	WorkspacesLive,
 	WorkspaceListingLive,
+	ApiKeysLive,
+	ApiKeyListingLive,
 	WebhooksLive,
 	WebhookListingLive,
 	WebhookDeliveriesLive,

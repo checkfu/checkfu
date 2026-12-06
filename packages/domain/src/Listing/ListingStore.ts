@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema"
 
 export const ListingKind = Schema.Literals([
 	"workspace",
+	"api_key",
 	"agent",
 	"environment",
 	"session",

@@ -30,6 +30,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["NewSkill", "src/pages/NewSkill.ts"],
 	["Files", "src/pages/FileLibrary.ts"],
 	["Integrations", "src/pages/Integrations.ts"],
+	["ApiKeys", "src/pages/ApiKeys.ts"],
 	["Webhooks", "src/pages/Webhooks.ts"],
 	["Webhook", "src/pages/Webhooks.ts"],
 	["WebhookDelivery", "src/pages/Webhooks.ts"],

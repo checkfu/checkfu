@@ -22,6 +22,8 @@ Upload Files directly from the New Session or Automation form. Files are mounted
 
 Open **Choose a saved File** to attach an earlier upload or Session output. The list shows the File ID, size, and origin so you can tell same-name Files apart.
 
+Open **API keys** to create a named key for a script, service or agent, and to archive keys you no longer use. The key is shown once, when you create it, so copy it then. Archiving is permanent and the key stops working at once. Only the deployment's root key can manage API keys; a dashboard signed in with a named key shows a notice instead. See [API keys](/concepts/api-keys).
+
 Open **Webhooks** to register endpoints, send test deliveries, inspect delivery attempts, and rotate signing secrets. See [Register in the Dashboard](/concepts/webhooks#register-in-the-dashboard), [Recover from a redirect](/concepts/webhooks#recover-from-a-redirect), and [Rotate the signing secret](/concepts/webhooks#rotate-the-signing-secret). Use the CLI or HTTP API to [redeliver a historical event](/concepts/webhooks#delivery).
 
 **Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a new directory. The included lock tracks only the exported Agent. Connect the CLI to the deployment in the lock and run `checkfu apply . --dry-run` from that directory. See [Agents as code](/guides/agents-as-code).
