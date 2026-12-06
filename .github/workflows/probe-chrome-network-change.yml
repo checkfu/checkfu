@@ -1,0 +1,28 @@
+name: probe chrome network change
+on: pull_request
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - run: docker pull -q alpine:3 && google-chrome --version && ip -br addr && sysctl net.ipv6.conf.default.disable_ipv6 net.ipv6.conf.default.addr_gen_mode && ls -l /etc/resolv.conf
+      - run: |
+          python3 .github/probe/server.py & sleep 1
+          t=.github/probe/trial.sh
+          bash $t idle "true"
+          bash $t docker-run "docker run --rm alpine:3 sleep 1"
+          bash $t docker-run "docker run --rm alpine:3 sleep 1"
+          docker network create probe-net >/dev/null
+          bash $t docker-run-custom-net "docker run --rm --network probe-net alpine:3 sleep 1"
+          bash $t docker-net-create "docker network create probe-\$RANDOM >/dev/null"
+          sudo ip monitor all > /tmp/mon.txt 2>&1 & m=$!
+          docker run --rm alpine:3 sleep 1; sleep 1; sudo kill $m
+          echo '--- ip monitor during one docker run'; cat /tmp/mon.txt | cut -c1-160
+          echo '--- with new links getting no IPv6 address'
+          sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
+          bash $t docker-run-noipv6 "docker run --rm alpine:3 sleep 1"
+          bash $t docker-run-noipv6 "docker run --rm alpine:3 sleep 1"
+          bash $t docker-run-custom-net-noipv6 "docker run --rm --network probe-net alpine:3 sleep 1"
