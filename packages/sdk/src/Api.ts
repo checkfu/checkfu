@@ -2646,8 +2646,8 @@ const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[
 		),
 	)
 
-const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
-	.annotate({ description: "Maximum number of model requests to return (1-10, default 10)" })
+const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
+	.annotate({ description: "Maximum number of model requests to return (1-100, default 10)" })
 	.pipe(
 		Schema.decodeTo(
 			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MODEL_USAGE_PAGE_SIZE })),

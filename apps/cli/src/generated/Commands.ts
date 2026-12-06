@@ -6155,7 +6155,7 @@ const sessionsUsageRequestsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 			min: 1,
-			max: 10,
+			max: 100,
 		},
 		{
 			propName: "order",
@@ -6181,7 +6181,7 @@ const sessionsUsageRequestsListCommand = CommandMake(
 		),
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
-			FlagWithDescription("Maximum number of model requests to return (1-10, default 10)"),
+			FlagWithDescription("Maximum number of model requests to return (1-100, default 10)"),
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(

@@ -48,7 +48,7 @@ import {
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_MODEL_USAGE_PAGE_SIZE,
+	DEFAULT_MODEL_USAGE_PAGE_SIZE,
 } from "@checkfu/sdk/Limits"
 import { recordInitialMessages } from "@checkfu/domain/Session/RecordInitialMessages.policy"
 import { ClaimIdempotencyKey } from "@checkfu/domain/Session/ClaimIdempotencyKey.command"
@@ -1532,7 +1532,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* existing(params.session_id)
 					const page = yield* usageHistory.list(SessionUsage.ref(params.session_id), {
 						...(query.page === undefined ? {} : { after: Number(query.page) }),
-						take: query.limit ?? MAX_MODEL_USAGE_PAGE_SIZE,
+						take: query.limit ?? DEFAULT_MODEL_USAGE_PAGE_SIZE,
 						order: query.order ?? "asc",
 					})
 					const { data, lastHandled, firstOmitted } = yield* hydratePage(
