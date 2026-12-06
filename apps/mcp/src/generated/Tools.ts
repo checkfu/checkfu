@@ -13003,6 +13003,110 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "providerCredentials_deleteProviderCredential",
+		title: "Delete a provider credential",
+		description:
+			"Delete a provider credential and erase its key. Every Agent version that selects it loses access before its next provider request. The ID is never reused. Sending the delete again is safe.",
+		method: "DELETE",
+		path: "/v1/provider_credentials/{credential_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						credential_id: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							description: "Provider credential ID",
+							allOf: [
+								{
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							],
+						},
+					},
+					required: ["credential_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "providerCredentials_getProviderCredential",
+		title: "Retrieve a provider credential",
+		description: "Retrieve a provider credential by ID. Its key is never returned.",
+		method: "GET",
+		path: "/v1/provider_credentials/{credential_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						credential_id: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							description: "Provider credential ID",
+							allOf: [
+								{
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							],
+						},
+					},
+					required: ["credential_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "providerCredentials_listProviderCredentials",
+		title: "List provider credentials",
+		description: "List model provider credentials, newest first. Deleted credentials are left out.",
+		method: "GET",
+		path: "/v1/provider_credentials",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "object",
+					properties: {
+						page: {
+							type: "string",
+							pattern: "^\\d{1,15}:[^/\\\\]+$",
+							description: "Opaque page token from the previous response's next_page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 100,
+							description: "Maximum number of results to return (1-100, default 50)",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "sessions_archiveSession",
 		title: "Archive a session",
 		description: "Archive a session",

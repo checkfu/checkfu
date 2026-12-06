@@ -211,10 +211,11 @@ describe("PiProviderRuntime", () => {
 						Effect.gen(function* () {
 							yield* PiSession
 							return SessionHostWorker.of({
-								listProviderCredentials: () => Effect.succeed([]),
+								listProviderCredentials: () => Effect.succeed({ data: [], next_page: null }),
 								getProviderCredential: () => Effect.succeed(null),
 								createProviderCredential: () => Effect.succeed(null),
-								revokeProviderCredential: () => Effect.void,
+								updateProviderCredential: () => Effect.succeed({ status: "missing" }),
+								deleteProviderCredential: () => Effect.succeed(false),
 								dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 								cloudflareDecisionAvailable: () => Effect.succeed(false),
 								dispatchCloudflareDecision: () => Effect.succeed(null),

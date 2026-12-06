@@ -5,6 +5,8 @@ import {
 	ProviderCredential,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
+	ResourceMetadata,
+	ResourceMetadataPatch,
 } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
@@ -17,8 +19,11 @@ export const SYSTEM_ONE_ATTEMPT_TIMEOUT_MS = 10_000
 
 export const ProviderCredentialCalls = {
 	listProviderCredentials: {
-		args: Schema.Tuple([]),
-		result: Schema.Array(ProviderCredential),
+		args: Schema.Tuple([Schema.NullOr(Schema.String), Schema.Int]),
+		result: Schema.Struct({
+			data: Schema.Array(ProviderCredential),
+			next_page: Schema.NullOr(Schema.String),
+		}),
 	},
 	getProviderCredential: {
 		args: Schema.Tuple([ProviderCredentialId]),
@@ -29,11 +34,27 @@ export const ProviderCredentialCalls = {
 			ProviderCredentialId,
 			ProviderCredentialProvider,
 			CredentialDisplayName,
+			ResourceMetadata,
 			CredentialSecret.value,
+			Schema.NullOr(Schema.String),
 		]),
 		result: Schema.NullOr(ProviderCredential),
 	},
-	revokeProviderCredential: { args: Schema.Tuple([ProviderCredentialId]), result: Schema.Void },
+	updateProviderCredential: {
+		args: Schema.Tuple([
+			ProviderCredentialId,
+			Schema.Struct({
+				display_name: Schema.optionalKey(CredentialDisplayName),
+				metadata: Schema.optionalKey(Schema.NullOr(ResourceMetadataPatch)),
+				secret: Schema.optionalKey(CredentialSecret.value),
+			}),
+		]),
+		result: Schema.Union([
+			Schema.Struct({ status: Schema.Literal("updated"), credential: ProviderCredential }),
+			Schema.Struct({ status: Schema.Literals(["missing", "metadata_limit"]) }),
+		]),
+	},
+	deleteProviderCredential: { args: Schema.Tuple([ProviderCredentialId]), result: Schema.Boolean },
 	dispatchJudgment: {
 		args: Schema.Tuple([ProviderCredentialId, Schema.String]),
 		result: Schema.Struct({ status: Schema.Int, text: Schema.String }),

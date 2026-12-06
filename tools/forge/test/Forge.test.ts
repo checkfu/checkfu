@@ -442,6 +442,36 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "models", name: "list", httpMethod: "GET", path: "/v1/models" },
 			{ group: "models", name: "retrieve", httpMethod: "GET", path: "/v1/models/{model_id}" },
 			{
+				group: "provider-credentials",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/provider_credentials",
+			},
+			{
+				group: "provider-credentials",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/provider_credentials/{credential_id}",
+			},
+			{
+				group: "provider-credentials",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/provider_credentials",
+			},
+			{
+				group: "provider-credentials",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/provider_credentials/{credential_id}",
+			},
+			{
+				group: "provider-credentials",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/provider_credentials/{credential_id}",
+			},
+			{
 				group: "sessions",
 				name: "archive",
 				httpMethod: "POST",

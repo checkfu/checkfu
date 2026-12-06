@@ -129,8 +129,7 @@ it.for([
 				environmentId: () => "",
 			})
 			const key = gateway ? TEST_CLOUDFLARE_AI_KEY : "stored-decision-fixture"
-			const id = "pcrd_00000000000000000000000000000003"
-			const credential = `/v1/provider_credentials/${id}`
+			let id = ""
 			if (gateway) {
 				expect(boundNames(worker.stage, "ApiWorker", fixtureStack)).not.toContain(
 					"CLOUDFLARE_AI_API_KEY",
@@ -139,12 +138,14 @@ it.for([
 					"CLOUDFLARE_AI_API_KEY",
 				)
 			} else {
-				const stored = await apiFetch(credential, {
-					method: "PUT",
+				const stored = await apiFetch("/v1/provider_credentials", {
+					method: "POST",
 					body: { provider: credentialProvider, display_name: "Workflow fixture", key },
 				})
-				expect(stored.status).toBe(200)
-				expect(await stored.text()).not.toContain(key)
+				expect(stored.status).toBe(201)
+				const text = await stored.text()
+				expect(text).not.toContain(key)
+				id = (JSON.parse(text) as { readonly id: string }).id
 			}
 
 			const agent = await createResource("/v1/agents", { name: "Review", model: "gpt-4o-mini" })
@@ -221,7 +222,9 @@ it.for([
 			}
 			expect(body).toMatchObject({ model, state: "The service is down." })
 
-			expect((await apiFetch(credential, { method: "DELETE" })).status).toBe(204)
+			expect((await apiFetch(`/v1/provider_credentials/${id}`, { method: "DELETE" })).status).toBe(
+				200,
+			)
 			const refused = await run()
 			expect(refused).toMatchObject({
 				session_id: null,
@@ -277,17 +280,17 @@ it(
 		try {
 			worker = await startJudgmentWorker(provider.url, model.baseUrl, signal)
 			stages.add(worker.stage)
-			const { apiJson, apiFetch, createResource, pollResourceReady } = piSessionHelpers({
+			const { apiJson, createResource, pollResourceReady } = piSessionHelpers({
 				baseUrl: () => worker?.baseUrl ?? "",
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const credential = "pcrd_00000000000000000000000000000004"
-			const stored = await apiFetch(`/v1/provider_credentials/${credential}`, {
-				method: "PUT",
+			const stored = await apiJson<{ readonly id: string }>("/v1/provider_credentials", {
+				method: "POST",
 				body: { provider: "typesafe", display_name: "Workflow fixture", key: "criteria-fixture" },
 			})
-			expect(stored.status).toBe(200)
+			expect(stored.status).toBe(201)
+			const credential = stored.body.id
 			const [agent, environment] = await Promise.all([
 				createResource("/v1/agents", { name: "Review a draft", model: "gpt-4o-mini" }),
 				createResource("/v1/environments", { name: "Draft review" }),

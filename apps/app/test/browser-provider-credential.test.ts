@@ -50,8 +50,9 @@ it.skipIf(!required && !chrome)(
 			})
 			const deletes: Array<string> = []
 			const creates: Array<string> = []
+			const attempts: Array<string | null> = []
 			const credentialPath = "/v1/provider_credentials"
-			const duplicateOf = (id: string) => `pcrd_${"0".repeat(24)}${id.slice(-8)}`
+			let duplicate = ""
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const url = new URL(request.url)
@@ -59,15 +60,20 @@ it.skipIf(!required && !chrome)(
 					deletes.push(url.pathname)
 				}
 				const response = await fetch(new Request(baseUrl + url.pathname + url.search, request))
-				if (request.method === "PUT" && url.pathname.startsWith(credentialPath + "/")) {
-					creates.push(url.pathname)
-					if (creates.length === 1) {
-						expect(response.ok).toBe(true)
-						const duplicate = await apiJson(`${credentialPath}/${duplicateOf(url.pathname)}`, {
-							method: "PUT",
+				if (request.method === "POST" && url.pathname === credentialPath) {
+					attempts.push(request.headers.get("idempotency-key"))
+					expect(response.status).toBe(201)
+					const { id } = (await response.clone().json()) as { readonly id: string }
+					if (!creates.includes(id)) {
+						creates.push(id)
+					}
+					if (attempts.length === 1) {
+						const created = await apiJson<{ readonly id: string }>(credentialPath, {
+							method: "POST",
 							body: { provider: "openai", display_name: name, key: "secondary-fixture-credential" },
 						})
-						expect([200, 201]).toContain(duplicate.status)
+						expect(created.status).toBe(201)
+						duplicate = created.body.id
 						return new Response(null, { status: 503 })
 					}
 				}
@@ -190,14 +196,17 @@ it.skipIf(!required && !chrome)(
 							readonly data: ReadonlyArray<{ readonly id: string; readonly display_name: string }>
 						}
 						expect(data).toHaveLength(2)
-						const credential = creates[0]?.split("/").at(-1)
+						const credential = creates[0]
 						assert.ok(credential)
-						const duplicate = duplicateOf(credential)
-						expect(data).toMatchObject([
-							{ id: duplicate, display_name: name },
-							{ id: credential, display_name: name },
-						])
-						expect(creates).toEqual([`${credentialPath}/${credential}`])
+						expect(data).toEqual(
+							expect.arrayContaining([
+								expect.objectContaining({ id: duplicate, display_name: name }),
+								expect.objectContaining({ id: credential, display_name: name }),
+							]),
+						)
+						expect(creates).toEqual([credential])
+						expect(attempts).toHaveLength(2)
+						expect(attempts[1]).toBe(attempts[0])
 						expect(await evaluate<string>(`(${control("Model credential")})?.value`)).toBe(
 							credential,
 						)
@@ -260,16 +269,16 @@ it.skipIf(!required && !chrome)(
 						).toBe(true)
 						expect(provider.requests[0]?.lastUserText).toBe(firstTask)
 
-						const other = `pcrd_${"b".repeat(24)}${credential.slice(-8)}`
-						const savedOther = await apiJson(`${credentialPath}/${other}`, {
-							method: "PUT",
+						const savedOther = await apiJson<{ readonly id: string }>(credentialPath, {
+							method: "POST",
 							body: {
 								provider: "openrouter",
 								display_name: name,
 								key: "secondary-fixture-credential",
 							},
 						})
-						expect([200, 201]).toContain(savedOther.status)
+						expect(savedOther.status).toBe(201)
+						const other = savedOther.body.id
 						const credentialLabel = `${name} · OpenAI · ${credential}`
 						const duplicateLabel = `${name} · OpenAI · ${duplicate}`
 
@@ -356,14 +365,9 @@ it.skipIf(!required && !chrome)(
 								[...(${control("Model credential")})?.selectedOptions ?? []].some(option => option.textContent.includes(${JSON.stringify(agentKeyName)}))`),
 							"the new key selected inside the Agent editor",
 						)
-						const editorKeyPath = creates[1]
-						assert.ok(editorKeyPath)
-						const editorCredential = editorKeyPath.split("/").at(-1)
+						const editorCredential = creates[1]
 						assert.ok(editorCredential)
-						expect(creates).toEqual([
-							`${credentialPath}/${credential}`,
-							`${credentialPath}/${editorCredential}`,
-						])
+						expect(creates).toEqual([credential, editorCredential])
 						expect(
 							await evaluate(`[location.pathname, performance.timeOrigin, ${control("Name")}.value,
 								${control("Model")}.value, ${control("Harness")}.value, ${control("System prompt")}.value,

@@ -1,4 +1,3 @@
-import type { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -9,12 +8,11 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import {
+	createProviderCredential,
 	isProvider,
 	isProviderCredentialId,
-	listProviderCredentials,
 	Provider,
 	providerNames,
-	writeProviderCredential,
 } from "../model-provider-credentials.ts"
 
 const styles = stylex.create({
@@ -47,43 +45,32 @@ const Message = UiSchema.TaggedEnum({
 })
 const Events = UiSchema.TaggedEnum({ Saved: { credential: Credential }, Canceled: {} })
 
+const unconfirmed = (status: number | undefined) =>
+	status === undefined || status === 408 || status === 429 || status >= 500
+
+const Draft = Schema.Struct({ provider: Provider, display_name: Schema.String })
+
 class Save extends Command.Service<Save>()("dashboard/SaveProviderCredential", {
-	args: { credential: Credential, key: Schema.Redacted(Schema.String) },
+	args: { draft: Draft, attempt: Schema.String, key: Schema.Redacted(Schema.String) },
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ credential, key }) =>
+	static readonly layer = this.toLayer(({ draft, attempt, key }) =>
 		Effect.promise(async (signal) => {
-			const { id, provider, display_name } = credential
-			const response = await writeProviderCredential(
-				id,
-				{ provider, display_name, key: Redacted.value(key) },
-				signal,
-			).catch(() => undefined)
-			if (response?.ok === true) {
+			const send = () =>
+				createProviderCredential({ ...draft, key: Redacted.value(key) }, attempt, signal).catch(
+					() => undefined,
+				)
+			const first = await send()
+			const saved =
+				(first?.credential ?? null) === null && unconfirmed(first?.status) ? await send() : first
+			const credential = saved?.credential ?? null
+			if (credential !== null) {
 				return Message.Saved({ credential })
 			}
-			const status = response?.status
-			if (
-				status === undefined ||
-				status === 408 ||
-				status === 409 ||
-				status === 429 ||
-				status >= 500
-			) {
-				const entries = await listProviderCredentials(signal).catch(() => undefined)
-				const saved = entries?.find((entry) => entry.id === id)
-				if (saved?.provider === provider && saved.display_name === display_name) {
-					return Message.Saved({ credential: saved })
-				}
-				return Message.SaveFailed({
-					message:
-						entries !== undefined && status === 409
-							? "This credential ID has already been used. Change the name or key to add another credential."
-							: "Could not confirm the credential. Try again to check the same save.",
-				})
-			}
 			return Message.SaveFailed({
-				message: "Could not add the credential. Check the key and try again.",
+				message: unconfirmed(saved?.status)
+					? "Could not confirm the credential. Try again to check the same save."
+					: "Could not add the credential. Check the key and try again.",
 			})
 		}),
 	)
@@ -98,7 +85,7 @@ export const ProviderCredentialForm = Html.component({
 	model: Schema.Struct({
 		provider: Provider,
 		name: Schema.String,
-		attempt: Schema.NullOr(CredentialId),
+		attempt: Schema.NullOr(Schema.String),
 		formVersion: Schema.Int,
 		saving: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
@@ -126,10 +113,9 @@ export const ProviderCredentialForm = Html.component({
 				if (saving || display_name === "" || Redacted.value(key) === "") {
 					return $.model
 				}
-				const id: ProviderCredentialId =
-					attempt ?? `pcrd_${crypto.randomUUID().replaceAll("-", "")}`
+				const id = attempt ?? crypto.randomUUID()
 				return $.evolve({ saving: true, error: null, attempt: id }).run(
-					Save.make({ credential: { id, provider, display_name }, key }),
+					Save.make({ draft: { provider, display_name }, attempt: id, key }),
 				)
 			},
 			Saved: ($, { credential }) =>

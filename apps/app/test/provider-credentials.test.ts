@@ -54,14 +54,24 @@ const useSavedCredential = async ({
 			expect(headers.get(DASHBOARD_SCOPE_HEADER)).toBe(scope)
 			return { body: { ...current, version: 3 } }
 		}
-		if (method === "PUT" && path.startsWith("/v1/provider_credentials/")) {
-			const id = path.split("/").at(-1) ?? ""
+		if (method === "POST" && path === "/v1/provider_credentials") {
+			expect(headers.get("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/u)
+			const id = `pcrd_${String(keys.size + 1).padStart(32, "0")}`
 			const { provider, display_name } = body as { provider: string; display_name: string }
 			const row = { id, provider, display_name }
 			keys.set(id, row)
-			return { body: row }
+			return {
+				status: 201,
+				body: {
+					...row,
+					type: "provider_credential",
+					metadata: {},
+					created_at: date,
+					updated_at: date,
+				},
+			}
 		}
-		if (method !== "GET" || path !== "/v1/provider_credentials") {
+		if (method !== "GET" || path !== "/v1/provider_credentials?limit=100") {
 			throw new Error(`Unexpected request ${method} ${path}`)
 		}
 		return {
@@ -69,9 +79,12 @@ const useSavedCredential = async ({
 				data: Array.from(keys.values(), (row) => ({
 					...row,
 					type: "provider_credential",
+					metadata: {},
 					created_at: date,
+					updated_at: date,
 					key: "unexpected fixture field",
 				})),
+				next_page: null,
 			},
 		}
 	})
@@ -92,9 +105,11 @@ const useSavedCredential = async ({
 	await submit(input.closest("form"))
 	await vault.findByRole("button", { name: `Revoke Research · ${providerLabel}` })
 	await waitFor(() => expect(vault.getByLabelText("API key")).toHaveProperty("value", ""))
-	expect(sent.filter(({ method }) => method === "PUT").map(({ body }) => body)).toEqual([
-		{ display_name: "Research", provider, key },
-	])
+	expect(
+		sent
+			.filter(({ method, path }) => method === "POST" && path === "/v1/provider_credentials")
+			.map(({ body }) => body),
+	).toEqual([{ display_name: "Research", provider, key }])
 	expect(vault.container.textContent).not.toContain(key)
 	expect(vault.container.textContent).not.toContain("unexpected fixture field")
 	expect(await listProviderCredentials(new AbortController().signal)).toEqual([...keys.values()])
@@ -114,7 +129,11 @@ const useSavedCredential = async ({
 	)
 	await submit(form.container.querySelector("form"))
 	await waitFor(() =>
-		expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+		expect(
+			sent
+				.filter(({ method, path }) => method === "POST" && path.startsWith("/v1/agents/"))
+				.map(({ body }) => body),
+		).toEqual([
 			{
 				version: current.version,
 				model: { id: current.model.id, provider_credential_id: option.value },
@@ -137,10 +156,15 @@ it("keeps the current provider and ID visible and blocks stale confirmations", a
 		if (method === "GET") {
 			return inventory === "unavailable"
 				? { status: 503, body: {} }
-				: { body: { data: inventory === "available" ? [openai, router] : [openai] } }
+				: {
+						body: {
+							data: inventory === "available" ? [openai, router] : [openai],
+							next_page: null,
+						},
+					}
 		}
-		expect(method).toBe("PUT")
-		return { body: router }
+		expect(method).toBe("POST")
+		return { status: 201, body: router }
 	})
 	const vault = await mountView("/vaults", (container) =>
 		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),

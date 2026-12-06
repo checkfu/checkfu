@@ -703,6 +703,46 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"models", "get">,
 		EndpointJsonBody<"models", "get">
 	>
+	readonly "providerCredentials.create": OperationShape<
+		EndpointParams<"provider_credentials", "create">,
+		EndpointQuery<"provider_credentials", "create">,
+		RequestBody<"provider_credentials", "create">,
+		EndpointSuccess<"provider_credentials", "create">,
+		EndpointJsonSuccess<"provider_credentials", "create">,
+		EndpointJsonBody<"provider_credentials", "create">
+	>
+	readonly "providerCredentials.delete": OperationShape<
+		EndpointParams<"provider_credentials", "delete">,
+		EndpointQuery<"provider_credentials", "delete">,
+		RequestBody<"provider_credentials", "delete">,
+		EndpointSuccess<"provider_credentials", "delete">,
+		EndpointJsonSuccess<"provider_credentials", "delete">,
+		EndpointJsonBody<"provider_credentials", "delete">
+	>
+	readonly "providerCredentials.list": OperationShape<
+		EndpointParams<"provider_credentials", "list">,
+		RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">>,
+		RequestBody<"provider_credentials", "list">,
+		EndpointSuccess<"provider_credentials", "list">,
+		EndpointJsonSuccess<"provider_credentials", "list">,
+		EndpointJsonBody<"provider_credentials", "list">
+	>
+	readonly "providerCredentials.retrieve": OperationShape<
+		EndpointParams<"provider_credentials", "get">,
+		EndpointQuery<"provider_credentials", "get">,
+		RequestBody<"provider_credentials", "get">,
+		EndpointSuccess<"provider_credentials", "get">,
+		EndpointJsonSuccess<"provider_credentials", "get">,
+		EndpointJsonBody<"provider_credentials", "get">
+	>
+	readonly "providerCredentials.update": OperationShape<
+		EndpointParams<"provider_credentials", "update">,
+		EndpointQuery<"provider_credentials", "update">,
+		RequestBody<"provider_credentials", "update">,
+		EndpointSuccess<"provider_credentials", "update">,
+		EndpointJsonSuccess<"provider_credentials", "update">,
+		EndpointJsonBody<"provider_credentials", "update">
+	>
 	readonly "sessions.archive": OperationShape<
 		EndpointParams<"sessions", "archive">,
 		EndpointQuery<"sessions", "archive">,
@@ -4991,6 +5031,246 @@ export class EffectModelsResource {
 	}
 }
 
+export class EffectProviderCredentialsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Store a model provider API key that agents can select. The key is never returned. */
+	create(
+		params: RequestBody<"provider_credentials", "create">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"provider_credentials", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"provider_credentials", "create">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"provider_credentials", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"provider_credentials", "create">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"provider_credentials", "create">
+		| WithResponse<EndpointSuccess<"provider_credentials", "create">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.providerCredentials.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.provider_credentials.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"provider_credentials", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "provider_credentials", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Delete a provider credential and erase its key. Every Agent version that selects it loses access before its next provider request. The ID is never reused. Sending the delete again is safe. */
+	delete(
+		credentialId: PathParam<"provider_credentials", "delete", "credential_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"provider_credentials", "delete">>, CheckfuSdkError>
+	delete(
+		credentialId: PathParam<"provider_credentials", "delete", "credential_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"provider_credentials", "delete">, CheckfuSdkError>
+	delete(
+		credentialId: PathParam<"provider_credentials", "delete", "credential_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"provider_credentials", "delete">
+		| WithResponse<EndpointSuccess<"provider_credentials", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("provider_credentials", "delete", { credential_id: credentialId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("providerCredentials.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.providerCredentials.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.provider_credentials.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List model provider credentials, newest first. Deleted credentials are left out. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"provider_credentials", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"provider_credentials", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"provider_credentials", "list">
+		| WithResponse<EndpointSuccess<"provider_credentials", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("providerCredentials.list", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.providerCredentials.list",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.provider_credentials.list({
+							query: {
+								...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+								...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							},
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List model provider credentials, newest first. Deleted credentials are left out. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"provider_credentials", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List model provider credentials, newest first. Deleted credentials are left out. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"provider_credentials", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve a provider credential by ID. Its key is never returned. */
+	retrieve(
+		credentialId: PathParam<"provider_credentials", "get", "credential_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"provider_credentials", "get">>, CheckfuSdkError>
+	retrieve(
+		credentialId: PathParam<"provider_credentials", "get", "credential_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"provider_credentials", "get">, CheckfuSdkError>
+	retrieve(
+		credentialId: PathParam<"provider_credentials", "get", "credential_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"provider_credentials", "get">
+		| WithResponse<EndpointSuccess<"provider_credentials", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("provider_credentials", "get", { credential_id: credentialId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("providerCredentials.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.providerCredentials.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.provider_credentials.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Rename a provider credential, patch its metadata, or replace its key */
+	update(
+		credentialId: PathParam<"provider_credentials", "update", "credential_id">,
+		params: RequestBody<"provider_credentials", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"provider_credentials", "update">>, CheckfuSdkError>
+	update(
+		credentialId: PathParam<"provider_credentials", "update", "credential_id">,
+		params: RequestBody<"provider_credentials", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"provider_credentials", "update">, CheckfuSdkError>
+	update(
+		credentialId: PathParam<"provider_credentials", "update", "credential_id">,
+		params: RequestBody<"provider_credentials", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"provider_credentials", "update">
+		| WithResponse<EndpointSuccess<"provider_credentials", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("provider_credentials", "update", { credential_id: credentialId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("providerCredentials.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.providerCredentials.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.provider_credentials.update({
+									params: pathParams,
+									payload:
+										dropUndefinedKeys<EndpointBody<"provider_credentials", "update">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "provider_credentials", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsEventsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -7344,6 +7624,7 @@ export class EffectResources {
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
+	readonly providerCredentials: EffectProviderCredentialsResource
 	readonly sessions: EffectSessionsResource
 	readonly vaults: EffectVaultsResource
 	readonly webhooks: EffectWebhooksResource
@@ -7358,6 +7639,7 @@ export class EffectResources {
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
+		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
 		this.sessions = new EffectSessionsResource(runtime)
 		this.vaults = new EffectVaultsResource(runtime)
 		this.webhooks = new EffectWebhooksResource(runtime)
@@ -8745,6 +9027,91 @@ export class ModelsResource {
 	}
 }
 
+export class ProviderCredentialsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Store a model provider API key that agents can select. The key is never returned. */
+	create(
+		params: RequestBody<"provider_credentials", "create">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"provider_credentials", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectProviderCredentialsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Delete a provider credential and erase its key. Every Agent version that selects it loses access before its next provider request. The ID is never reused. Sending the delete again is safe. */
+	delete(
+		credentialId: PathParam<"provider_credentials", "delete", "credential_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"provider_credentials", "delete">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectProviderCredentialsResource(effectRuntime).delete(credentialId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List model provider credentials, newest first. Deleted credentials are left out. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"provider_credentials", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"provider_credentials", "list">>>,
+		ItemOf<EndpointJsonSuccess<"provider_credentials", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectProviderCredentialsResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve a provider credential by ID. Its key is never returned. */
+	retrieve(
+		credentialId: PathParam<"provider_credentials", "get", "credential_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"provider_credentials", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectProviderCredentialsResource(effectRuntime).retrieve(credentialId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Rename a provider credential, patch its metadata, or replace its key */
+	update(
+		credentialId: PathParam<"provider_credentials", "update", "credential_id">,
+		params: RequestBody<"provider_credentials", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"provider_credentials", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectProviderCredentialsResource(effectRuntime).update(credentialId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class SessionsEventsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -9650,6 +10017,7 @@ export class PromiseResources {
 	readonly inboundBindings: InboundBindingsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
+	readonly providerCredentials: ProviderCredentialsResource
 	readonly sessions: SessionsResource
 	readonly vaults: VaultsResource
 	readonly webhooks: WebhooksResource
@@ -9664,6 +10032,7 @@ export class PromiseResources {
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
+		this.providerCredentials = new ProviderCredentialsResource(runtime)
 		this.sessions = new SessionsResource(runtime)
 		this.vaults = new VaultsResource(runtime)
 		this.webhooks = new WebhooksResource(runtime)

@@ -143,7 +143,14 @@ describe("CustodyCipher seam", () => {
 
 		const providerId = ProviderCredentialId.make(`pcrd_${"01".repeat(16)}`)
 		expect(
-			providers.create(providerId, "openai", "Primary", Redacted.make("sk-provider-secret")),
+			providers.create(
+				providerId,
+				"openai",
+				"Primary",
+				{},
+				Redacted.make("sk-provider-secret"),
+				null,
+			),
 		).not.toBeNull()
 
 		const rawDump = JSON.stringify([
@@ -254,7 +261,7 @@ describe("CustodyCipher seam", () => {
 			() => 1000,
 			{ cipher: keyV1, scope: "provider-credentials" },
 		)
-		writerProviders.create(providerId, "openai", "Key", Redacted.make("sk-live"))
+		writerProviders.create(providerId, "openai", "Key", {}, Redacted.make("sk-live"), null)
 		const lockedProviders = makeProviderCredentials(
 			db.sql,
 			async () => new Response("unexpected"),

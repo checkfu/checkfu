@@ -215,6 +215,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"confirmMcpAuthorization",
 					"createProviderCredential",
 					"customToolFaults",
+					"deleteProviderCredential",
 					"discardWorkspace",
 					"dispatchCloudflareDecision",
 					"dispatchJudgment",
@@ -235,12 +236,12 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"readOutputs",
 					"readSkill",
 					"recoverTurn",
-					"revokeProviderCredential",
 					"runTurn",
 					"sealVault",
 					"stageMcpAuthorization",
 					"startMcpAuthorization",
 					"storeRepositoryToken",
+					"updateProviderCredential",
 				]
 					.flatMap((method) => [
 						`harness-call:PiHarness.${method}/args`,

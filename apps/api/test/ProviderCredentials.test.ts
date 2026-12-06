@@ -39,10 +39,10 @@ it("uses the requested key and returns only credential metadata and scrubbed res
 		() => 0,
 	)
 	try {
-		store.create(first, "openai", "First", Redacted.make(tokenA))
-		store.create(second, "openai", "Second", Redacted.make(tokenB))
-		expect(store.list().map((key) => key.id)).toEqual([first, second])
-		expect(JSON.stringify(store.list())).not.toContain(tokenA)
+		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
+		store.create(second, "openai", "Second", {}, Redacted.make(tokenB), null)
+		expect(store.list(null, 50).data.map((key) => key.id)).toEqual([first, second])
+		expect(JSON.stringify(store.list(null, 50))).not.toContain(tokenA)
 		expect(JSON.stringify(store.get(second))).not.toContain(tokenB)
 
 		const response = await store.dispatch(second, "openai", request())
@@ -67,7 +67,7 @@ it(
 		const network = vi.fn<typeof fetch>(async () => new Response())
 		const store = makeProviderCredentials(db.sql, network, () => 0)
 		try {
-			store.create(first, "openai", "First", Redacted.make(tokenA))
+			store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
 			expect(
 				(
 					await store.dispatch(
@@ -81,9 +81,11 @@ it(
 			expect(
 				(await store.dispatch(first, "openai", request("https://example.com/v1/responses"))).status,
 			).toBe(403)
-			store.revoke(first)
+			store.remove(first)
 			expect(store.get(first)).toBeNull()
-			expect(store.create(first, "openai", "Replacement", Redacted.make(tokenB))).toBeNull()
+			expect(
+				store.create(first, "openai", "Replacement", {}, Redacted.make(tokenB), null),
+			).toBeNull()
 			expect((await store.dispatch(first, "openai", request())).status).toBe(403)
 			expect(network).not.toHaveBeenCalled()
 		} finally {
@@ -109,20 +111,21 @@ it("lists active credential metadata in index order after many revocations", () 
 		db.sql.exec(`WITH RECURSIVE rows(i) AS (
 			SELECT 1 UNION ALL SELECT i + 1 FROM rows WHERE i < 10000
 		) INSERT INTO provider_credentials
-			SELECT 'pcrd_' || printf('%032x', i), 'openai', '', '1970-01-01T00:00:00.000Z', NULL FROM rows`)
+			SELECT 'pcrd_' || printf('%032x', i), 'openai', '', '{}', '1970-01-01T00:00:00.000Z',
+				'1970-01-01T00:00:00.000Z', NULL, NULL FROM rows`)
 		const sample = (n: string) => ProviderCredentialId.make(`pcrd_${n.padStart(32, "a")}`)
 		const newer = sample("1")
 		const tieFirst = sample("2")
 		const tieLast = sample("3")
 		let now = 0
 		const store = makeProviderCredentials(sql, fetch, () => now)
-		expect(store.list()).toEqual([])
-		store.create(tieLast, "openai", "C", Redacted.make(tokenA))
-		store.create(tieFirst, "openai", "B", Redacted.make(tokenA))
+		expect(store.list(null, 50)).toEqual({ data: [], next_page: null })
+		store.create(tieLast, "openai", "C", {}, Redacted.make(tokenA), null)
+		store.create(tieFirst, "openai", "B", {}, Redacted.make(tokenA), null)
 		now = 1000
-		store.create(newer, "openai", "A", Redacted.make(tokenA))
+		store.create(newer, "openai", "A", {}, Redacted.make(tokenA), null)
 		const reopened = makeProviderCredentials(sql, fetch, () => now)
-		expect(reopened.list()).toEqual(
+		expect(reopened.list(null, 50).data).toEqual(
 			[
 				[newer, "A", 1000],
 				[tieFirst, "B", 0],
@@ -132,9 +135,18 @@ it("lists active credential metadata in index order after many revocations", () 
 				type: "provider_credential",
 				provider: "openai",
 				display_name,
+				metadata: {},
 				created_at: new Date(Number(time)).toISOString(),
+				updated_at: new Date(Number(time)).toISOString(),
 			})),
 		)
+		const firstPage = reopened.list(null, 2)
+		expect(firstPage.data.map(({ id }) => id)).toEqual([newer, tieFirst])
+		expect(firstPage.next_page).toBe(`0:${tieFirst}`)
+		expect(reopened.list(firstPage.next_page, 2)).toEqual({
+			data: [expect.objectContaining({ id: tieLast })],
+			next_page: null,
+		})
 		expect(Array.from(db.sql.exec("EXPLAIN QUERY PLAN " + listQuery))).toEqual([
 			expect.objectContaining({
 				detail: expect.stringContaining("USING INDEX provider_credentials_active"),
@@ -145,14 +157,76 @@ it("lists active credential metadata in index order after many revocations", () 
 			expect.objectContaining({ name: "created_at" }),
 			expect.objectContaining({ name: "id" }),
 		])
-		reopened.revoke(tieFirst)
+		reopened.remove(tieFirst)
 		expect(
 			makeProviderCredentials(sql, fetch, () => now)
-				.list()
-				.map(({ id }) => id),
+				.list(null, 50)
+				.data.map(({ id }) => id),
 		).toEqual([newer, tieLast])
-		expect(reopened.create(tieFirst, "openai", "No reuse", Redacted.make(tokenB))).toBeNull()
-		expect(reopened.create(first, "openai", "No reuse", Redacted.make(tokenB))).toBeNull()
+		expect(
+			reopened.create(tieFirst, "openai", "No reuse", {}, Redacted.make(tokenB), null),
+		).toBeNull()
+		expect(reopened.create(first, "openai", "No reuse", {}, Redacted.make(tokenB), null)).toBeNull()
+	} finally {
+		db.close()
+	}
+})
+
+it("replays a keyed create, patches metadata, and rotates the key in place", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(async () => new Response())
+	let now = 0
+	const store = makeProviderCredentials(db.sql, network, () => now)
+	try {
+		const created = store.create(
+			first,
+			"openai",
+			"First",
+			{ team: "a" },
+			Redacted.make(tokenA),
+			"f1",
+		)
+		expect(created).toMatchObject({
+			metadata: { team: "a" },
+			created_at: new Date(0).toISOString(),
+		})
+		expect(
+			store.create(first, "openai", "First", { team: "a" }, Redacted.make(tokenB), "f1"),
+		).toEqual(created)
+		expect(store.create(first, "openai", "Other", {}, Redacted.make(tokenB), "f2")).toBeNull()
+		expect(store.update(second, { display_name: "Missing" })).toEqual({ status: "missing" })
+		expect(
+			store.update(first, {
+				metadata: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, "v"])),
+			}),
+		).toEqual({ status: "metadata_limit" })
+		now = 1000
+		expect(
+			store.update(first, {
+				display_name: "Renamed",
+				metadata: { team: null, env: "prod" },
+				secret: tokenB,
+			}),
+		).toEqual({
+			status: "updated",
+			credential: {
+				...created,
+				display_name: "Renamed",
+				metadata: { env: "prod" },
+				updated_at: new Date(1000).toISOString(),
+			},
+		})
+		await store.dispatch(first, "openai", request())
+		expect(new Request(network.mock.calls[0]?.[0] ?? dest).headers.get("authorization")).toBe(
+			`Bearer ${tokenB}`,
+		)
+		expect(store.update(first, { metadata: null })).toMatchObject({ credential: { metadata: {} } })
+		expect(store.remove(first)).toBe(true)
+		expect(store.remove(first)).toBe(true)
+		expect(store.remove(second)).toBe(false)
+		expect(
+			store.create(first, "openai", "First", { team: "a" }, Redacted.make(tokenA), "f1"),
+		).toBeNull()
 	} finally {
 		db.close()
 	}
@@ -166,7 +240,7 @@ it("does not follow or expose the location of a redirect", async () => {
 	)
 	const store = makeProviderCredentials(db.sql, network, () => 0)
 	try {
-		store.create(first, "openai", "First", Redacted.make(tokenA))
+		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
 		const response = await store.dispatch(first, "openai", request())
 		expect(network).toHaveBeenCalledTimes(1)
 		expect(network.mock.calls[0]?.[0]).toHaveProperty("redirect", "manual")
@@ -215,7 +289,7 @@ it.each([
 		)
 		const store = makeProviderCredentials(db.sql, network, () => 0)
 		try {
-			store.create(first, provider, "Team key", Redacted.make(tokenA))
+			store.create(first, provider, "Team key", {}, Redacted.make(tokenA), null)
 			const models = createProviderModels({
 				env: {},
 				managedProviderFetch: (id) =>

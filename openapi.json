@@ -9639,418 +9639,21 @@
 			}
 		},
 		"/v1/provider_credentials": {
-			"get": {
-				"tags": ["provider_credentials"],
-				"operationId": "provider_credentials.list",
-				"parameters": [],
-				"security": [
-					{
-						"bearer": []
-					},
-					{
-						"apiKey": []
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"data": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"pattern": "^pcrd_[0-9a-f]{32}$"
-													},
-													"type": {
-														"type": "string",
-														"enum": ["provider_credential"]
-													},
-													"provider": {
-														"type": "string",
-														"enum": ["openai", "anthropic", "openrouter", "typesafe", "deepseek"]
-													},
-													"display_name": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 255
-													},
-													"created_at": {
-														"type": "string",
-														"format": "date-time"
-													}
-												},
-												"required": ["id", "type", "provider", "display_name", "created_at"],
-												"additionalProperties": false
-											}
-										}
-									},
-									"required": ["data"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["invalid_request_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["authentication_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["not_found_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["conflict_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"429": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["rate_limit_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["internal_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["service_unavailable"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					}
-				},
-				"summary": "List model provider credentials",
-				"x-forge-skip": true
-			}
-		},
-		"/v1/provider_credentials/{credential_id}": {
-			"put": {
+			"post": {
 				"tags": ["provider_credentials"],
 				"operationId": "provider_credentials.create",
 				"parameters": [
 					{
-						"name": "credential_id",
-						"in": "path",
+						"name": "idempotency-key",
+						"in": "header",
 						"schema": {
 							"type": "string",
-							"pattern": "^pcrd_[0-9a-f]{32}$"
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
 						},
-						"required": true
+						"required": false
 					}
 				],
 				"security": [
@@ -10062,37 +9665,12 @@
 					}
 				],
 				"responses": {
-					"200": {
-						"description": "Success",
+					"201": {
+						"description": "ProviderCredential",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string",
-											"pattern": "^pcrd_[0-9a-f]{32}$"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["provider_credential"]
-										},
-										"provider": {
-											"type": "string",
-											"enum": ["openai", "anthropic", "openrouter", "typesafe", "deepseek"]
-										},
-										"display_name": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 255
-										},
-										"created_at": {
-											"type": "string",
-											"format": "date-time"
-										}
-									},
-									"required": ["id", "type", "provider", "display_name", "created_at"],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/ProviderCredential"
 								}
 							}
 						}
@@ -10530,7 +10108,8 @@
 						}
 					}
 				},
-				"summary": "Add a model provider credential",
+				"description": "Store a model provider API key that agents can select. The key is never returned.",
+				"summary": "Create a provider credential",
 				"requestBody": {
 					"content": {
 						"application/json": {
@@ -10539,12 +10118,14 @@
 								"properties": {
 									"provider": {
 										"type": "string",
-										"enum": ["openai", "anthropic", "openrouter", "typesafe", "deepseek"]
+										"enum": ["openai", "anthropic", "openrouter", "typesafe", "deepseek"],
+										"description": "Model provider the key is for"
 									},
 									"display_name": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 255
+										"maxLength": 255,
+										"description": "Human-readable credential name"
 									},
 									"key": {
 										"type": "string",
@@ -10555,6 +10136,19 @@
 										"maxLength": 16384,
 										"pattern": "^[!-~]+$",
 										"description": "visible ASCII characters, with no spaces or line breaks"
+									},
+									"metadata": {
+										"type": "object",
+										"additionalProperties": {
+											"type": "string",
+											"maxLength": 512
+										},
+										"propertyNames": {
+											"minLength": 1,
+											"maxLength": 64
+										},
+										"maxProperties": 16,
+										"description": "Key-value metadata for the credential."
 									}
 								},
 								"required": ["provider", "display_name", "key"],
@@ -10564,20 +10158,37 @@
 					},
 					"required": true
 				},
-				"x-forge-skip": true
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": {
+					"group": "provider_credentials",
+					"endpoint": "create"
+				},
+				"x-checkfu-mcp": false
 			},
-			"delete": {
+			"get": {
 				"tags": ["provider_credentials"],
-				"operationId": "provider_credentials.revoke",
+				"operationId": "provider_credentials.list",
 				"parameters": [
 					{
-						"name": "credential_id",
-						"in": "path",
+						"name": "page",
+						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^pcrd_[0-9a-f]{32}$"
+							"pattern": "^\\d{1,15}:[^/\\\\]+$",
+							"description": "Opaque page token from the previous response's next_page."
 						},
-						"required": true
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of results to return (1-100, default 50)"
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -10589,8 +10200,36 @@
 					}
 				],
 				"responses": {
-					"204": {
-						"description": "<No Content>"
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/ProviderCredential"
+											}
+										},
+										"next_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Token for the next page, or null when there are no more results."
+										}
+									},
+									"required": ["data", "next_page"],
+									"additionalProperties": false
+								}
+							}
+						}
 					},
 					"400": {
 						"description": "Error",
@@ -10929,8 +10568,1339 @@
 						}
 					}
 				},
-				"summary": "Revoke a model provider credential",
-				"x-forge-skip": true
+				"description": "List model provider credentials, newest first. Deleted credentials are left out.",
+				"summary": "List provider credentials",
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": {
+					"group": "provider_credentials",
+					"endpoint": "list"
+				},
+				"x-checkfu-mcp": {
+					"name": "providerCredentials_listProviderCredentials"
+				},
+				"x-checkfu-cli": {
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 100,
+							"metavar": "N"
+						}
+					}
+				}
+			}
+		},
+		"/v1/provider_credentials/{credential_id}": {
+			"get": {
+				"tags": ["provider_credentials"],
+				"operationId": "provider_credentials.get",
+				"parameters": [
+					{
+						"name": "credential_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^pcrd_[0-9a-f]{32}$",
+							"description": "Provider credential ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "ProviderCredential",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProviderCredential"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Retrieve a provider credential by ID. Its key is never returned.",
+				"summary": "Retrieve a provider credential",
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": {
+					"group": "provider_credentials",
+					"endpoint": "get"
+				},
+				"x-checkfu-mcp": {
+					"name": "providerCredentials_getProviderCredential"
+				}
+			},
+			"post": {
+				"tags": ["provider_credentials"],
+				"operationId": "provider_credentials.update",
+				"parameters": [
+					{
+						"name": "credential_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^pcrd_[0-9a-f]{32}$",
+							"description": "Provider credential ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "ProviderCredential",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ProviderCredential"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Rename a provider credential, patch its metadata, or replace its key",
+				"summary": "Update a provider credential",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"display_name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 255,
+										"description": "Updated credential name"
+									},
+									"key": {
+										"type": "string",
+										"format": "password",
+										"writeOnly": true,
+										"x-forge-sensitive": true,
+										"minLength": 8,
+										"maxLength": 16384,
+										"pattern": "^[!-~]+$",
+										"description": "visible ASCII characters, with no spaces or line breaks"
+									},
+									"metadata": {
+										"anyOf": [
+											{
+												"type": "object",
+												"additionalProperties": {
+													"anyOf": [
+														{
+															"type": "string",
+															"maxLength": 512
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"propertyNames": {
+													"minLength": 1,
+													"maxLength": 64
+												},
+												"maxProperties": 32
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Patch metadata. Null values remove keys. A null map clears metadata."
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": {
+					"group": "provider_credentials",
+					"endpoint": "update"
+				},
+				"x-checkfu-mcp": false
+			},
+			"delete": {
+				"tags": ["provider_credentials"],
+				"operationId": "provider_credentials.delete",
+				"parameters": [
+					{
+						"name": "credential_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^pcrd_[0-9a-f]{32}$",
+							"description": "Provider credential ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string",
+											"pattern": "^pcrd_[0-9a-f]{32}$"
+										},
+										"type": {
+											"type": "string",
+											"enum": ["provider_credential_deleted"]
+										}
+									},
+									"required": ["id", "type"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Delete a provider credential and erase its key. Every Agent version that selects it loses access before its next provider request. The ID is never reused. Sending the delete again is safe.",
+				"summary": "Delete a provider credential",
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": {
+					"group": "provider_credentials",
+					"endpoint": "delete"
+				},
+				"x-checkfu-mcp": {
+					"name": "providerCredentials_deleteProviderCredential"
+				}
 			}
 		},
 		"/v1/inbound_bindings": {
@@ -91971,6 +92941,58 @@
 					}
 				]
 			},
+			"ProviderCredential": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"pattern": "^pcrd_[0-9a-f]{32}$"
+					},
+					"type": {
+						"type": "string",
+						"enum": ["provider_credential"]
+					},
+					"provider": {
+						"type": "string",
+						"enum": ["openai", "anthropic", "openrouter", "typesafe", "deepseek"]
+					},
+					"display_name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 255
+					},
+					"metadata": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string",
+							"maxLength": 512
+						},
+						"propertyNames": {
+							"minLength": 1,
+							"maxLength": 64
+						},
+						"maxProperties": 16
+					},
+					"created_at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"updated_at": {
+						"type": "string",
+						"format": "date-time"
+					}
+				},
+				"required": [
+					"id",
+					"type",
+					"provider",
+					"display_name",
+					"metadata",
+					"created_at",
+					"updated_at"
+				],
+				"additionalProperties": false
+			},
 			"WebhookEventEnvelope": {
 				"type": "object",
 				"properties": {
@@ -92085,7 +93107,8 @@
 			"description": "Discover models for agent authoring"
 		},
 		{
-			"name": "provider_credentials"
+			"name": "provider_credentials",
+			"description": "Manage model provider API keys that agents can select"
 		},
 		{
 			"name": "inbound_bindings"
