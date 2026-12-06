@@ -8,6 +8,7 @@ import { CollectionError, collectionError } from "./Collection.ts"
 // Browser projections of the SDK's wire resource. Writes still go through the
 // SDK and existing definition parsers, including OpenAPI document imports.
 import {
+	AgentToolset,
 	McpToolset,
 	CustomTool,
 	OpenApiOperation,
@@ -76,6 +77,7 @@ export const Draft = Schema.Struct({
 	servers: Schema.Array(ServerDraft),
 	customTools: Schema.Array(CustomToolDraft),
 	apis: Schema.optionalKey(Schema.Array(OpenApiInput)),
+	builtins: Schema.optionalKey(AgentToolset),
 	toolOrder: Schema.Array(Schema.String),
 	savedName: Schema.optional(Schema.String),
 	savedModel: Schema.optional(Schema.String),

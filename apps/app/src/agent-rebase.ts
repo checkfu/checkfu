@@ -22,6 +22,7 @@ const FIELDS = [
 	"system",
 	"description",
 	"repliesOnly",
+	"builtins",
 ] as const
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
@@ -32,6 +33,7 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	system: "system prompt",
 	description: "description",
 	repliesOnly: "replies-only mode",
+	builtins: "workspace tool policies",
 }
 
 const rebaseMetadata = (
@@ -185,6 +187,8 @@ const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number])
 				exactOrTrimmed(a.model, a.savedModel) === exactOrTrimmed(b.model, b.savedModel) &&
 				(a.modelCredential ?? null) === (b.modelCredential ?? null)
 			)
+		case "builtins":
+			return same(a.builtins, b.builtins)
 		case "modelEffort":
 			return (a.modelEffort ?? null) === (b.modelEffort ?? null)
 		default:
@@ -467,6 +471,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 	}
 	const changedDraft = (field: (typeof FIELDS)[number]): AgentDraft =>
 		fields.includes(field) ? draft : current
+	const builtins = changedDraft("builtins").builtins
 	return {
 		draft: {
 			name: changedDraft("name").name,
@@ -504,6 +509,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 				return tool === undefined ? [] : [tool]
 			}),
 			apis: apis.tools,
+			...(builtins === undefined ? {} : { builtins }),
 			toolOrder: [...orderedCustom].map((key) => {
 				const tool = customTools.get(key)
 				return tool === undefined ? key : toolKey(tool.stored ?? customToolFieldsOf(tool))

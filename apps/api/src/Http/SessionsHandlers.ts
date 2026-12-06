@@ -138,7 +138,7 @@ import {
 	listingSearchKey,
 } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
-import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
+import { NO_MCP_SERVER_CREDENTIALS, harnessTools } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
 import {
@@ -746,9 +746,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${modelId}".`)
 				}
-				const conflict = managedModelToolConflict(harness, modelId, agent.tools)
+				const conflict = managedModelToolConflict(harness, modelId, harnessTools(agent.tools))
 				if (conflict !== null) {
 					return yield* reject(400, conflict)
+				}
+				if (harness !== "pi" && agent.tools.some((tool) => tool.type === "agent_toolset")) {
+					return yield* reject(
+						400,
+						`Harness "${harness}" cannot run this Agent: its agent_toolset configures built-in tools, which need the pi harness.`,
+					)
 				}
 				const credentialId = agent.model.provider_credential_id
 				if (credentialId !== "") {

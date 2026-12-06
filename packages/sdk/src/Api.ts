@@ -177,6 +177,9 @@ import {
 	WebhookEventSubscription,
 	WebhookId,
 	WebhookUrl,
+	AgentToolset,
+	BUILTIN_TOOL_NAMES,
+	BUILTIN_TOOL_SERVER,
 	CustomTool,
 	CustomToolName,
 	McpToolset,
@@ -546,8 +549,19 @@ const distinct = <A>(key: (item: A) => string | undefined, twice: (key: string) 
 		return true
 	})
 
+const notBuiltinServer = (kind: string) =>
+	Schema.makeFilter(
+		(name: string) =>
+			name !== BUILTIN_TOOL_SERVER ||
+			`The ${kind} name "${BUILTIN_TOOL_SERVER}" is reserved for built-in tools.`,
+	)
+
 const McpServersInput = Schema.Array(
-	Schema.Struct({ ...McpServer.fields, url: McpServerUrlInput }),
+	Schema.Struct({
+		...McpServer.fields,
+		name: McpServer.fields.name.check(notBuiltinServer("MCP server")),
+		url: McpServerUrlInput,
+	}),
 ).check(
 	distinct(
 		(server: McpServer) => server.name,
@@ -557,18 +571,7 @@ const McpServersInput = Schema.Array(
 )
 
 export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
-	"read",
-	"ls",
-	"find",
-	"grep",
-	"write",
-	"edit",
-	"delete",
-	"bash",
-	"copy_file",
-	"save_artifact",
-	"artifact_data",
-	"codemode",
+	...BUILTIN_TOOL_NAMES,
 	"run_code",
 	"tool_search",
 ]
@@ -617,9 +620,11 @@ const openApiConfigs = Schema.optionalKey(
 	),
 )
 
+const OpenApiName = McpServerName.check(notBuiltinServer("openapi_toolset"))
+
 const OpenApiImportFields = {
 	type: Schema.Literal("openapi_toolset"),
-	name: McpServerName,
+	name: OpenApiName,
 	base_url: Schema.optionalKey(
 		OpenApiBaseUrl.annotate({
 			description:
@@ -634,6 +639,7 @@ const OpenApiImportFields = {
 const OpenApiToolsetInput = Schema.Union([
 	Schema.Struct({
 		...OpenApiToolset.fields,
+		name: OpenApiName,
 		operations: Schema.Array(
 			Schema.Struct({
 				...OpenApiOperation.fields,
@@ -668,7 +674,24 @@ const OpenApiToolsetInput = Schema.Union([
 	}),
 ])
 
-export const AgentToolInput = Schema.Union([McpToolsetInput, CustomToolInput, OpenApiToolsetInput])
+const AgentToolsetInput = Schema.Struct({
+	...AgentToolset.fields,
+	configs: Schema.optionalKey(
+		AgentToolset.fields.configs.schema.check(
+			distinct(
+				(config: { readonly name: string }) => config.name,
+				(name) => `An agent_toolset configures "${name}" twice.`,
+			),
+		),
+	),
+})
+
+export const AgentToolInput = Schema.Union([
+	McpToolsetInput,
+	CustomToolInput,
+	OpenApiToolsetInput,
+	AgentToolsetInput,
+])
 export type AgentToolInput = typeof AgentToolInput.Type
 
 const AgentToolsInput = Schema.Array(AgentToolInput).check(
@@ -694,7 +717,12 @@ const AgentToolsInput = Schema.Array(AgentToolInput).check(
 			tools.filter((tool) => tool.type === "openapi_toolset").length <= MAX_OPENAPI_TOOLSETS ||
 			`An agent has at most ${MAX_OPENAPI_TOOLSETS} openapi_toolset entries.`,
 	),
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS),
+	Schema.makeFilter(
+		(tools: ReadonlyArray<AgentToolInput>) =>
+			tools.filter((tool) => tool.type === "agent_toolset").length <= 1 ||
+			"An agent has at most one agent_toolset entry.",
+	),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
 )
 
 export class MemoryBodyLimit extends HttpApiMiddleware.Service<MemoryBodyLimit>()(

@@ -1,13 +1,18 @@
+import assert from "node:assert/strict"
 import { once } from "node:events"
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { accumulateSessionEvent } from "@checkfu/sdk"
+import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { SessionStreamEvent } from "@checkfu/sdk/Api"
+import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { clientGroup } from "../../../../tools/release/Journeys.ts"
-import { installCodingClients } from "./CodingClients.ts"
+import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
+import { TEST_API_KEY } from "./WorkerdStack.ts"
 
 const readEvent = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
@@ -157,3 +162,101 @@ for (const surface of ["sdk", "cli"] as const) {
 		},
 	)
 }
+
+it(
+	"preserves exact workspace tool policies through project YAML, the installed clients and management MCP",
+	{ tags: ["acceptance", clientGroup("yaml")], timeout: 300_000 },
+	async ({ signal }) => {
+		const fixture = await startToolPauseFixture(signal)
+		try {
+			const clients = await installed.connect(
+				fixture.baseUrl,
+				fixture.agentId,
+				fixture.environmentId,
+				signal,
+			)
+			await expect.poll(fixture.mcpAddress, { timeout: 30_000 }).toMatch(/^http:/u)
+			const mcpAddress = fixture.mcpAddress()
+			assert.ok(mcpAddress)
+			const mcp = await codingMcpClient(
+				`${mcpAddress}/mcp`,
+				fixture.baseUrl,
+				fixture.agentId,
+				fixture.environmentId,
+			)
+			const reader = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
+			try {
+				const policy = [
+					{
+						type: "agent_toolset",
+						default_config: { enabled: false },
+						configs: [
+							{ name: "read", enabled: true },
+							{ name: "write", enabled: true, permission_policy: { type: "always_ask" } },
+						],
+					},
+				] as const
+				const body = (name: string): CreateAgentBody => ({
+					name,
+					model: "gpt-4o-mini",
+					tools: policy,
+				})
+				const path = await mkdtemp(join(installed.root, "workspace-policy-"))
+				await mkdir(join(path, "agents"))
+				await writeFile(
+					join(path, "agents", "visitor-desk.yaml"),
+					[
+						"name: Visitor desk from project",
+						"model: gpt-4o-mini",
+						"tools:",
+						"  - type: agent_toolset",
+						"    default_config:",
+						"      enabled: false",
+						"    configs:",
+						"      - name: read",
+						"        enabled: true",
+						"      - name: write",
+						"        enabled: true",
+						"        permission_policy:",
+						"          type: always_ask",
+					].join("\n"),
+				)
+				expect(await clients.applyProject(path, "--dry-run")).toMatchObject([{ action: "create" }])
+				const [applied] = await clients.applyProject(path, "--yes")
+				assert.ok(applied?.id)
+				expect(await clients.applyProject(path, "--dry-run")).toMatchObject([
+					{ action: "unchanged", id: applied.id },
+				])
+
+				const admissions = [
+					{ id: applied.id, name: "Visitor desk from project" },
+					{
+						...(await clients.createAgent("cli", body("Visitor desk from CLI"))),
+						name: "Visitor desk from CLI",
+					},
+					{
+						...(await clients.createAgent("sdk", body("Visitor desk from SDK"))),
+						name: "Visitor desk from SDK",
+					},
+					{
+						...(await mcp.createAgent(body("Visitor desk from MCP"))),
+						name: "Visitor desk from MCP",
+					},
+				]
+				expect(new Set(admissions.map(({ id }) => id)).size).toBe(admissions.length)
+				for (const { id, name } of admissions) {
+					expect(await reader.agents.retrieve(id, { version: 1 })).toMatchObject({
+						id,
+						name,
+						version: 1,
+						tools: policy,
+					})
+				}
+			} finally {
+				await Promise.all([reader.close(), mcp.close()])
+			}
+		} finally {
+			await fixture.close()
+		}
+	},
+)

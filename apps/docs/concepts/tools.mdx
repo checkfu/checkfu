@@ -22,6 +22,31 @@ Checkfu provides `tool_search` when an Agent has tools from an MCP server or an 
 
 `codemode` cannot call custom tools or tools that require confirmation.
 
+### Configure built-in tools
+
+On the Pi harness, add one `agent_toolset` entry to `tools` to turn built-in tools off or require approval before they run. Without it, every built-in tool is offered and runs without approval.
+
+```json
+{
+	"tools": [
+		{
+			"type": "agent_toolset",
+			"default_config": { "permission_policy": { "type": "always_allow" } },
+			"configs": [
+				{ "name": "bash", "enabled": false },
+				{ "name": "write", "permission_policy": { "type": "always_ask" } }
+			]
+		}
+	]
+}
+```
+
+`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `artifact_data`, or `codemode`. A named config overrides `default_config`. A disabled tool is left out of model requests.
+
+A built-in call that needs approval pauses the Session like an MCP call: it appears as an `agent.mcp_tool_use` event with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, and you answer it with `user.tool_confirmation`. Its result arrives as `agent.mcp_tool_result`. The name `builtin` is reserved, so no MCP server or OpenAPI toolset can use it.
+
+An Agent can have one `agent_toolset`. Checkfu rejects it with `replies_only: true` or on a harness other than Pi, and refuses to switch a Session's runtime to another harness while its Agent version has one.
+
 ## MCP tools
 
 The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, every MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it:

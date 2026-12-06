@@ -15,6 +15,7 @@ import {
 	withServer,
 } from "../src/agent-draft.ts"
 import type { AgentDraft, ServerDraft } from "../src/agent-draft.ts"
+import { Draft } from "../src/effect-ui/AgentData.ts"
 
 const savedTools = Schema.decodeUnknownSync(Schema.Array(AgentTool))
 
@@ -303,6 +304,48 @@ describe("agent drafts", () => {
 
 		const overlapping = agent(2, { tools: [{ ...first, base_url: "https://example.org" }, added] })
 		expect(rebase(base, mine, overlapping).overlapping).toEqual(["OpenAPI tool first"])
+	})
+
+	it("keeps the built-in tool configuration through an edit and a concurrent change", () => {
+		const lookup = tool("lookup")
+		const builtins = {
+			type: "agent_toolset" as const,
+			configs: [{ name: "bash" as const, enabled: false }],
+		}
+		const saved = agent(1, { tools: [builtins, lookup] })
+		const decoded = Schema.decodeUnknownSync(Draft)
+		const draft = decoded({ ...draftOf(saved), name: "Renamed" })
+		expect(editSourceBody(draft).tools).toEqual([builtins, lookup])
+		expect(changesFrom(saved, draft)).toEqual({ name: "Renamed" })
+		const moved = {
+			...builtins,
+			default_config: { permission_policy: { type: "always_ask" as const } },
+		}
+		const latest = agent(2, { system: "Be thorough.", tools: [moved, lookup] })
+		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([moved, lookup])
+	})
+
+	it("keeps a workspace tool policy edit on rebase and names a competing policy change", () => {
+		const initial = {
+			type: "agent_toolset",
+			configs: [{ name: "bash", enabled: false }],
+		} as const
+		const original = agent(1, { tools: [initial] })
+		const policy = {
+			...initial,
+			configs: [...initial.configs, { name: "write", permission_policy: { type: "always_ask" } }],
+		} as const
+		const mine = { ...draftOf(original), builtins: policy }
+		const latest = agent(2, { system: "Confirm before publishing.", tools: [initial] })
+		const rebased = rebase(original, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(rebased.draft.system).toBe(latest.system)
+		expect(changesFrom(latest, rebased.draft)).toEqual({ mcp_servers: [], tools: [policy] })
+
+		const moved = agent(2, {
+			tools: [{ ...initial, default_config: { enabled: false } }],
+		})
+		expect(rebase(original, mine, moved).overlapping).toEqual(["workspace tool policies"])
 	})
 
 	it("sends nothing for an unedited agent, even with padding in its name", () => {

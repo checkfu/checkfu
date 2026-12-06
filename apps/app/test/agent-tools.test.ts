@@ -4,7 +4,7 @@ import { connectors } from "@checkfu/integrations/connectors"
 import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { waitFor } from "@testing-library/dom"
+import { waitFor, within } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
@@ -86,9 +86,7 @@ const names = (container: HTMLElement): ReadonlyArray<HTMLInputElement> => [
 ]
 
 const permissionFields = (container: HTMLElement): ReadonlyArray<HTMLSelectElement> =>
-	[...container.querySelectorAll("select")].filter((select) =>
-		[...select.options].some((option) => option.value === "always_allow"),
-	)
+	within(container).getAllByRole<HTMLSelectElement>("combobox", { name: "Permissions" })
 
 const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 	permissionFields(container).map((select) => select.value)
