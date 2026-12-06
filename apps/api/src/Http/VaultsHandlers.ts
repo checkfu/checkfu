@@ -4,6 +4,7 @@ import { BEARER_SEND, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import {
 	bearerCredentialTarget,
 	environmentVariableBinding,
+	scopedCredentialAuth,
 } from "@checkfu/sdk/CredentialRepresentation"
 import type { OAuthTokens, ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
 import type {
@@ -62,6 +63,7 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
+import * as Struct from "effect/Struct"
 import { CheckfuApi } from "./Api.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
@@ -650,7 +652,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						stored_auth = encodeCredentialAuth(kind)
 						secret = Redacted.value(token)
 					} else {
-						const { token, ...scoped } = input
+						const { token, ...rest } = input
+						const scoped = scopedCredentialAuth(rest)
 						const refused = tokenProblem(scoped.send, Redacted.value(token))
 						if (refused !== undefined) {
 							return yield* reject(400, refused)
@@ -776,8 +779,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const vault_id = params.vault_id
 					const id = params.credential_id
-					const token = payload.token
-					const oauth = payload.oauth
+					const auth = payload.auth
+					const oauth = auth?.type === "mcp_oauth" ? Struct.omit(auth, ["type"]) : undefined
+					const token =
+						payload.token ??
+						(auth?.type === "static_bearer" ? (auth.token ?? undefined) : undefined)
 					const metadata =
 						payload.metadata === undefined
 							? undefined

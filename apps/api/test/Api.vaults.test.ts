@@ -271,6 +271,22 @@ describe("Vaults", () => {
 				expect(exact.auth).toEqual(bearerAuth)
 				const exactPath = `${path}/${exact.id}`
 				expect(yield* call("GET", exactPath)).toEqual({ status: 200, body: exact })
+				const short = yield* call("POST", path, {
+					auth: {
+						...bearerAuth,
+						mcp_server_url: "https://short.example.test/mcp",
+						token: "abc123",
+					},
+				})
+				expect(short).toMatchObject({
+					status: 400,
+					body: {
+						error: {
+							message: expect.stringContaining("A credential token has at least 8 characters."),
+						},
+					},
+				})
+				expect(JSON.stringify(short.body)).not.toContain("abc123")
 				const scopedBearer = {
 					auth: {
 						type: "static_secret",

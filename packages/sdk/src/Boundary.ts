@@ -3,8 +3,9 @@ import type * as DateTime from "effect/DateTime"
 import type * as Effect from "effect/Effect"
 import type * as HttpApiClient from "effect/http-api/HttpApiClient"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
-import type * as Redacted from "effect/Redacted"
+import * as Redacted from "effect/Redacted"
 import type * as Schema from "effect/Schema"
+import * as SchemaAST from "effect/SchemaAST"
 import type * as Stream from "effect/Stream"
 import type { CheckfuApi, CheckfuHttpApiClient, SessionStreamEvent } from "./Api.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -52,21 +53,26 @@ type OpaqueBodyValue =
 	| Date
 	| URL
 
-export type RelaxOptionalBody<T> = T extends Brand.Brand<infer _Keys> | OpaqueBodyValue
-	? T
-	: Schema.Json extends T
-		? T
-		: T extends ReadonlyArray<unknown>
-			? { [K in keyof T]: RelaxOptionalBody<T[K]> }
-			: T extends object
-				? string extends keyof T
-					? T
-					: number extends keyof T
-						? T
-						: { readonly [K in RequiredKeysOf<T>]: RelaxOptionalBody<T[K]> } & {
-								readonly [K in OptionalKeysOf<T>]?: RelaxOptionalBody<T[K]> | undefined
-							}
-				: T
+export type RelaxOptionalBody<T> =
+	T extends Redacted.Redacted<infer Value>
+		? Value extends string
+			? string | T
+			: T
+		: T extends Brand.Brand<infer _Keys> | OpaqueBodyValue
+			? T
+			: Schema.Json extends T
+				? T
+				: T extends ReadonlyArray<unknown>
+					? { [K in keyof T]: RelaxOptionalBody<T[K]> }
+					: T extends object
+						? string extends keyof T
+							? T
+							: number extends keyof T
+								? T
+								: { readonly [K in RequiredKeysOf<T>]: RelaxOptionalBody<T[K]> } & {
+										readonly [K in OptionalKeysOf<T>]?: RelaxOptionalBody<T[K]> | undefined
+									}
+						: T
 
 const isPlainObject = <T extends object>(value: T): boolean => {
 	const proto = Reflect.getPrototypeOf(value)
@@ -93,6 +99,150 @@ const withoutUndefinedKeys = <T>(value: T): T => {
 
 export const dropUndefinedKeys = <T>(body: RelaxOptionalBody<T>): T =>
 	withoutUndefinedKeys(body) as T
+
+const isRedactedAst = (ast: SchemaAST.AST): boolean => {
+	if (!SchemaAST.isDeclaration(ast)) {
+		return false
+	}
+	const representation = ast.annotations?.["representation"]
+	return (
+		typeof representation === "object" &&
+		representation !== null &&
+		"id" in representation &&
+		representation.id === "effect/schema/Redacted"
+	)
+}
+
+const holdsSecret = (ast: SchemaAST.AST, seen: Set<SchemaAST.AST> = new Set()): boolean => {
+	if (seen.has(ast)) {
+		return false
+	}
+	seen.add(ast)
+	switch (ast._tag) {
+		case "Declaration":
+			return isRedactedAst(ast)
+		case "Suspend":
+			return holdsSecret(ast.thunk(), seen)
+		case "Union":
+			return ast.types.some((member) => holdsSecret(member, seen))
+		case "Objects":
+			return (
+				ast.propertySignatures.some((property) => holdsSecret(property.type, seen)) ||
+				ast.indexSignatures.some((index) => holdsSecret(index.type, seen))
+			)
+		case "Arrays":
+			return [...ast.elements, ...ast.rest].some((element) => holdsSecret(element, seen))
+		default:
+			return false
+	}
+}
+
+const literalsOf = (ast: SchemaAST.AST): ReadonlyArray<SchemaAST.LiteralValue> | undefined => {
+	if (SchemaAST.isLiteral(ast)) {
+		return [ast.literal]
+	}
+	if (SchemaAST.isUnion(ast) && ast.types.every(SchemaAST.isLiteral)) {
+		return ast.types.map((member) => member.literal)
+	}
+	return undefined
+}
+
+const fieldsOf = <T>(value: T): ReadonlyArray<readonly [string, T]> =>
+	Object.entries(value as Record<string, T>)
+
+const fits = <T>(ast: SchemaAST.AST, value: T): boolean => {
+	switch (ast._tag) {
+		case "Declaration":
+			return isRedactedAst(ast) && (typeof value === "string" || Redacted.isRedacted(value))
+		case "Suspend":
+			return fits(ast.thunk(), value)
+		case "Objects": {
+			if (typeof value !== "object" || value === null || !isPlainObject(value)) {
+				return false
+			}
+			const fields = new Map(fieldsOf(value))
+			return ast.propertySignatures.every((property) => {
+				const literals = literalsOf(property.type)
+				if (literals === undefined || typeof property.name !== "string") {
+					return true
+				}
+				const field = fields.get(property.name)
+				return literals.some((literal) => Object.is(literal, field))
+			})
+		}
+		case "Arrays":
+			return Array.isArray(value)
+		default:
+			return false
+	}
+}
+
+const unreadable = (value: Redacted.Redacted<unknown>): boolean => {
+	try {
+		Redacted.value(value)
+		return false
+	} catch {
+		return true
+	}
+}
+
+const FOREIGN_SECRET = Object.freeze({})
+
+const withSecrets = <T>(ast: SchemaAST.AST, value: T): T => {
+	switch (ast._tag) {
+		case "Declaration":
+			if (!isRedactedAst(ast)) {
+				return value
+			}
+			if (typeof value === "string") {
+				return Redacted.make(value) as T
+			}
+			return Redacted.isRedacted(value) && unreadable(value) ? (FOREIGN_SECRET as T) : value
+		case "Suspend":
+			return withSecrets(ast.thunk(), value)
+		case "Union": {
+			const member = ast.types.find((candidate) => fits(candidate, value))
+			return member === undefined ? value : withSecrets(member, value)
+		}
+		case "Objects": {
+			if (typeof value !== "object" || value === null || !isPlainObject(value)) {
+				return value
+			}
+			const properties = new Map(
+				ast.propertySignatures.map((property) => [property.name, property.type] as const),
+			)
+			return Object.fromEntries(
+				fieldsOf(value).map(([key, field]) => {
+					const property = properties.get(key)
+					return [key, property === undefined ? field : withSecrets(property, field)] as const
+				}),
+			) as T
+		}
+		case "Arrays": {
+			if (!Array.isArray(value)) {
+				return value
+			}
+			const rest = ast.rest[0]
+			return value.map((item: T, index) => {
+				const element = ast.elements[index] ?? rest
+				return element === undefined ? item : withSecrets(element, item)
+			}) as T
+		}
+		default:
+			return value
+	}
+}
+
+const secretFields = new WeakMap<SchemaAST.AST, boolean>()
+
+export const prepareSecretInput = <T>(ast: SchemaAST.AST, body: T): T => {
+	let holds = secretFields.get(ast)
+	if (holds === undefined) {
+		holds = holdsSecret(ast)
+		secretFields.set(ast, holds)
+	}
+	return holds ? withSecrets(ast, body) : body
+}
 
 export type ApiGroupName = keyof (typeof CheckfuApi)["groups"]
 export type ApiEndpointName<G extends ApiGroupName> =

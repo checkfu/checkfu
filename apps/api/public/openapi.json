@@ -10129,13 +10129,13 @@
 									},
 									"key": {
 										"type": "string",
+										"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 										"format": "password",
 										"writeOnly": true,
 										"x-forge-sensitive": true,
 										"minLength": 8,
 										"maxLength": 16384,
-										"pattern": "^[!-~]+$",
-										"description": "visible ASCII characters, with no spaces or line breaks"
+										"pattern": "^[!-~]+$"
 									},
 									"metadata": {
 										"type": "object",
@@ -11457,13 +11457,13 @@
 									},
 									"key": {
 										"type": "string",
+										"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 										"format": "password",
 										"writeOnly": true,
 										"x-forge-sensitive": true,
 										"minLength": 8,
 										"maxLength": 16384,
-										"pattern": "^[!-~]+$",
-										"description": "visible ASCII characters, with no spaces or line breaks"
+										"pattern": "^[!-~]+$"
 									},
 									"metadata": {
 										"anyOf": [
@@ -56899,15 +56899,11 @@
 									},
 									"token": {
 										"type": "string",
+										"format": "password",
+										"writeOnly": true,
+										"x-forge-sensitive": true,
 										"minLength": 1,
-										"allOf": [
-											{
-												"maxLength": 256,
-												"format": "password",
-												"writeOnly": true,
-												"x-forge-sensitive": true
-											}
-										]
+										"maxLength": 256
 									}
 								},
 								"required": ["node", "token"],
@@ -73695,13 +73691,13 @@
 													},
 													"token": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													}
 												},
 												"required": ["type", "scope", "send", "token"],
@@ -73716,22 +73712,24 @@
 														"enum": ["static_bearer"]
 													},
 													"mcp_server_url": {
-														"type": "string"
+														"type": "string",
+														"maxLength": 2048,
+														"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
 													},
 													"token": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													}
 												},
 												"required": ["type", "mcp_server_url", "token"],
 												"additionalProperties": false,
-												"description": "Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL."
+												"description": "A bearer token sent to one MCP server URL"
 											},
 											{
 												"type": "object",
@@ -73747,13 +73745,13 @@
 													},
 													"access_token": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													},
 													"expires_at": {
 														"anyOf": [
@@ -73773,13 +73771,13 @@
 																"properties": {
 																	"refresh_token": {
 																		"type": "string",
+																		"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 																		"format": "password",
 																		"writeOnly": true,
 																		"x-forge-sensitive": true,
 																		"minLength": 8,
 																		"maxLength": 16384,
-																		"pattern": "^[!-~]+$",
-																		"description": "visible ASCII characters, with no spaces or line breaks"
+																		"pattern": "^[!-~]+$"
 																	},
 																	"token_endpoint": {
 																		"type": "string",
@@ -73796,13 +73794,13 @@
 																		"anyOf": [
 																			{
 																				"type": "string",
+																				"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 																				"format": "password",
 																				"writeOnly": true,
 																				"x-forge-sensitive": true,
 																				"minLength": 8,
 																				"maxLength": 16384,
-																				"pattern": "^[!-~]+$",
-																				"description": "visible ASCII characters, with no spaces or line breaks"
+																				"pattern": "^[!-~]+$"
 																			},
 																			{
 																				"type": "null"
@@ -73941,13 +73939,13 @@
 													},
 													"token": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													}
 												},
 												"required": ["type", "name", "allowed_hosts", "token"],
@@ -75363,13 +75361,13 @@
 								"properties": {
 									"token": {
 										"type": "string",
+										"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 										"format": "password",
 										"writeOnly": true,
 										"x-forge-sensitive": true,
 										"minLength": 8,
 										"maxLength": 16384,
-										"pattern": "^[!-~]+$",
-										"description": "visible ASCII characters, with no spaces or line breaks"
+										"pattern": "^[!-~]+$"
 									},
 									"display_name": {
 										"anyOf": [
@@ -75424,13 +75422,13 @@
 														"anyOf": [
 															{
 																"type": "string",
+																"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 																"format": "password",
 																"writeOnly": true,
 																"x-forge-sensitive": true,
 																"minLength": 8,
 																"maxLength": 16384,
-																"pattern": "^[!-~]+$",
-																"description": "visible ASCII characters, with no spaces or line breaks"
+																"pattern": "^[!-~]+$"
 															},
 															{
 																"type": "null"
@@ -75440,7 +75438,7 @@
 												},
 												"required": ["type"],
 												"additionalProperties": false,
-												"description": "Earlier form of a bearer token update",
+												"description": "A replacement bearer token, the same as token",
 												"x-forge-sensitive": true
 											},
 											{
@@ -75452,13 +75450,13 @@
 													},
 													"access_token": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													},
 													"expires_at": {
 														"anyOf": [
@@ -75473,23 +75471,23 @@
 													},
 													"refresh_token": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													},
 													"client_secret": {
 														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
 														"format": "password",
 														"writeOnly": true,
 														"x-forge-sensitive": true,
 														"minLength": 8,
 														"maxLength": 16384,
-														"pattern": "^[!-~]+$",
-														"description": "visible ASCII characters, with no spaces or line breaks"
+														"pattern": "^[!-~]+$"
 													}
 												},
 												"required": ["type", "access_token"],

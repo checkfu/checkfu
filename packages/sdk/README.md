@@ -139,8 +139,9 @@ Pass `agent: agent.id` when creating a session to pin the latest agent version. 
 
 ## Secrets
 
-A vault credential's `auth.token` is a `Redacted` value, so it never appears in logs or error messages.
-Wrap it with `secret()` (or `Checkfu.secret()`), which uses the SDK's own copy of `effect`:
+Secret request fields such as a vault credential's `auth.token` take a plain string. The SDK keeps
+the value out of logs and error messages. `secret()` (or `Checkfu.secret()`) is optional: it wraps a
+value you want to pass around without printing it, using the SDK's own copy of `effect`:
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -156,8 +157,8 @@ await client.vaults.credentials.create(vault.id, {
 })
 ```
 
-A plain string is refused with `Expected Redacted`. On the wire the value is sent as a normal JSON
-string. A repository's `authorization_token` (in `sessions.create` resources and
+A secret wrapped by another copy of `effect` is refused with `Expected a string or secret(value) from
+@checkfu/sdk`. On the wire the value is sent as a normal JSON string. A repository's `authorization_token` (in `sessions.create` resources and
 `sessions.resources.update`) is a plain string.
 
 ## Files
