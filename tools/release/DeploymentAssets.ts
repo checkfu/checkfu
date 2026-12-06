@@ -62,8 +62,8 @@ const prepareDeploymentTree = async (root: string, commit: string) => {
 			)
 		}
 		const workspaceTag = await workspaceImageTag(source)
-		// The native Docker context ships in the harness package pinned by this commit.
-		await installReleaseDependencies(source)
+		// Check that a fresh installation can still download the pinned packages.
+		await installReleaseDependencies(source, join(scratch, "bun-cache"))
 		const { stdout } = await run(
 			"bun",
 			["--no-env-file", "apps/cli/scripts/Image.ts", "--native"],
