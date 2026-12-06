@@ -15,8 +15,8 @@ if (
 }
 const styleCompiler: Plugin = { ...compiler, name: compiler.name }
 
-// Consolidate the browser libraries and dashboard bootstrap. Feature modules
-// and the authoring codecs retain their own lazy entry points.
+// Consolidate the browser libraries and dashboard bootstrap. Credential helpers
+// and authoring codecs load with the features that use them.
 const browserRuntime = (id: string) => {
 	const path = id.replaceAll("\\", "/")
 	return (
@@ -25,7 +25,7 @@ const browserRuntime = (id: string) => {
 		/\/src\/(?:agent-create-draft|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
-		/\/(?:src\/(?:Boundary|CredentialRepresentation|CredentialTargetUrl|ErrorCodes|Fetch|IdempotencyKey|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
+		/\/(?:src\/(?:Boundary|ErrorCodes|Fetch|IdempotencyKey|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
 			path,
 		) ||
 		/\/compact-dashboard\/(?:controls|control-styles|header-styles|layout-styles|page-header|shell-styles|tokens\.stylex|sx)\.ts$/u.test(
@@ -40,7 +40,7 @@ export default defineConfig({
 		client: {
 			build: {
 				minify: "terser",
-				terserOptions: { compress: { passes: 3 } },
+				terserOptions: { compress: { passes: 2 } },
 				modulePreload: { polyfill: false },
 				rolldownOptions: {
 					// Inline shared browser constants before measuring the production chunks.
