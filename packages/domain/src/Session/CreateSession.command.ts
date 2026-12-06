@@ -43,10 +43,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	agent_skills: Schema.optionalKey(StoredAgentSkillsText),
 	initial_messages: Schema.optionalKey(InitialMessages),
 	overrides: Schema.optionalKey(SessionOverridesText),
-	vault_ids: SessionVaultIds.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed([])),
-		Schema.withConstructorDefault(Effect.succeed([])),
-	),
+	vault_ids: sessionTagFields.vault_ids,
 	metadata: StoredResourceMetadata,
 	...sessionModelSpendLimitFields,
 }) {}
