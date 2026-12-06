@@ -20,6 +20,7 @@ export interface WorkspaceEnvironment {
 	readonly turn: number
 	readonly hosts: ReadonlyArray<string> | null
 	readonly config?: EnvironmentConfig | null
+	readonly environment_id?: string
 }
 
 export const pinWorkspaceEnvironment = (
@@ -27,10 +28,16 @@ export const pinWorkspaceEnvironment = (
 	token: TurnToken,
 	hosts: ReadonlyArray<string> | null,
 	config: EnvironmentConfig | null | undefined,
+	environmentId?: string,
 ): WorkspaceEnvironment =>
 	previous?.turn === token.turn
 		? previous
-		: { turn: token.turn, hosts, ...(config === undefined ? {} : { config }) }
+		: {
+				turn: token.turn,
+				hosts,
+				...(config === undefined ? {} : { config }),
+				...(environmentId === undefined ? {} : { environment_id: environmentId }),
+			}
 
 export const WorkspacePreparation = Schema.Union([
 	Schema.Struct({

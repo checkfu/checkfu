@@ -1,0 +1,174 @@
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as TestClock from "effect/testing/TestClock"
+import { LEASE_LOST, NO_RUNNER, makeWorkQueue } from "../src/SelfHosted/WorkQueue.ts"
+import type { WorkRequest } from "../src/SelfHosted/WorkQueue.ts"
+
+const request = (
+	session: string,
+	op: WorkRequest["op"],
+	argv: Array<string> = [],
+): WorkRequest => ({
+	session_id: session,
+	op,
+	argv,
+	cwd: null,
+	env: {},
+	stdin_base64: null,
+})
+
+const ok = { exit_code: 0, stdout: "done", stderr: "" }
+
+const counter = () => {
+	let next = 0
+	return () => `work_${++next}`
+}
+
+describe("EnvironmentWork queue", () => {
+	it.effect("leases pending work once and delivers the first result to the waiter", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "exec", ["echo", "hi"])))
+			yield* Effect.yieldNow
+			const leased = yield* queue.lease("runner-a", 4, 0)
+			expect(leased.map(({ id, argv }) => ({ id, argv }))).toEqual([
+				{ id: "work_1", argv: ["echo", "hi"] },
+			])
+			expect(yield* queue.lease("runner-a", 4, 0)).toEqual([])
+
+			expect(yield* queue.result("runner-a", "work_1", ok)).toEqual({
+				_tag: "accepted",
+				result: ok,
+			})
+			const second = { exit_code: 1, stdout: "", stderr: "again" }
+			expect(yield* queue.result("runner-a", "work_1", second)).toEqual({
+				_tag: "accepted",
+				result: ok,
+			})
+			expect(yield* Fiber.join(waiting)).toEqual({ _tag: "completed", result: ok })
+			expect(yield* queue.result("runner-a", "work_9", ok)).toEqual({ _tag: "unknown" })
+		}),
+	)
+
+	it.effect("wakes a long-polling runner when work arrives", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const polling = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			const leased = yield* Fiber.join(polling)
+			expect(leased.map(({ op }) => op)).toEqual(["start"])
+			yield* queue.result("runner-a", leased[0]!.id, ok)
+			expect((yield* Fiber.join(waiting))._tag).toBe("completed")
+		}),
+	)
+
+	it.effect("answers an empty lease when the wait runs out", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const polling = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* TestClock.adjust("26 seconds")
+			expect(yield* Fiber.join(polling)).toEqual([])
+		}),
+	)
+
+	it.effect("fails work no runner leases before its deadline and never runs it later", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "exec", ["true"])))
+			yield* TestClock.adjust("31 seconds")
+			expect(yield* Fiber.join(waiting)).toEqual({ _tag: "failed", message: NO_RUNNER })
+			expect(yield* queue.lease("runner-a", 1, 0)).toEqual([])
+		}),
+	)
+
+	it.effect("keeps a heartbeated lease and fails one whose heartbeats stop", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const kept = yield* Effect.forkChild(queue.submit(request("s1", "exec", ["sleep", "40"])))
+			const lost = yield* Effect.forkChild(queue.submit(request("s2", "exec", ["sleep", "40"])))
+			yield* Effect.yieldNow
+			yield* queue.lease("runner-a", 1, 0)
+			yield* queue.lease("runner-b", 1, 0)
+			for (let beat = 0; beat < 4; beat++) {
+				yield* TestClock.adjust("10 seconds")
+				expect(yield* queue.heartbeat("runner-a", ["work_1"])).toEqual({ cancel: [], expired: [] })
+			}
+			expect(yield* Fiber.join(lost)).toEqual({ _tag: "failed", message: LEASE_LOST })
+			expect(yield* queue.heartbeat("runner-b", ["work_2"])).toEqual({
+				cancel: [],
+				expired: ["work_2"],
+			})
+			const late = yield* queue.result("runner-b", "work_2", ok)
+			expect(late._tag).toBe("late")
+			yield* queue.result("runner-a", "work_1", ok)
+			expect((yield* Fiber.join(kept))._tag).toBe("completed")
+		}),
+	)
+
+	it.effect("keeps a session's work on the runner that started its machine", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const started = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			yield* queue.lease("runner-a", 1, 0)
+			yield* queue.result("runner-a", "work_1", ok)
+			yield* Fiber.join(started)
+
+			const exec = yield* Effect.forkChild(queue.submit(request("s1", "exec", ["ls"])))
+			const other = yield* Effect.forkChild(queue.submit(request("s2", "start")))
+			yield* Effect.yieldNow
+			expect((yield* queue.lease("runner-b", 4, 0)).map(({ session_id }) => session_id)).toEqual([
+				"s2",
+			])
+			expect((yield* queue.lease("runner-a", 4, 0)).map(({ session_id }) => session_id)).toEqual([
+				"s1",
+			])
+			yield* queue.result("runner-a", "work_2", ok)
+			yield* queue.result("runner-b", "work_3", ok)
+			yield* Fiber.join(exec)
+			yield* Fiber.join(other)
+			expect((yield* queue.result("runner-b", "work_2", ok))._tag).toBe("accepted")
+		}),
+	)
+
+	it.effect("moves a session to another runner once its runner falls silent", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const started = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			yield* queue.lease("runner-a", 1, 0)
+			yield* queue.result("runner-a", "work_1", ok)
+			yield* Fiber.join(started)
+
+			yield* TestClock.adjust("46 seconds")
+			const restart = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			expect((yield* queue.lease("runner-b", 1, 0)).map(({ id }) => id)).toEqual(["work_2"])
+			yield* queue.result("runner-b", "work_2", ok)
+			expect((yield* Fiber.join(restart))._tag).toBe("completed")
+		}),
+	)
+
+	it.effect("tells the runner to cancel work Checkfu stopped waiting for", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "exec", ["sleep", "9"])))
+			yield* Effect.yieldNow
+			yield* queue.lease("runner-a", 1, 0)
+			yield* Fiber.interrupt(waiting)
+			expect(yield* queue.heartbeat("runner-a", ["work_1"])).toEqual({
+				cancel: ["work_1"],
+				expired: [],
+			})
+			expect((yield* queue.result("runner-a", "work_1", ok))._tag).toBe("late")
+
+			const dropped = yield* Effect.forkChild(queue.submit(request("s1", "exec", ["true"])))
+			yield* Effect.yieldNow
+			yield* Fiber.interrupt(dropped)
+			expect(yield* queue.lease("runner-a", 1, 0)).toEqual([])
+		}),
+	)
+})

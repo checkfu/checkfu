@@ -24,6 +24,7 @@ import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/harnesses/openapi"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
+import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
 
 const ScopedSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 const PutSecretCall = Schema.Union([
@@ -114,6 +115,7 @@ export const SessionHostCalls = {
 			Schema.Array(RepositoryMount),
 			Schema.NullOr(Schema.Array(Schema.String)),
 			Schema.optionalKey(Schema.NullOr(EnvironmentConfig)),
+			Schema.optionalKey(Schema.String),
 		]),
 		result: WorkspacePreparation,
 	},
@@ -139,4 +141,16 @@ export const SessionHostCalls = {
 	eraseSecret: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Void },
 	sealVault: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	readSkill: { args: Schema.Tuple([Schema.String]), result: SkillReading },
+	leaseWork: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int, Schema.Int]),
+		result: Schema.Array(WorkItem),
+	},
+	heartbeatWork: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.Array(Schema.String)]),
+		result: Heartbeat,
+	},
+	reportWork: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, WorkResult]),
+		result: ResultReceipt,
+	},
 } as const

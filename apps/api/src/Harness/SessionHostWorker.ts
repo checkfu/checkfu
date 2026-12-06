@@ -14,6 +14,8 @@ import { scopedSecretCall } from "./SessionHostCalls.ts"
 import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
+import { EnvironmentWork } from "../SelfHosted/EnvironmentWork.do.ts"
+import { SelfHostedSandboxesLive } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
 import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
@@ -35,6 +37,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const piSession = placedStub(yield* PiSession, where)
 		const workspace = placedStub(yield* SessionWorkspace, where)
 		const connection = placedStub(yield* Connection, where)
+		const environmentWork = placedStub(yield* EnvironmentWork, where)
 		const network = yield* ConnectionNetwork
 		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
 		const modelAcceptsImages = yield* makePiModelImageSupport
@@ -105,8 +108,16 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
-				Effect.orDie(workspace(sessionId).prepare(token, repositories, hosts, config)),
+			prepareWorkspace: (sessionId, token, repositories, hosts, config, environmentId) =>
+				Effect.orDie(
+					workspace(sessionId).prepare(token, repositories, hosts, config, environmentId),
+				),
+			leaseWork: (environmentId, runner, capacity, waitMs) =>
+				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),
+			heartbeatWork: (environmentId, runner, leased) =>
+				Effect.orDie(environmentWork(environmentId).heartbeat(runner, leased)),
+			reportWork: (environmentId, runner, item, result) =>
+				Effect.orDie(environmentWork(environmentId).result(runner, item, result)),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
 			interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
@@ -139,7 +150,10 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 
 export const sessionHostImplementation = sessionHostRoutes().pipe(
 	Effect.provide([
-		Layer.provideMerge(PiSessionLive, Layer.provide(SessionWorkspaceLive, SandboxesCloudflare)),
+		Layer.provideMerge(
+			PiSessionLive,
+			Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
+		),
 		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	]),
 	Effect.provide(ConnectionLive),

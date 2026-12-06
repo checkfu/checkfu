@@ -691,6 +691,7 @@ export const SessionHarnessLive = boundedHarness(
 							repositories,
 							allowedHostsOf(environmentConfig),
 							environmentConfig,
+							args.environment_id,
 						),
 					).pipe(
 						Effect.tapError((error) =>

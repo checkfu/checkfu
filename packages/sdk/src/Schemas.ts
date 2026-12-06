@@ -728,6 +728,40 @@ export const EnvironmentRunnerKey = Schema.Struct({
 })
 export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
+export const RunnerWorkItem = Schema.Struct({
+	id: Schema.String.annotate({ description: "Work item ID" }),
+	session_id: Schema.String.annotate({
+		description: "Session whose machine this work is for; one machine per session",
+	}),
+	op: Schema.Literals(["start", "exec", "remove"]).annotate({
+		description:
+			"start the session's machine if it is not running, exec a command in it, or remove it. start and remove are idempotent.",
+	}),
+	argv: Schema.Array(Schema.String).annotate({
+		description: "Command to run; empty unless op is exec",
+	}),
+	cwd: Schema.NullOr(Schema.String).annotate({ description: "Working directory, or null" }),
+	env: Schema.Record(Schema.String, Schema.String).annotate({
+		description: "Extra environment variables for the command",
+	}),
+	stdin_base64: Schema.NullOr(Schema.String).annotate({
+		description: "Bytes to write to the command's stdin before closing it, base64-encoded, or null",
+	}),
+})
+export type RunnerWorkItem = typeof RunnerWorkItem.Type
+
+export const RunnerWorkResult = Schema.Union([
+	Schema.Struct({
+		exit_code: Schema.Int,
+		stdout: Schema.String,
+		stderr: Schema.String,
+	}),
+	Schema.Struct({
+		error: Schema.String.annotate({ description: "Why the runner could not do the work" }),
+	}),
+])
+export type RunnerWorkResult = typeof RunnerWorkResult.Type
+
 export const EnvironmentSnapshot = Schema.Struct({
 	id: EnvironmentId,
 	type: Schema.Literal("environment"),

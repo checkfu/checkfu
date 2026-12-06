@@ -5,6 +5,7 @@ import {
 	ModelImageSupportLive,
 	OpenApiImporterLive,
 	PreviewSourceLive,
+	RunnerWorkLive,
 	SessionWorkspacesLive,
 	SkillReaderLive,
 } from "./Harness/SessionHostClient.ts"
@@ -192,6 +193,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	WebhookDeliveriesLive,
 	WebhookMasterKeyLive,
 	PreviewSourceLive,
+	RunnerWorkLive,
 	VaultsLive,
 	vaultListingQueriesFrom(VaultsLive),
 	CheckfuLive,

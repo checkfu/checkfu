@@ -73,96 +73,93 @@ const timed = (command: ReadonlyArray<string>, timeout: Duration.Duration | unde
 const fromBase64 = (text: string): Uint8Array =>
 	Uint8Array.from(atob(text.replaceAll(/\s/gu, "")), (char) => char.charCodeAt(0))
 
+export const makePlatformSandboxes = <E, R>(
+	platform: Effect.Effect<SandboxPlatform<E>, never, R>,
+): Effect.Effect<Sandboxes["Service"], never, R | RuntimeContext> =>
+	Effect.gen(function* () {
+		const { open, remove } = yield* platform
+		const runtime = yield* RuntimeContext
+		const asked = <A>(call: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A, SandboxError> =>
+			Effect.catchCause(Effect.provideService(call, RuntimeContext, runtime), (cause) =>
+				Cause.hasInterruptsOnly(cause)
+					? Effect.interrupt
+					: Effect.fail(new SandboxError({ message: Cause.pretty(cause) })),
+			)
+
+		const sandboxOf = (handle: SandboxExec<E>, incarnation: string, marker: string): Sandbox => {
+			const run = (command: ReadonlyArray<string>, options: ExecOptions = {}) => {
+				const timeout =
+					options.timeout === undefined ? undefined : Duration.fromInputUnsafe(options.timeout)
+				const ran = asked(
+					handle.exec(
+						["sh", "-c", GUARD, "guard", incarnation, marker, ...timed(command, timeout)],
+						{
+							...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+							...(options.env === undefined ? {} : { env: options.env }),
+							...(options.stdin === undefined ? {} : { stdin: options.stdin }),
+						},
+					),
+				)
+				const bounded =
+					timeout === undefined
+						? ran
+						: Effect.map(
+								Effect.timeoutOption(ran, Duration.sum(timeout, GRACE)),
+								Option.getOrElse((): ExecResult => ({
+									exitCode: TIMED_OUT,
+									stdout: "",
+									stderr: `Timed out after ${Duration.format(timeout)}.`,
+								})),
+							)
+				return Effect.filterOrFail(
+					bounded,
+					(result) => result.exitCode !== STALE_EXIT || result.stderr !== `${STALE}\n`,
+					() => new SandboxError({ message: STALE }),
+				)
+			}
+			const readFile = (path: string) =>
+				Effect.map(Effect.flatMap(run(["sh", "-c", READ_FILE, "sh", path]), succeeded), fromBase64)
+			return {
+				incarnation,
+				exec: (command, options) => run(sandboxCommand(command, options), options),
+				readFile,
+				readTextFile: (path) =>
+					Effect.map(readFile(path), (bytes) => new TextDecoder().decode(bytes)),
+				writeFile: (path, content) =>
+					Effect.asVoid(
+						Effect.flatMap(
+							run(["sh", "-c", WRITE_FILE, "sh", path], { stdin: content }),
+							succeeded,
+						),
+					),
+			}
+		}
+
+		return {
+			open: (key) =>
+				Effect.gen(function* () {
+					const handle = yield* asked(open(key))
+					const marked = yield* asked(handle.exec(["sh", "-c", MARK]))
+					const split = marked.stdout.indexOf("\n")
+					const incarnation = marked.stdout.slice(0, split)
+					const marker = marked.stdout.slice(split + 1)
+					if (
+						marked.exitCode !== 0 ||
+						split < 0 ||
+						!/^[0-9a-f]{32}$/u.test(incarnation) ||
+						!marker.startsWith("/")
+					) {
+						return yield* new SandboxError({
+							message: `The machine could not be marked: ${marked.stderr.trim()}`,
+						})
+					}
+					return sandboxOf(handle, incarnation, marker)
+				}),
+			remove: (key) => Effect.asVoid(asked(remove(key))),
+		}
+	})
+
 export const layerPlatform = <E, R>(
 	platform: Effect.Effect<SandboxPlatform<E>, never, R>,
 ): Layer.Layer<Sandboxes, never, R | RuntimeContext> =>
-	Layer.effect(
-		Sandboxes,
-		Effect.gen(function* () {
-			const { open, remove } = yield* platform
-			const runtime = yield* RuntimeContext
-			const asked = <A>(
-				call: Effect.Effect<A, E, RuntimeContext>,
-			): Effect.Effect<A, SandboxError> =>
-				Effect.catchCause(Effect.provideService(call, RuntimeContext, runtime), (cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.fail(new SandboxError({ message: Cause.pretty(cause) })),
-				)
-
-			const sandboxOf = (handle: SandboxExec<E>, incarnation: string, marker: string): Sandbox => {
-				const run = (command: ReadonlyArray<string>, options: ExecOptions = {}) => {
-					const timeout =
-						options.timeout === undefined ? undefined : Duration.fromInputUnsafe(options.timeout)
-					const ran = asked(
-						handle.exec(
-							["sh", "-c", GUARD, "guard", incarnation, marker, ...timed(command, timeout)],
-							{
-								...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-								...(options.env === undefined ? {} : { env: options.env }),
-								...(options.stdin === undefined ? {} : { stdin: options.stdin }),
-							},
-						),
-					)
-					const bounded =
-						timeout === undefined
-							? ran
-							: Effect.map(
-									Effect.timeoutOption(ran, Duration.sum(timeout, GRACE)),
-									Option.getOrElse((): ExecResult => ({
-										exitCode: TIMED_OUT,
-										stdout: "",
-										stderr: `Timed out after ${Duration.format(timeout)}.`,
-									})),
-								)
-					return Effect.filterOrFail(
-						bounded,
-						(result) => result.exitCode !== STALE_EXIT || result.stderr !== `${STALE}\n`,
-						() => new SandboxError({ message: STALE }),
-					)
-				}
-				const readFile = (path: string) =>
-					Effect.map(
-						Effect.flatMap(run(["sh", "-c", READ_FILE, "sh", path]), succeeded),
-						fromBase64,
-					)
-				return {
-					incarnation,
-					exec: (command, options) => run(sandboxCommand(command, options), options),
-					readFile,
-					readTextFile: (path) =>
-						Effect.map(readFile(path), (bytes) => new TextDecoder().decode(bytes)),
-					writeFile: (path, content) =>
-						Effect.asVoid(
-							Effect.flatMap(
-								run(["sh", "-c", WRITE_FILE, "sh", path], { stdin: content }),
-								succeeded,
-							),
-						),
-				}
-			}
-
-			return {
-				open: (key) =>
-					Effect.gen(function* () {
-						const handle = yield* asked(open(key))
-						const marked = yield* asked(handle.exec(["sh", "-c", MARK]))
-						const split = marked.stdout.indexOf("\n")
-						const incarnation = marked.stdout.slice(0, split)
-						const marker = marked.stdout.slice(split + 1)
-						if (
-							marked.exitCode !== 0 ||
-							split < 0 ||
-							!/^[0-9a-f]{32}$/u.test(incarnation) ||
-							!marker.startsWith("/")
-						) {
-							return yield* new SandboxError({
-								message: `The machine could not be marked: ${marked.stderr.trim()}`,
-							})
-						}
-						return sandboxOf(handle, incarnation, marker)
-					}),
-				remove: (key) => Effect.asVoid(asked(remove(key))),
-			}
-		}),
-	)
+	Layer.effect(Sandboxes, makePlatformSandboxes(platform))
