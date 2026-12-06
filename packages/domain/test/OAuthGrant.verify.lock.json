@@ -45,6 +45,10 @@
 			"OnlyARefusalEndsARefresh": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tbefore.phase !== \"refreshing\" ||\n\t\t\tafter.phase !== \"reauthorize\" ||\n\t\t\tcommand.operation === \"lose\" ||\n\t\t\tcommand.operation === \"replace\" ||\n\t\t\tcommand.operation === \"erase\""
+			},
+			"ReconnectAdvancesTheFence": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand.operation !== \"reconnect\" ||\n\t\t\t((before.phase === \"ready\" ||\n\t\t\t\tbefore.phase === \"refreshing\" ||\n\t\t\t\tbefore.phase === \"reauthorize\") &&\n\t\t\tbefore.epoch < MAX_OAUTH_EPOCH\n\t\t\t\t? after.phase === \"ready\" && after.epoch === before.epoch + 1\n\t\t\t\t: after.phase === before.phase && after.epoch === before.epoch)"
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import {
 	oauthGrantErased,
 	oauthGrantLost,
 	oauthGrantReplaced,
+	oauthReconnected,
 	oauthRefreshCommitted,
 	oauthRefreshStarted,
 } from "@checkfu/domain/Vault/OAuthLifecycle"
@@ -93,6 +94,25 @@ const withTokens =
 		refresh_at: tokens.refresh_at ?? null,
 		scope: tokens.scope,
 	})
+
+const bindsTo = (
+	held: { readonly auth: Parameters<typeof credentialBinding>[0] },
+	profile: OAuthProfile,
+): boolean => {
+	const binding = credentialBinding(held.auth)
+	return (
+		binding.match === "exact" &&
+		binding.targets.length === 1 &&
+		binding.send.type === "header" &&
+		binding.send.name.toLowerCase() === BEARER_SEND.name.toLowerCase() &&
+		binding.send.value.toLowerCase() === BEARER_SEND.value.toLowerCase() &&
+		matchesBinding(binding, profile.server_url)
+	)
+}
+
+export const liveGrant = (read: ReadGrant | { readonly type: "unavailable" }): boolean =>
+	read.type === "held" &&
+	(read.grant.lifecycle.phase === "ready" || read.grant.lifecycle.phase === "refreshing")
 
 type ReadGrant =
 	| { readonly type: "missing" }
@@ -232,15 +252,7 @@ export const makeOAuthGrantStore = (
 				) {
 					return null
 				}
-				const binding = credentialBinding(held.auth)
-				if (
-					binding.match !== "exact" ||
-					binding.targets.length !== 1 ||
-					binding.send.type !== "header" ||
-					binding.send.name.toLowerCase() !== BEARER_SEND.name.toLowerCase() ||
-					binding.send.value.toLowerCase() !== BEARER_SEND.value.toLowerCase() ||
-					!matchesBinding(binding, profile.server_url)
-				) {
+				if (!bindsTo(held, profile)) {
 					return null
 				}
 				const previous = current.type === "missing" ? initialOAuthGrant : current.grant.lifecycle
@@ -251,6 +263,52 @@ export const makeOAuthGrantStore = (
 				write(credentialId, { ...cleared(next), authorization: crypto.randomUUID(), profile })
 				hooks?.committed?.(next.epoch)
 				return next.epoch
+			}),
+		stageAuthorization: (
+			credentialId: string,
+			profile: OAuthProfile,
+			hooks: { readonly admitted: () => boolean; readonly committed: (epoch: number) => void },
+		): number | null =>
+			sql.transaction(() => {
+				const current = read(credentialId)
+				const held = secrets.read(credentialId)
+				if (
+					secrets.ended(credentialId) ||
+					held === null ||
+					!liveGrant(current) ||
+					current.type !== "held" ||
+					!bindsTo(held, profile) ||
+					!hooks.admitted()
+				) {
+					return null
+				}
+				hooks.committed(current.grant.lifecycle.epoch)
+				return current.grant.lifecycle.epoch
+			}),
+		commitStagedAuthorization: (
+			credentialId: string,
+			profile: OAuthProfile,
+			tokens: OAuthTokenPair,
+			hooks: { readonly admitted: () => boolean; readonly committed: () => void },
+		): boolean =>
+			sql.transaction(() => {
+				const current = read(credentialId)
+				if (!active(credentialId) || current.type !== "held" || !hooks.admitted()) {
+					return false
+				}
+				const { grant } = current
+				const next = oauthReconnected(grant.lifecycle)
+				if (next === grant.lifecycle) {
+					return false
+				}
+				write(credentialId, {
+					...withTokens(tokens)(grant),
+					lifecycle: next,
+					profile,
+					authorization: crypto.randomUUID(),
+				})
+				hooks.committed()
+				return true
 			}),
 		commitAuthorization: (
 			credentialId: string,

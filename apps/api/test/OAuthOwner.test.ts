@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { makeOAuthOwner } from "../src/Connection/OAuthOwner.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
@@ -48,6 +48,7 @@ const fixture = (
 		readonly access?: () => Promise<CredentialAccess>
 		readonly requiresClient?: boolean
 		readonly scheduleExpiry?: () => void
+		readonly refresh?: (signal: AbortSignal) => Promise<Response>
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -76,6 +77,9 @@ const fixture = (
 		if (outgoing.url === issuer + "/token") {
 			sent.push(outgoing)
 			const body = new URLSearchParams(await outgoing.clone().text())
+			if (body.get("grant_type") === "refresh_token" && settings.refresh !== undefined) {
+				return settings.refresh(outgoing.signal)
+			}
 			const verifier = body.get("code_verifier") ?? ""
 			const hash = new Uint8Array(
 				await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
@@ -126,7 +130,10 @@ const fixture = (
 				}
 				return reserved
 			}),
-		changed: (id: string) => owner.changed(id),
+		changed: (id: string) => {
+			owner.changed(id)
+			credentials.changed(id)
+		},
 		retain: (promise: Promise<void>) => {
 			retained.push(promise)
 		},
@@ -221,6 +228,35 @@ describe(
 			expect(lease.held.token).toBe(reply.access_token)
 			expect(lease.held.token).not.toBe(f.custody.read(credential)?.token)
 			expect(lease.valid()).toBe(true)
+		})
+
+		it("starts a reconnect without ending the working grant or a refresh already in flight", async () => {
+			const refresh = deferred<Response>()
+			const f = fixture({
+				refresh: (signal) =>
+					new Promise((resolve, reject) => {
+						signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+						void refresh.promise.then(resolve)
+					}),
+			})
+			await f.begin()
+			await f.stage()
+			await f.confirm()
+			const lease = await f.credentials.resolve(credential, server)
+			if ("refused" in lease) {
+				throw new Error(lease.refused)
+			}
+			lease.rejected?.()
+			const refreshing = f.credentials.resolve(credential, server)
+			await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+			expect(await f.owner.begin({ ...request, attempt: "reconnect" })).toMatchObject({
+				type: "redirect",
+			})
+			refresh.resolve(Response.json({ ...reply, access_token: "private-refreshed" }))
+			expect(await refreshing).toMatchObject({ held: { token: "private-refreshed" } })
+			expect(await f.credentials.resolve(credential, server)).toMatchObject({
+				held: { token: "private-refreshed" },
+			})
 		})
 
 		it("rolls back the pending marker as well as the grant if reserving the callback fails", async () => {
