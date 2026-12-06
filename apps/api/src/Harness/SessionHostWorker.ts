@@ -108,10 +108,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			prepareWorkspace: (sessionId, token, repositories, hosts, config, environmentId) =>
-				Effect.orDie(
-					workspace(sessionId).prepare(token, repositories, hosts, config, environmentId),
-				),
+			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
+				Effect.orDie(workspace(sessionId).prepare(token, repositories, config, environmentId)),
 			leaseWork: (environmentId, runner, capacity, waitMs) =>
 				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),
 			heartbeatWork: (environmentId, runner, leased) =>

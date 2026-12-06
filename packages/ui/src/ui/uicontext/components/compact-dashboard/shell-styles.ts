@@ -9,7 +9,7 @@ export const shellStyles = stylex.create({
 	},
 	sidebar: {
 		display: { default: "grid", [screen.md]: "flex" },
-		gridTemplateColumns: "minmax(0, 1fr) auto",
+		gridTemplateColumns: "auto minmax(0, 1fr) auto",
 		alignItems: { default: "center", [screen.md]: "stretch" },
 		flexDirection: { default: "row", [screen.md]: "column" },
 		columnGap: space.lg,
@@ -81,8 +81,15 @@ export const shellStyles = stylex.create({
 	navOpen: {
 		display: { default: "grid", [screen.md]: "flex" },
 	},
+	workspace: {
+		display: { default: "none", [screen.md]: "block" },
+		flexShrink: 0,
+	},
+	workspaceOpen: {
+		display: "block",
+	},
 	footer: {
-		gridColumn: "2",
+		gridColumn: "3",
 		gridRow: "1",
 		display: "flex",
 		flexShrink: 0,

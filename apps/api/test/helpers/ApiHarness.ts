@@ -783,7 +783,7 @@ export const makePiDurableTestLayer = (
 				),
 		},
 		{
-			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
+			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				Effect.gen(function* (): Effect.fn.Return<WorkspacePreparation> {
 					workspaceCalls.push(`prepare ${sessionId} ${token.turn}`)
 					yield* beforePrepare?.(token.turn) ?? Effect.void
@@ -793,8 +793,8 @@ export const makePiDurableTestLayer = (
 					const environment = pinWorkspaceEnvironment(
 						workspaceEnvironments.get(sessionId),
 						token,
-						hosts,
 						config,
+						environmentId,
 					)
 					workspaceEnvironments.set(sessionId, environment)
 					for (const repository of repositories) {
@@ -812,19 +812,14 @@ export const makePiDurableTestLayer = (
 					preparedWorkspaces.push({
 						sessionId,
 						repositories,
-						allowedHosts:
-							environment.config === undefined
-								? environment.hosts
-								: allowedHostsOf(environment.config),
+						allowedHosts: allowedHostsOf(environment.config),
 						setup: environment.config?.setup ?? null,
 					})
 					return (
 						preparations.shift() ?? {
 							ok: true,
 							machine_credentials: [],
-							...(environment.config === undefined
-								? {}
-								: { environment_config: environment.config }),
+							environment_config: environment.config,
 						}
 					)
 				}),

@@ -346,118 +346,40 @@ const generateResourcesFile = (
 	const nestedArguments = (
 		op: SurfaceOperation,
 		nested: NonNullable<ReturnType<typeof nestedOwner>>,
-		form: "ownerOption" | "implementation",
+		implementation: boolean,
 	) => {
 		const g = JSON.stringify(op.apiGroup)
 		const e = JSON.stringify(op.apiEndpoint)
-		const child = [
-			PathParam,
-			"<",
-			g,
-			", ",
-			e,
-			", ",
-			JSON.stringify(nested.child.wireName),
-			">",
-		] as const
-		const owner = [
-			PathParam,
-			"<",
-			g,
-			", ",
-			e,
-			", ",
-			JSON.stringify(nested.owner.wireName),
-			">",
-		] as const
+		const pathParam = (param: SurfaceParam) =>
+			[PathParam, "<", g, ", ", e, ", ", JSON.stringify(param.wireName), ">"] as const
 		const body = op.hasBody ? ([" & ", RequestBody, "<", g, ", ", e, ">"] as const) : []
-		out(form === "ownerOption" ? safeParamArgName(nested.child) : "firstId", ": ", ...child, ",")
+		out(safeParamArgName(nested.child), ": ", ...pathParam(nested.child), ",")
 		out(
-			form === "ownerOption" ? "params" : "ownerOrChild",
-			": ",
-			...(form === "implementation" ? [...child, " | ("] : []),
-			"{ readonly ",
+			implementation ? "scoped" : "params",
+			": { readonly ",
 			nested.owner.wireName,
 			": ",
-			...owner,
+			...pathParam(nested.owner),
 			" }",
 			...body,
-			form === "implementation" ? ")," : ",",
+			",",
 		)
 	}
-
-	const emitOwnerBodyArguments = (
-		op: SurfaceOperation,
-		nested: NonNullable<ReturnType<typeof nestedOwner>>,
-		optionsType: typeof AnyRequestOptions,
-		keyType: string,
-	) => {
-		const g = JSON.stringify(op.apiGroup)
-		const e = JSON.stringify(op.apiEndpoint)
-		out("...args:")
-		out.indent(() => {
-			out("| [")
-			out.indent(() => {
-				for (const param of [nested.owner, nested.child]) {
-					out(
-						safeParamArgName(param),
-						": ",
-						PathParam,
-						"<",
-						g,
-						", ",
-						e,
-						", ",
-						JSON.stringify(param.wireName),
-						">,",
-					)
-				}
-				out(op.bodyRequired ? "params: " : "params?: ", RequestBody, "<", g, ", ", e, ">,")
-				out("options?: ", optionsType, keyType, " | undefined,")
-			})
-			out("]")
-			out("| [")
-			out.indent(() => {
-				nestedArguments(op, nested, "ownerOption")
-				out("options?: ", optionsType, keyType, " | undefined,")
-			})
-			out("]")
-		})
-	}
-
-	out("const hasPositionalChild = <")
-	out.indent(() => {
-		out("Legacy extends readonly [string, string, ...ReadonlyArray<unknown>],")
-		out("Scoped extends readonly [string, object, ...ReadonlyArray<unknown>],")
-	})
-	out('>(args: Legacy | Scoped): args is Legacy => typeof args[1] !== "object" || args[1] === null')
-	out()
 
 	const normalizeNested = (
 		op: SurfaceOperation,
 		nested: NonNullable<ReturnType<typeof nestedOwner>>,
-		snapshotOptions: boolean,
 	) => {
-		const parent = safeParamArgName(nested.owner)
-		const child = safeParamArgName(nested.child)
-		if (!op.hasBody) {
-			out('const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null')
-			out("const ", parent, " = legacy ? firstId : ownerOrChild.", nested.owner.wireName)
-			out("const ", child, " = legacy ? ownerOrChild : firstId")
-			return
+		out("const ", safeParamArgName(nested.owner), " = scoped.", nested.owner.wireName)
+		if (op.hasBody) {
+			out(
+				"const params = ",
+				module("effect/Struct").ident("omit"),
+				"(scoped, [",
+				JSON.stringify(nested.owner.wireName),
+				"])",
+			)
 		}
-		const omit = module("effect/Struct").ident("omit")
-		out("const legacy = hasPositionalChild(args)")
-		out("const ", parent, " = legacy ? args[0] : args[1].", nested.owner.wireName)
-		out("const ", child, " = legacy ? args[1] : args[0]")
-		out(
-			"const params = legacy ? args[2] : ",
-			omit,
-			"(args[1], [",
-			JSON.stringify(nested.owner.wireName),
-			"])",
-		)
-		out(snapshotOptions ? "let " : "const ", "options = legacy ? args[3] : args[2]")
 	}
 
 	const emitEffectOperation = (op: SurfaceOperation): void => {
@@ -550,22 +472,15 @@ const generateResourcesFile = (
 		const hasBodyOnly = op.hasBody && op.queryParams.length === 0
 		const hasBodyAndQuery = op.hasBody && op.queryParams.length > 0
 		const nested = nestedOwner(op)
-		const emitSignatureArgs = (
-			mode: "withResponse" | "default" | "impl",
-			childFirst = false,
-		): void => {
-			if (nested !== undefined && (childFirst || mode === "impl")) {
-				if (op.hasBody && mode === "impl") {
-					emitOwnerBodyArguments(op, nested, AnyRequestOptions, keyType)
-					return
-				}
-				nestedArguments(op, nested, mode === "impl" ? "implementation" : "ownerOption")
+		const emitSignatureArgs = (mode: "withResponse" | "default" | "impl"): void => {
+			if (nested !== undefined) {
+				nestedArguments(op, nested, mode === "impl")
 			} else {
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
 			}
-			if (hasBodyOnly && !(nested !== undefined && childFirst)) {
+			if (hasBodyOnly && nested === undefined) {
 				const opt = !op.bodyRequired && mode !== "withResponse" ? "?" : ""
 				const undef = !op.bodyRequired && mode === "withResponse" ? " | undefined" : ""
 				out("params", opt, ": ", RequestBody, "<", g, ", ", e, ">", undef, ",")
@@ -632,9 +547,9 @@ const generateResourcesFile = (
 		}
 
 		out("/** ", docText, " */")
-		const emitWithResponseSignature = (childFirst = false): void => {
+		const emitWithResponseSignature = (): void => {
 			out(op.methodName, "(")
-			out.indent(() => emitSignatureArgs("withResponse", childFirst))
+			out.indent(() => emitSignatureArgs("withResponse"))
 			out(
 				"): ",
 				EffectType,
@@ -650,12 +565,6 @@ const generateResourcesFile = (
 				CheckfuSdkError,
 				">",
 			)
-		}
-		if (nested !== undefined) {
-			emitWithResponseSignature(true)
-			out(op.methodName, "(")
-			out.indent(() => emitSignatureArgs("default", true))
-			out("): ", EffectType, "<", EndpointSuccess, "<", g, ", ", e, ">, ", CheckfuSdkError, ">")
 		}
 		emitWithResponseSignature()
 		out(op.methodName, "(")
@@ -686,7 +595,7 @@ const generateResourcesFile = (
 		)
 		out.indent(() => {
 			if (nested !== undefined) {
-				normalizeNested(op, nested, true)
+				normalizeNested(op, nested)
 			}
 			if (!op.supportsIdempotencyKey) {
 				out("options = ", snapshotRequestOptions, "(options)")
@@ -1117,19 +1026,15 @@ const generateResourcesFile = (
 		const hasBodyAndQuery = op.hasBody && op.queryParams.length > 0
 
 		const nested = nestedOwner(op)
-		const emitSignature = (form: "ownerOption" | "legacy" | "implementation") => {
-			if (nested !== undefined && form !== "legacy") {
-				if (op.hasBody && form === "implementation") {
-					emitOwnerBodyArguments(op, nested, PromiseRequestOptions, keyType)
-					return
-				}
-				nestedArguments(op, nested, form)
+		const emitSignature = () => {
+			if (nested !== undefined) {
+				nestedArguments(op, nested, false)
 			} else {
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
 			}
-			if (hasBodyOnly && !(nested !== undefined && form === "ownerOption")) {
+			if (hasBodyOnly && nested === undefined) {
 				out("params", op.bodyRequired ? "" : "?", ": ", RequestBody, "<", g, ", ", e, ">,")
 			} else if (hasQueryOnly) {
 				out(
@@ -1168,43 +1073,24 @@ const generateResourcesFile = (
 				out("options?: ", PromiseRequestOptions, keyType, ",")
 			}
 		}
-		const emitPromiseSignature = (
-			form: "ownerOption" | "legacy" | "implementation",
-			implementation: boolean,
-		) => {
-			out(op.methodName, "(")
-			out.indent(() => emitSignature(form))
-			out(
-				"): ",
-				APIPromise,
-				"<",
-				EndpointJsonResult,
-				"<",
-				g,
-				", ",
-				e,
-				">>",
-				implementation ? " {" : "",
-			)
-		}
 		out("/** ", docText, " */")
-		if (nested !== undefined) {
-			emitPromiseSignature("ownerOption", false)
-			emitPromiseSignature("legacy", false)
-		}
-		emitPromiseSignature("implementation", true)
+		out(op.methodName, "(")
+		out.indent(() => emitSignature())
+		out("): ", APIPromise, "<", EndpointJsonResult, "<", g, ", ", e, ">> {")
 		out.indent(() => {
-			if (nested !== undefined) {
-				normalizeNested(op, nested, false)
-			}
 			out("return ", executeUnaryPromise, "(this.#runtime, options, (effectRuntime, effectOpts) =>")
 			out.indent(() => {
 				out("new ", effectClsName, "(effectRuntime).", op.methodName, "(")
 				out.indent(() => {
-					for (const pa of pathArgs) {
-						out(pa.argName, ",")
+					if (nested !== undefined) {
+						out(safeParamArgName(nested.child), ",")
+						out("params,")
+					} else {
+						for (const pa of pathArgs) {
+							out(pa.argName, ",")
+						}
 					}
-					if (hasBodyOnly || hasQueryOnly) {
+					if (nested === undefined && (hasBodyOnly || hasQueryOnly)) {
 						out("params,")
 					} else if (hasBodyAndQuery) {
 						out("body,")

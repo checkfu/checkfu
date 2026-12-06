@@ -107,7 +107,8 @@ const sessionDraft = (
 })
 const promiseNestedOptions = async (path: string | undefined): Promise<string> => {
 	const session = await client.sessions.create(sessionDraft(path, undefined))
-	await client.vaults.credentials.update("vlt_fixture", "vcrd_fixture", {
+	await client.vaults.credentials.update("vcrd_fixture", {
+		vault_id: "vlt_fixture",
 		token: undefined,
 	})
 	return session.id
@@ -115,7 +116,8 @@ const promiseNestedOptions = async (path: string | undefined): Promise<string> =
 const effectNestedOptions = Effect.gen(function* () {
 	const sdk = yield* CheckfuClient
 	const result = yield* sdk.sessions.create(sessionDraft(undefined, undefined))
-	yield* sdk.vaults.credentials.update("vlt_fixture", "vcrd_fixture", {
+	yield* sdk.vaults.credentials.update("vcrd_fixture", {
+		vault_id: "vlt_fixture",
 		token: Redacted.make("secret-value"),
 	})
 	return result.id
@@ -179,7 +181,7 @@ const vaultDeleted = async (vaultId: string): Promise<boolean> => {
 	return vault.type === "vault_deleted"
 }
 const credentialDeleted = async (vaultId: string, credentialId: string): Promise<boolean> => {
-	const credential = await client.vaults.credentials.delete(vaultId, credentialId)
+	const credential = await client.vaults.credentials.delete(credentialId, { vault_id: vaultId })
 	return credential.type === "vault_credential_deleted"
 }
 const customHarnessStep = (body: unknown): CustomHarnessResponse => {

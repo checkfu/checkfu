@@ -29,8 +29,8 @@ it("rotates only the named repository in the documented Session example", async 
 						expect(sessionId).toBe(session.id)
 						return { data }
 					},
-					update: async (sessionId: string, resourceId: string) => {
-						writes.push([sessionId, resourceId])
+					update: async (resourceId: string, params: { readonly session_id: string }) => {
+						writes.push([params.session_id, resourceId])
 					},
 				},
 			},

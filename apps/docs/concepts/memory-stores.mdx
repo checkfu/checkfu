@@ -36,9 +36,12 @@ The agent sees the store's `name` and `description` in its prompt, so make the d
 Your app and any number of Sessions can write to the same store. Pass the SHA-256 hash you last read so the update applies only if nobody changed the memory in the meantime:
 
 ```ts
-const current = await client.memoryStores.memories.retrieve(store.id, memory.id)
+const current = await client.memoryStores.memories.retrieve(memory.id, {
+	memory_store_id: store.id,
+})
 try {
-	await client.memoryStores.memories.update(store.id, memory.id, {
+	await client.memoryStores.memories.update(memory.id, {
+		memory_store_id: store.id,
 		content: current.content + "Timezone: Europe/London\n",
 		precondition: { type: "content_sha256", content_sha256: current.content_sha256 },
 	})

@@ -803,25 +803,16 @@ export interface JudgmentFailure {
 	readonly unrecoverable: boolean
 }
 
-const GraphSteps = Schema.Array(AutomationRunStep).check(
-	Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS),
-)
-
-// Earlier workflow executions stored the trace in the checkpoint as well. Keep those readable.
-const CheckpointSteps = Schema.optionalKey(GraphSteps)
 export const GraphOutcomeCheckpoint = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literals(["agent", "ended", "waiting", "cancelled"]),
-		steps: CheckpointSteps,
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("completed"),
-		steps: CheckpointSteps,
 		result: Schema.optionalKey(AutomationResultText),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("failed"),
-		steps: CheckpointSteps,
 		error_type: Schema.String,
 		message: Schema.String,
 		unrecoverable: Schema.Boolean,

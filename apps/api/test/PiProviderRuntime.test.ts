@@ -230,10 +230,10 @@ describe("PiProviderRuntime", () => {
 								modelAcceptsImages: planOnly,
 								abortTurn: () => Effect.succeed(false),
 								eraseConversation: () => Effect.void,
-								prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
+								prepareWorkspace: (_sessionId, _token, _repositories, config) =>
 									Effect.succeed({
 										ok: true,
-										environment_config: config ?? null,
+										environment_config: config,
 										machine_credentials: [],
 									}),
 								storeRepositoryToken: () => Effect.void,

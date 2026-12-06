@@ -191,12 +191,15 @@ it.skipIf(!required && !chrome)(
 										)
 										await vaultPage.click("Save new token")
 										const updated = await until(async () => {
-											const item = await owner.vaults.credentials.retrieve(vault.id, credential.id)
+											const item = await owner.vaults.credentials.retrieve(credential.id, {
+												vault_id: vault.id,
+											})
 											return item.updated_at !== credential.updated_at ? item : undefined
 										}, "replacement of the selected credential")
 										expect(updated.id).toBe(credential.id)
 										expect(
-											(await owner.vaults.credentials.retrieve(vault.id, other.id)).updated_at,
+											(await owner.vaults.credentials.retrieve(other.id, { vault_id: vault.id }))
+												.updated_at,
 										).toBe(other.updated_at)
 										await vaultPage.click("Show all credentials", "a")
 										await vaultPage.text(other.display_name ?? "Other shelf account")

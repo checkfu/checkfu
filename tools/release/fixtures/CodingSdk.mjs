@@ -54,7 +54,7 @@ const operations = {
 	archiveMcpAccess: () =>
 		input.target === "vault"
 			? client.vaults.archive(input.vault)
-			: client.vaults.credentials.archive(input.vault, input.credential),
+			: client.vaults.credentials.archive(input.credential, { vault_id: input.vault }),
 	createAutomation: () =>
 		client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
 	listAutomations: () => client.automations.list(input),
