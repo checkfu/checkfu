@@ -17,7 +17,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
-import { isUsableGraphText, isUsableGraphUpdate } from "../src/Automation/Graph.ts"
+import { isUsableGraphText } from "../src/Automation/Graph.ts"
 import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import {
 	AutomationRuns,
@@ -249,7 +249,6 @@ describe("Automation runs Z3 formal verification", () => {
 						sessionIdOfNextRun,
 						isUsableAutomationSchedule,
 						isUsableGraphText,
-						isUsableGraphUpdate,
 						upcomingOccurrences,
 						decodeMcpServers,
 						decodeMcpServerCredentials,

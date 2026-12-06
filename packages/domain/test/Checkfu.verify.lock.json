@@ -1020,7 +1020,7 @@
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphUpdate(command)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphText(command.graph, command.text)"
 			},
 			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
