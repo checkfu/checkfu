@@ -978,7 +978,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"compares two saved Agent versions directly from a Session’s pinned configuration",
+	"shares an exact saved Agent comparison from a Session’s pinned configuration",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Agent comparison.")
@@ -1021,11 +1021,17 @@ it.skipIf(!required && !chrome)(
 							})
 							const reads: Array<string | null> = []
 							const writes: Array<string> = []
+							const versionPages: Array<string | null> = []
 							let rejectSecondRead = true
 							await withDashboard(
 								async (input, init) => {
 									const request = new Request(input, init)
 									const url = new URL(request.url)
+									if (url.pathname === `/v1/agents/${agent.id}/versions`) {
+										versionPages.push(url.searchParams.get("page"))
+										url.searchParams.set("limit", "1")
+										return apiFetch(new Request(url, request))
+									}
 									if (url.pathname === "/v1/agents/" + agent.id) {
 										if (request.method === "GET") {
 											const version = url.searchParams.get("version")
@@ -1050,6 +1056,11 @@ it.skipIf(!required && !chrome)(
 								},
 								(origin) =>
 									withChrome(chrome, async ({ send, evaluate }) => {
+										await send("Page.addScriptToEvaluateOnNewDocument", {
+											source: `Object.defineProperty(navigator, 'clipboard', { value: {
+												writeText(text) { window.copiedComparison = text; return Promise.resolve() },
+											} });`,
+										})
 										const click = (tag: "a" | "button", label: string) =>
 											until(
 												() =>
@@ -1060,7 +1071,7 @@ it.skipIf(!required && !chrome)(
 												})`),
 												label,
 											)
-										const choose = (version: number) =>
+										const choose = (version: number | "") =>
 											until(
 												() =>
 													evaluate<boolean>(`(() => {
@@ -1070,7 +1081,9 @@ it.skipIf(!required && !chrome)(
 													select.dispatchEvent(new Event('change', { bubbles: true }));
 													return true;
 												})()`),
-												`Version ${version} as a comparison target`,
+												version === ""
+													? "clearing the comparison"
+													: `Version ${version} as a comparison target`,
 											)
 										const comparison = async () =>
 											until(
@@ -1113,9 +1126,25 @@ it.skipIf(!required && !chrome)(
 										await evaluate(`document.querySelectorAll(
 											'table[aria-label="Agent version comparison"] details[open] summary'
 										).forEach(summary => summary.click())`)
-										expect(await evaluate<string>("location.search")).toBe("?version=1")
+										const query = `?version=${agent.version}&compare=${second.version}`
+										expect(await evaluate<string>("location.search")).toBe(query)
+										await click("button", "Copy link")
+										const copied = await until(
+											() => evaluate<string | undefined>("window.copiedComparison"),
+											"the copied comparison link",
+										)
+										expect(copied).toBe(`${origin}/agents/${agent.id}${query}`)
 										expect(reads.filter((version) => version === "2")).toHaveLength(2)
 										expect(reads.every((version) => version === "1" || version === "2")).toBe(true)
+										await evaluate("history.back()")
+										await until(
+											() =>
+												evaluate<boolean>(`location.search === "?version=1" &&
+													!document.querySelector('table[aria-label="Agent version comparison"]')`),
+											"the original revision without a comparison",
+										)
+										await evaluate("history.forward()")
+										expect(await comparison()).toEqual(expected)
 
 										await client.agents.update(agent.id, {
 											version: second.version,
@@ -1123,15 +1152,32 @@ it.skipIf(!required && !chrome)(
 										})
 										await client.agents.archive(agent.id)
 										expect(await comparison()).toEqual(expected)
-										const beforeReload = await evaluate<number>("performance.timeOrigin")
-										await send("Page.reload")
+										versionPages.length = 0
+										await send("Network.clearBrowserCookies")
+										await send("Page.navigate", { url: copied })
 										await until(
-											() => evaluate<boolean>(`performance.timeOrigin !== ${beforeReload}`),
-											"the reloaded pinned Agent",
+											() =>
+												evaluate<boolean>(`location.pathname === "/sign-in" &&
+												new URLSearchParams(location.search).get("redirect") === ${JSON.stringify(`/agents/${agent.id}${query}`)}`),
+											"sign-in preserving both pinned revisions",
 										)
-										await click("button", "Version history")
-										await choose(second.version)
+										await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
+										await click("button", "Sign in")
 										expect(await comparison()).toEqual(expected)
+										await until(() => versionPages.length > 0, "the first version history page")
+										expect(versionPages).toEqual([null])
+										const selected = await evaluate<string>(
+											"document.querySelector('#compare-agent-version').selectedOptions[0].textContent.trim()",
+										)
+										expect(selected).toBe(`Version ${second.version}`)
+										await choose("")
+										await until(
+											() =>
+												evaluate<boolean>(`location.search === "?version=1" &&
+												document.querySelector('#compare-agent-version')?.value === "" &&
+												!document.querySelector('table[aria-label="Agent version comparison"]')`),
+											"the cleared comparison with version history still open",
+										)
 										expect(writes).toEqual([])
 										expect(reads.every((version) => version === "1" || version === "2")).toBe(true)
 									}),
