@@ -53,8 +53,8 @@ Receipts and history preserve the submitted text blocks for user messages and cu
 Base64 images are saved as Files when Checkfu receives them. Event history and receipts show each image as `{ "type": "image", "file_id": "file_...", "media_type": "image/png" }`, after the text blocks. The model reads the text first, then the images.
 
 - Media types: `image/png`, `image/jpeg`, `image/gif`, `image/webp`. A File source must have one of them as its content type.
-- At most 8 images per message or tool result. A message still needs text.
-- **Size limit: one message or tool result, its text and its images in base64 together, takes at most 1,500,000 bytes of JSON.** An image of about 1.1 MB is the largest that fits alone. A larger request returns `400`; Checkfu never shrinks or drops an image. The initial events of a Session count as one message, and so do messages queued behind a running turn: a turn whose queued messages exceed the limit fails with `images_too_large`.
+- At most 8 images per message or tool result. A message can be only images.
+- **Size limit: one message or tool result, its text and its images in base64 together, takes at most 1,500,000 bytes of JSON.** An image of about 1.1 MB is the largest that fits alone. A larger request returns `400`; Checkfu never shrinks or drops an image. The initial events of a Session count as one message. Messages queued behind a running turn are read together by the next turn, so a message that would take the queue past the limit returns `400`; wait for the turn to finish and send it then.
 - Base64 images also count against the request body limit (784 KiB for a batch of events). Upload larger images with `POST /v1/files` and send their `file_id`.
 - The Session's model must accept images, on the Pi harness. Otherwise the request returns `400` before anything is stored.
 

@@ -61,6 +61,9 @@ const imagesOf = (context: TranscriptContext, role: "user" | "toolResult") =>
 				: message.content.filter((part): part is ImageContent => part.type === "image"),
 		)
 
+let release: () => void = () => undefined
+let held: Promise<void> = Promise.resolve()
+
 const world = async (
 	body: (
 		call: Call,
@@ -81,6 +84,9 @@ const world = async (
 				: typeof last.content === "string"
 					? last.content
 					: last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
+		if (text === "hold") {
+			await held
+		}
 		if (text === "screenshot") {
 			return {
 				...makeAssistantReply(model, null, "", 1, 1),
@@ -321,33 +327,106 @@ describe("image input", () => {
 		)
 	}, 30_000)
 
-	it("returns a custom tool result's image to the model", async () => {
+	it.each([
+		{ label: "with text", text: [{ type: "text", text: "the screen" }] },
+		{ label: "images only", text: [] },
+	])(
+		"returns a custom tool result's image to the model, $label",
+		async ({ text }) => {
+			await world((call, contexts) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [message([{ type: "text", text: "screenshot" }])],
+					})
+					const paused = yield* until(call, id, stopped("requires_action"))
+					const use = paused.find((e) => e.type === "agent.custom_tool_use")!
+					const answered = yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [
+							{
+								type: "user.custom_tool_result",
+								custom_tool_use_id: use.id,
+								content: [...text, base64(PNG)],
+							},
+						],
+					})
+					expect(answered.status, JSON.stringify(answered.body)).toBe(200)
+					expect(answered.body.data[0].content).toEqual([
+						...text,
+						{ type: "image", file_id: expect.stringMatching(/^file_/u), media_type: "image/png" },
+					])
+					yield* until(call, id, stopped("end_turn"))
+					expect(imagesOf(contexts.at(-1)!, "toolResult")).toEqual([
+						{ type: "image", data: PNG, mimeType: "image/png" },
+					])
+				}),
+			)
+		},
+		30_000,
+	)
+
+	it("accepts a message that is only an image, and the model reads just the image", async () => {
 		await world((call, contexts) =>
 			Effect.gen(function* () {
 				const id = yield* session(call)
-				yield* call("POST", `/v1/sessions/${id}/events`, {
-					events: [message([{ type: "text", text: "screenshot" }])],
+				const sent = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([base64(PNG)])],
 				})
-				const paused = yield* until(call, id, stopped("requires_action"))
-				const use = paused.find((e) => e.type === "agent.custom_tool_use")!
-				const answered = yield* call("POST", `/v1/sessions/${id}/events`, {
-					events: [
-						{
-							type: "user.custom_tool_result",
-							custom_tool_use_id: use.id,
-							content: [{ type: "text", text: "the screen" }, base64(PNG)],
-						},
-					],
+				expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+				const image = {
+					type: "image",
+					file_id: expect.stringMatching(/^file_/u),
+					media_type: "image/png",
+				}
+				expect(sent.body.data[0].content).toEqual([image])
+				const all = yield* until(call, id, stopped("end_turn"))
+				expect(all.find((e) => e.type === "user.message")?.content).toEqual([image])
+				const user = contexts[0]!.messages.findLast((m) => m.role === "user")
+				expect(user?.content).toEqual([{ type: "image", data: PNG, mimeType: "image/png" }])
+				const empty = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([{ type: "text", text: "" }])],
 				})
-				expect(answered.status, JSON.stringify(answered.body)).toBe(200)
-				expect(answered.body.data[0].content).toEqual([
-					{ type: "text", text: "the screen" },
-					{ type: "image", file_id: expect.stringMatching(/^file_/u), media_type: "image/png" },
-				])
-				yield* until(call, id, stopped("end_turn"))
-				expect(imagesOf(contexts.at(-1)!, "toolResult")).toEqual([
-					{ type: "image", data: PNG, mimeType: "image/png" },
-				])
+				expect(empty.status).toBe(400)
+			}),
+		)
+	}, 30_000)
+
+	it("refuses a queued message whose images would make the next turn too large", async () => {
+		held = new Promise((resolve) => {
+			release = resolve
+		})
+		await world((call, contexts, upload) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const big = yield* upload("image/png", new Uint8Array(600_000))
+				const withBig = (text: string) =>
+					message([
+						{ type: "text", text },
+						{ type: "image", source: { type: "file", file_id: big.id } },
+					])
+				expect(
+					(yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [message([{ type: "text", text: "hold" }])],
+					})).status,
+				).toBe(200)
+				const first = yield* call("POST", `/v1/sessions/${id}/events`, { events: [withBig("one")] })
+				expect(first.status, JSON.stringify(first.body)).toBe(200)
+				const second = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [withBig("two")],
+				})
+				expect(second.status).toBe(400)
+				expect(second.body.error.message).toContain("queued messages")
+				release()
+				const all = yield* until(
+					call,
+					id,
+					(events) =>
+						events.filter(
+							(e) => e.type === "session.status_idle" && e.stop_reason?.type === "end_turn",
+						).length === 2,
+				)
+				expect(all.some((e) => e.type === "session.error")).toBe(false)
+				expect(imagesOf(contexts.at(-1)!, "user")).toHaveLength(1)
 			}),
 		)
 	}, 30_000)

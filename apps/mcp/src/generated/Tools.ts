@@ -13068,7 +13068,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										minItems: 1,
 										description:
-											"Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files.",
+											"Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files.",
 									},
 								},
 								required: ["type", "content"],
@@ -14145,7 +14145,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												minItems: 1,
 												description:
-													"Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files.",
+													"Text blocks, and up to 8 PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most 1500000 bytes as JSON with images in base64; send larger images as Files.",
 											},
 										},
 										required: ["type", "content"],

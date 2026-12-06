@@ -5,7 +5,7 @@ import { SessionStatusTerminated } from "./ArchiveSession.command.ts"
 import { TurnAbandoned } from "./AbandonTurn.command.ts"
 import { SessionStatusIdle } from "./CommitModelReply.command.ts"
 import { TurnContinued } from "./PauseTurn.command.ts"
-import { MessageImage, SessionStatusRunning } from "./SendUserMessage.command.ts"
+import { MessageImage, MessageLineText, SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { UserInterrupt } from "./SendUserInterrupt.command.ts"
 import { PublishedTurn, retainPublishedTurn } from "./PublishedTurn.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
@@ -27,12 +27,12 @@ export const TurnInputState = Schema.Struct({
 	environment_id: ResourceId,
 	resources: SessionResources,
 	turn: NonNegativeInt,
-	input: Schema.Array(MessageText),
+	input: Schema.Array(MessageLineText),
 	input_images: Schema.optionalKey(Schema.Array(MessageImage)),
 	system_context: Schema.optionalKey(Schema.String),
 	turn_system_context: Schema.NullOr(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
-	unsent: Schema.Array(MessageText),
+	unsent: Schema.Array(MessageLineText),
 	unsent_images: Schema.optionalKey(Schema.Array(MessageImage)),
 	last_reply_turn: NonNegativeInt,
 	last_context_turn: NonNegativeInt,

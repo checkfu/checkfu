@@ -1070,7 +1070,7 @@ const AutomationAgentReference = AgentReference.annotate({
 const MessageInput = Schema.Array(InputBlock)
 	.check(Schema.isMinLength(1))
 	.annotate({
-		description: `Text blocks, and up to ${MAX_MESSAGE_IMAGES} PNG, JPEG, GIF or WebP images. A message needs text. Text and images together take at most ${MAX_IMAGE_INPUT_BYTES} bytes as JSON with images in base64; send larger images as Files.`,
+		description: `Text blocks, and up to ${MAX_MESSAGE_IMAGES} PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most ${MAX_IMAGE_INPUT_BYTES} bytes as JSON with images in base64; send larger images as Files.`,
 	})
 
 export const CreateSessionBody = Schema.Struct({

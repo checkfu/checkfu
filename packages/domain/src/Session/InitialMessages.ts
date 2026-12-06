@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { isMessageLength, MessageImages } from "./SendUserMessage.command.ts"
-import type { UserMessageContent } from "./SendUserMessage.command.ts"
+import type { UserMessageBlocks } from "./SendUserMessage.command.ts"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_SESSION_INITIAL_EVENTS, PositiveInt } from "./SessionTypes.ts"
 
 const MessageParts = Schema.Array(
@@ -14,9 +14,19 @@ const MessageParts = Schema.Array(
 		isMessageLength(parts.reduce((length, part) => length + part.length + 1, -1)),
 	),
 )
+const ImageMessageParts = Schema.Array(
+	Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+	Schema.makeFilter(
+		(parts) =>
+			parts.reduce((length, part) => length + part.length + 1, -1) <= MAX_MESSAGE_TEXT_LENGTH,
+	),
+)
 const Message = Schema.Union([
 	MessageParts,
-	Schema.Struct({ text: MessageParts, images: MessageImages }),
+	Schema.Struct({ text: ImageMessageParts, images: MessageImages }),
 ])
 const Messages = Schema.Array(Message).check(
 	Schema.isMinLength(1),
@@ -41,7 +51,7 @@ export const InitialMessages = Schema.Struct({
 )
 
 export const encodeInitialMessages = (
-	messages: ReadonlyArray<UserMessageContent>,
+	messages: ReadonlyArray<UserMessageBlocks>,
 	images: ReadonlyArray<MessageImages | undefined> = [],
 ): string =>
 	encode(
@@ -54,7 +64,7 @@ export const encodeInitialMessages = (
 
 const partsOf = (message: typeof Message.Type) => ("text" in message ? message.text : message)
 
-export const decodeInitialMessages = (encoded: string): ReadonlyArray<UserMessageContent> =>
+export const decodeInitialMessages = (encoded: string): ReadonlyArray<UserMessageBlocks> =>
 	decode(encoded).map((message) => partsOf(message).map((text) => ({ type: "text", text })))
 
 export const decodeInitialMessageImages = (

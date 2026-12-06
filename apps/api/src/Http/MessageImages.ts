@@ -54,6 +54,20 @@ export const imageInputBytes = (text: string, imageBytes: ReadonlyArray<number>)
 export const tooLargeMessage = (where: string, bytes: number) =>
 	`${where} takes ${bytes} bytes as JSON with its images in base64; at most ${MAX_IMAGE_INPUT_BYTES} fit. Send fewer or smaller images.`
 
+/** The text one turn reads from the messages it takes, as the harness call joins it. */
+export const turnText = (messages: ReadonlyArray<string>): string =>
+	messages.filter((text) => text !== "").join("\n")
+
+export const queuedImagesTooLarge = (
+	messages: ReadonlyArray<string>,
+	imageBytes: ReadonlyArray<number>,
+): string | undefined => {
+	const bytes = imageInputBytes(turnText(messages), imageBytes)
+	return bytes <= MAX_IMAGE_INPUT_BYTES
+		? undefined
+		: `The next turn reads the queued messages together with this one: ${bytes} bytes as JSON with their images in base64, and at most ${MAX_IMAGE_INPUT_BYTES} fit. Wait for the running turn to finish, or send fewer or smaller images.`
+}
+
 export interface ImageIntake {
 	readonly digest: Digest.Digest["Service"]
 	readonly files: Context.Service.Shape<typeof File>

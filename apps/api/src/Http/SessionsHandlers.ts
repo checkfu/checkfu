@@ -60,11 +60,19 @@ import {
 import { SendUserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
 import {
 	SendUserMessage,
+	UserMessageBlocks,
 	UserMessageContent,
 } from "@checkfu/domain/Session/SendUserMessage.command"
 import type { MessageImage, MessageImages } from "@checkfu/domain/Session/SendUserMessage.command"
 import { makeStoreFile } from "../Files/StoreFile.ts"
-import { checkImageBytes, modelAcceptsImages, splitImages, storeImages } from "./MessageImages.ts"
+import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
+import {
+	checkImageBytes,
+	modelAcceptsImages,
+	queuedImagesTooLarge,
+	splitImages,
+	storeImages,
+} from "./MessageImages.ts"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	SessionId,
@@ -111,7 +119,7 @@ import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as Unify from "effect/Unify"
 import { File } from "@checkfu/domain/File/File.aggregate"
-import type { FileId } from "@checkfu/domain/File/File.id"
+import { FileId } from "@checkfu/domain/File/File.id"
 import {
 	MAX_OUTPUT_FILES,
 	decodeSavedOutputs,
@@ -470,7 +478,17 @@ const messageBlocks = (
 ): ReadonlyArray<ContentBlock> =>
 	images === undefined
 		? content
-		: [...content, ...images.map((image) => ({ type: "image" as const, ...image }))]
+		: [
+				...(content.length === 1 && content[0]?.text === "" ? [] : content),
+				...images.map((image) => ({ type: "image" as const, ...image })),
+			]
+
+const messageContent = (text: ReadonlyArray<TextBlock>, withImages: boolean) =>
+	withImages
+		? Schema.decodeEffect(UserMessageBlocks)(
+				text.length === 0 ? [{ type: "text", text: "" }] : text,
+			)
+		: Schema.decodeEffect(UserMessageContent)(text)
 
 export const serializeSessionEvent = (
 	{ envelope, event }: SessionEventEntry,
@@ -645,6 +663,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sendSystem = yield* SendSystemMessageDecision
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
+		const turnInputs = yield* TurnInput
 		const files = yield* File
 		const outputs = yield* SessionOutputs
 		const outputHistory = yield* SessionOutputHistory
@@ -775,6 +794,41 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					pinned.model.id
 				return yield* requireImageInput(session.runtime?.harness ?? pinned.harness, modelId)
 			})
+
+		const checkQueuedImages = Effect.fn("Sessions.checkQueuedImages")(function* (
+			id: SessionId,
+			messages: ReadonlyArray<{
+				readonly content: ReadonlyArray<TextBlock>
+				readonly images?: MessageImages
+			}>,
+		) {
+			const session = yield* existing(id)
+			const running = session.status === "running"
+			const joining = running ? messages : messages.slice(1)
+			const state = running
+				? Option.getOrNull(yield* Effect.orDie(turnInputs.get(Session.ref(id))))
+				: null
+			const images = [
+				...(state?.unsent_images ?? []),
+				...joining.flatMap((message) => message.images ?? []),
+			]
+			if (joining.length === 0 || images.length === 0) {
+				return
+			}
+			const sizes = yield* Effect.forEach(images, ({ file_id }) =>
+				Effect.map(files.get(FileId.make(file_id)), (file) =>
+					file.status === "ready" ? file.size : 0,
+				),
+			)
+			const text = [
+				...(state?.unsent ?? []),
+				...joining.map((message) => message.content.map((block) => block.text).join("\n")),
+			]
+			const refused = queuedImagesTooLarge(text, sizes)
+			if (refused !== undefined) {
+				return yield* reject(400, refused)
+			}
+		})
 
 		const intakeImages = Effect.fn("Sessions.intakeImages")(function* <E, R>(
 			{ text, pending }: Effect.Success<ReturnType<typeof splitImages>>,
@@ -912,12 +966,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						splitImages(intake, content, `initial_events[${index}]`),
 					)
 					const imageCount = splits.reduce((count, { pending }) => count + pending.length, 0)
-					const messages = yield* Effect.forEach(splits, ({ text }, index) =>
-						Schema.decodeEffect(UserMessageContent)(text).pipe(
+					const messages = yield* Effect.forEach(splits, ({ text, pending }, index) =>
+						messageContent(text, pending.length > 0).pipe(
 							Effect.catch(() =>
 								reject(
 									400,
-									`initial_events[${index}] combined text must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+									`initial_events[${index}] combined text must be at most ${MAX_MESSAGE_TEXT_LENGTH} characters, and at least 1 without images.`,
 								),
 							),
 						),
@@ -1687,11 +1741,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						const split = yield* splitImages(intake, event.content, `events[${index}]`)
-						const content = yield* Schema.decodeEffect(UserMessageContent)(split.text).pipe(
+						const content = yield* messageContent(split.text, split.pending.length > 0).pipe(
 							Effect.catch(() =>
 								reject(
 									400,
-									`events[${index}] combined text must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+									`events[${index}] combined text must be at most ${MAX_MESSAGE_TEXT_LENGTH} characters, and at least 1 without images.`,
 								),
 							),
 						)
@@ -1709,6 +1763,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(images.length === 0 ? {} : { images }),
 						})
 					}
+
+					yield* checkQueuedImages(
+						id,
+						prepared.flatMap((item) => (item.type === "user.message" ? [item] : [])),
+					)
 
 					if (idempotencyKey !== undefined) {
 						const fingerprint = yield* eventBatchFingerprint(digest, prepared)

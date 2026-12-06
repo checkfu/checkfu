@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
-import { MessageImage } from "./SendUserMessage.command.ts"
+import { MessageImage, MessageLineText } from "./SendUserMessage.command.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
 import { SessionId } from "./Session.id.ts"
 import { RepositoryToken, SessionResourceId, SessionResources } from "./SessionResource.ts"
@@ -52,7 +52,7 @@ export const HarnessTurnInput = Schema.Struct({
 	environment_id: ResourceId,
 	resources: SessionResources,
 	turn: PositiveInt,
-	input: Schema.Array(MessageText),
+	input: Schema.Array(MessageLineText),
 	images: Schema.optionalKey(Schema.Array(MessageImage)),
 	system_context: Schema.optionalKey(Schema.String),
 	unattended: Schema.optionalKey(Unattended),

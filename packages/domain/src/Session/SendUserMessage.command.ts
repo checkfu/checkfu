@@ -40,6 +40,26 @@ export const UserMessageContent = Schema.Union([
 )
 export type UserMessageContent = typeof UserMessageContent.Type
 
+export const MessageLineText = Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))
+
+export const UserMessageBlocks = Schema.Union([
+	Schema.Tuple([MessageBlock]),
+	Schema.Array(MessageBlock).check(
+		Schema.isMinLength(2),
+		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+	),
+]).check(
+	Schema.makeFilter(
+		(blocks) =>
+			blocks.reduce((length, block) => length + block.text.length + 1, -1) <=
+			MAX_MESSAGE_TEXT_LENGTH,
+		{
+			expected: `text blocks joined by newlines totaling at most ${MAX_MESSAGE_TEXT_LENGTH} characters`,
+		},
+	),
+)
+export type UserMessageBlocks = typeof UserMessageBlocks.Type
+
 export const messageContent = (text: string): UserMessageContent => [{ type: "text", text }]
 
 export const MessageImage = Schema.Struct(Struct.omit(ImageBlock.fields, ["type"]))
@@ -53,7 +73,7 @@ export type MessageImages = typeof MessageImages.Type
 export class UserMessage extends Domain.Event("user.message", {
 	initial: Schema.optionalKey(Schema.Literal(true)),
 	turn: Schema.optionalKey(PositiveInt),
-	content: UserMessageContent,
+	content: UserMessageBlocks,
 	images: Schema.optionalKey(MessageImages),
 }) {}
 
@@ -77,7 +97,7 @@ export class PendingMessageQueueFull extends Domain.Rejection(
 export class SendUserMessage extends Domain.Command("SendUserMessage", {
 	input: {
 		session_id: SessionId,
-		content: UserMessageContent,
+		content: UserMessageBlocks,
 		images: Schema.optionalKey(MessageImages),
 	},
 	events: [UserMessage, SessionStatusRunning],

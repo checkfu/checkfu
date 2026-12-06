@@ -87,6 +87,7 @@ import type {
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { readTurnImages, storedImages } from "./TurnImages.ts"
+import { turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -626,8 +627,8 @@ export const SessionHarnessLive = boundedHarness(
 							? undefined
 							: version.model.provider_credential_id
 
-					const userText = args.input.join("\n")
-					if (userText.length === 0) {
+					const userText = turnText(args.input)
+					if (userText.length === 0 && (args.images ?? []).length === 0) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "invalid_turn_input",

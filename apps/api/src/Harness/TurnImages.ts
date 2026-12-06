@@ -28,7 +28,7 @@ const unavailable = (file_id: string): TurnFailed => ({
 	_tag: "TurnFailed",
 	error_type: "image_unavailable",
 	message: `Image file ${file_id} is no longer available. Send the image again.`,
-	terminal: true,
+	terminal: false,
 })
 
 const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
@@ -76,7 +76,7 @@ export const readTurnImages = (
 				_tag: "TurnFailed",
 				error_type: "images_too_large",
 				message: tooLargeMessage(where, bytes),
-				terminal: true,
+				terminal: false,
 			})
 		}
 		return read.map(({ media_type, data }): HarnessImage => ({ media_type, data }))
