@@ -149,14 +149,27 @@ export const SignIn = Html.component({
 								.children(
 									"After ",
 									h.code.children("checkfu deploy"),
-									", open the file listed next to API key in the deploy output and use its ",
+									", open the file listed next to API key in the deploy output. Copy its ",
 									h.code.children("api_key"),
 									" value.",
 								),
 							h.p
 								.attrs(sx(styles.helpText))
 								.children(
-									"If you set up Checkfu yourself, use the ",
+									"If you closed the terminal, look for ",
+									h.code.children("~/.config/checkfu/config.json"),
+									" on macOS or Linux, or ",
+									h.code.children(String.raw`%APPDATA%\checkfu\config.json`),
+									" on Windows. If you set ",
+									h.code.children("CHECKFU_CONFIG_DIR"),
+									" or use ",
+									h.code.children("$XDG_CONFIG_HOME/checkfu"),
+									", open the file there.",
+								),
+							h.p
+								.attrs(sx(styles.helpText))
+								.children(
+									"If you deployed manually, use the ",
 									h.code.children("CHECKFU_API_KEY"),
 									" set on this deployment.",
 								),
