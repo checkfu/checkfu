@@ -13,7 +13,11 @@ import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import {
+	blockDraftNavigation,
+	Navigate,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import {
 	configInput,
 	EMPTY_SETUP,
@@ -196,7 +200,7 @@ export const NewEnvironment = Html.component({
 				(model.saving ||
 					model.draft.execution !== emptyDraft.execution ||
 					!sameEnvironmentDraft(model.draft, emptyDraft)) &&
-				Router.blocked("new-environment-draft", (attempt) =>
+				blockDraftNavigation("new-environment-draft", (attempt) =>
 					NewEnvironmentMessage.ReviewNavigation({ attempt }),
 				),
 		],

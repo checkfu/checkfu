@@ -10,7 +10,12 @@ import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { artifactPath, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import {
+	blockDraftNavigation,
+	artifactPath,
+	Navigate,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 
 const SignIn = Component.lazy("SkillAuthoringSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -131,7 +136,7 @@ export const NewSkill = Html.component({
 		subscriptions: ({ model }) => [
 			!model.leaving &&
 				(model.attempt !== null || Object.values(model.draft).some((value) => value !== "")) &&
-				Router.blocked("skill-draft", (attempt) => Message.ReviewNavigation({ attempt })),
+				blockDraftNavigation("skill-draft", (attempt) => Message.ReviewNavigation({ attempt })),
 		],
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),

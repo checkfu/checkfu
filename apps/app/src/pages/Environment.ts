@@ -20,6 +20,7 @@ import {
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import {
+	blockDraftNavigation,
 	DraftDiscard,
 	hrefWith,
 	Navigate,
@@ -361,7 +362,7 @@ export const EnvironmentPage = Html.component({
 			edit !== null &&
 				!leaving &&
 				(writing || !sameEnvironmentDraft(edit.draft, draftOf(edit.base))) &&
-				Router.blocked("environment-edit-draft", (attempt) =>
+				blockDraftNavigation("environment-edit-draft", (attempt) =>
 					Message.ReviewNavigation({ attempt }),
 				),
 		],

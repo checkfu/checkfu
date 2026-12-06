@@ -34,7 +34,11 @@ import { attemptAutomationWrite, automationScopeChanged } from "../automation-wr
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { DraftDiscard, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import {
+	blockDraftNavigation,
+	DraftDiscard,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -1584,7 +1588,7 @@ const AutomationWorkflow = Html.component({
 		subscriptions: ({ props, model }) => [
 			!model.leaving &&
 				hasWorkflowChanges(model, props.id) &&
-				Router.blocked(props.id, (attempt) => Message.Leave({ attempt })),
+				blockDraftNavigation(props.id, (attempt) => Message.Leave({ attempt })),
 		],
 		update: {
 			Recipe: ($, { id }) => {

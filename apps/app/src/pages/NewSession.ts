@@ -12,7 +12,12 @@ import { Effect, Schema, Stream } from "effect"
 import { newIdempotencyKey } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import {
+	blockDraftNavigation,
+	hrefWith,
+	Navigate,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
 	ReloadWorkspaceCredentials,
@@ -751,7 +756,7 @@ const SessionForm = Html.component({
 			return [
 				!model.leaving &&
 					draftEdited(model, props) &&
-					Router.blocked("session-draft", (attempt) => Message.ReviewNavigation({ attempt })),
+					blockDraftNavigation("session-draft", (attempt) => Message.ReviewNavigation({ attempt })),
 				item !== undefined &&
 					Subscription.make("listed-created-agent", [item.id, item.version, item.name], () =>
 						Stream.make(Message.AgentListed({ item })),

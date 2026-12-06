@@ -16,7 +16,12 @@ import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { hrefWith, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import {
+	blockDraftNavigation,
+	hrefWith,
+	Navigate,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -408,7 +413,7 @@ const Memory = Html.component({
 			edit !== null &&
 				!leaving &&
 				(pending !== null || edit.text !== edit.base.content) &&
-				Router.blocked("memory-edit-draft", (attempt) =>
+				blockDraftNavigation("memory-edit-draft", (attempt) =>
 					MemoryMessage.ReviewNavigation({ attempt }),
 				),
 		],
