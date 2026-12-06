@@ -51,6 +51,48 @@ describe("the machine credentials a session asks for", () => {
 		)
 	})
 
+	it("adds a vault's environment variable credentials after the asked ones, skipping any that clash or can't be reached", () => {
+		const resolved = resolveMachineCredentials({
+			requested: [
+				{ credential_id: "vcrd_github", env: "GH_TOKEN" },
+				{ credential_id: "vcrd_github", env: "OTHER", implied: true },
+				{ credential_id: "vcrd_shadowed", env: "GH_TOKEN", implied: true },
+				{ credential_id: "vcrd_npm", env: "NPM_TOKEN", implied: true },
+				{ credential_id: "vcrd_blocked", env: "BLOCKED", implied: true },
+			],
+			vaultIds: ["vlt_1"],
+			places: [
+				prefix(["https://api.github.com/"]),
+				prefix(["https://api.github.com/"]),
+				prefix(["https://ghe.example/"]),
+				prefix(["https://registry.npmjs.org/"]),
+				prefix(["https://blocked.example/"]),
+			],
+			allowedHosts: ["api.github.com", "ghe.example", "registry.npmjs.org"],
+		})
+		expect(resolved).toEqual(
+			Result.succeed([
+				{ credential_id: "vcrd_github", vault_id: "vlt_1", env: "GH_TOKEN" },
+				{ credential_id: "vcrd_npm", vault_id: "vlt_1", env: "NPM_TOKEN" },
+			]),
+		)
+	})
+
+	it("refuses more credentials than a machine takes, counting the vaults' variables", () => {
+		const many = Array.from({ length: 17 }, (_, index) => ({
+			credential_id: `vcrd_${index}`,
+			env: `TOKEN_${index}`,
+			implied: true,
+		}))
+		const resolved = resolveMachineCredentials({
+			requested: many,
+			vaultIds: ["vlt_1"],
+			places: many.map((_, index) => prefix([`https://h${index}.example/`])),
+			allowedHosts: null,
+		})
+		expect(Result.isFailure(resolved)).toBe(true)
+	})
+
 	it.each([
 		[
 			"a credential that is not active",

@@ -1,4 +1,4 @@
-import { CredentialAuth, McpServerUrl } from "@checkfu/sdk/Schemas"
+import { CredentialAuth, MachineCredentialEnv, McpServerUrl } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
@@ -42,20 +42,44 @@ export const OAuthCredentialAuth = Schema.Struct({
 })
 export type OAuthCredentialAuth = typeof OAuthCredentialAuth.Type
 
-const storedAuthJson = Schema.fromJsonString(Schema.Union([CredentialAuth, OAuthCredentialAuth]))
+export const EnvironmentVariableCredentialAuth = Schema.Struct({
+	type: Schema.Literal("environment_variable"),
+	name: MachineCredentialEnv,
+	allowed_hosts: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+	send: CredentialAuth.fields.send,
+})
+export type EnvironmentVariableCredentialAuth = typeof EnvironmentVariableCredentialAuth.Type
+
+type StoredCredentialAuth = CredentialAuth | OAuthCredentialAuth | EnvironmentVariableCredentialAuth
+
+const storedAuthJson = Schema.fromJsonString(
+	Schema.Union([CredentialAuth, OAuthCredentialAuth, EnvironmentVariableCredentialAuth]),
+)
 const encodeAuthJson = Schema.encodeSync(storedAuthJson)
 export const decodeStoredCredentialAuth = Schema.decodeOption(storedAuthJson)
-export const encodeCredentialAuth = (auth: CredentialAuth | OAuthCredentialAuth) =>
+export const encodeCredentialAuth = (auth: StoredCredentialAuth) =>
 	CredentialAuthText.make(encodeAuthJson(auth))
 const exactBearerAuth = (target: string): CredentialAuth => ({
 	type: "static_secret",
 	scope: { match: "exact", targets: [target] },
 	send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 })
-export const decodeCredentialAuth = (text: string) =>
-	Option.map(decodeStoredCredentialAuth(text), (auth) =>
-		auth.type === "mcp_oauth" ? exactBearerAuth(auth.mcp_server_url) : auth,
-	)
+const bindingOf = (auth: StoredCredentialAuth): CredentialAuth => {
+	switch (auth.type) {
+		case "mcp_oauth":
+			return exactBearerAuth(auth.mcp_server_url)
+		case "environment_variable":
+			return {
+				type: "static_secret",
+				scope: { match: "prefix", targets: auth.allowed_hosts.map((host) => `https://${host}/`) },
+				send: auth.send,
+			}
+		default:
+			return auth
+	}
+}
+export const decodeCredentialAuth = (text: string): Option.Option<CredentialAuth> =>
+	Option.map(decodeStoredCredentialAuth(text), bindingOf)
 
 export const RetainedCredentialAuth = Schema.Struct({
 	type: Schema.Literal("static_bearer"),

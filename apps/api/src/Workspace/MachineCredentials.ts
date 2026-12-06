@@ -1,4 +1,5 @@
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
+import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
 import { machineCredentialPlaceholder } from "@checkfu/sdk/Schemas"
 import type { MachineCredential } from "@checkfu/sdk/Schemas"
 import * as Result from "effect/Result"
@@ -24,6 +25,7 @@ export interface MachineCredentialPlace {
 export interface RequestedMachineCredential {
 	readonly credential_id: string
 	readonly env?: string | undefined
+	readonly implied?: boolean
 }
 
 const hostOf = (target: string): string => new URL(target).host.toLowerCase()
@@ -45,6 +47,25 @@ export const resolveMachineCredentials = (input: {
 	for (const [index, asked] of input.requested.entries()) {
 		const place = input.places[index]
 		const id = asked.credential_id
+		if (asked.implied === true) {
+			const usable =
+				!seen.has(id) &&
+				place !== undefined &&
+				place.vault_id !== null &&
+				place.targets !== null &&
+				place.match === "prefix" &&
+				vaults.has(place.vault_id) &&
+				(allowed === null || place.targets.some((target) => allowed.has(hostOf(target)))) &&
+				(asked.env === undefined || !envs.has(asked.env))
+			if (usable) {
+				seen.add(id)
+				if (asked.env !== undefined) {
+					envs.add(asked.env)
+				}
+				resolved.push({ credential_id: id, vault_id: place.vault_id, env: asked.env ?? null })
+			}
+			continue
+		}
 		if (seen.has(id)) {
 			return Result.fail(`machine_credentials names credential ${id} more than once.`)
 		}
@@ -76,7 +97,11 @@ export const resolveMachineCredentials = (input: {
 		}
 		resolved.push({ credential_id: id, vault_id: place.vault_id, env })
 	}
-	return Result.succeed(resolved)
+	return resolved.length > MAX_MACHINE_CREDENTIALS
+		? Result.fail(
+				`The session's machine can use at most ${MAX_MACHINE_CREDENTIALS} credentials, counting the environment_variable credentials in its vaults; it was given ${resolved.length}.`,
+			)
+		: Result.succeed(resolved)
 }
 
 export const machineEnvironment = (
