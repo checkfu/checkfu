@@ -557,6 +557,7 @@ it.skipIf(!required && !chrome)(
 							await evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
 							const mainNavigation = 'nav[aria-label="Main"]'
 							const menuButton = 'button[aria-controls="dashboard-navigation"]'
+							const workspaceButton = 'button[aria-label="Workspace: Default"]'
 							await until(
 								() =>
 									evaluate<boolean>(`!!document.querySelector(${JSON.stringify(mainNavigation)})`),
@@ -608,10 +609,24 @@ it.skipIf(!required && !chrome)(
 									})()`),
 								"each navigation icon renders",
 							)
-							await key("Tab", 9)
-							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
-								"Sessions",
+							await until(
+								() =>
+									evaluate<boolean>(`!!document.querySelector(${JSON.stringify(workspaceButton)})`),
+								"the workspace switcher finishes loading",
 							)
+							const tabToSessions = async () => {
+								await key("Tab", 9)
+								expect(
+									await evaluate<boolean>(
+										`document.activeElement.matches(${JSON.stringify(workspaceButton)})`,
+									),
+								).toBe(true)
+								await key("Tab", 9)
+								expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+									"Sessions",
+								)
+							}
+							await tabToSessions()
 							await key("Escape", 27)
 							await collapsed()
 							await until(
@@ -629,7 +644,7 @@ it.skipIf(!required && !chrome)(
 										?.getAttribute("aria-expanded") === "true"`),
 								"the compact menu opens again",
 							)
-							await key("Tab", 9)
+							await tabToSessions()
 							await key("Tab", 9)
 							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
 								"Agents",
