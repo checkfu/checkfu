@@ -714,7 +714,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				)?.stop_reason?.type
 			await expect.poll(stopOf, { timeout: 20_000 }).toBe("requires_action")
 			const pending = (await listAllEvents(ran.session_id)).find(
-				(event) => event.type === "agent.mcp_tool_use",
+				(event) => event.type === "agent.mcp_tool_use" && event.name === "echo",
 			)
 			if (pending?.tool_use_id === undefined) {
 				throw new Error("No pending MCP call")
