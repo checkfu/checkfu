@@ -55,6 +55,7 @@ it("decodes Session creation events with and without queued messages", () => {
 		environment_id: "env_saved",
 		title: null,
 		resources: [],
+		vault_ids: [],
 	}
 	const pending = batch(["first", "second"])
 	expect(decode(created).initial_messages).toBeUndefined()
