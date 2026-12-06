@@ -1,6 +1,10 @@
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
-import { timeAgo } from "@checkfu/ui/format"
+import { shortId, timeAgo } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { screen, space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
@@ -14,6 +18,15 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
+const styles = stylex.create({
+	wideCell: {
+		gridColumn: { default: "auto", [screen.compact]: "1 / -1" },
+		whiteSpace: "normal",
+		overflowWrap: "anywhere",
+	},
+	actions: { display: "flex", flexWrap: "wrap", gap: space.sm },
+})
+
 const Answer = Schema.Struct({
 	runId: Schema.String,
 	node: Schema.String,
@@ -24,13 +37,13 @@ const AnswerLink = Schema.Struct({
 	runId: Answer.fields.runId,
 	resolution: Answer.fields.resolution,
 	href: Schema.String,
-	run: Schema.Int,
+	label: Schema.String,
 })
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Refresh: {},
 	More: {},
-	Answer: { ...Answer.fields, href: AnswerLink.fields.href, run: AnswerLink.fields.run },
+	Answer: { ...Answer.fields, href: AnswerLink.fields.href, label: AnswerLink.fields.label },
 	Answered: { runId: Schema.String, error: Schema.NullOr(Schema.String) },
 })
 type Message = typeof Message.Type
@@ -98,10 +111,10 @@ export const WorkflowApprovals = Html.component({
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.run(RefreshApprovals.make({})),
 			More: ($) => $.loadMore("approvals"),
-			Answer: ($, { href, run, ...answer }) =>
+			Answer: ($, { href, label, ...answer }) =>
 				$.model.pending === null
 					? $.evolve({
-							pending: { runId: answer.runId, resolution: answer.resolution, href, run },
+							pending: { runId: answer.runId, resolution: answer.resolution, href, label },
 							answered: null,
 							error: null,
 						}).run(AnswerApproval.make(answer))
@@ -115,6 +128,22 @@ export const WorkflowApprovals = Html.component({
 			const result = valueOf(h.queries.approvals)
 			const error = model.error ?? errorOf(h.queries.approvals)?.message
 			const answered = model.answered
+			const owners = new Map<string, string>()
+			const sharedNames = new Set<string>()
+			for (const { automation_id, automation_name } of result?.items ?? []) {
+				if (automation_name !== undefined) {
+					const owner = owners.get(automation_name)
+					if (owner !== undefined && owner !== automation_id) {
+						sharedNames.add(automation_name)
+					}
+					owners.set(automation_name, automation_id)
+				}
+			}
+			const labelFor = ({ automation_id, automation_name, run }: AutomationRunRow) => {
+				const name = automation_name ?? `Automation ${shortId(automation_id)}`
+				const id = sharedNames.has(name) ? ` (${shortId(automation_id)})` : ""
+				return `${name}${id} · Run #${run}`
+			}
 			return h.div.children(
 				PageHeader(h, {
 					title: "Workflow approvals",
@@ -136,7 +165,7 @@ export const WorkflowApprovals = Html.component({
 								answered.resolution === "approved" ? "Approved. " : "Declined. ",
 								routeLink(h, answered.href, Message.Navigate({ href: answered.href }))
 									.onMount(FocusAnswer({ runId: answered.runId }))
-									.children(`View run #${answered.run}`),
+									.children(`View ${answered.label}`),
 							]),
 				),
 				result === undefined
@@ -144,23 +173,29 @@ export const WorkflowApprovals = Html.component({
 						? h.p.attr("role", "status").children("Loading approvals…")
 						: null
 					: DataTable<Message, AutomationRunRow>(h, {
+							stackOnSmall: true,
+							label: "Pending workflow approvals",
 							rows: result.items,
 							rowKey: ({ id }) => id,
 							empty:
 								result.more._tag === "End" ? "No pending approvals." : "No approvals on this page.",
 							columns: [
 								{
-									key: "request",
-									heading: "Request",
-									cell: ({ wait }) => wait?.message ?? wait?.node ?? "Approval",
+									key: "run",
+									heading: "Workflow",
+									style: styles.wideCell,
+									cell: (row) => {
+										const href = automationRunPath(row.automation_id, row.run)
+										return routeLink(h, href, Message.Navigate({ href }))
+											.attrs(sx(ui.link))
+											.children(labelFor(row))
+									},
 								},
 								{
-									key: "run",
-									heading: "Run",
-									cell: ({ automation_id, run }) => {
-										const href = automationRunPath(automation_id, run)
-										return routeLink(h, href, Message.Navigate({ href })).children(`Run #${run}`)
-									},
+									key: "request",
+									heading: "Request",
+									style: styles.wideCell,
+									cell: ({ wait }) => wait?.message ?? wait?.node ?? "Approval",
 								},
 								{
 									key: "created",
@@ -170,30 +205,38 @@ export const WorkflowApprovals = Html.component({
 								{
 									key: "answer",
 									heading: "Answer",
-									cell: ({ id, automation_id, run, wait }) =>
-										wait === undefined
-											? null
-											: (["approved", "declined"] as const).map((resolution) => {
-													return Button(h, {
-														size: "sm",
-														variant: resolution === "approved" ? "default" : "outline",
-													})
-														.key(resolution)
-														.attr("data-approval-run", id)
-														.disabled(model.pending !== null)
-														.on(
-															"click",
-															Message.Answer({
-																runId: id,
-																href: automationRunPath(automation_id, run),
-																run,
-																node: wait.node,
-																resolution,
-																...(wait.visit === undefined ? {} : { visit: wait.visit }),
-															}),
-														)
-														.children(resolution === "approved" ? "Approve" : "Decline")
-												}),
+									cell: (row) => {
+										const { id, automation_id, run, wait } = row
+										if (wait === undefined) {
+											return null
+										}
+										const label = labelFor(row)
+										return h.div.attrs(sx(styles.actions)).children(
+											(["approved", "declined"] as const).map((resolution) => {
+												const action = resolution === "approved" ? "Approve" : "Decline"
+												return Button(h, {
+													size: "sm",
+													variant: resolution === "approved" ? "default" : "outline",
+												})
+													.key(resolution)
+													.attr("data-approval-run", id)
+													.attr("aria-label", `${action} ${label}`)
+													.disabled(model.pending !== null)
+													.on(
+														"click",
+														Message.Answer({
+															runId: id,
+															href: automationRunPath(automation_id, run),
+															label,
+															node: wait.node,
+															resolution,
+															...(wait.visit === undefined ? {} : { visit: wait.visit }),
+														}),
+													)
+													.children(action)
+											}),
+										)
+									},
 								},
 							],
 						}),

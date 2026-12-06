@@ -568,6 +568,7 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(recovered).toMatchObject({ exitCode: 0, stderr: "" })
 				expect(JSON.parse(recovered.stdout)).toMatchObject({
 					run: receipt.run,
+					automation_name: "Review reading notes",
 					session_id: receipt.session_id,
 					status: "started",
 				})

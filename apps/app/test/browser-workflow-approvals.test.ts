@@ -81,6 +81,12 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 								{ name: "Catalog workspace" },
 								{ idempotencyKey: "catalog-workspace" },
 							)
+							const approval = {
+								type: "approve" as const,
+								message: "Approve the catalog entry",
+								timeout: 300,
+								then: { approved: "publish", declined: null, timed_out: null },
+							}
 							const automation = await sdk.automations.create(
 								{
 									name: "Catalog review",
@@ -101,12 +107,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 													url: "https://example.com/catalog",
 													then: { out: "publish", error: "rejected" },
 												}
-											: {
-													type: "approve",
-													message: "Approve the catalog entry",
-													timeout: 300,
-													then: { approved: "publish", declined: null, timed_out: null },
-												},
+											: approval,
 										publish: { type: "end", result: "Approved: {{trigger.body.title}}" },
 										...(guarded ? { rejected: { type: "end" as const, result: "Not sent" } } : {}),
 									},
@@ -181,12 +182,30 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 								expect(judged).toHaveLength(2)
 								expect(dispatched).toBe(0)
 							}
-							const other = await sdk.automations.runWithInput(automation.id, {
+							const otherName = reply === "conflicting" ? automation.name : "Catalog intake"
+							const otherAutomation = await sdk.automations.create({
+								name: otherName,
+								agent: agent.id,
+								environment_id: env.id,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Review the item." }] },
+								],
+								start: "review",
+								nodes: { review: approval, publish: { type: "end", result: "Intake completed" } },
+							})
+							const other = await sdk.automations.runWithInput(otherAutomation.id, {
 								input: { title: "Field Notes" },
 							})
 							const target = await sdk.automations.runWithInput(automation.id, {
 								input: { title: "River Maps" },
 							})
+							await sdk.automations.update(otherAutomation.id, {
+								revision: otherAutomation.revision,
+								name: "Catalog intake renamed",
+							})
+							if (!guarded) {
+								expect(other.run).toBe(target.run)
+							}
 							const waiting = await until(async () => {
 								const { data } = await sdk.automationRuns.list({ wait_kind: "approval" })
 								const row = data.find(({ id }) => id === target.id)
@@ -195,14 +214,19 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 							assert.ok(waiting.wait?.node === "review")
 							const { visit } = waiting.wait
 							const path = `/automations/${automation.id}/runs/${target.run}`
+							const otherPath = `/automations/${otherAutomation.id}/runs/${other.run}`
 							const inbox = "/automations/approvals"
 							const runResource = `/v1/automation_runs/${target.id}`
 							const answers: Array<{ path: string; body: unknown }> = []
+							const automationReads: Array<string> = []
 							const recoveryReads: Array<string> = []
 							let lostReply = false
 							const forward: typeof fetch = async (input, init) => {
 								const request = new Request(input, init)
 								const { pathname } = new URL(request.url)
+								if (request.method === "GET" && /^\/v1\/automations\/[^/]+$/u.test(pathname)) {
+									automationReads.push(pathname)
+								}
 								if (request.method === "POST" && pathname === `${runResource}/approval`) {
 									answers.push({ path: pathname, body: await request.clone().json() })
 									const outcome = reply === "conflicting" ? "declined" : "approved"
@@ -283,9 +307,38 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											() => evaluate<boolean>(twoRows),
 											"both waiting approvals in the inbox",
 										)
-										await tabTo(
-											`document.activeElement.matches('main tbody a') && document.activeElement.textContent.trim().endsWith('#${target.run}')`,
+										const targetLink = `main tbody a[href=${JSON.stringify(path)}]`
+										const otherLink = `main tbody a[href=${JSON.stringify(otherPath)}]`
+										const [targetLabel, otherLabel] = await until(
+											() =>
+												evaluate<[string, string] | undefined>(`(() => {
+														const [target, other] = [${JSON.stringify(targetLink)}, ${JSON.stringify(otherLink)}]
+													.map(selector => document.querySelector(selector)?.textContent.trim());
+														if (target?.startsWith(${JSON.stringify(automation.name)}) &&
+															other?.startsWith(${JSON.stringify(otherName)}) && target !== other) return [target, other];
+											})()`),
+											"the inbox identifies both workflows even when their run numbers match",
 										)
+										expect(targetLabel).toContain(`Run #${target.run}`)
+										expect(otherLabel).toContain(`Run #${other.run}`)
+										expect(automationReads).toEqual([])
+										const publicRuns = await sdk.automationRuns.list({ wait_kind: "approval" })
+										expect(publicRuns.data.find(({ id }) => id === target.id)).toMatchObject({
+											automation_name: automation.name,
+										})
+										expect(publicRuns.data.find(({ id }) => id === other.id)).toMatchObject({
+											automation_name: otherName,
+										})
+										expect(await sdk.automationRuns.retrieve(other.id)).toMatchObject({
+											automation_name: otherName,
+										})
+										const scoped = await sdk.automations.runs.list(otherAutomation.id, {
+											status: "waiting",
+										})
+										expect(scoped.data).toMatchObject([
+											{ id: other.id, automation_name: otherName },
+										])
+										await tabTo(`document.activeElement.matches(${JSON.stringify(targetLink)})`)
 										await key("Enter")
 										await until(
 											() => evaluate<boolean>(`location.pathname === ${JSON.stringify(path)}`),
@@ -298,8 +351,8 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											() => evaluate<boolean>(twoRows),
 											"the previous inbox after going back",
 										)
-										await tabTo(`document.activeElement.textContent.trim() === 'Approve' &&
-							document.activeElement.closest('tr')?.querySelector('a')?.textContent.trim().endsWith('#${target.run}')`)
+										await tabTo(`document.activeElement.getAttribute('aria-label') === ${JSON.stringify(`Approve ${targetLabel}`)} &&
+											document.activeElement.closest('tr')?.querySelector('a')?.getAttribute('href') === ${JSON.stringify(path)}`)
 										await key("Enter")
 										const notice = '[aria-label="Approval recorded"]'
 										const expectedAnswers = [
@@ -338,7 +391,8 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 												evaluate<boolean>(`(() => {
 							const notice = document.querySelector(${JSON.stringify(notice)});
 							const link = notice?.querySelector('a');
-							return notice?.textContent.includes('Approved') && link?.getAttribute('href') === ${JSON.stringify(path)} &&
+											return notice?.textContent.includes('Approved') && link?.getAttribute('href') === ${JSON.stringify(path)} &&
+														link.textContent.trim() === ${JSON.stringify(`View ${targetLabel}`)} &&
 								document.activeElement === link && document.scrollingElement.scrollWidth <= innerWidth;
 						})()`),
 											"the accessible approval confirmation and exact focused run link",
@@ -360,7 +414,10 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											const run = await sdk.automationRuns.retrieve(target.id)
 											return run.status === "succeeded" ? run : undefined
 										}, "the independently saved approved run")
-										expect(approved.result).toBe("Approved: River Maps")
+										expect(approved).toMatchObject({
+											automation_name: automation.name,
+											result: "Approved: River Maps",
+										})
 										if (guarded) {
 											expect(approved.steps[0]).toMatchObject({
 												node: "review",
@@ -376,7 +433,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											() =>
 												evaluate<boolean>(`(() => {
 												const links = [...document.querySelectorAll('main tbody a')];
-												return links.length === 1 && links[0].textContent.trim() === 'Run #${other.run}' &&
+														return links.length === 1 && links[0].matches(${JSON.stringify(otherLink)}) &&
 													document.activeElement === document.querySelector(${JSON.stringify(`${notice} a`)});
 											})()`),
 											"only the other approval remains and the receipt keeps focus",

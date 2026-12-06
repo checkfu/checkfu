@@ -59,6 +59,7 @@ const FirstTurn = Schema.Struct({
 const Run = Schema.Struct({
 	id: Schema.String,
 	automation_id: Schema.String,
+	automation_name: Schema.optionalKey(Schema.String),
 	run: Schema.Finite,
 	status: AutomationRunStatus,
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),

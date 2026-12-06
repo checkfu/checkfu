@@ -46600,6 +46600,12 @@
 														"minLength": 1,
 														"maxLength": 128
 													},
+													"automation_name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256,
+														"description": "Name of the automation when this run was accepted."
+													},
 													"run": {
 														"type": "integer",
 														"minimum": 1,
@@ -47296,6 +47302,12 @@
 											"minLength": 1,
 											"maxLength": 128
 										},
+										"automation_name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "Name of the automation when this run was accepted."
+										},
 										"run": {
 											"type": "integer",
 											"minimum": 1,
@@ -47955,6 +47967,12 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
+										},
+										"automation_name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "Name of the automation when this run was accepted."
 										},
 										"run": {
 											"type": "integer",
@@ -53157,6 +53175,12 @@
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 128
+													},
+													"automation_name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256,
+														"description": "Name of the automation when this run was accepted."
 													},
 													"run": {
 														"type": "integer",

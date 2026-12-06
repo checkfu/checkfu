@@ -623,6 +623,7 @@ describe("independent MCP SDK interoperability", () => {
 							id: queued.id,
 							type: "automation_run",
 							automation_id: created.id,
+							automation_name: created.name,
 							agent: { id: agent.id, version: 1 },
 							trigger: { type: "manual" },
 							session_id: queued.session_id,
@@ -634,7 +635,7 @@ describe("independent MCP SDK interoperability", () => {
 								arguments: { query: { automation_id: created.id, trigger_type: "manual" } },
 							}),
 						)
-						expect(page.data.map(({ id }) => id)).toEqual([settled.id])
+						expect(page.data).toMatchObject([{ id: settled.id, automation_name: created.name }])
 						if (settled.session_id === null) {
 							throw new Error("The successful automation run did not return a Session")
 						}
