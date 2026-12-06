@@ -41,10 +41,8 @@ const AgentVersionHistory = Component.lazy("AgentVersionHistory", () =>
 	import("./AgentVersionHistory.ts").then(({ AgentVersionHistory }) => AgentVersionHistory),
 )
 
-const AgentDraftDiscardDialog = Component.lazy("AgentDraftDiscardDialog", () =>
-	import("../effect-ui/DraftDiscardDialog.ts").then(
-		({ AgentDraftDiscardDialog }) => AgentDraftDiscardDialog,
-	),
+const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
+	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
 )
 
 const AgentEditor = Component.lazy("AgentEditor", () =>
@@ -593,8 +591,12 @@ const AgentDetail = Html.component({
 							.onMount(ResumeAgentNavigation({ attempt: state.resumeNavigation })),
 				state.discard === null
 					? null
-					: AgentDraftDiscardDialog(h, {
-							props: { closing: state.discard === "close", pending: state.editPending },
+					: DraftDiscardDialog(h, {
+							props: {
+								resource: "agent",
+								closing: state.discard === "close",
+								pending: state.editPending,
+							},
 							onEmit: {
 								KeepEditing: () => Message.KeepEditing(),
 								Discard: () => Message.CancelEdit({ confirmed: true }),

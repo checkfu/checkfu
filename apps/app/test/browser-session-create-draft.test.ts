@@ -1,0 +1,185 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import {
+	enterDashboardKey,
+	goBackWithHeldRestore,
+	openDashboardLink,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"protects first Session setup and the unsent task when leaving the dashboard form",
+	{ tags: ["acceptance"], timeout: 75_000 },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture"),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill, text } = connectionControls(browser)
+								const abandon = () => openDashboardLink(evaluate, "/agents")
+								const keepDraft = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+											),
+										"the unsaved Session draft warning",
+										5000,
+									)
+									expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
+									await click("Keep editing")
+								}
+								const openDraft = () => openDashboardLink(evaluate, "/sessions/new")
+								const agentName = "Reading room assistant"
+								const environmentName = "Reading room"
+								await send("Page.navigate", { url: origin + "/sessions" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDraft()
+								await text("Create your first agent")
+								await abandon()
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === '/agents' && !document.querySelector('dialog:modal')`,
+										),
+									"the Agents page from an untouched draft",
+								)
+								await openDashboardLink(evaluate, "/sessions")
+								await openDraft()
+								await fill("#session-setup-agent", agentName)
+								await abandon()
+								await keepDraft()
+								expect(
+									await evaluate<string>(`document.getElementById('session-setup-agent')?.value`),
+								).toBe(agentName)
+								expect((await owner.agents.list()).data).toEqual([])
+								await fill("#session-setup-model", "fixture")
+								await click("Create agent")
+								await text("Create your first environment")
+								await fill("#session-setup-environment", environmentName)
+								await abandon()
+								await keepDraft()
+								expect(
+									await evaluate<string>(
+										`document.getElementById('session-setup-environment')?.value`,
+									),
+								).toBe(environmentName)
+								await click("Create environment")
+								await text("Workspace")
+								const oldTask = "Check the returned books before closing."
+								await fill("#session-task", oldTask)
+								await abandon()
+								await keepDraft()
+								expect(
+									await evaluate<string>(`document.getElementById('session-task')?.value`),
+								).toBe(oldTask)
+								expect((await owner.sessions.list()).data).toEqual([])
+								const releaseHistory = await goBackWithHeldRestore(evaluate)
+								await click("Discard and leave")
+								await releaseHistory()
+								await until(
+									() => evaluate<boolean>("location.pathname === '/sessions'"),
+									"the Sessions list after discarding",
+								)
+								const fileBytes = new TextEncoder().encode("Check the reading tables.\n")
+								const filename = "Reading room notes.txt"
+								const upload = await apiFetch(
+									`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+									{
+										method: "POST",
+										headers: {
+											authorization: `Bearer ${TEST_API_KEY}`,
+											"content-type": "text/plain",
+											"content-length": String(fileBytes.byteLength),
+										},
+										body: fileBytes,
+									},
+								)
+								expect(upload.status).toBe(201)
+								const file = await until(
+									async () => (await owner.files.list({ filename })).data[0],
+									"the saved File in the independent API list",
+								)
+								await openDashboardLink(evaluate, "/files")
+								await click(filename, "a")
+								await click("Use in new session", "a")
+								await until(
+									() => evaluate<boolean>(`document.getElementById('session-task')?.value === ''`),
+									"a fresh Session task",
+								)
+								const task = "Prepare the reading room for tomorrow."
+								await fill("#session-task", task)
+								await click("Remove file")
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === '/sessions/new' &&
+										!new URL(location.href).searchParams.has('file') &&
+										!document.querySelector('dialog:modal') &&
+										document.getElementById('session-task')?.value === ${JSON.stringify(task)}`),
+									"the same edited Session draft without the detached File",
+								)
+								await click("Start session")
+								const session = await until(
+									async () => (await owner.sessions.list()).data[0],
+									"the first persisted Session",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === ${JSON.stringify("/sessions/" + session.id)} &&
+									!document.querySelector('dialog:modal') &&
+									document.querySelector('[aria-label="Session transcript"]')?.textContent.includes(${JSON.stringify(task)}) === true`),
+									"the new Session transcript",
+								)
+								const {
+									data: [agent],
+								} = await owner.agents.list()
+								const {
+									data: [environment],
+								} = await owner.environments.list()
+								assert.ok(agent && environment)
+								expect(agent.name).toBe(agentName)
+								expect(environment.name).toBe(environmentName)
+								const saved = await owner.sessions.retrieve(session.id)
+								expect(saved).toMatchObject({
+									agent: { id: agent.id, version: 1 },
+									environment_id: environment.id,
+								})
+								expect(saved.resources ?? []).toEqual([])
+								expect(await owner.files.bytes(file.id)).toEqual(fileBytes)
+								expect((await owner.sessions.list()).data.map(({ id }) => id)).toEqual([session.id])
+								expect(
+									(await owner.sessions.events.list(session.id, { types: ["user.message"] })).data,
+								).toEqual([expect.objectContaining({ content: [{ type: "text", text: task }] })])
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

@@ -5,10 +5,10 @@ import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/con
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "effect/ui"
+import { Command, Component, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import {
 	AgentCredentials,
@@ -20,7 +20,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { harnessLabels } from "../harness-labels.ts"
 import { FocusSetupHeading } from "./SessionWorkspaceSetup.ts"
-import { SetupChoice } from "./session-setup-choice.ts"
+import { SetupChoice, SetupDraft } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
 import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
@@ -73,6 +73,8 @@ const Submission = Schema.Struct({
 	key: Schema.String,
 	outcomeUnknown: Schema.Boolean,
 })
+const proposedName = (kind: typeof Kind.Type) => (kind === "agent" ? "Assistant" : "Workspace")
+const SetupDraftChange = { kind: Kind, state: SetupDraft }
 const Message = UiSchema.TaggedEnum({
 	ChangedName: { name: Schema.String },
 	ChangedHarness: { harness: AgentHarness },
@@ -92,12 +94,14 @@ const Message = UiSchema.TaggedEnum({
 	Saved: { choice: SetupChoice },
 	Failed: { error: Schema.String, refused: Schema.Boolean, signedOut: Schema.Boolean },
 	Authenticated: {},
+	DraftChanged: SetupDraftChange,
 })
 const Events = UiSchema.TaggedEnum({
 	Started: { kind: Kind },
 	Refused: { kind: Kind },
 	Selected: { kind: Kind, choice: SetupChoice },
 	Cancelled: { kind: Kind },
+	DraftChanged: SetupDraftChange,
 })
 
 const setupChoiceOf = (row: typeof SetupChoice.Type | typeof Agent.Type): typeof SetupChoice.Type =>
@@ -159,6 +163,7 @@ export const SessionResourceSetup = Html.component({
 		kind: Kind,
 		optional: Schema.Boolean,
 		focusNext: Schema.optionalKey(Schema.Boolean),
+		trackDraft: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
 		name: Schema.String,
@@ -169,6 +174,7 @@ export const SessionResourceSetup = Html.component({
 		finding: Schema.Boolean,
 		modelSearch: Schema.String,
 		pending: Schema.Boolean,
+		created: Schema.Boolean,
 		submission: Schema.NullOr(Submission),
 		error: Schema.NullOr(Schema.String),
 		signInRequired: Schema.Boolean,
@@ -196,7 +202,7 @@ export const SessionResourceSetup = Html.component({
 	.make({
 		init: ($) => {
 			const initial = {
-				name: $.props.kind === "agent" ? "Assistant" : "Workspace",
+				name: proposedName($.props.kind),
 				harness: DEFAULT_AGENT_HARNESS,
 				model: "",
 				credential: null,
@@ -204,6 +210,7 @@ export const SessionResourceSetup = Html.component({
 				finding: false,
 				modelSearch: "",
 				pending: false,
+				created: false,
 				submission: null,
 				error: null,
 				signInRequired: false,
@@ -213,7 +220,27 @@ export const SessionResourceSetup = Html.component({
 				? $.set(initial).run(HtmlCommand.focus(Name, () => Component.noop))
 				: initial
 		},
+		subscriptions: ({ model, props: { kind, trackDraft } }) => {
+			if (trackDraft !== true || model.created) {
+				return []
+			}
+			const edited =
+				model.name !== proposedName(kind) ||
+				model.harness !== DEFAULT_AGENT_HARNESS ||
+				model.model !== "" ||
+				model.credential !== null ||
+				model.instructions !== "" ||
+				model.addingCredential ||
+				model.submission?.outcomeUnknown === true
+			const state = model.pending ? "saving" : edited ? "edited" : "clean"
+			return [
+				Subscription.make("session-resource-draft", [kind, state], () =>
+					Stream.make(Message.DraftChanged({ kind, state })),
+				),
+			]
+		},
 		update: {
+			DraftChanged: ($, { kind, state }) => $.emit(Events.DraftChanged({ kind, state })),
 			ChangedName: ($, { name }) => $.evolve({ name }),
 			ChangedHarness: ($, { harness }) =>
 				harness === $.model.harness
@@ -278,7 +305,7 @@ export const SessionResourceSetup = Html.component({
 					)
 			},
 			Saved: ($, { choice }) =>
-				$.evolve({ pending: false, submission: null }).emit(
+				$.evolve({ pending: false, created: true, submission: null }).emit(
 					Events.Selected({ kind: $.props.kind, choice }),
 				),
 			Failed: ($, { error, refused, signedOut }) => {

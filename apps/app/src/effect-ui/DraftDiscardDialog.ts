@@ -35,6 +35,8 @@ const styles = stylex.create({
 	},
 })
 
+const DraftResource = Schema.Literals(["agent", "automation", "session", "skill", "workflow"])
+
 export function draftDiscardDialog<M>(
 	h: Html.H<M>,
 	{
@@ -44,7 +46,7 @@ export function draftDiscardDialog<M>(
 		keepEditing,
 		confirm,
 	}: {
-		readonly resource: "agent" | "automation" | "skill" | "workflow"
+		readonly resource: typeof DraftResource.Type
 		readonly closing: boolean
 		readonly pending: boolean
 		readonly keepEditing: M
@@ -85,9 +87,13 @@ export function draftDiscardDialog<M>(
 
 const Message = UiSchema.TaggedEnum({ KeepEditing: {}, Discard: {} })
 
-export const AgentDraftDiscardDialog = Html.component({
-	name: "AgentDraftDiscardDialog",
-	props: Schema.Struct({ closing: Schema.Boolean, pending: Schema.Boolean }),
+export const DraftDiscardDialog = Html.component({
+	name: "DraftDiscardDialog",
+	props: Schema.Struct({
+		resource: DraftResource,
+		closing: Schema.Boolean,
+		pending: Schema.Boolean,
+	}),
 	model: Schema.Null,
 	message: Message,
 	events: Message,
@@ -98,7 +104,6 @@ export const AgentDraftDiscardDialog = Html.component({
 	view: (h) =>
 		draftDiscardDialog(h, {
 			...h.props,
-			resource: "agent",
 			keepEditing: Message.KeepEditing(),
 			confirm: Message.Discard(),
 		}),
