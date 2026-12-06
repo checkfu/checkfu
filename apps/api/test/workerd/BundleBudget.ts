@@ -172,6 +172,7 @@ export const measureBundle = async (
 }
 
 export const WORKER_LIMITS = {
+	apiEagerBytes: 1024 * 1024,
 	totalBytes: 16 * 1024 * 1024,
 	startupCpuMs: 650,
 } as const
