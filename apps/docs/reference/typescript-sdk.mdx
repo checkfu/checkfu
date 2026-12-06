@@ -101,20 +101,21 @@ const credential = await client.vaults.credentials.retrieve(vaultId, credentialI
 await client.agents.archive(agentId, { version: 2 })
 ```
 
-| Property          | Subresources                                                |
-| :---------------- | :---------------------------------------------------------- |
-| `agents`          | `versions`                                                  |
-| `environments`    |                                                             |
-| `sessions`        | `events`, `outputs`, `resources`, `usage`, `usage.requests` |
-| `memoryStores`    | `memories`                                                  |
-| `files`           |                                                             |
-| `artifacts`       | `versions`, `data`                                          |
-| `vaults`          | `credentials`                                               |
-| `automations`     | `runs`                                                      |
-| `automationRuns`  |                                                             |
-| `models`          |                                                             |
-| `inboundBindings` |                                                             |
-| `webhooks`        | `deliveries`                                                |
+| Property              | Subresources                                                |
+| :-------------------- | :---------------------------------------------------------- |
+| `agents`              | `versions`                                                  |
+| `environments`        |                                                             |
+| `sessions`            | `events`, `outputs`, `resources`, `usage`, `usage.requests` |
+| `memoryStores`        | `memories`                                                  |
+| `files`               |                                                             |
+| `artifacts`           | `versions`, `data`                                          |
+| `vaults`              | `credentials`                                               |
+| `providerCredentials` |                                                             |
+| `automations`         | `runs`                                                      |
+| `automationRuns`      |                                                             |
+| `models`              |                                                             |
+| `inboundBindings`     |                                                             |
+| `webhooks`            | `deliveries`                                                |
 
 Use `client.inboundBindings` to manage incoming endpoint bindings and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 

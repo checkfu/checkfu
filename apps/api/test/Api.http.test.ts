@@ -481,18 +481,37 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
 		const noApiKeyPaths = ["/health", "/v1/incoming/{binding_id}"]
 		const spec = openApiDocument<{
-			readonly paths: Record<string, Record<string, { readonly operationId?: string }>>
+			readonly paths: Record<
+				string,
+				Record<
+					string,
+					{
+						readonly operationId?: string
+						readonly security?: ReadonlyArray<Record<string, ReadonlyArray<string>>>
+					}
+				>
+			>
 		}>()
 		const operations = Object.entries(spec.paths).flatMap(([path, methods]) =>
-			Object.keys(methods).map((method) => ({
+			Object.entries(methods).map(([method, operation]) => ({
 				label: `${method.toUpperCase()} ${path}`,
 				method: method.toUpperCase(),
 				path,
+				schemes: (operation.security ?? []).flatMap((scheme) => Object.keys(scheme)),
 				requestPath: path.replaceAll(/\{[^}]+\}/g, "missing"),
 			})),
 		)
-		const guarded = operations.filter((operation) => !noApiKeyPaths.includes(operation.path))
-		expect(operations.length - guarded.length).toBe(noApiKeyPaths.length)
+		const guarded = operations.filter((operation) => operation.schemes.includes("apiKey"))
+		expect(
+			operations.filter((operation) => operation.schemes.length === 0).map(({ path }) => path),
+		).toEqual(noApiKeyPaths)
+		expect(
+			operations
+				.filter(
+					(operation) => operation.schemes.length > 0 && !operation.schemes.includes("apiKey"),
+				)
+				.every((operation) => operation.schemes.join() === "runnerKey"),
+		).toBe(true)
 		expect(guarded.length).toBeGreaterThanOrEqual(15)
 		expect(guarded.filter((operation) => !operation.path.startsWith("/v1/"))).toEqual([])
 
@@ -814,6 +833,12 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
+						"/v1/environments/{environment_id}/runner_key",
+						"/v1/environments/{environment_id}/work/heartbeat",
+						"/v1/environments/{environment_id}/work/lease",
+						"/v1/environments/{environment_id}/work/{item_id}/output",
+						"/v1/environments/{environment_id}/work/{item_id}/result",
+						"/v1/environments/{environment_id}/work/{item_id}/stdin",
 						"/v1/files",
 						"/v1/files/{file_id}",
 						"/v1/files/{file_id}/content",

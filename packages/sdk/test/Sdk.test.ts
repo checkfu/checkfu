@@ -2648,15 +2648,13 @@ describe("@checkfu/sdk", () => {
 		})
 
 		it("exports complete Forge-generated SDK_OPERATION_BINDINGS and Op type helpers", () => {
-			const ungenerated = new Set(["health", "auth"])
+			const ungenerated = new Set(["health", "auth", "runner"])
 			const internalEndpoints = new Set([
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",
 				"files.upload",
 				"inbound_deliveries.receive",
-				"provider_credentials.create",
-				"provider_credentials.list",
 				"provider_credentials.revoke",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)
