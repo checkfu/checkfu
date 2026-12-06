@@ -3343,7 +3343,7 @@ describe("CLI sessions:events and sessions connect", () => {
 			readonly scripts?: Record<string, string>
 		}
 		expect(rootPkg.scripts?.["checkfu"]).toBe(
-			"bun --no-env-file --config=apps/cli/bunfig.toml apps/cli/src/main.ts",
+			"BUN_OPTIONS= bun --no-env-file --config=apps/cli/bunfig.toml apps/cli/src/main.ts",
 		)
 
 		const env = cliProcessEnv()
@@ -3358,9 +3358,14 @@ describe("CLI sessions:events and sessions connect", () => {
 		expect(help.status).toBe(0)
 		expect(help.stdout).toContain("sessions")
 
-		for (const refused of [
+		for (const cleared of [
 			start(["checkfu"], { BUN_OPTIONS: "--env-file=.env.example" }),
 			start(["checkfu"], { BUN_OPTIONS: "--config=bunfig.toml" }),
+		]) {
+			expect(cleared.status).toBe(0)
+		}
+
+		for (const refused of [
 			start(["apps/cli/src/main.ts"]),
 			start(["--env-file=.env.example", "apps/cli/src/main.ts"]),
 		]) {

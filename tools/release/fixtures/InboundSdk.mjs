@@ -11,6 +11,7 @@ import Checkfu, { CheckfuClient, secret } from "@checkfu/sdk"
 import { createFetchClient } from "@checkfu/sdk/fetch"
 import openapi from "@checkfu/sdk/openapi.json" with { type: "json" }
 import provenance from "@checkfu/sdk/provenance.json" with { type: "json" }
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
@@ -26,6 +27,11 @@ const collection = "/v1/inbound_bindings"
 const path = (binding_id) => ({ binding_id })
 const at = "2026-01-01T00:00:00.000Z"
 const stamps = { metadata: {}, created_at: at, updated_at: at }
+const dated = (value) => ({
+	...value,
+	created_at: DateTime.makeUnsafe(value.created_at),
+	updated_at: DateTime.makeUnsafe(value.updated_at),
+})
 const summary = { ...input, id, path: `/v1/incoming/${id}`, ...stamps }
 const notion = {
 	type: "notion",
@@ -119,18 +125,18 @@ try {
 await Effect.runPromise(
 	Effect.gen(function* () {
 		const { inboundBindings: bindings } = yield* CheckfuClient
-		assert.deepEqual(yield* bindings.list({ page: token }), page)
-		assert.deepEqual(yield* bindings.create(input), receipt)
-		assert.deepEqual(yield* bindings.retrieve(id), summary)
-		assert.deepEqual(yield* bindings.update(id, update), updated)
+		assert.deepEqual(yield* bindings.list({ page: token }), { ...page, data: page.data.map(dated) })
+		assert.deepEqual(yield* bindings.create(input), dated(receipt))
+		assert.deepEqual(yield* bindings.retrieve(id), dated(summary))
+		assert.deepEqual(yield* bindings.update(id, update), dated(updated))
 		assert.deepEqual(yield* bindings.setup(notionId), setup)
 		assert.deepEqual(
 			yield* bindings.confirm(notionId, { verification_token: secret(verificationToken) }),
-			notion,
+			dated(notion),
 		)
 		assert.deepEqual(
 			yield* bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
-			linear,
+			dated(linear),
 		)
 		assert.deepEqual(yield* bindings.revoke(id), deleted)
 	}).pipe(
@@ -202,8 +208,11 @@ for (const repeats of [false, true]) {
 				const result = yield* Effect.result(Stream.runCollect(inboundBindings.listPages()))
 				assert.equal(Result.isFailure(result) && result.failure._tag, "PaginationCursorCycleError")
 			} else {
-				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listPages()), [openingPage, page])
-				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listStream()), [summary])
+				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listPages()), [
+					openingPage,
+					{ ...page, data: page.data.map(dated) },
+				])
+				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listStream()), [dated(summary)])
 			}
 		}).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
 	)

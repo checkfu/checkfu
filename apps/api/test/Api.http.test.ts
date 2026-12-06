@@ -991,7 +991,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"user.interrupt": [],
 			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
-			"agent.tool_use": ["tool_use_id", "name", "input", "truncated"],
+			"agent.tool_use": ["tool_use_id", "name", "input", "truncated", "subagent_id"],
 			"agent.tool_result": [
 				"tool_use_id",
 				"content",
@@ -999,6 +999,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"subagent_id",
 			],
 			"agent.mcp_tool_use": [
 				"tool_use_id",
@@ -1007,6 +1008,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"input",
 				"evaluated_permission",
 				"truncated",
+				"subagent_id",
 			],
 			"agent.mcp_tool_result": [
 				"tool_use_id",
@@ -1016,8 +1018,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"subagent_id",
 			],
-			"agent.custom_tool_use": ["tool_use_id", "name", "input"],
+			"agent.custom_tool_use": ["tool_use_id", "name", "input", "subagent_id"],
 			"agent.message": ["content", "truncated"],
 			"agent.thinking": [],
 			"span.model_request_start": ["model_request_start_id"],

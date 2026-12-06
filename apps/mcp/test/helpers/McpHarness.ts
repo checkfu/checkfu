@@ -9,6 +9,8 @@ import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMem
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
 import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import { makeProviderCredentialRegistryInTest } from "../../../api/test/helpers/ProviderCredentialRegistryInTest.ts"
 import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
@@ -150,6 +152,9 @@ export const makeTestServer = Effect.gen(function* () {
 	).pipe(
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
+		Layer.provideMerge(
+			Layer.succeed(ProviderCredentialRegistry, makeProviderCredentialRegistryInTest().registry),
+		),
 		Layer.provideMerge(Layer.succeed(SystemOneNetwork, judgmentNetwork ?? globalThis.fetch)),
 		Layer.provideMerge(
 			ConfigProvider.layer(

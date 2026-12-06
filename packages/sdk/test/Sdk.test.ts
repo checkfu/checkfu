@@ -249,7 +249,13 @@ describe("stable JSON retry", () => {
 					)
 				}
 				return jsonResponse(
-					{ ...receipt, automation_id: writes.length === 2 ? original.automation_id : editedId },
+					{
+						...receipt,
+						metadata: {},
+						created_at: "2026-01-01T00:00:00.000Z",
+						updated_at: "2026-01-01T00:00:00.000Z",
+						automation_id: writes.length === 2 ? original.automation_id : editedId,
+					},
 					201,
 				)
 			}
