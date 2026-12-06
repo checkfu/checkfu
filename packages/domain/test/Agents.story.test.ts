@@ -17,6 +17,7 @@ import {
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
+import { NO_AGENT_SUBAGENTS, encodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -75,6 +76,7 @@ describe("Agents", () => {
 			const fact = {
 				_tag,
 				...standardConfiguration,
+				subagents: encodeAgentSubagents({ max_concurrent: 2 }),
 				model: {
 					id: standardConfiguration.model.id,
 					provider_credential_id: "pcrd_00000000000000000000000000000001",
@@ -94,6 +96,11 @@ describe("Agents", () => {
 			expect(Schema.decodeSync(codec)({ ...fact, model: effortless }).model.effort).toBe("")
 			const { skills: _skills, ...earlier } = fact
 			expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(earlier))).toEqual(fact)
+			const { subagents: _subagents, ...withoutSubagents } = fact
+			expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(withoutSubagents))).toEqual({
+				...fact,
+				subagents: NO_AGENT_SUBAGENTS,
+			})
 		}
 	})
 
