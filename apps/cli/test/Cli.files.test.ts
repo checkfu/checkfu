@@ -237,7 +237,7 @@ describe("CLI files", () => {
 							return next(request)
 						},
 					})
-					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 					expect(result.errorMessage).toContain(reason)
 					expect(posts).toEqual([])
 				}
@@ -468,7 +468,7 @@ describe("CLI files", () => {
 				expect(empty.exitCode).toBe(0)
 				const { id: emptyId } = JSON.parse(empty.stdout) as Uploaded
 				const result = yield* cli.run(download(emptyId), options)
-				expect(result.exitCode).toBe(0)
+				expect(result.exitCode, result.stderr).toBe(0)
 				expect(JSON.parse(result.stdout)).toEqual({ id: emptyId, path: target, size: 0 })
 				expect(yield* fs.readFile(target)).toHaveLength(0)
 				expect((yield* fs.readDirectory(root)).sort()).toEqual(["copy.bin", "source.bin"])
@@ -651,7 +651,7 @@ describe("CLI files", () => {
 								return next(request)
 							},
 						})
-						expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 						expect(result.errorMessage).toContain(`${change} while it was being read`)
 					}
 					expect((yield* run("files", "upload", source)).exitCode).toBe(0)

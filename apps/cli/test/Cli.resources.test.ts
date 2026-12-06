@@ -161,7 +161,7 @@ describe("CLI help, errors, and resource commands", () => {
 						const result = yield* cli.run(["agents", "retrieve", "--agent-id", "agt_123"], {
 							interceptFetch: () => Promise.resolve(new Response("proxy response", { status })),
 						})
-						expect(result.exitCode).toBe(exitCode)
+						expect(result.exitCode, result.stderr).toBe(exitCode)
 						expect(result.stdout).toBe("")
 					}
 				}),
@@ -177,7 +177,7 @@ describe("CLI help, errors, and resource commands", () => {
 					const result = yield* cli.run(["environments", "create"], {
 						stdin: "name: First\n---\nname: Second\n",
 					})
-					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 					expect(result.stderr).toContain("multiple documents")
 					expect(result.stdout).toBe("")
 				}),
@@ -749,7 +749,9 @@ describe("CLI help, errors, and resource commands", () => {
 								)
 							},
 						})
-						expect(result.exitCode).toBe(status === 404 ? NOT_FOUND_EXIT_CODE : RETRY_EXIT_CODE)
+						expect(result.exitCode, result.stderr).toBe(
+							status === 404 ? NOT_FOUND_EXIT_CODE : RETRY_EXIT_CODE,
+						)
 						expect(result.stdout).toBe("")
 						expect(result.stderr).toContain(message)
 						if (id?.startsWith("req_")) {

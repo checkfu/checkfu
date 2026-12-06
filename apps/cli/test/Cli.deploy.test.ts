@@ -207,7 +207,7 @@ describe("checkfu deploy", () => {
 					spawn: fakeAlchemy(calls),
 					onRead: (path) => reads.push(path),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain(`${COMMAND} ${args.join(" ")} --yes`)
 				expect(calls).toEqual([])
 				expect(reads).toEqual([])
@@ -326,7 +326,7 @@ describe("checkfu deploy", () => {
 				files: virtualFiles(checkout),
 				spawn: fakeAlchemy([], { deployExitCode: USAGE_EXIT_CODE }),
 			})
-			expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 		}),
 	)
 
@@ -345,7 +345,7 @@ describe("checkfu deploy", () => {
 					files,
 					spawn: fakeAlchemy([]),
 				})
-				expect(result.exitCode).toBe(0)
+				expect(result.exitCode, result.stderr).toBe(0)
 				expect(files[ENV_FILE]).toBe(`CHECKFU_API_KEY=${TEST_API_KEY}\nOPENAI_API_KEY=sk-proj-x\n`)
 				expect(result.stderr).not.toContain("revoked-key")
 				expect(result.stderr).not.toContain("sk-proj-x")
@@ -505,7 +505,7 @@ describe("checkfu deploy", () => {
 				files,
 				spawn: fakeAlchemy([]),
 			})
-			expect(result.exitCode).toBe(0)
+			expect(result.exitCode, result.stderr).toBe(0)
 			expect(files[ENV_FILE]).toContain("DEEPSEEK_API_KEY=sk-deepseek-test")
 			expect(result.stderr).toContain(
 				"agents create --name Assistant --harness deepseek --model deepseek-flash",
@@ -651,7 +651,7 @@ describe("checkfu deploy", () => {
 					files: { ...files },
 					spawn: fakeAlchemy(calls),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain(message)
 				expect(result.errorMessage).not.toContain("shell-key")
 				expect(calls.filter((call) => call[0] !== "query")).toEqual([])
@@ -687,7 +687,7 @@ describe("checkfu deploy", () => {
 					files: checkout,
 					spawn: fakeAlchemy(calls, { account: null }),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain("is not configured in profile 'default'")
 				const command = [COMMAND, "deploy", ...flags].join(" ")
 				expect(result.errorMessage).toContain(`Sign in by running \`${command}\` in a terminal`)
@@ -744,7 +744,7 @@ describe("checkfu deploy", () => {
 				files: checkout,
 				spawn: fakeAlchemy(calls, { accountError: "AuthError: Cloudflare OAuth refresh failed" }),
 			})
-			expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 			expect(result.errorMessage).toContain("Cloudflare OAuth refresh failed")
 			expect(result.errorMessage).toContain("Nothing was changed")
 			expect(calls.map((call) => call[0])).toEqual(["query"])
@@ -780,7 +780,7 @@ describe("checkfu deploy", () => {
 				const calls: Array<ReadonlyArray<string>> = []
 				const files = virtualFiles(checkout)
 				const result = yield* cli.run(args, { env: deployEnv, files, spawn: fakeAlchemy(calls) })
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(calls).toEqual([])
 				expect(files[ENV_FILE]).toBeUndefined()
 			}
@@ -852,7 +852,7 @@ describe("checkfu deploy", () => {
 					files,
 					spawn: fakeAlchemy(calls, elsewhere),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain(`act on account ${OTHER_ACCOUNT}`)
 				expect(result.errorMessage).toContain("Nothing was changed")
 				expect(calls).toEqual([["query", "account", "default", ""]])
@@ -914,7 +914,7 @@ describe("checkfu deploy", () => {
 					files,
 					spawn: fakeAlchemy([], { output }),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain(message)
 				expect(files[recordFile("live")]).toBe(record("live", "default", ACCOUNT, null))
 				expect(files[CONFIG_FILE]).toBeUndefined()
@@ -1003,7 +1003,7 @@ describe("checkfu deploy", () => {
 				spawn: fakeAlchemy([]),
 				interceptFetch: () => Promise.withResolvers<Response>().promise,
 			})
-			expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+			expect(result.exitCode, result.stderr).toBe(RETRY_EXIT_CODE)
 			expect(result.errorMessage).toContain("did not accept its API key within")
 			expect(files[recordFile("live")]).toBe(record("live"))
 			expect(files[CONFIG_FILE]).toBeUndefined()
@@ -1756,7 +1756,7 @@ describe("checkfu deploy", () => {
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 			const result = yield* cli.run(["deploy", "--yes"], { env: deployEnv, spawn: fakeAlchemy([]) })
-			expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 			expect(result.errorMessage).toContain("source checkout")
 		}),
 	)
@@ -1785,7 +1785,7 @@ describe("checkfu destroy", () => {
 					stdinIsTerminal: false,
 					spawn: fakeAlchemy(calls),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain("--yes")
 				expect(calls).toEqual([])
 				expect(files[CONFIG_FILE]).toBe(savedLive)
@@ -1924,7 +1924,7 @@ describe("checkfu destroy", () => {
 					files: { ...files, [CONFIG_FILE]: savedLive },
 					spawn: fakeAlchemy(calls),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain(message)
 				expect(calls).toEqual([])
 			}
@@ -2096,7 +2096,7 @@ describe("checkfu destroy", () => {
 					stdinIsTerminal: true,
 					spawn: fakeAlchemy(calls, options),
 				})
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain(message)
 				expect(calls.map((call) => call[0])).toEqual(["query"])
 				expect(files[recordFile("live")]).toBe(record("live"))
@@ -2202,7 +2202,7 @@ describe("saved connection", () => {
 					},
 				},
 			)
-			expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 			expect(result.errorMessage).toContain("is not sent to https://elsewhere.example")
 			expect(requests).toBe(0)
 		}),
@@ -2275,7 +2275,7 @@ describe("saved connection", () => {
 								: errorEnvelope(401, "authentication_error"),
 						),
 				})
-				expect(result.exitCode).toBe(exitCode)
+				expect(result.exitCode, result.stderr).toBe(exitCode)
 				expect(files[CONFIG_FILE]).toBeUndefined()
 			}
 
@@ -2342,7 +2342,7 @@ describe("saved connection", () => {
 				env: { CHECKFU_CONFIG_DIR: "/config" },
 				files: { [CONFIG_FILE]: Stream.empty },
 			})
-			expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 			expect(result.errorMessage).toContain(`Could not remove ${CONFIG_FILE}`)
 
 			const nothing = yield* cli.run(["logout"], { env: { CHECKFU_CONFIG_DIR: "/config" } })
