@@ -69,6 +69,7 @@ export const groups = {
 		"WorkflowTools",
 	]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
+	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
 	harnesses: workerd("acceptance", ["Harnesses"]),
 	"harness-automations": workerd("acceptance", [
 		"HarnessAutomations",

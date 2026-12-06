@@ -189,8 +189,7 @@ jobs:
             timeout: 42
             jobTimeout: 55
           - name: self-hosted
-            group: ""
-            args: test/workerd/SelfHostedRunner.workerd.ts
+            group: self-hosted
             timeout: 20
             jobTimeout: 40
           - name: harness-automations

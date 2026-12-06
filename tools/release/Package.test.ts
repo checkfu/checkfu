@@ -36,6 +36,7 @@ import {
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
+import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -835,6 +836,59 @@ const withTestApi = (
 
 const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
 	withTestApi(use, undefined, makeRuntimeSelectionTestServer)
+
+it(
+	"starts the installed runner with the packaged default image from an empty project",
+	{ timeout: 25_000, tags: ["acceptance"] },
+	async () => {
+		const environmentId = `env_${"a".repeat(24)}`
+		const key = "ckr_package_fixture"
+		const leased = Promise.withResolvers<Request>()
+		await withTestApi(
+			async (url) => {
+				const runner = execute(
+					consumerNode,
+					[
+						cli,
+						"--base-url",
+						url,
+						"runner",
+						"--environment",
+						environmentId,
+						"--runner-id",
+						"package-fixture",
+					],
+					{ cwd: consumer, env: env({ CHECKFU_RUNNER_KEY: key }), timeout: 12_000 },
+				)
+				try {
+					const request = await Promise.race([
+						leased.promise,
+						runner.then(() => {
+							throw new Error("The installed runner exited before leasing work")
+						}),
+					])
+					expect(request.method).toBe("POST")
+					expect(new URL(request.url).pathname).toBe(`/v1/environments/${environmentId}/work/lease`)
+					expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
+					expect(await request.json()).toMatchObject({ runner_id: "package-fixture", capacity: 16 })
+					runner.child.kill("SIGINT")
+					const { stderr } = await runner
+					expect(stderr).toContain(`ghcr.io/checkfu/sandbox:${await workspaceImageTag()}`)
+					expect(stderr).not.toContain(key)
+				} finally {
+					if (runner.child.exitCode === null && runner.child.signalCode === null) {
+						runner.child.kill("SIGKILL")
+						await runner.catch(() => undefined)
+					}
+				}
+			},
+			(request) => {
+				leased.resolve(request)
+				return Promise.resolve(Response.json({ type: "work_lease", items: [] }))
+			},
+		)
+	},
+)
 
 for (const surface of ["cli", "yaml"] as const) {
 	it(
