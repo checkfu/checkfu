@@ -44,7 +44,6 @@ const resolveOptions = (
 	})
 }
 
-/** Effect client webhook methods: generated endpoint management plus delivery verification. */
 export class EffectWebhooks extends EffectWebhooksResource {
 	readonly #secret: Option.Option<Redacted.Redacted<string>>
 
@@ -86,7 +85,6 @@ export class EffectWebhooks extends EffectWebhooksResource {
 	}
 }
 
-/** Promise client webhook methods: generated endpoint management plus delivery verification. */
 export class Webhooks extends WebhooksResource {
 	readonly #secret: Option.Option<Redacted.Redacted<string>>
 

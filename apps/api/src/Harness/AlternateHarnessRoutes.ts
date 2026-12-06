@@ -4,7 +4,6 @@ import { sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import { DurableHarnessSession } from "./DurableHarnessSession.do.ts"
 
-/** Route private RPCs to the same placed Session object on either Checkfu deployment. */
 export const alternateHarnessRoutes = Effect.gen(function* () {
 	const where = yield* placement
 	const sessions = placedStub(yield* DurableHarnessSession, where)

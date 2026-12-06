@@ -74,7 +74,7 @@ const makeAesGcmCipher = (options: {
 				)
 				return { ok: true as const, value: plain }
 			} catch {
-				// Try next key in ring.
+				// Try the next key.
 			}
 		}
 		return { ok: false as const, reason: "locked" as const }
@@ -200,7 +200,6 @@ describe("CustodyCipher seam", () => {
 			}),
 		).toBe(true)
 
-		// Re-open stores with a missing/wrong key ring.
 		const lockedCustody = makeSecretCustody(db.sql, undefined, { cipher: wrongKey, scope })
 		const lockedGrants = makeOAuthGrantStore(db.sql, lockedCustody, { cipher: wrongKey, scope })
 		const lockedCredentials = makeOAuthCredentials(lockedCustody, lockedGrants, {
@@ -226,7 +225,6 @@ describe("CustodyCipher seam", () => {
 			lockedCustody.put("cred_1", exactToken("overwrite-attempt", TARGET), "replace"),
 		).toThrow(CREDENTIAL_LOCKED_MESSAGE)
 
-		// MachineFetch & VaultMcp also report locked instead of empty.
 		const machine = makeMachineFetch(lockedCustody, async () => new Response("nope"))
 		const machineRes = await machine(
 			new Request(TARGET, { headers: { [CREDENTIAL_HEADER]: "cred_1" } }),
@@ -240,7 +238,6 @@ describe("CustodyCipher seam", () => {
 			message: CREDENTIAL_LOCKED_MESSAGE,
 		})
 
-		// Restore key-v1: the untouched grant and secret still work immediately.
 		const restoredCustody = makeSecretCustody(db.sql, undefined, { cipher: keyV1, scope })
 		const restoredGrants = makeOAuthGrantStore(db.sql, restoredCustody, { cipher: keyV1, scope })
 		const restoredCredentials = makeOAuthCredentials(restoredCustody, restoredGrants, {
@@ -253,7 +250,6 @@ describe("CustodyCipher seam", () => {
 		const lease = await restoredCredentials.resolve("cred_1", TARGET)
 		expect("held" in lease && lease.held.token).toBe("live-access-token")
 
-		// ProviderCredential dispatch returns 503 when locked.
 		const providerId = ProviderCredentialId.make(`pcrd_${"02".repeat(16)}`)
 		const writerProviders = makeProviderCredentials(
 			db.sql,
@@ -276,7 +272,6 @@ describe("CustodyCipher seam", () => {
 		expect(lockedProviderRes.status).toBe(503)
 		expect(await lockedProviderRes.text()).toBe(CREDENTIAL_LOCKED_MESSAGE)
 
-		// Locked repository token fails closed without sending an unauthenticated upstream request.
 		let upstreamCalled = false
 		const repoFetch = withRepositoryCredentials({
 			repositories: () => [
@@ -301,7 +296,6 @@ describe("CustodyCipher seam", () => {
 	it("rewraps plaintext rows direction-safely, skips downgrade in decrypt_only mode, and supports key rotation", () => {
 		const db = makeCustodyDatabase()
 		const scope = "vlt_rewrap"
-		// 1. Legacy plaintext write
 		const plainCustody = makeSecretCustody(db.sql)
 		const plainGrants = makeOAuthGrantStore(db.sql, plainCustody)
 		plainCustody.put("cred_1", exactToken("legacy-secret", TARGET), "create")
@@ -313,7 +307,6 @@ describe("CustodyCipher seam", () => {
 			scope: "tools:read",
 		})
 
-		// 2. Seal backfill with key-v1
 		const v1 = makeAesGcmCipher({ keys: ["key-v1"] })
 		const v1Custody = makeSecretCustody(db.sql, undefined, { cipher: v1, scope })
 		const v1Grants = makeOAuthGrantStore(db.sql, v1Custody, { cipher: v1, scope })
@@ -322,14 +315,12 @@ describe("CustodyCipher seam", () => {
 			skipped: 0,
 			locked: 0,
 		})
-		// Running seal a second time is idempotent.
 		expect(sumRewrapResults([v1Custody.rewrap("seal"), v1Grants.rewrap("seal")])).toEqual({
 			updated: 0,
 			skipped: 2,
 			locked: 0,
 		})
 
-		// 3. Running seal in decrypt_only mode NEVER downgrades already-encrypted rows.
 		const decryptOnly = makeAesGcmCipher({ keys: ["key-v1"], mode: "decrypt_only" })
 		const decryptOnlyCustody = makeSecretCustody(db.sql, undefined, { cipher: decryptOnly, scope })
 		expect(decryptOnlyCustody.rewrap("seal")).toEqual({ updated: 0, skipped: 1, locked: 0 })
@@ -338,7 +329,6 @@ describe("CustodyCipher seam", () => {
 		)
 		expect(rawAfterDecryptOnly).not.toContain("legacy-secret")
 
-		// 4. Key rotation: v2 active + v1 previous → rotate re-encrypts under v2 so v1 can be retired.
 		const v2WithV1 = makeAesGcmCipher({ keys: ["key-v2", "key-v1"] })
 		const rotCustody = makeSecretCustody(db.sql, undefined, { cipher: v2WithV1, scope })
 		const rotGrants = makeOAuthGrantStore(db.sql, rotCustody, { cipher: v2WithV1, scope })
@@ -348,14 +338,12 @@ describe("CustodyCipher seam", () => {
 			locked: 0,
 		})
 
-		// Verify key-v2 alone now opens both rows.
 		const v2Only = makeAesGcmCipher({ keys: ["key-v2"] })
 		const v2Custody = makeSecretCustody(db.sql, undefined, { cipher: v2Only, scope })
 		const v2Grants = makeOAuthGrantStore(db.sql, v2Custody, { cipher: v2Only, scope })
 		expect(v2Custody.read("cred_1")?.token).toBe("legacy-secret")
 		expect(v2Grants.read("cred_1").type).toBe("held")
 
-		// Direct helper check for open rollback.
 		const sealed = v2Only.seal("plain-val", "aad:1")
 		expect(rewrapCustodyValue(v2Only, sealed, "aad:1", "open")).toEqual({
 			status: "updated",

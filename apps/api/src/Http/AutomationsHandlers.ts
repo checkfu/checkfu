@@ -1124,7 +1124,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				event.steps !== undefined || event.trigger === "manual" ? [event.run] : [],
 			)
 			const firings = new Map<number, RunFiring>()
-			// The view returns each firing with its saved graph and retained payload.
 			const batchSize = 8
 			for (let offset = 0; offset < runs.length; offset += batchSize) {
 				const batch = runs.slice(offset, offset + batchSize)

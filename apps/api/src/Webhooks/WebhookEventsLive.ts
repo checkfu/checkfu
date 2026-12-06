@@ -80,7 +80,6 @@ export const WEBHOOK_FANOUT_LISTING_FILTER: ListingFilter = {
 	order: "asc",
 }
 
-/** Enqueues a single event using its occurrence-time subscription and current opt-out state. */
 export const enqueueWebhookSubscriber = (
 	event: WebhookEventPublication,
 	webhookId: WebhookId,
@@ -136,13 +135,6 @@ export const enqueueWebhookSubscriber = (
 		})
 	})
 
-/**
- * Enqueues a single page of registered webhooks for `event`, bounded to endpoints
- * registered at or before `event.occurred_at`. Individual subscriber failures
- * (such as a saturated pending queue or transient deliverer failure) are captured
- * in `failedWebhookIds` for independent retry so one receiver never blocks other
- * subscribers on this page or later pages.
- */
 export const fanoutWebhookPage = (
 	event: WebhookEventPublication,
 	entries: ReadonlyArray<ListingEntry>,

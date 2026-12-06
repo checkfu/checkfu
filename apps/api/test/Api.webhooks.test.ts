@@ -64,11 +64,9 @@ describe("Webhooks HTTP API", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 
-					// Unauthenticated requests are rejected.
 					const unauthRes = yield* sendRequest(apiFetch, { method: "GET", path: "/v1/webhooks" })
 					expect(unauthRes.status).toBe(401)
 
-					// Unsafe / non-HTTPS / private destinations are rejected with 400.
 					for (const badUrl of [
 						"http://hooks.example.com/events",
 						"https://localhost/events",
@@ -76,7 +74,6 @@ describe("Webhooks HTTP API", () => {
 						"https://169.254.169.254/latest/meta-data/",
 						"https://user:pass@hooks.example.com/events",
 						"https://hooks.example.com/events#frag",
-						// Canonicalizes past 2048 bytes after percent-encoding.
 						`https://hooks.example.com/${"é".repeat(400)}`,
 					]) {
 						const badRes = yield* sendRequest(apiFetch, {
@@ -88,7 +85,6 @@ describe("Webhooks HTTP API", () => {
 						expect(badRes.status, badUrl).toBe(400)
 					}
 
-					// Create with Idempotency-Key returns 201 + signing_secret once.
 					const createRes1 = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/webhooks",
@@ -107,7 +103,6 @@ describe("Webhooks HTTP API", () => {
 					expect(created1.signing_secret?.startsWith("whsec_")).toBe(true)
 					const originalSecret = created1.signing_secret ?? ""
 
-					// Replaying the same Idempotency-Key with the same payload returns the same webhook.
 					const createReplay = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/webhooks",
@@ -123,7 +118,6 @@ describe("Webhooks HTTP API", () => {
 					expect(replayed.id).toBe(created1.id)
 					expect(replayed.signing_secret).toBe(originalSecret)
 
-					// Reusing the same Idempotency-Key with a different payload returns 409.
 					const createConflict = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/webhooks",
@@ -138,7 +132,6 @@ describe("Webhooks HTTP API", () => {
 						error: { code: "idempotency_key_reused" },
 					})
 
-					// GET and LIST never expose signing_secret.
 					const getRes = yield* sendRequest(apiFetch, {
 						method: "GET",
 						path: `/v1/webhooks/${created1.id}`,
@@ -160,7 +153,6 @@ describe("Webhooks HTTP API", () => {
 					expect(listed.data.map((w) => w.id)).toEqual([created1.id])
 					expect(listed.data.every((w) => !("signing_secret" in w))).toBe(true)
 
-					// Rotate secret -> returns new secret once and dual-signs test deliveries for 24h.
 					const rotateRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/webhooks/${created1.id}/rotate_secret`,
@@ -174,7 +166,6 @@ describe("Webhooks HTTP API", () => {
 					const rotatedSecret = rotated.signing_secret ?? ""
 					expect(rotatedSecret).not.toBe(originalSecret)
 
-					// Send test delivery -> dual-signed header verifies with BOTH old and new secrets.
 					const testRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/webhooks/${created1.id}/test`,
@@ -203,7 +194,6 @@ describe("Webhooks HTTP API", () => {
 					)
 					expect(signatures).toEqual([true, true])
 
-					// Pause rejects test deliveries with 409; resume restores active status.
 					const pauseRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/webhooks/${created1.id}/pause`,
@@ -231,7 +221,6 @@ describe("Webhooks HTTP API", () => {
 						"active",
 					)
 
-					// 302 redirect immediately disables endpoint; update + reactivate + redeliver recovers.
 					nextStatus = 302
 					const redirectTestRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -286,7 +275,6 @@ describe("Webhooks HTTP API", () => {
 					expect(redelivered.status).toBe("succeeded")
 					expect(harness.webhookDeliveries.sentRequests.at(-1)?.url).toBe(reactivated.url)
 
-					// List deliveries returns newest first, and getDelivery retrieves a single record.
 					const deliveriesRes = yield* sendRequest(apiFetch, {
 						method: "GET",
 						path: `/v1/webhooks/${created1.id}/deliveries`,
@@ -305,7 +293,6 @@ describe("Webhooks HTTP API", () => {
 					})
 					expect(getDeliveryRes.status).toBe(200)
 
-					// Delete removes from listing, returns 404 on subsequent reads, and purges deliveries.
 					const deleteRes = yield* sendRequest(apiFetch, {
 						method: "DELETE",
 						path: `/v1/webhooks/${created1.id}`,
@@ -467,7 +454,6 @@ describe("Webhooks HTTP API", () => {
 					})
 					const filtered = (yield* Effect.promise(() => filteredRes.json())) as WebhookJson
 
-					// Registration is immediately visible to fan-out upon 201 (no list polling needed).
 					const agentRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/agents",
@@ -514,7 +500,6 @@ describe("Webhooks HTTP API", () => {
 						readonly publication: { readonly address: string }
 					}
 
-					// Poll until the wildcard webhook receives artifact.published + session.status_idled.
 					let deliveredEvents: Array<string> = []
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const res = yield* sendRequest(apiFetch, {
@@ -543,7 +528,6 @@ describe("Webhooks HTTP API", () => {
 					expect(deliveredEvents).toContain("artifact.created")
 					expect(deliveredEvents).toContain("artifact.published")
 
-					// Filtered webhook subscribed only to automation_run.failed receives nothing.
 					const filteredDeliveriesRes = yield* sendRequest(apiFetch, {
 						method: "GET",
 						path: `/v1/webhooks/${filtered.id}/deliveries`,
@@ -554,7 +538,6 @@ describe("Webhooks HTTP API", () => {
 					)) as { readonly data: ReadonlyArray<WebhookDeliveryJson> }
 					expect(filteredDeliveries.data).toEqual([])
 
-					// Every delivered request verifies cleanly and never contains the artifact publication token.
 					const pubToken = published.publication.address.split("-").at(-1) ?? ""
 					expect(pubToken.length).toBeGreaterThan(8)
 					for (const req of harness.webhookDeliveries.sentRequests) {
@@ -623,7 +606,6 @@ describe("Webhooks HTTP API", () => {
 					expect(createRes.status).toBe(201)
 					const created = (yield* Effect.promise(() => createRes.json())) as WebhookJson
 
-					// Concurrent partial updates (URL-only + description-only) preserve both changes.
 					const [urlRes, descRes] = yield* Effect.all(
 						[
 							sendRequest(apiFetch, {
@@ -655,7 +637,6 @@ describe("Webhooks HTTP API", () => {
 					expect(afterUpdates.description).toBe("Updated desc")
 					expect(afterUpdates.event_types).toEqual(["agent.created"])
 
-					// Create a completed delivery so payloads exist in storage before deletion.
 					const testRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/webhooks/${created.id}/test`,
@@ -663,7 +644,6 @@ describe("Webhooks HTTP API", () => {
 					})
 					expect(testRes.status).toBe(201)
 
-					// First DELETE tombstones the endpoint, fails purge -> 503 (never silently claims success).
 					const deleteFailRes = yield* sendRequest(apiFetch, {
 						method: "DELETE",
 						path: `/v1/webhooks/${created.id}`,
@@ -672,7 +652,6 @@ describe("Webhooks HTTP API", () => {
 					expect(deleteFailRes.status).toBe(503)
 					expect(purgeCalls).toBe(1)
 
-					// Retrying DELETE on the tombstoned endpoint completes purge and returns 200.
 					failPurge = false
 					const deleteRetryRes = yield* sendRequest(apiFetch, {
 						method: "DELETE",
@@ -682,7 +661,6 @@ describe("Webhooks HTTP API", () => {
 					expect(deleteRetryRes.status).toBe(200)
 					expect(purgeCalls).toBe(2)
 
-					// Deleting a never-created webhook still returns 404.
 					const missingDeleteRes = yield* sendRequest(apiFetch, {
 						method: "DELETE",
 						path: "/v1/webhooks/whe_does_not_exist_000000",
@@ -778,8 +756,6 @@ describe("Webhooks HTTP API", () => {
 						})).status,
 					).toBe(200)
 
-					// 2) Concurrent unkeyed rotations: one succeeds (rev 2) and the overlapping rotation
-					//    is rejected with 409 Conflict so rev 1's advertised 24h grace period is preserved!
 					const [rotA, rotB] = yield* Effect.all(
 						[
 							sendRequest(apiFetch, {
@@ -803,10 +779,6 @@ describe("Webhooks HTTP API", () => {
 					expect(winningBody.signing_secret).not.toBe(createdBody.signing_secret)
 					const activeSecret = winningBody.signing_secret ?? ""
 
-					// 3) Check ID-specific listing readiness via GET /v1/webhooks?id=... in O(1),
-					//    then exercise Vault & Credential lifecycle -> vault.created,
-					//    vault_credential.created, vault.archived + vault_credential.archived,
-					//    vault.deleted + vault_credential.deleted!
 					listingMode = "normal"
 					let listedPending = false
 					for (let attempt = 0; attempt < 100; attempt++) {
@@ -863,7 +835,6 @@ describe("Webhooks HTTP API", () => {
 					})
 					expect(vaultArchiveRes.status).toBe(200)
 
-					// Wait for ArchiveVault's cascaded vault_credential.archived before deleting the vault.
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const res = yield* sendRequest(apiFetch, {
 							method: "GET",
@@ -886,7 +857,6 @@ describe("Webhooks HTTP API", () => {
 					})
 					expect(vaultDeleteRes.status).toBe(200)
 
-					// Poll until all 6 vault/credential webhook events have been delivered.
 					let deliveredTypes: Array<string> = []
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const res = yield* sendRequest(apiFetch, {
@@ -917,8 +887,6 @@ describe("Webhooks HTTP API", () => {
 						]),
 					)
 
-					// Verify every delivered vault/credential payload with SDK unwrapWebhookEvent
-					// and confirm the credential secret never appears in any body!
 					for (const req of harness.webhookDeliveries.sentRequests) {
 						expect(req.body).not.toContain("tok_secret_never_in_webhook_12345")
 						const unwrapped = yield* Effect.promise(() =>

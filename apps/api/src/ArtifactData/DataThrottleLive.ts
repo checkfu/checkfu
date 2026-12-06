@@ -31,7 +31,6 @@ export const DataThrottleLive = Layer.effect(
 				),
 				Effect.provideService(RuntimeContext, runtime),
 			)
-		// The provider supplies the Worker name when requests run.
 		const workerName = Config.NonEmptyString("ALCHEMY_WORKER_NAME").pipe(Effect.orDie)
 		return {
 			admit: (artifactId, caller, kind) =>

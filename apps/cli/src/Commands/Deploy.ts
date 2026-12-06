@@ -606,10 +606,6 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 			}
 		}
 
-		// Cloudflare AI Gateway (zero-token native Worker AI binding when CLOUDFLARE_GATEWAY_ID
-		// is set without CLOUDFLARE_AI_API_KEY, or HTTPS with CLOUDFLARE_AI_API_KEY +
-		// CLOUDFLARE_ACCOUNT_ID) and Cloudflare Workers AI (CLOUDFLARE_AI_API_KEY +
-		// CLOUDFLARE_ACCOUNT_ID). Deliberately never reads Alchemy's deployment CLOUDFLARE_API_KEY.
 		const gatewaySynced = yield* syncEnvEntry(contents, CLOUDFLARE_GATEWAY_ID_ENV, {
 			preferEnvironment: managed,
 		})
@@ -656,9 +652,6 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 			provider ??= CLOUDFLARE_WORKERS_AI_PROVIDER
 		}
 
-		// Custom format-compatible providers declared via CHECKFU_PROVIDERS (non-secret
-		// manifest + secret env vars bound exclusively to PiHarnessWorker). Parse and
-		// validate before persisting so exported multiline JSON compacts to single-line .env.
 		const customManifestFromFile = yield* readDotEnvValue(original, CUSTOM_PROVIDERS_ENV)
 		let customManifestRaw = customManifestFromFile.trim()
 		let customManifestFromShell = false

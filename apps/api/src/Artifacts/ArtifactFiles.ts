@@ -260,7 +260,6 @@ const decodeDeclaration = Schema.decodeUnknownOption(ArtifactDeclaration, {
 	onExcessProperty: "error",
 })
 
-/** The capabilities an artifact.json declares, as the text a version records, or why it cannot be read. */
 export const readDeclaration = (bytes: Uint8Array): Result.Result<string, string> => {
 	if (bytes.byteLength > MAX_ARTIFACT_DECLARATION_BYTES) {
 		return Result.fail(`it is larger than ${MAX_ARTIFACT_DECLARATION_BYTES} bytes`)

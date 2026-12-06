@@ -183,7 +183,6 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					expect(providerError(unsupportedModelErr).error_type).toBe("unknown_model_error")
 					expect(providerError(unsupportedModelErr).terminal).toBe(true)
 
-					// OpenRouter and Cloudflare AI Gateway agents validate cleanly and report missing credentials.
 					const openRouterRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/agents",
@@ -430,7 +429,6 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 			await closeAll()
 		}
 
-		// Loopback HTTP custom providers are refused outside non-production local dev.
 		const loopbackManifest = JSON.stringify({
 			ollama: {
 				format: "openai-completions",
@@ -466,8 +464,6 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 			expect(allowedInLocalDev.value[0]?.id).toBe("ollama")
 		}
 
-		// Plan-time Worker binding size limits reject oversized CHECKFU_PROVIDERS and
-		// CHECKFU_PROVIDER_CATALOG payloads (> 5,120 UTF-8 bytes) before Cloudflare deploy.
 		const runPlan = <A>(
 			effect: Effect.Effect<A, never, AlchemyContext | Stage>,
 			env: Record<string, string>,
@@ -606,8 +602,6 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 			expect(String(apiCatalogExit.cause)).toContain(String(CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES))
 		}
 
-		// Direct Alchemy harness planning validates custom provider credentials (presence and HTTP
-		// header sendability) without requiring credentials for unused built-in providers.
 		const plannedCustom = parseCustomProvidersManifest(manifest)
 		const missingSecretPlan = await runPlan(loadProviderApiKeys(plannedCustom), {
 			OPENAI_API_KEY: "sk-unused-builtin",
@@ -648,8 +642,6 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		})
 		expect(Exit.isSuccess(validCustomOnlyPlan)).toBe(true)
 
-		// Custom secrets whose Alchemy-packed binding exceeds 5,120 UTF-8 bytes fail planning
-		// while reporting only the variable name and size.
 		const oversizedPrimaryPlan = await runPlan(loadProviderApiKeys(plannedCustom), {
 			CHECKFU_PROVIDER_SECRET_XAI_API_KEY: "k".repeat(5091),
 			CHECKFU_PROVIDER_SECRET_XAI_GW_TOKEN: "gw-ok",

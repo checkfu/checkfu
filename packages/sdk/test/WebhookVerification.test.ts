@@ -185,7 +185,6 @@ describe("SDK WebhookVerification", () => {
 			unwrapWebhookEvent(body, headers, { secret: SECRET_A, nowSeconds: now + 301 }),
 		).rejects.toThrow(/Invalid webhook signature/)
 
-		// Invalid replay-window options fail closed.
 		for (const badOptions of [
 			{ secret: SECRET_A, nowSeconds: Number.NaN },
 			{ secret: SECRET_A, nowSeconds: Number.POSITIVE_INFINITY },
@@ -210,7 +209,6 @@ describe("SDK WebhookVerification", () => {
 		withBom.set([0xef, 0xbb, 0xbf], 0)
 		withBom.set(jsonBytes, 3)
 
-		// Signature over stripped UTF-8 text must NOT verify against the BOM-prefixed bytes.
 		const sigWithoutBom = await signBytes(SECRET_A, "evt_raw_bytes_1", now, jsonBytes)
 		expect(
 			await verifyWebhookSignature(
@@ -224,7 +222,6 @@ describe("SDK WebhookVerification", () => {
 			),
 		).toBe(false)
 
-		// Signature over exact BOM-prefixed bytes DOES verify.
 		const sigWithBom = await signBytes(SECRET_A, "evt_raw_bytes_1", now, withBom)
 		expect(
 			await verifyWebhookSignature(
@@ -238,7 +235,6 @@ describe("SDK WebhookVerification", () => {
 			),
 		).toBe(true)
 
-		// Signature over invalid UTF-8 bytes authenticates the exact bytes (not U+FFFD replacement).
 		const invalidUtf8 = new Uint8Array([0x7b, 0xff, 0x7d])
 		const sigInvalidRaw = await signBytes(SECRET_A, "evt_raw_bytes_2", now, invalidUtf8)
 		const sigReplaced = await sign(

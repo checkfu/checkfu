@@ -51,19 +51,16 @@ export default defineConfig({
 						codeSplitting: {
 							groups: [
 								{
-									// The creation and edit routes share the form and the Session seed helpers.
 									name: "automation-form",
 									test: /[/\\](?:AutomationForm|NewAutomation|SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{
-									// The Automation and Run views share these read and presentation helpers.
 									name: "automation-reads",
 									test: /[/\\](?:AutomationReads|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{
-									// Both Session and Automation views fetch the available Agents and workspace resources.
 									name: "workspace-reads",
 									test: /[/\\]effect-ui[/\\](?:AgentReads|WorkspaceData)\.ts$/u,
 									includeDependenciesRecursively: false,

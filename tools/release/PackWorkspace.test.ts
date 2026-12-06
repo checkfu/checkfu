@@ -40,7 +40,6 @@ describe("PackWorkspace", () => {
 			expect(createHash("sha256").update(first).digest("hex")).toBe(
 				createHash("sha256").update(second).digest("hex"),
 			)
-			// Normalized gzip header: mtime = 0, OS = Unix (3)
 			expect(Array.from(first.slice(4, 8))).toEqual([0, 0, 0, 0])
 			expect(first[9]).toBe(3)
 

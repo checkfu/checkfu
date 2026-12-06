@@ -24,11 +24,6 @@ export class PiProviderRuntime extends Context.Service<
 	PiProviderRuntimeService
 >()("@checkfu/api/PiProviderRuntime") {}
 
-/**
- * Loads provider credentials, custom provider definitions, and local-dev loopback
- * base URL overrides from the Worker environment, capturing the corresponding
- * Alchemy secret and config bindings during plan time.
- */
 export const loadEnvProviderConfig = Effect.gen(function* () {
 	const workerEnv = yield* Effect.serviceOption(Cloudflare.Workers.WorkerEnvironment)
 	const customProviders = yield* configuredCustomProviders

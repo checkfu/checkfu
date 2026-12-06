@@ -1117,7 +1117,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				await mcp.close()
 			}
 
-			// Read the issue that the emulator delivered earlier, using a saved connection in a channel-triggered run.
 			const connectorToken = randomBytes(32).toString("base64url")
 			const connector = (issueConnector = await startFakeMcpServer([connectorToken], {
 				modern: true,

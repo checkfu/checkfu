@@ -55,11 +55,6 @@ const optionalRawConfigString = (name: string): Config.Config<string | null> =>
 		),
 	)
 
-/**
- * Reads and validates the full `CHECKFU_PROVIDERS` JSON manifest for
- * `PiHarnessWorker` (never used directly by `ApiWorker` during plan phase so
- * static headers and base URLs never leak into the public API Worker).
- */
 export const configuredCustomProviders = Effect.gen(function* () {
 	const raw = yield* optionalRawConfigString(CUSTOM_PROVIDERS_ENV)
 	if (raw === null) {
@@ -102,11 +97,6 @@ export const configuredCustomProviders = Effect.gen(function* () {
 	})
 }).pipe(Effect.orDie)
 
-/**
- * Plan-time Worker props binding a stripped, header-free validation projection
- * (`CHECKFU_PROVIDER_CATALOG`) to `ApiWorker` so `ApiWorker` validates custom
- * agent models without ever receiving custom static headers, auth specs, or base URLs.
- */
 export const apiWorkerCustomProvidersProps = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext)) {

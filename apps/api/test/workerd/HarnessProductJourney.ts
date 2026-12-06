@@ -232,7 +232,6 @@ const handoffSetup: ReadonlyArray<Step> = [
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
 		expected: "outcome.md",
 	},
-	// Verify both files in one call.
 	{
 		name: "bash",
 		input: { command: `cat "${environmentFile}" "${scriptPath}"` },

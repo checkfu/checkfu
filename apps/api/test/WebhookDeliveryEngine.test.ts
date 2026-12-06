@@ -414,7 +414,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					),
 				).toBe(true)
 
-				// Once grace expires, only the current secret is sent.
 				yield* TestClock.setTime(T0 + 86_400_000 + 1000)
 				engine.enqueue(
 					{
@@ -458,7 +457,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					),
 				).toBe(false)
 
-				// When idle past 14d retention, reads immediately enforce expiry AND the retention alarm clears storage.
 				const afterAllExpired = T0 + 86_400_000 + 1000 + WEBHOOK_RETENTION_MS
 				yield* TestClock.setTime(afterAllExpired)
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_1"), afterAllExpired)).toBeNull()
@@ -567,7 +565,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 							Effect.gen(function* () {
 								sent.push(req)
 								if (sent.length === 1) {
-									// Operator updates URL + bumps revision, and clock passes previous_secret_expires_at while row 1 is in flight.
 									endpoint = {
 										...endpoint,
 										url: "https://hooks.example.com/v2",
@@ -576,7 +573,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 									yield* TestClock.setTime(prevExpiry + 1000)
 									return { kind: "response" as const, status: 200 }
 								}
-								// Operator pauses endpoint while row 2 is in flight -> row 3 must NOT be sent.
 								endpoint = { ...endpoint, status: "paused" }
 								return { kind: "response" as const, status: 500 }
 							}),
@@ -588,13 +584,10 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(sent[0]!.url).toBe("https://hooks.example.com/v1")
 				expect(sent[1]!.url).toBe("https://hooks.example.com/v2")
 
-				// Row 1 had dual signatures; row 2 signed ONLY with current secret after expiry passed mid-batch.
 				expect(sent[0]!.headers[STANDARD_WEBHOOK_HEADERS.signature]!.split(" ")).toHaveLength(2)
 				expect(sent[1]!.headers[STANDARD_WEBHOOK_HEADERS.signature]!.split(" ")).toHaveLength(1)
 
-				// Row 2 recorded its failure outcome against revision 2 (the revision actually used for row 2).
 				expect(recordedRevisions).toEqual([2])
-				// Row 3 was skipped once the pause was observed before sending row 3.
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_r3"))?.status).toBe("skipped")
 			}).pipe(Effect.provide(CryptoLive)),
 	)
@@ -660,7 +653,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 						},
 					})
 
-				// Attempt 1: row 1 returns 302, commits terminal row + outbox, then recordOutcome fails.
 				const failedExit = yield* Effect.exit(runDrain())
 				expect(failedExit._tag).toBe("Failure")
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_o1"))?.status).toBe("failed")
@@ -671,7 +663,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(engine.nextAlarmAt()).toBeLessThanOrEqual(T0 + 5)
 				expect(sentUrls).toHaveLength(1)
 
-				// Attempt 2 (alarm retry): flushes persisted redirect outcome FIRST, disables endpoint, skips row 2 without sending it!
 				failRecordOutcome = false
 				const recovered = yield* runDrain()
 				expect(recovered.processed).toBe(0)
@@ -681,7 +672,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(seenOutcomeIds).toEqual(["wdel_o1:1", "wdel_o1:1"])
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_o2"))?.status).toBe("skipped")
 
-				// Even with zero remaining pending deliveries, an unacknowledged health outcome keeps nextAlarmAt immediate (not delayed 14d).
 				endpoint = activeEndpoint({ definition_revision: 2 })
 				failRecordOutcome = true
 				engine.enqueue(
@@ -776,7 +766,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(exhausted?.last_outcome).toBe("http_5xx")
 				expect(outcomes).toHaveLength(WEBHOOK_MAX_ATTEMPTS)
 
-				// Redeliver with 200 succeeds and reports "delivered" to clear the failure window.
 				nextResult = { kind: "response", status: 200 }
 				const redelivered = engine.redeliver(
 					WebhookDeliveryId.make("wdel_fail"),
@@ -869,7 +858,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				const masterKey = yield* makeWebhookMasterKey("ops-master")
 				let endpoint = activeEndpoint()
 
-				// Enqueue 520 pending rows: NONE may be evicted by the 500-row terminal history cap.
 				for (let i = 0; i < WEBHOOK_MAX_STORED_DELIVERIES + 20; i++) {
 					const ts = T0 + i
 					engine.enqueue(
@@ -885,7 +873,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				}
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_pend_0000"))?.status).toBe("pending")
 
-				// Drain all 520 deliveries to terminal succeeded -> terminal history caps at 500 and keyset paginates cleanly.
 				yield* TestClock.setTime(T0 + 10_000)
 				for (;;) {
 					const res = yield* engine.drainDue({
@@ -912,7 +899,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				}
 				expect(totalListed).toBe(WEBHOOK_MAX_STORED_DELIVERIES)
 
-				// Pending queue rejects new work cleanly at WEBHOOK_MAX_PENDING_DELIVERIES rather than evicting accepted rows.
 				for (let i = 0; i < WEBHOOK_MAX_PENDING_DELIVERIES; i++) {
 					engine.enqueue(
 						{
@@ -925,7 +911,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 						T0 + 20_000 + i,
 					)
 				}
-				// Replaying an existing dedupe key still succeeds when full.
 				expect(
 					engine.enqueue(
 						{
@@ -938,7 +923,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 						T0 + 30_000,
 					).record.id,
 				).toBe("wdel_q_0000")
-				// A brand-new event above the cap throws backpressure error.
 				expect(() =>
 					engine.enqueue(
 						{
@@ -952,7 +936,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					),
 				).toThrow(/pending delivery queue is full/)
 
-				// Deleted endpoint self-purges all deliveries and health outcomes.
 				yield* TestClock.setTime(T0 + WEBHOOK_RETENTION_MS + SUSTAINED_FAILURE_DISABLE_WINDOW_MS)
 				endpoint = { ...endpoint, status: "deleted", secret_salt: "" }
 				const purged = yield* engine.drainDue({
@@ -1083,7 +1066,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				const webhookId = WebhookId.make("whe_sqlite_regressions")
 				const storage = makeMemoryObjectStorage()
 
-				// 1) A transaction that fails after the enqueue wrote leaves no delivery behind.
 				const engine = syncEngine(makeWebhookDeliveryEngine(webhookId, storage))
 				const rolledBack = yield* Effect.exit(
 					storage.transaction(
@@ -1105,7 +1087,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(rolledBack._tag).toBe("Failure")
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_rollback_1"))).toBeNull()
 
-				// The retry is not deduplicated against the rolled-back attempt.
 				const original = engine.enqueue(
 					{
 						delivery_id: WebhookDeliveryId.make("wdel_orig_1"),
@@ -1129,7 +1110,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				const healthOutcomes: Array<string> = []
 				const sent: Array<WebhookHttpRequest> = []
 
-				// 2) Egress proxy outage retries delivery WITHOUT degrading endpoint health.
 				yield* engine.drainDue({
 					readEndpoint: Effect.succeed(endpoint),
 					recordOutcome: (input) =>
@@ -1153,7 +1133,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(afterProxyOutage?.status).toBe("pending")
 				expect(afterProxyOutage?.attempt_count).toBe(1)
 
-				// 2b) Missing local egress configuration fails the delivery without degrading endpoint health.
 				engine.enqueue(
 					{
 						delivery_id: WebhookDeliveryId.make("wdel_unconfigured_1"),
@@ -1190,8 +1169,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(afterUnconfigured?.status).toBe("failed")
 				expect(afterUnconfigured?.last_outcome).toBe("network_error")
 
-				// 3) Next attempt succeeds; then manual redelivery creates a new delivery_id
-				//    while keeping the exact same Standard Webhooks webhook-id & signature input.
 				yield* TestClock.setTime(afterProxyOutage!.next_attempt_at!)
 				yield* engine.drainDue({
 					readEndpoint: Effect.succeed(endpoint),
@@ -1340,7 +1317,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					T0,
 				)
 
-				// First attempt fails transiently so both enter retry backoff.
 				yield* engine.drainDue({
 					readEndpoint: Effect.sync(() => endpoint),
 					recordOutcome: (input) =>
@@ -1360,7 +1336,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				})
 				expect(sent).toHaveLength(2)
 
-				// Operator edits the endpoint during backoff to unsubscribe from session.status_idled.
 				endpoint = activeEndpoint({
 					event_types: "agent.created",
 					definition_revision: 2,
@@ -1387,7 +1362,6 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					},
 				})
 
-				// Only agent.created was sent on retry; session.status_idled was skipped without touching endpoint health.
 				expect(sent).toHaveLength(3)
 				expect(sent[2]?.headers[STANDARD_WEBHOOK_HEADERS.id]).toBe("evt_kept")
 				expect(outcomes).toHaveLength(outcomesBeforeRetry)

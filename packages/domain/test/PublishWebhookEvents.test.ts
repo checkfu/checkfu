@@ -560,7 +560,6 @@ describe("PublishWebhookEvents policy", () => {
 					credential_id: credA,
 					changes: { display_name: "Cred A Renamed" },
 				})
-				// Direct credential archive + delete on credA, then vault archive + delete cascading credB.
 				yield* domain.ArchiveCredential({
 					vault_id: vaultId,
 					credential_id: credA,
@@ -662,7 +661,6 @@ describe("PublishWebhookEvents policy", () => {
 						},
 					]),
 				)
-				// Rename / update does not emit unsupported update events.
 				expect(published.some((e) => e.event_type.includes("updated"))).toBe(false)
 			}).pipe(Effect.scoped, Effect.provide(layer))
 		},
