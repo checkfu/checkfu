@@ -1915,7 +1915,7 @@ describe("custom tools", () => {
 					const canonical = yield* idempotentCommandId(digest, "create-agent", [
 						"create",
 						"agent",
-						"agent-default-1",
+						String(created.body.id),
 						'{"description":null,"harness":"pi","model":{"id":"anthropic/claude-sonnet-5-5"},"name":"Researcher","system":null}',
 					])
 					expect(sent).toEqual([canonical, canonical, canonical])
