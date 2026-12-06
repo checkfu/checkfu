@@ -1459,3 +1459,128 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"browses Artifact history by page and opens the exact saved file",
+	{ timeout: 80_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch, apiRequests } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const reporter = (version: number) => [
+							{ path: "report.txt", content: `Saved report v${version}` },
+						]
+						const artifact = await owner.artifacts.create({
+							name: "Reading reports",
+							files: reporter(1),
+						})
+						for (let version = 1; version <= 10; version++) {
+							await owner.artifacts.versions.create(artifact.id, {
+								version,
+								files: reporter(version + 1),
+							})
+						}
+						const preserved = await owner.artifacts.versions.file(artifact.id, 1, {
+							file: "report.txt",
+						})
+						const historyReads = () =>
+							apiRequests.filter(
+								(request) =>
+									request.method === "GET" &&
+									new URL(request.url).pathname === `/v1/artifacts/${artifact.id}/versions`,
+							)
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const click = (selector: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const control = document.querySelector(${JSON.stringify(selector)})
+											if (!control || control.disabled) return false
+											control.click()
+											return true
+										})()`),
+										selector,
+									)
+								const history = '[aria-label="Artifact version history"]'
+								const links = () =>
+									evaluate<ReadonlyArray<string>>(
+										`[...document.querySelectorAll('${history} li a')].map(link => link.textContent.trim())`,
+									)
+								const path = `/artifacts/${artifact.id}`
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								await send("Page.navigate", { url: origin + path + "?path=report.txt" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click('button[type="submit"]')
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('main')?.innerText.includes("Saved report v11")`,
+										),
+									"the latest saved file",
+								)
+								expect(historyReads()).toHaveLength(0)
+								await click("#artifact-version-history summary")
+								await until(
+									async () => (await links())?.length === 10,
+									"the ten newest saved versions",
+								)
+								expect(await links()).toEqual(
+									Array.from({ length: 10 }, (_, index) => `v${11 - index}`),
+								)
+								await click(`${history} button`)
+								await until(
+									async () => (await links())?.length === 11,
+									"the next page of saved versions",
+								)
+								expect((await links())?.at(-1)).toBe("v1")
+								expect(
+									await evaluate<boolean>(`(() => {
+									const root = document.documentElement
+									return root.scrollWidth <= Math.ceil(root.getBoundingClientRect().width)
+								})()`),
+								).toBe(true)
+								const requests = historyReads()
+								expect(requests).toHaveLength(2)
+								const [head, tail] = requests
+								assert.ok(head && tail)
+								expect(new URL(head.url).searchParams.get("page")).toBeNull()
+								expect(new URL(tail.url).searchParams.get("page")).toBeTruthy()
+								const href = `${path}?version=1&path=report.txt`
+								await click(`${history} a[href="${href}"]`)
+								await until(
+									() =>
+										evaluate<boolean>(`location.search === "?version=1&path=report.txt" &&
+										document.querySelector('[aria-label="File preview"] pre')?.textContent ===
+											${JSON.stringify(preserved.content)}`),
+									"version one and its exact saved file",
+								)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('${history} [aria-current="true"]')?.textContent.trim()`,
+									),
+								).toBe("v1")
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
