@@ -88,6 +88,9 @@ jobs:
             if (selected.length === 0) throw new Error("No matching verification group")
             console.log("groups=" + JSON.stringify(selected))
           ' >> "$GITHUB_OUTPUT"
+      - name: Verify the deployment registry contract
+        if: ${{ inputs.deployment_tag != '' }}
+        run: bun run --cwd apps/cli test test/AlchemyQuery.test.ts test/Registry.test.ts
       - name: Qualify the candidate packages
         id: packages
         shell: bash
