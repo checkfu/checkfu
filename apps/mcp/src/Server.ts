@@ -44,31 +44,31 @@ const toTool = (descriptor: GeneratedToolDescriptor) =>
 		.annotate(Tool.Destructive, descriptor.destructive)
 		.annotate(Tool.Idempotent, descriptor.idempotent)
 
-const CheckfuToolkit = Toolkit.make(...GENERATED_TOOLS.map(toTool))
-
-const HandlersLive = CheckfuToolkit.toLayer(
-	Effect.map(CheckfuApiClient, (client) =>
-		Object.fromEntries(
-			GENERATED_TOOLS.map((descriptor) => [descriptor.name, makeToolHandler(client, descriptor)]),
-		),
-	),
-)
-
 const HEALTH_PATH = "/health"
 
 const HealthLive = HttpRouter.add("GET", HEALTH_PATH, HttpServerResponse.json({ status: "ok" }))
 
-const McpLive = Layer.mergeAll(
-	McpServer.layerHttpRequestScoped({
-		name: "checkfu",
-		version: GENERATED_API_VERSION,
-		instructions: INSTRUCTIONS,
-		path: MCP_PATH,
-		protocols: [McpProtocol.v2026_07_28],
-		registrations: McpServer.toolkit(CheckfuToolkit).pipe(Layer.provide(HandlersLive)),
-	}),
-	HealthLive,
-)
+const makeMcpLayer = (descriptors: ReadonlyArray<GeneratedToolDescriptor>) => {
+	const toolkit = Toolkit.make(...descriptors.map(toTool))
+	const handlers = toolkit.toLayer(
+		Effect.map(CheckfuApiClient, (client) =>
+			Object.fromEntries(
+				descriptors.map((descriptor) => [descriptor.name, makeToolHandler(client, descriptor)]),
+			),
+		),
+	)
+	return Layer.mergeAll(
+		McpServer.layerHttpRequestScoped({
+			name: "checkfu",
+			version: GENERATED_API_VERSION,
+			instructions: INSTRUCTIONS,
+			path: MCP_PATH,
+			protocols: [McpProtocol.v2026_07_28],
+			registrations: McpServer.toolkit(toolkit).pipe(Layer.provide(handlers)),
+		}),
+		HealthLive,
+	)
+}
 
 const API_ORIGIN = "https://api.checkfu.internal"
 
@@ -233,9 +233,13 @@ const admission = <E, R>(
 		)
 	})
 
-export const makeMcpWebHandler = () =>
+export const makeMcpWebHandler = (options?: {
+	readonly includesOperation?: (
+		operation: Pick<GeneratedToolDescriptor, "method" | "path">,
+	) => boolean
+}) =>
 	HttpRouter.toWebHandler(
-		McpLive.pipe(
+		makeMcpLayer(GENERATED_TOOLS.filter(options?.includesOperation ?? (() => true))).pipe(
 			Layer.provide(
 				Layer.effect(
 					CheckfuApiClient,
