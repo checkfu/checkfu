@@ -64,7 +64,10 @@ const session = {
 	record: (event: unknown) => event,
 }
 const agent = { id: AgentId.make("agent_mounted"), state: { status: "active", version: 1 } }
-const environment = { id: EnvironmentId.make("env_mounted"), state: { status: "active" } }
+const environment = {
+	id: EnvironmentId.make("env_mounted"),
+	state: { status: "active", config: { type: "cloud", networking: { type: "unrestricted" } } },
+}
 const initialModes = [
 	{ type: "idle" },
 	{ type: "start", content: [{ type: "text", text: "Q" }] },

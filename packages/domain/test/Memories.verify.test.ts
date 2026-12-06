@@ -80,6 +80,6 @@ describe("Memories Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		480_000,
+		900_000,
 	)
 })

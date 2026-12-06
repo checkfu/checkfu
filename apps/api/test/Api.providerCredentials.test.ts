@@ -2,10 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
-import * as Redacted from "effect/Redacted"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
-import type { ProviderCredentialAdminCalls } from "../src/Connection/ProviderCredentialRegistry.ts"
-import { makeProviderCredentials } from "../src/Connection/ProviderCredentials.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -13,7 +10,7 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 const KEY = "sk-provider-SECRET-do-not-leak-91ac"
 const ROTATED = "sk-provider-ROTATED-do-not-leak-0c3e"
@@ -25,20 +22,7 @@ interface CredentialBody {
 }
 
 const world = () => {
-	const db = makeCustodyDatabase()
-	let now = Date.parse("2026-12-01T00:00:00.000Z")
-	const store = makeProviderCredentials(db.sql, fetch, () => now++)
-	const registry: ProviderCredentialAdminCalls = {
-		listProviderCredentials: (cursor, limit) => Effect.sync(() => store.list(cursor, limit)),
-		getProviderCredential: (id) => Effect.sync(() => store.get(id)),
-		createProviderCredential: (id, provider, name, metadata, secret, fingerprint) =>
-			Effect.sync(() =>
-				store.create(id, provider, name, metadata, Redacted.make(secret), fingerprint),
-			),
-		updateProviderCredential: (id, change) => Effect.sync(() => store.update(id, change)),
-		deleteProviderCredential: (id) => Effect.sync(() => store.remove(id)),
-		dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
-	}
+	const { registry, close } = makeProviderCredentialTestStore()
 	const logs: Array<unknown> = []
 	const transcript: Array<string> = []
 	const base = makePiDurableTestLayer(async (model) =>
@@ -87,7 +71,7 @@ const world = () => {
 			await base.closeAll()
 		}
 	}
-	return { run, logs, transcript, close: () => db.close() }
+	return { run, logs, transcript, close }
 }
 
 describe("Provider credentials", () => {

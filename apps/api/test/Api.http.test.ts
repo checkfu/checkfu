@@ -481,18 +481,23 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
 		const noApiKeyPaths = ["/health", "/v1/incoming/{binding_id}"]
 		const spec = openApiDocument<{
-			readonly paths: Record<string, Record<string, { readonly operationId?: string }>>
+			readonly paths: Record<
+				string,
+				Record<string, { readonly security?: ReadonlyArray<Record<string, ReadonlyArray<string>>> }>
+			>
 		}>()
 		const operations = Object.entries(spec.paths).flatMap(([path, methods]) =>
-			Object.keys(methods).map((method) => ({
+			Object.entries(methods).map(([method, operation]) => ({
 				label: `${method.toUpperCase()} ${path}`,
 				method: method.toUpperCase(),
+				usesRunnerKey: operation.security?.some((auth) => auth["runnerKey"] !== undefined),
 				path,
 				requestPath: path.replaceAll(/\{[^}]+\}/g, "missing"),
 			})),
 		)
-		const guarded = operations.filter((operation) => !noApiKeyPaths.includes(operation.path))
-		expect(operations.length - guarded.length).toBe(noApiKeyPaths.length)
+		const apiKeyOperations = operations.filter((operation) => !operation.usesRunnerKey)
+		const guarded = apiKeyOperations.filter((operation) => !noApiKeyPaths.includes(operation.path))
+		expect(apiKeyOperations.length - guarded.length).toBe(noApiKeyPaths.length)
 		expect(guarded.length).toBeGreaterThanOrEqual(15)
 		expect(guarded.filter((operation) => !operation.path.startsWith("/v1/"))).toEqual([])
 
@@ -814,6 +819,12 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
+						"/v1/environments/{environment_id}/runner_key",
+						"/v1/environments/{environment_id}/work/heartbeat",
+						"/v1/environments/{environment_id}/work/lease",
+						"/v1/environments/{environment_id}/work/{item_id}/output",
+						"/v1/environments/{environment_id}/work/{item_id}/result",
+						"/v1/environments/{environment_id}/work/{item_id}/stdin",
 						"/v1/files",
 						"/v1/files/{file_id}",
 						"/v1/files/{file_id}/content",
@@ -991,7 +1002,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"user.interrupt": [],
 			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
-			"agent.tool_use": ["tool_use_id", "name", "input", "truncated"],
+			"agent.tool_use": ["tool_use_id", "name", "input", "truncated", "subagent_id"],
 			"agent.tool_result": [
 				"tool_use_id",
 				"content",
@@ -999,6 +1010,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"subagent_id",
 			],
 			"agent.mcp_tool_use": [
 				"tool_use_id",
@@ -1007,6 +1019,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"input",
 				"evaluated_permission",
 				"truncated",
+				"subagent_id",
 			],
 			"agent.mcp_tool_result": [
 				"tool_use_id",
@@ -1016,8 +1029,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"subagent_id",
 			],
-			"agent.custom_tool_use": ["tool_use_id", "name", "input"],
+			"agent.custom_tool_use": ["tool_use_id", "name", "input", "subagent_id"],
 			"agent.message": ["content", "truncated"],
 			"agent.thinking": [],
 			"span.model_request_start": ["model_request_start_id"],
@@ -1037,6 +1051,10 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				[...envelope, ...fields].toSorted(),
 			)
 			expect(byType.get(type)?.required).toContain("processed_at")
+			if (fields.some((field) => field === "subagent_id")) {
+				expect(resolve(byType.get(type)?.properties?.["subagent_id"])?.type).toBe("string")
+				expect(byType.get(type)?.required).not.toContain("subagent_id")
+			}
 		}
 		for (const type of ["agent.tool_result", "agent.mcp_tool_result"]) {
 			const toolResult = byType.get(type)

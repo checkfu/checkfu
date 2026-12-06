@@ -28,7 +28,7 @@
 			},
 			"File.ContentNeverChanges": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[\n\t\t\t\t\tafter.filename === before.filename,\n\t\t\t\t\tafter.content_type === before.content_type,\n\t\t\t\t\tafter.size === before.size,\n\t\t\t\t\tafter.sha256 === before.sha256,\n\t\t\t\t\tafter.origin_session_id === before.origin_session_id,\n\t\t\t\t\tafter.origin_turn === before.origin_turn,\n\t\t\t\t\tafter.origin_path === before.origin_path,\n\t\t\t\t\tafter.expires_in_seconds === before.expires_in_seconds,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\t[\n\t\t\t\t\tafter.filename === before.filename,\n\t\t\t\t\tafter.content_type === before.content_type,\n\t\t\t\t\tafter.size === before.size,\n\t\t\t\t\tafter.sha256 === before.sha256,\n\t\t\t\t\tafter.origin_session_id === before.origin_session_id,\n\t\t\t\t\tafter.origin_turn === before.origin_turn,\n\t\t\t\t\tafter.origin_path === before.origin_path,\n\t\t\t\t\tafter.expires_in_seconds === before.expires_in_seconds,\n\t\t\t\t\tafter.internal === before.internal,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"File.ReservationsAreNumberedInOrder": {
 				"kind": "transition",

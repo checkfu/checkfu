@@ -100,6 +100,36 @@ describe("Runner work endpoints", () => {
 					expect(leased.body.items.map(({ argv }) => argv)).toEqual([["echo", "hi"]])
 					const item = leased.body.items[0]!.id
 
+					const workPath = `/v1/environments/${a}/work`
+					const runnerRequests = [
+						{
+							method: "POST",
+							path: `${workPath}/heartbeat`,
+							body: { runner_id: "runner-1", leased: [item] },
+						},
+						{
+							method: "POST",
+							path: `${workPath}/${item}/result`,
+							body: { runner_id: "runner-1", error: "invalid key" },
+						},
+						{ method: "GET", path: `${workPath}/${item}/stdin` },
+						{
+							method: "PUT",
+							path: `${workPath}/${item}/output`,
+							rawBody: "test",
+							headers: { "content-type": "application/octet-stream", "content-length": "4" },
+						},
+					]
+					for (const headers of [{}, AUTH_HEADERS, runner(keyB)]) {
+						for (const request of runnerRequests) {
+							const denied = yield* sendRequest(fetch, {
+								...request,
+								headers: { ...request.headers, ...headers },
+							})
+							expect(denied.status, `${request.method} ${request.path}`).toBe(401)
+						}
+					}
+
 					const beat = yield* call("POST", `/v1/environments/${a}/work/heartbeat`, runner(keyA), {
 						runner_id: "runner-1",
 						leased: [item, "work_missing"],

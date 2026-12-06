@@ -1,4 +1,5 @@
 import { NO_AGENT_SKILLS } from "../Agent/AgentSkills.ts"
+import { NO_AGENT_SUBAGENTS } from "../Agent/AgentSubagents.ts"
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import { AgentId } from "../Agent/Agent.id.ts"
@@ -53,6 +54,7 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 						mcp_servers: NO_MCP_SERVERS,
 						tools: NO_AGENT_TOOLS,
 						skills: NO_AGENT_SKILLS,
+						subagents: NO_AGENT_SUBAGENTS,
 					}),
 				)
 				yield* admissions.send(

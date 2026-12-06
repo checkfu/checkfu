@@ -11,6 +11,7 @@ import Checkfu, { CheckfuClient, secret } from "@checkfu/sdk"
 import { createFetchClient } from "@checkfu/sdk/fetch"
 import openapi from "@checkfu/sdk/openapi.json" with { type: "json" }
 import provenance from "@checkfu/sdk/provenance.json" with { type: "json" }
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
@@ -50,6 +51,11 @@ const signingSecret = "fixture-signing-secret"
 const verificationToken = "fixture-verification-token"
 const page = { data: [summary], next_page: null }
 const receipt = { ...summary, signing_secret: signingSecret }
+const decoded = (resource) => ({
+	...resource,
+	created_at: DateTime.makeUnsafe(resource.created_at),
+	updated_at: DateTime.makeUnsafe(resource.updated_at),
+})
 const setup = { status: "awaiting_confirmation", verification_token: verificationToken }
 const confirm = { verification_token: verificationToken }
 const setSecret = { signing_secret: signingSecret }
@@ -119,18 +125,18 @@ try {
 await Effect.runPromise(
 	Effect.gen(function* () {
 		const { inboundBindings: bindings } = yield* CheckfuClient
-		assert.deepEqual(yield* bindings.list({ page: token }), page)
-		assert.deepEqual(yield* bindings.create(input), receipt)
-		assert.deepEqual(yield* bindings.retrieve(id), summary)
-		assert.deepEqual(yield* bindings.update(id, update), updated)
+		assert.deepEqual(yield* bindings.list({ page: token }), { ...page, data: [decoded(summary)] })
+		assert.deepEqual(yield* bindings.create(input), decoded(receipt))
+		assert.deepEqual(yield* bindings.retrieve(id), decoded(summary))
+		assert.deepEqual(yield* bindings.update(id, update), decoded(updated))
 		assert.deepEqual(yield* bindings.setup(notionId), setup)
 		assert.deepEqual(
 			yield* bindings.confirm(notionId, { verification_token: secret(verificationToken) }),
-			notion,
+			decoded(notion),
 		)
 		assert.deepEqual(
 			yield* bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
-			linear,
+			decoded(linear),
 		)
 		assert.deepEqual(yield* bindings.revoke(id), deleted)
 	}).pipe(
@@ -202,8 +208,11 @@ for (const repeats of [false, true]) {
 				const result = yield* Effect.result(Stream.runCollect(inboundBindings.listPages()))
 				assert.equal(Result.isFailure(result) && result.failure._tag, "PaginationCursorCycleError")
 			} else {
-				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listPages()), [openingPage, page])
-				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listStream()), [summary])
+				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listPages()), [
+					openingPage,
+					{ ...page, data: [decoded(summary)] },
+				])
+				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listStream()), [decoded(summary)])
 			}
 		}).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
 	)
