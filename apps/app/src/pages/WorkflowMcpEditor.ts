@@ -63,12 +63,36 @@ export function workflowMcpFields<M>(
 	const urlError = endpoint !== "" && !validUrl(endpoint)
 	const argsError = readArguments(draft.arguments)._tag === "None"
 	return [
+		WorkflowCredentialPicker(h, {
+			key: field,
+			props: {
+				field,
+				url: draft.url,
+				busy,
+				fillExactUrl: true,
+				...(credential === null ? {} : { credential }),
+			},
+			onEmit: {
+				Changed: ({ credential: next, endpoint: savedUrl }) =>
+					update({
+						...draft,
+						url: savedUrl ?? draft.url,
+						credential: next,
+						name:
+							savedUrl === undefined &&
+							next?.credential_id === credential?.credential_id &&
+							next?.vault_id === credential?.vault_id
+								? draft.name
+								: "",
+					}),
+			},
+		}),
 		Field(
 			h,
 			{
 				id: `${field}-url`,
 				label: "MCP server URL",
-				description: "Use the public HTTPS address of the server you connected in Vaults.",
+				description: "Choose an MCP credential to fill the server URL, or enter it here.",
 				...(urlError ? { error: "Enter a public HTTPS address without a query or fragment." } : {}),
 			},
 			(attrs) => [
@@ -81,22 +105,6 @@ export function workflowMcpFields<M>(
 					),
 			],
 		),
-		WorkflowCredentialPicker(h, {
-			key: field,
-			props: { field, url: draft.url, busy, ...(credential === null ? {} : { credential }) },
-			onEmit: {
-				Changed: ({ credential: next }) =>
-					update({
-						...draft,
-						credential: next,
-						name:
-							next?.credential_id === credential?.credential_id &&
-							next?.vault_id === credential?.vault_id
-								? draft.name
-								: "",
-					}),
-			},
-		}),
 		canList &&
 			ConnectionCheck(h, {
 				key: `${field}:${endpoint}:${credential.vault_id}:${credential.credential_id}`,
