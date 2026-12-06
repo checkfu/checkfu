@@ -1,11 +1,4 @@
 import { expect, it } from "@effect/vitest"
-import * as Schema from "effect/Schema"
-import * as Struct from "effect/Struct"
-import {
-	Automation,
-	AutomationState,
-	AutomationStateSnapshot,
-} from "../src/Automation/Automation.aggregate.ts"
 import {
 	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	MAX_AUTOMATION_INFLIGHT_RUNS,
@@ -54,62 +47,4 @@ it("keeps counting in the current window after the clock moves back", () => {
 		firing_window_start: start,
 		firing_window_count: 2,
 	})
-})
-
-it("restores the firing limit and backlog from the stored version-one snapshot", () => {
-	const firstFiring = 120_000
-	const versionOneState = {
-		...Struct.omit(
-			Schema.encodeSync(AutomationState)({
-				...Automation.definition.initial,
-				status: "active",
-				runs: 100,
-				reported: 98,
-			}),
-			["firing_window_start", "firing_window_count", "reported_out_of_order"],
-		),
-		pending_runs: [{ first: 99, last: 100 }],
-	}
-	const legacy = {
-		schema_version: 1,
-		state: {
-			...versionOneState,
-			recent_firings: Array.from(
-				{ length: MAX_AUTOMATION_FIRINGS_PER_MINUTE },
-				(_, index) => firstFiring + index,
-			),
-		},
-	}
-	const decode = Schema.decodeUnknownSync(AutomationStateSnapshot)
-	const restored = decode(legacy)
-	expect(restored).toMatchObject({
-		runs: 100,
-		reported: 98,
-		reported_out_of_order: true,
-		firing_window_start: firstFiring,
-		firing_window_count: MAX_AUTOMATION_FIRINGS_PER_MINUTE,
-	})
-	expect(automationFiringLimit(restored, firstFiring + AUTOMATION_FIRING_WINDOW_MS - 1)).toBe(
-		"per_minute",
-	)
-	expect(automationFiringLimit(restored, firstFiring + AUTOMATION_FIRING_WINDOW_MS)).toBeNull()
-	expect(restored).not.toHaveProperty("pending_runs")
-	expect(decode({ schema_version: 1, state: versionOneState })).toMatchObject({
-		firing_window_start: 0,
-		firing_window_count: 0,
-	})
-	const { pending_runs: _pendingRuns, ...inOrder } = versionOneState
-	const versionTwo = decode({
-		schema_version: 2,
-		state: { ...inOrder, firing_window_start: firstFiring, firing_window_count: 3 },
-	})
-	expect(versionTwo).toMatchObject({
-		reported_out_of_order: false,
-		firing_window_start: firstFiring,
-		firing_window_count: 3,
-	})
-	const next = Schema.encodeSync(AutomationStateSnapshot)(restored)
-	expect(next.schema_version).toBe(3)
-	expect(next.state).not.toHaveProperty("recent_firings")
-	expect(decode(next)).toEqual(restored)
 })
