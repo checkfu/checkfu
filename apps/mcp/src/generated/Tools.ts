@@ -13932,8 +13932,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						limit: {
 							type: "integer",
 							minimum: 1,
-							maximum: 10,
-							description: "Maximum number of model requests to return (1-10, default 10)",
+							maximum: 100,
+							description: "Maximum number of model requests to return (1-100, default 10)",
 						},
 						order: {
 							type: "string",

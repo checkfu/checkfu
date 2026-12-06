@@ -31736,8 +31736,8 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"pattern": "^(?:[1-9]|10)$",
-							"description": "Maximum number of model requests to return (1-10, default 10)"
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of model requests to return (1-100, default 10)"
 						},
 						"required": false
 					},
@@ -32439,7 +32439,7 @@
 					"intQueryParams": {
 						"limit": {
 							"min": 1,
-							"max": 10,
+							"max": 100,
 							"metavar": "N"
 						}
 					}

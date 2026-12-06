@@ -202,12 +202,38 @@ it(
 								})).status,
 							).toBe(404)
 						}
-						const bad = yield* sendRequest(fetch, {
-							method: "GET",
-							path: `/v1/sessions/${session_id}/usage/requests?limit=11`,
-							headers: AUTH_HEADERS,
-						})
-						expect(bad.status).toBe(400)
+						for (let index = 0; index < 12; index++) {
+							yield* begin.send(
+								new BeginModelUsage({
+									session_id,
+									request_id: `extra-${index}`,
+									turn: 1,
+									provider: "openai",
+									model: "gpt-4o-mini",
+									pricing_json: price,
+								}),
+							)
+						}
+						const firstPage = yield* Effect.promise(() =>
+							sdk.sessions.usage.requests.list(session_id),
+						)
+						expect(firstPage.data).toHaveLength(10)
+						expect(firstPage.next_page).not.toBeNull()
+						const listed = (limit: number) =>
+							sendRequest(fetch, {
+								method: "GET",
+								path: `/v1/sessions/${session_id}/usage/requests?limit=${limit}`,
+								headers: AUTH_HEADERS,
+							})
+						const full = yield* listed(100)
+						expect(full.status).toBe(200)
+						const fullPage = (yield* Effect.promise(() => full.json())) as {
+							readonly data: ReadonlyArray<unknown>
+							readonly next_page: string | null
+						}
+						expect(fullPage.data).toHaveLength(15)
+						expect(fullPage.next_page).toBeNull()
+						expect((yield* listed(101)).status).toBe(400)
 					} finally {
 						yield* Effect.promise(() => sdk.close())
 					}
