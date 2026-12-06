@@ -6,6 +6,7 @@ import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Etag from "effect/http/Etag"
 import * as HttpBody from "effect/http/HttpBody"
@@ -54,7 +55,7 @@ import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
-import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
+import { HostedWorkspaceScopeLive, WorkspaceScopeLive } from "./WorkspaceContext.ts"
 import { WorkspacesLive } from "./WorkspacesHandlers.ts"
 
 export { AgentVersionWaitTimeout, IsSupportedAgentModel } from "./AgentsHandlers.ts"
@@ -96,52 +97,67 @@ const withCachePolicy = (path: string, response: HttpServerResponse.HttpServerRe
 	)
 }
 
-const ApiLive = Layer.mergeAll(HttpApiBuilder.layer(CheckfuApi)).pipe(
-	Layer.provide([
-		HealthLive,
-		AuthLive,
-		WorkspacesLive,
-		AgentsLive,
-		ModelsLive,
-		ProviderCredentialsLive,
-		InboundBindingsLive,
-		InboundDeliveriesLive,
-		EnvironmentsLive,
-		SessionsLive,
-		AutomationsLive,
-		ArtifactsLive,
-		ArtifactDataLive,
-		FilesLive,
-		VaultsLive,
-		WebhooksLive,
-		MemoryStoresLive,
-		RunnerLive,
-	]),
-	Layer.provide([
-		AuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
-		WorkspaceScopeLive,
-		RunnerAuthenticationLive,
-		WorkBodyLimitLive,
-		RequestValidationLive,
-		AgentBodyLimitLive,
-		FileBodyLimitLive,
-		ArtifactBodyLimitLive,
-		ArtifactDocumentBodyLimitLive,
-		EventBatchBodyLimitLive,
-		MemoryBodyLimitLive,
-		SessionBodyLimitLive,
-	]),
-	Layer.provide(HttpPlatform.layer),
-	Layer.provide([Etag.layerWeak, FileSystem.layerNoop({}), Path.layer]),
+const ProjectHandlersLive = Layer.mergeAll(
+	HealthLive,
+	AuthLive,
+	AgentsLive,
+	ModelsLive,
+	ProviderCredentialsLive,
+	InboundBindingsLive,
+	InboundDeliveriesLive,
+	EnvironmentsLive,
+	SessionsLive,
+	AutomationsLive,
+	ArtifactsLive,
+	ArtifactDataLive,
+	FilesLive,
+	VaultsLive,
+	WebhooksLive,
+	MemoryStoresLive,
+	RunnerLive,
 )
 
-export const makeApiHandler = Effect.gen(function* () {
+const ApiMiddlewareLive = Layer.mergeAll(
+	AuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+	RunnerAuthenticationLive,
+	WorkBodyLimitLive,
+	RequestValidationLive,
+	AgentBodyLimitLive,
+	FileBodyLimitLive,
+	ArtifactBodyLimitLive,
+	ArtifactDocumentBodyLimitLive,
+	EventBatchBodyLimitLive,
+	MemoryBodyLimitLive,
+	SessionBodyLimitLive,
+)
+
+const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
+	Layer.provide([ProjectHandlersLive, WorkspacesLive]),
+	Layer.provide(WorkspaceScopeLive),
+)
+
+const { health, workspaces: _workspaces, ...projectGroups } = CheckfuApi.groups
+const HostedApi = HttpApi.make(CheckfuApi.identifier)
+	.add(health, ...Object.values(projectGroups))
+	.annotateMerge(CheckfuApi.annotations)
+
+const HostedApiLive = HttpApiBuilder.layer(HostedApi).pipe(
+	Layer.provide(ProjectHandlersLive),
+	Layer.provide(HostedWorkspaceScopeLive),
+)
+
+const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(routes: Layer.Layer<A, E, R>) {
 	const random = yield* SecureRandom.SecureRandom
 	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION")).pipe(
 		Effect.orDie,
 	)
 	const buildLogAnnotations = yield* References.CurrentLogAnnotations
-	const buildApp = HttpRouter.toHttpEffect(ApiLive).pipe(
+	const api = routes.pipe(
+		Layer.provide(ApiMiddlewareLive),
+		Layer.provide(HttpPlatform.layer),
+		Layer.provide([Etag.layerWeak, FileSystem.layerNoop({}), Path.layer]),
+	)
+	const buildApp = HttpRouter.toHttpEffect(api).pipe(
 		Effect.provideService(HttpRouter.RouterConfig, { maxParamLength: Number.MAX_SAFE_INTEGER }),
 	)
 	const app = yield* Effect.updateContext(
@@ -265,3 +281,6 @@ export const makeApiHandler = Effect.gen(function* () {
 
 	return { fetch }
 })
+
+export const makeApiHandler = makeApiHandlerFor(ApiLive)
+export const makeHostedApiHandler = makeApiHandlerFor(HostedApiLive)

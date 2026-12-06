@@ -31,3 +31,23 @@ export const encodeResourceMetadata = (metadata: ResourceMetadata): string =>
 				.map((key) => [key, metadata[key]]),
 		),
 	)
+
+const isResourceMetadata = Schema.is(ResourceMetadata)
+
+export const mergeResourceMetadata = (
+	text: string | undefined,
+	patch: Readonly<Record<string, string | null>> | null,
+	options: { readonly deleteEmpty?: true } = {},
+) => {
+	const existing = resourceMetadataFields(text).metadata
+	const updated = new Map(Object.entries(patch === null ? {} : existing))
+	for (const [key, value] of Object.entries(patch ?? {})) {
+		if (value === null || (value === "" && options.deleteEmpty === true)) {
+			updated.delete(key)
+		} else {
+			updated.set(key, value)
+		}
+	}
+	const metadata = Object.fromEntries(updated)
+	return isResourceMetadata(metadata) ? encodeResourceMetadata(metadata) : undefined
+}

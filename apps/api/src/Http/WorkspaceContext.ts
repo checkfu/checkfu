@@ -94,3 +94,14 @@ export const WorkspaceScopeLive = Layer.effect(
 			})
 	}),
 )
+
+// Hosted gateways authorize the workspace before dispatching to the shared routes.
+export const HostedWorkspaceScopeLive = Layer.succeed(WorkspaceScope, (httpEffect) =>
+	Effect.gen(function* () {
+		const injected = yield* Effect.serviceOption(WorkspaceContext)
+		if (Option.isNone(injected)) {
+			return yield* reject(404, "Workspace not found.")
+		}
+		return yield* Effect.provideService(httpEffect, CurrentWorkspace, injected.value.workspaceId)
+	}),
+)
