@@ -4770,13 +4770,15 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(archivedReplay.status).toBe(201)
 					expect(yield* Effect.promise(() => archivedReplay.json())).toEqual(session)
 
-					const singleMessage = [
-						[...messageContent("first"), ...messageContent(""), ...messageContent("last")],
+					const blocks = [
+						...messageContent("first"),
+						...messageContent(""),
+						...messageContent("last"),
 					]
-					const started = yield* create(singleMessage, "single-with-empty-block")
+					const started = yield* create([blocks], "single-with-empty-block")
 					expect(started.status).toBe(201)
 					const single = (yield* Effect.promise(() => started.json())) as { id: string }
-					const replayedSingle = yield* create(singleMessage, "single-with-empty-block")
+					const replayedSingle = yield* create([blocks], "single-with-empty-block")
 					expect(replayedSingle.status).toBe(201)
 					expect(yield* Effect.promise(() => replayedSingle.json())).toEqual(single)
 					const singleStream = yield* sendRequest(apiFetch, {
@@ -4788,7 +4790,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						readSseUntil(singleStream, (event) => event.type === "session.status_idle"),
 					)
 					expect(frames.find(({ event }) => event === "user.message")?.data).toMatchObject({
-						content: [{ type: "text", text: "first\n\nlast" }],
+						content: blocks,
 					})
 					expect(frames.find(({ event }) => event === "agent.message")?.data).toMatchObject({
 						content: [{ type: "text", text: "first\n\nlast" }],

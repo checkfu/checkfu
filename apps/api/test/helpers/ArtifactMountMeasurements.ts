@@ -1,6 +1,7 @@
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import {
 	emptySessionPreview,
 	SessionView,
@@ -107,6 +108,7 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 			mcp_server_credentials: [],
 			machine_credentials: [],
 			vault_ids: [],
+			metadata: EMPTY_RESOURCE_METADATA,
 			preview: emptySessionPreview,
 			created_at: "2026-11-26T00:00:00.000Z",
 			updated_at: "2026-11-26T00:00:00.000Z",

@@ -90,8 +90,19 @@ const workspaceId = ["--workspace-id", workspace.id]
 const workspacePath = `workspaces/${workspace.id}`
 assert.equal(workspace.status, "active")
 assert.deepEqual(await run(["workspaces", "retrieve", ...workspaceId]), await get(workspacePath))
-await run(["workspaces", "update", ...workspaceId, "--name", "Editorial queue"])
-assert.equal((await get(workspacePath)).name, "Editorial queue")
+await run([
+	"workspaces",
+	"update",
+	...workspaceId,
+	"--name",
+	"Editorial queue",
+	"--description",
+	"Managed via CLI",
+])
+const updatedWorkspace = await get(workspacePath)
+assert.equal(updatedWorkspace.name, "Editorial queue")
+assert.equal(updatedWorkspace.description, "Managed via CLI")
+await listed(["workspaces", "list"], workspace.id)
 const activeWorkspaces = await listed(
 	["workspaces", "list", "--name", "Editorial queue"],
 	workspace.id,
@@ -797,28 +808,6 @@ const updatedAutomation = await get(skillAutomationPath)
 assert.equal(updatedAutomation.name, "Read in the evening")
 assert.equal(updatedAutomation.revision, savedAutomation.revision + 1)
 assert.deepEqual(updatedAutomation.resources, savedAutomation.resources)
-
-await run(["workspaces", "list"])
-const workspace = await run(["workspaces", "create", "--name", "CLI workspace"])
-const workspaceId = ["--workspace-id", workspace.id]
-assert.equal((await run(["workspaces", "retrieve", ...workspaceId])).name, "CLI workspace")
-await run([
-	"workspaces",
-	"update",
-	...workspaceId,
-	"--name",
-	"Renamed workspace",
-	"--description",
-	"Managed via CLI",
-])
-assert.equal((await run(["workspaces", "retrieve", ...workspaceId])).name, "Renamed workspace")
-await listed(["workspaces", "list"], workspace.id)
-assert.equal((await run(["workspaces", "archive", ...workspaceId])).status, "archived")
-assert.equal((await run(["workspaces", "restore", ...workspaceId])).status, "active")
-assert.deepEqual(await run(["workspaces", "delete", ...workspaceId]), {
-	id: workspace.id,
-	type: "workspace_deleted",
-})
 
 process.stdout.write(
 	JSON.stringify({
