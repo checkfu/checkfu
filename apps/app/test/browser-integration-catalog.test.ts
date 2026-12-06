@@ -428,13 +428,17 @@ it.skipIf(!required && !chrome)(
 					await openEndpoints()
 					await browse()
 					await find("Triggers", "schedule")
+					await click("Create scheduled automation", "a")
 					await until(
 						() =>
-							evaluate<boolean>(
-								`document.querySelector('a[href="/automations/new"]')?.textContent === "Create automation"`,
-							),
-						"the schedule setup link",
+							evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Trigger"] button')].some(
+							button => button.textContent.trim() === "On a schedule" && button.getAttribute("aria-pressed") === "true"
+						) && Boolean(document.querySelector("#automation-expression"))`),
+						"the scheduled Automation draft",
 					)
+					expect(writes).toBe(0)
+					await evaluate<void>("history.back()")
+					await filters("schedule", "Triggers", false)
 					await fill("#integration-search", "github")
 					await click("Add GitHub endpoint")
 					await selected("#incoming-source", "github")

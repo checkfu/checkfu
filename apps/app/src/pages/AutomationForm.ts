@@ -164,6 +164,7 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
 	seed: Schema.NullOr(ScheduleSeed),
+	initialTrigger: Schema.optionalKey(TriggerMode),
 	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	source: Schema.optionalKey(Schema.String),
@@ -374,7 +375,7 @@ export const AutomationForm = Html.component({
 							? "once"
 							: props.seed?.draft.expression
 								? "cron"
-								: "manual"
+								: (props.initialTrigger ?? "manual")
 			const mounted = props.mountSetup
 			const initial = {
 				trigger,

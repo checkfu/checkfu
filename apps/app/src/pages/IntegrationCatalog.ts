@@ -103,9 +103,9 @@ function setupAction(id: string, name: string, surface: CatalogCapability["surfa
 	}
 	return surface === "schedule"
 		? {
-				href: "/automations/new",
-				label: "Create automation",
-				accessibleName: "Create automation",
+				href: hrefWith("/automations/new", { source: "schedule" }),
+				label: "Create scheduled automation",
+				accessibleName: "Create scheduled automation",
 			}
 		: undefined
 }

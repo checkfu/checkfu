@@ -53,6 +53,8 @@ export const NewAutomation = Html.component({
 			const seed = valueOf(h.queries.seed)
 			const error = errorOf(h.queries.seed)
 			const source = selectedSource(h.props)
+			const initialTrigger =
+				!h.props.from_session && h.props.source === "schedule" ? "cron" : undefined
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
 			return h.div.children(
@@ -101,6 +103,7 @@ export const NewAutomation = Html.component({
 								initial: null,
 								seed: seed ?? null,
 								...(source === undefined ? {} : { source }),
+								...(initialTrigger === undefined ? {} : { initialTrigger }),
 								...(h.props.environment === undefined
 									? {}
 									: { environmentId: h.props.environment.trim() }),
