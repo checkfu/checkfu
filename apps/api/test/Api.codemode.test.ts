@@ -7,14 +7,16 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { loadToolSurface, scriptOutputEnv } from "@checkfu/harnesses/internal/Pi/Codemode"
+import {
+	SCRIPT_LIMITS,
+	STORAGE_ROW_BYTES,
+	createPiTestRegistry,
+	loadToolSurface,
+	scriptOutputEnv,
+	storedWrites,
+} from "@checkfu/harnesses/testing/pi"
 import { withScriptBounds } from "@checkfu/harnesses/pi"
-import { SCRIPT_LIMITS } from "@checkfu/harnesses/internal/Workspace/CodeModeLimits"
-import type {
-	ScriptDeadline,
-	ScriptLimits,
-} from "@checkfu/harnesses/internal/Workspace/CodeModeLimits"
-import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
+import type { ScriptDeadline, ScriptLimits } from "@checkfu/harnesses/testing/pi"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -23,8 +25,6 @@ import {
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { storedWrites } from "@checkfu/harnesses/testing/pi"
-import { STORAGE_ROW_BYTES } from "@checkfu/harnesses/internal/Pi/PiResultBounds"
 
 const lookup: Extension = {
 	name: "probe",
@@ -104,7 +104,7 @@ const withSandbox = (
 				extensions,
 				deadline === undefined ? { limits } : { deadline, limits },
 			)
-			const registry = createCheckfuRegistry()
+			const registry = createPiTestRegistry()
 			for (const extension of surface) {
 				registry.install(extension)
 			}

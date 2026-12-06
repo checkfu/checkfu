@@ -13,7 +13,7 @@
 			"@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
 			"@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
 			"@alchemy.run/sql": "https://pkg.alchemy.run/@alchemy.run/sql/-/f8c5e547a6dc7a016c089957c55b8e160b6482b39c62568c6878086704d00839.tgz",
-			"@checkfu/harnesses": "0.0.21",
+			"@checkfu/harnesses": "0.0.22",
 			"@checkfu/integrations": "0.0.2",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",

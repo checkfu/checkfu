@@ -5,17 +5,22 @@ import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
 import * as Domain from "@alchemy.run/domain"
 import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/harnesses/providers"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
-import { actionsExtension, customToolsExtension } from "@checkfu/harnesses/internal/Pi/PiActions"
-import { makeSessionMcp } from "@checkfu/harnesses/mcp"
-import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import {
 	AbortGrace,
 	abortPiDurableTurn,
+	actionsExtension,
 	answerPiDurableCall,
+	builtinToolOf,
+	createInMemoryPiDurableBackend,
+	createPiTestRegistry,
+	customToolsExtension,
+	makeScriptedPiModels,
 	pausePiDurableTurn,
-} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/harnesses/testing/pi"
+import { makeSessionMcp } from "@checkfu/harnesses/mcp"
 import { decodeAgentTools } from "@checkfu/harnesses/session-protocol"
-import { builtinToolOf } from "@checkfu/harnesses/internal/Protocol/BuiltinTools"
 import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
@@ -107,12 +112,6 @@ import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
-import {
-	createInMemoryPiDurableBackend,
-	makeScriptedPiModels,
-	recoverPiDurableTurn,
-	runPiDurableTurn,
-} from "@checkfu/harnesses/testing/pi"
 import type { InMemoryPiDurableBackend } from "@checkfu/harnesses/testing/pi"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 import { makeVaultsTestLayer } from "./VaultsHarness.ts"
@@ -327,7 +326,7 @@ export const makePiDurableTestLayer = (
 			agentTools: declared,
 			fetch: fetchMcp,
 		})
-		const registry = createCheckfuRegistry()
+		const registry = createPiTestRegistry()
 		const install = () => {
 			for (const extension of mcp.extensions()) {
 				// These tests start with the connector tools already loaded.
@@ -730,7 +729,7 @@ export const makePiDurableTestLayer = (
 								const deliver = (actionDelivery.onAnswer ?? Effect.void).pipe(
 									Effect.andThen(
 										onObject(conversation, (backend) =>
-											answerPiDurableCall(backend, toolUseId, answer),
+											Effect.orDie(answerPiDurableCall(backend, toolUseId, answer)),
 										),
 									),
 								)
@@ -1237,6 +1236,9 @@ export const createIdleSession = (
 			environment_id: string
 		}
 	})
+
+export const EXPECTED_REFUSAL_TEXT = "The model refused to complete the request."
+export const EXPECTED_PROVIDER_FAILURE_MESSAGE = "The model provider returned an error."
 
 export const providerError = (error: { readonly _tag: string }): TurnFailed => {
 	if (error._tag !== "TurnFailed") {

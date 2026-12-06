@@ -22,10 +22,8 @@ import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
 import {
-	DEFAULT_REFUSAL_TEXT,
-	PROVIDER_FAILURE_MESSAGE,
-} from "@checkfu/harnesses/internal/Pi/PiRefusals"
-import {
+	EXPECTED_PROVIDER_FAILURE_MESSAGE,
+	EXPECTED_REFUSAL_TEXT,
 	AUTH_HEADERS,
 	checkfuWithHarness,
 	extractLastUserText,
@@ -298,7 +296,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						readSseUntil(streamRes, (evt) => evt.type === "session.status_idle"),
 					)
 					expect(turn1Frames.find((f) => f.event === "agent.message")?.data.content).toEqual([
-						{ type: "text", text: DEFAULT_REFUSAL_TEXT },
+						{ type: "text", text: EXPECTED_REFUSAL_TEXT },
 					])
 					expect(JSON.stringify(turn1Frames)).not.toContain("Safety policy refusal.")
 					expect(turn1Frames.find((f) => f.event === "session.status_idle")?.data).toMatchObject({
@@ -676,7 +674,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: PROVIDER_FAILURE_MESSAGE,
+					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					terminal: false,
 				},
 			})
@@ -707,7 +705,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: PROVIDER_FAILURE_MESSAGE,
+					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					terminal: false,
 				},
 			})
@@ -804,7 +802,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: PROVIDER_FAILURE_MESSAGE,
+					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					terminal: false,
 				},
 			})
@@ -928,7 +926,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					ok: false,
 					error: {
 						error_type: "model_request_failed_error",
-						message: PROVIDER_FAILURE_MESSAGE,
+						message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
 						terminal: false,
 					},
 				})
@@ -1163,7 +1161,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						data: ReadonlyArray<{ type: string; content?: unknown; stop_reason?: unknown }>
 					}
 					expect(listed.data.find((e) => e.type === "agent.message")?.content).toEqual([
-						{ type: "text", text: DEFAULT_REFUSAL_TEXT },
+						{ type: "text", text: EXPECTED_REFUSAL_TEXT },
 					])
 					expect(listed.data.at(-1)).toMatchObject({
 						type: "session.status_idle",
@@ -1246,7 +1244,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					}
 					expect(compactionCalls).toBe(1)
 					expect(listed.data.find((e) => e.type === "session.error")?.error?.message).toBe(
-						PROVIDER_FAILURE_MESSAGE,
+						EXPECTED_PROVIDER_FAILURE_MESSAGE,
 					)
 					expect(JSON.stringify(listed.data)).not.toContain(secretDetail)
 				}).pipe(Effect.scoped, Effect.provide(compactionHarness.layer)),
@@ -1378,7 +1376,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						data: ReadonlyArray<{ type: string; content?: unknown; stop_reason?: unknown }>
 					}
 					expect(listed.data.find((e) => e.type === "agent.message")?.content).toEqual([
-						{ type: "text", text: DEFAULT_REFUSAL_TEXT },
+						{ type: "text", text: EXPECTED_REFUSAL_TEXT },
 					])
 					expect(listed.data.at(-1)).toMatchObject({
 						type: "session.status_idle",

@@ -26,7 +26,7 @@ import {
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
-import { CurrentRuntimeContext } from "alchemy/RuntimeContext"
+import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
 import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
@@ -103,7 +103,9 @@ export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec
 		if (customProviders !== undefined && customProviders.length > 0) {
 			const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 			if (Option.isSome(alchemyContext)) {
-				assertValidCustomProviderCredentials(customProviders, env)
+				assertValidCustomProviderCredentials(customProviders, env, (value) =>
+					packEnvValue(Redacted.make(value)),
+				)
 			}
 		}
 		return {

@@ -10,16 +10,20 @@ import type { NestedToolExecutionResult } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
-import { gateDecision } from "@checkfu/harnesses/internal/Pi/PiActions"
-import { loadToolSurface, scriptOutputEnv } from "@checkfu/harnesses/internal/Pi/Codemode"
-import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
+import {
+	createInMemoryPiDurableBackend,
+	createPiTestRegistry,
+	gateDecision,
+	loadToolSurface,
+	runPiDurableTurn,
+	scriptOutputEnv,
+} from "@checkfu/harnesses/testing/pi"
 import { makeSessionMcp, vaultsOver } from "@checkfu/harnesses/mcp"
-import { MAX_API_RESPONSE_BYTES } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
+import { MAX_API_RESPONSE_BYTES } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
-import { createInMemoryPiDurableBackend, runPiDurableTurn } from "@checkfu/harnesses/testing/pi"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
 const BASE = "https://api.example.com/v1"
@@ -232,7 +236,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			tools: [toolset({ operations })],
 			answer: () => Response.json(returned),
 		})
-		const registry = createCheckfuRegistry()
+		const registry = createPiTestRegistry()
 		for (const extension of mcp.extensions()) {
 			registry.install(extension)
 		}
@@ -676,7 +680,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			answer: () =>
 				new Response("Queued.", { status: 202, headers: { "content-type": "text/plain" } }),
 		})
-		const registry = createCheckfuRegistry()
+		const registry = createPiTestRegistry()
 		for (const extension of mcp.extensions()) {
 			registry.install(extension)
 		}
@@ -761,7 +765,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 				return Response.json(id === "false" ? false : null)
 			},
 		})
-		const registry = createCheckfuRegistry()
+		const registry = createPiTestRegistry()
 		const createSurface = await loadToolSurface()
 		const sandbox = new InlineCodemodeSandbox({ wasm: loadQuickJSWasm() })
 		for (const extension of createSurface(sandbox, mcp.extensions())) {
