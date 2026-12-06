@@ -1,5 +1,5 @@
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
-import { AutomationHttpNode } from "@checkfu/sdk/Schemas"
+import { AutomationHttpNode, OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
 import { Button, ButtonLink, Field, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -15,17 +15,21 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
 
 const Credential = Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String })
+const Endpoint = Schema.optionalKey(OpenApiBaseUrl)
+const isEndpoint = Schema.is(OpenApiBaseUrl)
 const Message = UiSchema.TaggedEnum({
 	Open: {},
 	Vault: { id: Schema.String },
-	Choose: { id: Schema.String },
+	Choose: { id: Schema.String, endpoint: Endpoint },
 	Clear: {},
 	MoreVaults: {},
 	MoreCredentials: {},
 	ReloadVaults: {},
 	ReloadCredentials: {},
 })
-const Events = UiSchema.TaggedEnum({ Changed: { credential: Schema.NullOr(Credential) } })
+const Events = UiSchema.TaggedEnum({
+	Changed: { credential: Schema.NullOr(Credential), endpoint: Endpoint },
+})
 const OpenButton = Html.ref("WorkflowCredentialPicker.open", "button")
 const VaultSelect = Html.ref("WorkflowCredentialPicker.vault", "select")
 
@@ -39,6 +43,7 @@ export const WorkflowCredentialPicker = Html.component({
 	props: Schema.Struct({
 		field: Schema.String,
 		url: Schema.String,
+		fillExactUrl: Schema.optionalKey(Schema.Boolean),
 		parameterized: Schema.optionalKey(Schema.Boolean),
 		busy: Schema.Boolean,
 		credential: Schema.toEncoded(AutomationHttpNode.fields.credential),
@@ -69,10 +74,15 @@ export const WorkflowCredentialPicker = Html.component({
 			Open: ($) =>
 				$.evolve({ open: true }).run(HtmlCommand.focus(VaultSelect, () => Component.noop)),
 			Vault: ($, { id }) => $.evolve({ vault: id }),
-			Choose: ($, { id }) =>
+			Choose: ($, { id, endpoint }) =>
 				id === "" || $.model.vault === ""
 					? $.model
-					: $.emit(Events.Changed({ credential: { vault_id: $.model.vault, credential_id: id } })),
+					: $.emit(
+							Events.Changed({
+								credential: { vault_id: $.model.vault, credential_id: id },
+								...(endpoint === undefined ? {} : { endpoint }),
+							}),
+						),
 			Clear: ($) =>
 				$.evolve({ open: false, vault: "" })
 					.run(HtmlCommand.focus(OpenButton, () => Component.noop))
@@ -83,7 +93,7 @@ export const WorkflowCredentialPicker = Html.component({
 			ReloadCredentials: ($) => $.run(RefreshVault.make({ vaultId: $.model.vault })),
 		},
 		view: (h, model) => {
-			const { busy, credential, field, url, parameterized } = h.props
+			const { busy, credential, field, url, parameterized, fillExactUrl } = h.props
 			const { vaults, credentials } = h.queries
 			const vaultPage = valueOf(vaults)
 			const credentialPage = valueOf(credentials)
@@ -91,6 +101,7 @@ export const WorkflowCredentialPicker = Html.component({
 				.filter(({ archived }) => !archived)
 				.map(({ id, name }) => ({ id, text: name }))
 			const templated = url.includes("{{")
+			const choosingEndpoint = fillExactUrl === true && url.trim() === ""
 			const requestOrigin = parameterized && URL.canParse(url) ? new URL(url).origin : undefined
 			const appliesTo = (scope: Parameters<typeof matchesBinding>[0]) =>
 				templated ||
@@ -99,12 +110,22 @@ export const WorkflowCredentialPicker = Html.component({
 					: scope.targets.some(
 							(target) => URL.canParse(target) && new URL(target).origin === requestOrigin,
 						))
-			const options = (credentialPage?.items ?? [])
-				.filter(
-					({ archived_at, custody, auth }) =>
-						archived_at === null && custody === "held" && appliesTo(auth.scope),
-				)
-				.map(({ id, display_name }) => ({ id, text: display_name || shortId(id) }))
+			const options = (credentialPage?.items ?? []).flatMap(
+				({ id, display_name, archived_at, custody, auth }) => {
+					if (archived_at !== null || custody !== "held") {
+						return []
+					}
+					const { match, targets } = auth.scope
+					const [target] = targets
+					const endpoint =
+						choosingEndpoint && match === "exact" && targets.length === 1 && isEndpoint(target)
+							? target
+							: undefined
+					return (choosingEndpoint ? endpoint !== undefined : appliesTo(auth.scope))
+						? [{ id, text: display_name || shortId(id), endpoint }]
+						: []
+				},
+			)
 			const chosen = credential?.vault_id === model.vault ? credential.credential_id : undefined
 			const chosenUnavailable =
 				chosen !== undefined &&
@@ -166,7 +187,13 @@ export const WorkflowCredentialPicker = Html.component({
 											.attrs(attrs)
 											.value(chosen ?? "")
 											.disabled(busy)
-											.on("change", ({ value }) => Message.Choose({ id: value }))
+											.on("change", ({ value }) => {
+												const endpoint = options.find(({ id }) => id === value)?.endpoint
+												return Message.Choose({
+													id: value,
+													...(endpoint === undefined ? {} : { endpoint }),
+												})
+											})
 											.children(
 												h.option
 													.attrs({ value: "", disabled: "" })
@@ -194,7 +221,11 @@ export const WorkflowCredentialPicker = Html.component({
 								: model.vault !== "" && credentialPage?.more._tag === "End" && options.length === 0
 									? h.p
 											.attrs(sx(ui.controlHint))
-											.children("This Vault has no active credentials for the request URL.")
+											.children(
+												choosingEndpoint
+													? "Enter the MCP server URL to see matching credentials."
+													: "This Vault has no active credentials for the request URL.",
+											)
 									: null,
 							h.div.attrs(sx(styles.actions)).children(
 								errorOf(credentials) === undefined

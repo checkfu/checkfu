@@ -43,6 +43,15 @@ it.skipIf(!required && !chrome)(
 							token: Redacted.make(token),
 						},
 					})
+					const prefixCredential = await client.vaults.credentials.create(vault.id, {
+						display_name: "Shared order credential",
+						auth: {
+							type: "static_secret",
+							scope: { match: "prefix", targets: [fixture.provider.server] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token: Redacted.make(crypto.randomUUID()),
+						},
+					})
 					const automation = await client.automations.create({
 						name: "Check incoming orders",
 						agent: agent.id,
@@ -102,7 +111,27 @@ it.skipIf(!required && !chrome)(
 							)
 							await choose("workflow-step-kind", "mcp")
 							await choose("workflow-step-position", "route:route:case_1")
-							await fill("#workflow-mcp-add-url", fixture.provider.server)
+							await click("Choose Vault credential")
+							await choose("workflow-mcp-add-vault", vault.id)
+							const credentialOptions = () =>
+								evaluate<ReadonlyArray<string>>(
+									`Array.from(document.querySelectorAll('#workflow-mcp-add-credential option:not([disabled])'), option => option.value)`,
+								)
+							await until(
+								async () => (await credentialOptions()).includes(credential.id),
+								"a saved credential without first typing the server URL",
+								5000,
+							)
+							expect(await credentialOptions()).toEqual([credential.id])
+							await choose("workflow-mcp-add-credential", credential.id)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById('workflow-mcp-add-url').value === ${JSON.stringify(fixture.provider.server)}`,
+									),
+								"the selected credential's exact server URL",
+							)
+							expect(await credentialOptions()).toContain(prefixCredential.id)
 							expect(
 								await evaluate<boolean>(`(() => {
 								const url = document.getElementById('workflow-mcp-add-url');
@@ -110,9 +139,6 @@ it.skipIf(!required && !chrome)(
 								return form.scrollWidth <= form.clientWidth + 1 && url.getBoundingClientRect().right <= innerWidth;
 							})()`),
 							).toBe(true)
-							await click("Choose Vault credential")
-							await choose("workflow-mcp-add-vault", vault.id)
-							await choose("workflow-mcp-add-credential", credential.id)
 							const listsBefore = fixture.mcp.lists.length
 							await click("List tools")
 							await click("Inspect echo")
