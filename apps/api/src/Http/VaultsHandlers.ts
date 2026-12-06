@@ -1,9 +1,16 @@
 import { vaultProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { BEARER_SEND, tokenProblem } from "@checkfu/sdk/CredentialTarget"
-import { bearerCredentialTarget } from "@checkfu/sdk/CredentialRepresentation"
+import {
+	bearerCredentialTarget,
+	environmentVariableBinding,
+} from "@checkfu/sdk/CredentialRepresentation"
 import type { OAuthTokens, ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
-import type { OAuthCredentialAuth, OAuthRefreshSettings } from "@checkfu/domain/Vault/VaultTypes"
+import type {
+	EnvironmentVariableCredentialAuth,
+	OAuthCredentialAuth,
+	OAuthRefreshSettings,
+} from "@checkfu/domain/Vault/VaultTypes"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
 import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
@@ -100,15 +107,24 @@ const oauthKind = (text: string): OAuthCredentialAuth | null => {
 	return kind?.type === "mcp_oauth" ? kind : null
 }
 
+const variableKind = (text: string): EnvironmentVariableCredentialAuth | null => {
+	const kind = Option.getOrNull(decodeStoredCredentialAuth(text))
+	return kind?.type === "environment_variable" ? kind : null
+}
+
 const exposed = ({ metadata, ...snapshot }: CredentialViewSnapshot) =>
 	Effect.map(authorization(snapshot.auth), (auth) => ({
 		...snapshot,
 		auth,
 		oauth: oauthKind(snapshot.auth),
+		variable: variableKind(snapshot.auth),
 		...resourceMetadataFields(metadata),
 	}))
 
-type ExposedCredential = ScopedVaultCredential & { readonly oauth: OAuthCredentialAuth | null }
+type ExposedCredential = ScopedVaultCredential & {
+	readonly oauth: OAuthCredentialAuth | null
+	readonly variable: EnvironmentVariableCredentialAuth | null
+}
 
 const publicHttps = (value: string, field: string) => {
 	try {
@@ -227,8 +243,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const list = yield* makeVaultListers
 		const connections = yield* ConnectionExecutor
 
-		const renderCredential = ({ auth, oauth, ...credential }: ExposedCredential) =>
+		const renderCredential = ({ auth, oauth, variable, ...credential }: ExposedCredential) =>
 			Effect.gen(function* () {
+				if (variable !== null) {
+					return { ...credential, auth: variable } satisfies VaultCredential
+				}
 				const target = bearerCredentialTarget(auth)
 				if (target === undefined) {
 					return { ...credential, auth } satisfies VaultCredential
@@ -602,7 +621,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					let auth: CredentialAuth
 					let stored_auth: typeof CredentialAuthText.Type
 					let supplied: SuppliedOAuthGrant | null = null
-					let kind: OAuthCredentialAuth | null = null
+					let kind: OAuthCredentialAuth | EnvironmentVariableCredentialAuth | null = null
 					let secret: string
 					if (input.type === "mcp_oauth") {
 						const settings = yield* refreshSettings(input.refresh)
@@ -620,6 +639,16 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						kind = { type: "mcp_oauth", mcp_server_url: input.mcp_server_url, refresh: settings }
 						stored_auth = encodeCredentialAuth(kind)
 						secret = JSON.stringify(supplied)
+					} else if (input.type === "environment_variable") {
+						const { token, ...variable } = input
+						kind = { ...variable, send: variable.send ?? BEARER_SEND }
+						auth = environmentVariableBinding(kind)
+						const refused = tokenProblem(auth.send, Redacted.value(token))
+						if (refused !== undefined) {
+							return yield* reject(400, refused)
+						}
+						stored_auth = encodeCredentialAuth(kind)
+						secret = Redacted.value(token)
 					} else {
 						const { token, ...scoped } = input
 						const refused = tokenProblem(scoped.send, Redacted.value(token))

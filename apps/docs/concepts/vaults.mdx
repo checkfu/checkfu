@@ -40,7 +40,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials
 
 </CodeGroup>
 
-A credential that sends `Authorization: Bearer {token}` to one exact URL is returned as `{ "type": "static_bearer", "mcp_server_url": ... }`. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
+A credential that sends `Authorization: Bearer {token}` to one exact URL is returned as `{ "type": "static_bearer", "mcp_server_url": ... }`. An `environment_variable` credential is returned as created, with its `name`, `allowed_hosts` and `send` rule. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
 
 The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
 
@@ -98,6 +98,25 @@ To authenticate an [OpenAPI toolset](/concepts/tools#openapi-toolsets), use its 
 ## Use Credentials with workspace commands
 
 Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token.
+
+### Environment variable credentials
+
+Command line tools such as `gh` read their token from an environment variable. Create an `environment_variable` Credential to give every Session that lists its Vault in `vault_ids` that variable, with no `machine_credentials` entry:
+
+```ts
+await client.vaults.credentials.create(vault.id, {
+	auth: {
+		type: "environment_variable",
+		name: "GITHUB_TOKEN",
+		allowed_hosts: ["api.github.com"],
+		token: secret(process.env.GITHUB_TOKEN!),
+	},
+})
+```
+
+The variable holds a placeholder, never the token. When the workspace sends an HTTPS request to one of `allowed_hosts`, on any path, the token is added outside the machine with the `send` rule, which defaults to `Authorization: Bearer {token}`. Requests to other hosts carry only the placeholder. The Credential is returned with `name`, `allowed_hosts` and `send`; the token is write-only and rotates with `{ token: ... }` like any other.
+
+A variable named in `machine_credentials` takes precedence over the same name from a Vault, and the first Vault in `vault_ids` wins between Vaults. A Credential is left out when the Environment's networking allows none of its hosts. Archived Credentials are never added. A Session's machine takes at most 16 machine Credentials in all.
 
 Choose trusted services for Credential targets. A service receives the credential and controls its responses. Checkfu keeps the stored token outside the workspace and filters known token values from proxied responses.
 

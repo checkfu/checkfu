@@ -21,6 +21,10 @@ import { vaultsOver, MCP_CREDENTIAL_ENDED } from "@checkfu/harnesses/mcp"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
+import { MachineCredentialAccess } from "../src/MachineCredentialAccess.ts"
+import { machineEnvironment, withMachineCredentials } from "../src/Workspace/MachineCredentials.ts"
+import { machineCredentialPlaceholder } from "@checkfu/sdk/Schemas"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -32,6 +36,7 @@ import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
 import type {
 	BearerCredentialAuth,
+	EnvironmentVariableCredentialAuth,
 	OAuthCredentialAuth,
 } from "@checkfu/sdk/CredentialRepresentation"
 
@@ -56,7 +61,11 @@ interface CredentialBody {
 	readonly id: string
 	readonly type: string
 	readonly vault_id: string
-	readonly auth: CredentialAuth | BearerCredentialAuth | OAuthCredentialAuth
+	readonly auth:
+		| CredentialAuth
+		| BearerCredentialAuth
+		| OAuthCredentialAuth
+		| EnvironmentVariableCredentialAuth
 	readonly display_name: string | null
 	readonly custody: "storing" | "held" | "erasing" | "erased"
 	readonly archived_at: string | null
@@ -823,6 +832,163 @@ describe("Vaults", () => {
 					expect(JSON.stringify(body)).not.toContain(TOKEN)
 					expect(JSON.stringify(body)).not.toContain(ROTATED)
 				}
+			}),
+		)
+	})
+
+	it("gives every session of a vault an environment variable credential as a placeholder, adding the token outside the machine to its allowed hosts only", async () => {
+		const { run, vaults, logs, transcript } = world()
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const created = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
+					auth: {
+						type: "environment_variable",
+						name: "GITHUB_TOKEN",
+						allowed_hosts: ["API.GitHub.example"],
+						token: TOKEN,
+					},
+				})
+				expect(created.status).toBe(201)
+				const credential = created.body as CredentialBody
+				expect(credential.auth).toEqual({
+					type: "environment_variable",
+					name: "GITHUB_TOKEN",
+					allowed_hosts: ["api.github.example"],
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				})
+				expect(vaults.custodyOf(vault.id).read(credential.id)?.auth).toEqual({
+					type: "static_secret",
+					scope: { match: "prefix", targets: ["https://api.github.example/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				})
+				const read = yield* call("GET", `/v1/vaults/${vault.id}/credentials/${credential.id}`)
+				expect(read).toEqual({ status: 200, body: credential })
+				const listed = yield* listCredentials(call, vault.id, "", 1)
+				expect(listed.data).toEqual([credential])
+
+				for (const refused of [
+					{ name: "PATH", allowed_hosts: ["api.github.example"] },
+					{ name: "github_token", allowed_hosts: ["api.github.example"] },
+					{ name: "GITHUB_TOKEN", allowed_hosts: [] },
+					{ name: "GITHUB_TOKEN", allowed_hosts: ["api.github.example/repos"] },
+					{ name: "GITHUB_TOKEN", allowed_hosts: ["*.github.example"] },
+					{ name: "GITHUB_TOKEN", allowed_hosts: ["user@api.github.example"] },
+				]) {
+					const answer = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
+						auth: { type: "environment_variable", ...refused, token: TOKEN },
+					})
+					expect(answer.status).toBe(400)
+				}
+
+				const archived = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
+					auth: {
+						type: "environment_variable",
+						name: "NPM_TOKEN",
+						allowed_hosts: ["registry.npm.example"],
+						token: ROTATED,
+					},
+				})
+				expect(archived.status).toBe(201)
+				const archivedId = (archived.body as CredentialBody).id
+				expect(
+					(yield* call("POST", `/v1/vaults/${vault.id}/credentials/${archivedId}/archive`)).status,
+				).toBe(200)
+
+				const agent = yield* call("POST", "/v1/agents", { name: "Release", model: "gpt-4o-mini" })
+				const environment = yield* call("POST", "/v1/environments", { name: "Build" })
+				const session = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (environment.body as { readonly id: string }).id,
+					vault_ids: [vault.id],
+				})
+				expect(session.status).toBe(201)
+				const sessionBody = session.body as {
+					readonly id: string
+					readonly machine_credentials: unknown
+				}
+				expect(sessionBody.machine_credentials).toEqual([
+					{ credential_id: credential.id, vault_id: vault.id, env: "GITHUB_TOKEN" },
+				])
+
+				const bindings = yield* (yield* MachineCredentialAccess)(sessionBody.id)
+				const placeholder = machineCredentialPlaceholder(credential.id)
+				expect(machineEnvironment(bindings)).toEqual({ GITHUB_TOKEN: placeholder })
+
+				const sent: Array<Request> = []
+				const direct: Array<Request> = []
+				const machine = withMachineCredentials({
+					bindings: () => bindings,
+					viaVault: (_binding, request) =>
+						makeMachineFetch(vaults.custodyOf(vault.id), async (input: RequestInfo | URL) => {
+							sent.push(new Request(input))
+							return new Response("ok")
+						})(request),
+					fetch: async (request) => {
+						direct.push(request)
+						return new Response("ok")
+					},
+				})
+				const withPlaceholder = { headers: { authorization: `Bearer ${placeholder}` } }
+				yield* Effect.promise(() =>
+					machine(new Request("https://api.github.example/user", withPlaceholder)),
+				)
+				yield* Effect.promise(() =>
+					machine(new Request("https://other.example/user", withPlaceholder)),
+				)
+				expect(sent.map((request) => request.headers.get("authorization"))).toEqual([
+					`Bearer ${TOKEN}`,
+				])
+				expect(direct.map((request) => request.headers.get("authorization"))).toEqual([
+					`Bearer ${placeholder}`,
+				])
+
+				const other = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: ["https://git.example/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: ROTATED,
+					},
+				})
+				const otherId = (other.body as CredentialBody).id
+				const explicit = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (environment.body as { readonly id: string }).id,
+					vault_ids: [vault.id],
+					machine_credentials: [{ credential_id: otherId, env: "GITHUB_TOKEN" }],
+				})
+				expect(explicit.status).toBe(201)
+				expect(
+					(explicit.body as { readonly machine_credentials: unknown }).machine_credentials,
+				).toEqual([{ credential_id: otherId, vault_id: vault.id, env: "GITHUB_TOKEN" }])
+
+				const limited = yield* call("POST", "/v1/environments", {
+					name: "Offline",
+					config: {
+						type: "cloud",
+						networking: {
+							type: "limited",
+							allow_mcp_servers: false,
+							allow_package_managers: false,
+							allowed_hosts: ["git.example"],
+						},
+					},
+				})
+				expect(limited.status).toBe(201)
+				const unreachable = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (limited.body as { readonly id: string }).id,
+					vault_ids: [vault.id],
+				})
+				expect(unreachable.status).toBe(201)
+				expect(
+					(unreachable.body as { readonly machine_credentials: unknown }).machine_credentials,
+				).toEqual([])
+
+				const everything = [...transcript, ...logs.map(String), JSON.stringify(bindings)].join("\n")
+				expect(everything).not.toContain(TOKEN)
+				expect(everything).not.toContain(ROTATED)
 			}),
 		)
 	})

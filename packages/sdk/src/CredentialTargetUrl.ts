@@ -52,6 +52,15 @@ export const canonicalCredentialTarget = (input: string): string => {
 	return url.href
 }
 
+export const credentialHostTarget = (host: string): string => `https://${host}/`
+
+export const credentialHost = (input: string): string | undefined => {
+	const url = input.includes("*") ? undefined : parsedUrl(credentialHostTarget(input), false)
+	return url !== undefined && url.host === input.toLowerCase() && url.pathname === "/"
+		? url.host
+		: undefined
+}
+
 export const ENCODED_SEPARATOR = /%(?:2f|5c)/iu
 const PATH_PARAMETER = /;|%3b/iu
 

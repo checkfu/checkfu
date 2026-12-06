@@ -1,5 +1,10 @@
 import { encodeMachineCredentials } from "@checkfu/domain/Session/MachineCredentials"
 import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
+import type {
+	MachineCredentialPlace,
+	RequestedMachineCredential,
+} from "../Workspace/MachineCredentials.ts"
+import { environmentVariableBinding } from "@checkfu/sdk/CredentialRepresentation"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
@@ -74,7 +79,7 @@ import {
 } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -129,6 +134,36 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 			const binding = credentialBinding(auth)
 			return { vault_id: credential.vault_id, match: binding.match, targets: binding.targets }
+		})
+
+	const variablesIn = (vaultId: string) =>
+		Effect.gen(function* () {
+			const vault = yield* vaults.get(VaultId.make(vaultId))
+			const found: Array<{
+				readonly asked: RequestedMachineCredential
+				readonly place: MachineCredentialPlace
+			}> = []
+			let remaining = vault.status === "active" ? vault.held + vault.storing : 0
+			let next = vault.last_attached
+			while (remaining > 0 && next !== "") {
+				const credential = yield* credentials.get(CredentialId.make(next))
+				if (credential.status === "active") {
+					remaining -= 1
+					const kind = Option.getOrNull(decodeStoredCredentialAuth(credential.auth))
+					if (kind?.type === "environment_variable") {
+						found.push({
+							asked: { credential_id: next, env: kind.name, implied: true },
+							place: {
+								vault_id: vaultId,
+								match: "prefix",
+								targets: environmentVariableBinding(kind).scope.targets,
+							},
+						})
+					}
+				}
+				next = credential.previous
+			}
+			return found
 		})
 
 	const credentialsFor = (
@@ -229,12 +264,16 @@ export const makeSessionInputs = Effect.gen(function* () {
 				return yield* reject(400, "The session's MCP server credentials are too long.")
 			}
 			const requested = payload.machine_credentials ?? []
-			if (requested.length === 0) {
+			const implied = (yield* Effect.forEach(new Set(payload.vault_ids), variablesIn)).flat()
+			if (requested.length === 0 && implied.length === 0) {
 				return { agent_version: pinned, text, machine: undefined, skills: version.skills }
 			}
-			const places = yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))
+			const places = [
+				...(yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))),
+				...implied.map((entry) => entry.place),
+			]
 			const machine = resolveMachineCredentials({
-				requested,
+				requested: [...requested, ...implied.map((entry) => entry.asked)],
 				vaultIds: payload.vault_ids ?? [],
 				places,
 				allowedHosts: allowedHostsOf(environment.config ?? null),

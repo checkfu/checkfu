@@ -9,6 +9,7 @@ import {
 	REFUSED_HEADERS,
 	TOKEN_PLACEHOLDER,
 	canonicalCredentialTarget,
+	credentialHost,
 	parsedUrl,
 } from "./CredentialTargetUrl.ts"
 import type { TargetMatch } from "./CredentialTargetUrl.ts"
@@ -21,6 +22,7 @@ export {
 	MAX_SEND_TEMPLATE_LENGTH,
 	TOKEN_PLACEHOLDER,
 	canonicalCredentialTarget,
+	credentialHostTarget,
 	matchesAnyTarget,
 	matchesBinding,
 	matchesTarget,
@@ -135,6 +137,33 @@ export const CredentialTargetsInput = Schema.Array(CredentialTargetInput)
 	)
 	.annotate({
 		description: `Up to ${MAX_CREDENTIAL_TARGETS} HTTPS URL prefixes the token may be sent to. Query and fragment are dropped.`,
+	})
+
+const CredentialHostInput = Schema.String.check(
+	Schema.isMaxLength(MAX_CREDENTIAL_TARGET_LENGTH),
+	Schema.makeFilter(
+		(input: string) =>
+			credentialHost(input) !== undefined ||
+			"a host name, optionally with a port, such as api.github.com",
+	),
+).pipe(
+	Schema.decodeTo(CredentialTarget, {
+		decode: SchemaGetter.transform((input) => credentialHost(input) ?? input),
+		encode: SchemaGetter.passthrough(),
+	}),
+)
+
+export const CredentialHostsInput = Schema.Array(CredentialHostInput)
+	.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_CREDENTIAL_TARGETS),
+		Schema.makeFilter(
+			(hosts: ReadonlyArray<string>) =>
+				new Set(hosts).size === hosts.length || "Each host may appear only once.",
+		),
+	)
+	.annotate({
+		description: `Up to ${MAX_CREDENTIAL_TARGETS} hosts the token is sent to over HTTPS, on any path.`,
 	})
 
 export interface CredentialBinding {

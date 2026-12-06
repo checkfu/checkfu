@@ -18,7 +18,13 @@ import { EndpointWebhookSource } from "./InboundSources.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
-import { BEARER_SEND, CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
+import {
+	BEARER_SEND,
+	CredentialHostsInput,
+	CredentialSend,
+	CredentialSendInput,
+	CredentialTargetsInput,
+} from "./CredentialTarget.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
 import { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
@@ -101,6 +107,7 @@ import {
 	CredentialAuth,
 	CredentialSecret,
 	CredentialSnapshot,
+	MachineCredentialEnv,
 	ProviderCredential,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
@@ -1093,7 +1100,7 @@ export const CreateSessionBody = Schema.Struct({
 	machine_credentials: Schema.optionalKey(
 		MachineCredentialRequests.annotate({
 			description:
-				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token.",
+				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. Every active environment_variable credential in vault_ids is added with its name as env, unless a credential here sets that variable. A mounted repository's requests keep the repository's own token.",
 		}),
 	),
 	resources: Schema.optionalKey(
@@ -1505,8 +1512,35 @@ const OAuthTokenReplacementInput = {
 const OAuthTokenReplacement = Schema.Struct(OAuthTokenReplacementInput)
 export type OAuthTokenReplacement = typeof OAuthTokenReplacement.Type
 
+const EnvironmentVariableCredentialAuthInput = Schema.Struct({
+	type: Schema.Literal("environment_variable"),
+	name: MachineCredentialEnv.annotate({
+		description:
+			"Environment variable set on the machine of every session that lists the vault. It holds a placeholder, never the token.",
+	}),
+	allowed_hosts: CredentialHostsInput,
+	send: Schema.optionalKey(
+		CredentialSendInput.annotate({
+			description:
+				"How the token is attached to requests to allowed_hosts. Defaults to an Authorization: Bearer {token} header.",
+		}),
+	),
+	token: CredentialSecret.annotate({
+		description:
+			"Token added outside the machine to its requests to allowed_hosts. Never returned and never set on the machine.",
+	}),
+}).annotate({
+	description:
+		"A token for command line tools on the session's machine. The machine sees only a placeholder in the variable; the token is added to its HTTPS requests to allowed_hosts outside the machine.",
+})
+
 export const CreateCredentialBody = Schema.Struct({
-	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput, OAuthCredentialAuthInput]),
+	auth: Schema.Union([
+		ScopedCredentialAuthInput,
+		LegacyBearerAuthInput,
+		OAuthCredentialAuthInput,
+		EnvironmentVariableCredentialAuthInput,
+	]),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Human-readable credential name",
@@ -1615,9 +1649,20 @@ export const OAuthCredentialResource = Schema.Struct({
 	}),
 }).annotate({ identifier: "OAuthVaultCredential" })
 
+export const EnvironmentVariableCredentialResource = Schema.Struct({
+	...CredentialSnapshot.fields,
+	auth: Schema.Struct({
+		type: Schema.Literal("environment_variable"),
+		name: MachineCredentialEnv,
+		allowed_hosts: Schema.Array(Schema.String),
+		send: CredentialSend,
+	}),
+}).annotate({ identifier: "EnvironmentVariableVaultCredential" })
+
 export const CredentialResponse = Schema.Union([
 	BearerCredentialResource,
 	OAuthCredentialResource,
+	EnvironmentVariableCredentialResource,
 	CredentialResource,
 ])
 export type VaultCredential = typeof CredentialResponse.Type

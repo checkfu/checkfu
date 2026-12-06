@@ -1,4 +1,4 @@
-import { BEARER_SEND } from "./CredentialTargetUrl.ts"
+import { BEARER_SEND, credentialHostTarget } from "./CredentialTargetUrl.ts"
 import type { CredentialAuth } from "./Schemas.ts"
 
 export interface BearerCredentialAuth {
@@ -11,6 +11,13 @@ export interface OAuthCredentialAuth {
 	readonly mcp_server_url: string
 }
 
+export interface EnvironmentVariableCredentialAuth {
+	readonly type: "environment_variable"
+	readonly name: string
+	readonly allowed_hosts: ReadonlyArray<string>
+	readonly send: CredentialAuth["send"]
+}
+
 export const bearerCredentialTarget = ({ scope, send }: CredentialAuth): string | undefined =>
 	scope.match === "exact" &&
 	send.type === "header" &&
@@ -19,23 +26,31 @@ export const bearerCredentialTarget = ({ scope, send }: CredentialAuth): string 
 		? scope.targets[0]
 		: undefined
 
-type ScopedLike = { readonly type: "static_secret" }
-type UrlAuth = BearerCredentialAuth | OAuthCredentialAuth
+export const environmentVariableBinding = ({
+	allowed_hosts,
+	send,
+}: Pick<EnvironmentVariableCredentialAuth, "allowed_hosts" | "send">): CredentialAuth => ({
+	type: "static_secret",
+	scope: { match: "prefix", targets: allowed_hosts.map(credentialHostTarget) },
+	send,
+})
 
-const isScoped = <Auth extends ScopedLike | UrlAuth>(
+type ScopedLike = { readonly type: "static_secret" }
+type OtherAuth = BearerCredentialAuth | OAuthCredentialAuth | EnvironmentVariableCredentialAuth
+
+const isScoped = <Auth extends ScopedLike | OtherAuth>(
 	auth: Auth,
 ): auth is Extract<Auth, ScopedLike> => auth.type === "static_secret"
 
-const urlOf = (auth: ScopedLike | UrlAuth): string =>
-	"mcp_server_url" in auth ? auth.mcp_server_url : ""
-
-export const scopedCredentialAuth = <Auth extends ScopedLike | UrlAuth>(
-	auth: Auth,
-): Extract<Auth, ScopedLike> | CredentialAuth =>
-	isScoped(auth)
-		? auth
+const bindingOf = (auth: ScopedLike | OtherAuth): CredentialAuth =>
+	"allowed_hosts" in auth
+		? environmentVariableBinding(auth)
 		: {
 				type: "static_secret",
-				scope: { match: "exact", targets: [urlOf(auth)] },
+				scope: { match: "exact", targets: ["mcp_server_url" in auth ? auth.mcp_server_url : ""] },
 				send: BEARER_SEND,
 			}
+
+export const scopedCredentialAuth = <Auth extends ScopedLike | OtherAuth>(
+	auth: Auth,
+): Extract<Auth, ScopedLike> | CredentialAuth => (isScoped(auth) ? auth : bindingOf(auth))
