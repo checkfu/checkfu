@@ -1241,10 +1241,11 @@ export const SessionDetail = Html.component({
 								},
 								fallback: () => h.p.attr("role", "status").children("Loading model usage…"),
 							}),
-							session.resources.length +
-								session.machine_credentials.length +
-								session.mcp_server_credentials.length >
-								0
+							open ||
+								session.resources.length +
+									session.machine_credentials.length +
+									session.mcp_server_credentials.length >
+									0
 								? h.section
 										.ref(ResourcesPanel)
 										.attrs({ "aria-label": "Session resources", tabindex: "-1" })
@@ -1253,6 +1254,7 @@ export const SessionDetail = Html.component({
 												props: { session, open, expanded: model.resourcesOpen },
 												onEmit: {
 													Toggled: ({ open }) => Message.ToggleResources({ open }),
+													Changed: () => Message.RetrySession(),
 												},
 												fallback: () => h.p.attr("role", "status").children("Loading resources…"),
 											}),
