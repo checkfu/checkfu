@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
 import { unpackTar } from "modern-tar"
-import { workspaceImageTag } from "../../apps/cli/scripts/Image.ts"
+import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 import { publishedSandboxDigest } from "../../apps/cli/scripts/Registry.ts"
 import { makeGithubDistribution } from "../../apps/cli/src/Deployment/Distribution.ts"
 import {

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, expect, it } from "vitest"
-import { nativeImageTag, sandboxImageTag } from "../scripts/Image.ts"
+import { sandboxImageTag } from "../src/SelfHosted/SandboxImage.ts"
+import { nativeImageTag } from "../scripts/Image.ts"
 import { copySandboxImage } from "../scripts/Registry.ts"
 import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
 
@@ -443,6 +444,9 @@ it("runs the image tag entry point from a checkout containing a space and percen
 	await mkdir(dirname(script), { recursive: true })
 	await mkdir(image, { recursive: true })
 	await copyFile(new URL("../scripts/Image.ts", import.meta.url), script)
+	const sandboxImage = join(checkout, "apps", "cli", "src", "SelfHosted", "SandboxImage.ts")
+	await mkdir(dirname(sandboxImage), { recursive: true })
+	await copyFile(new URL("../src/SelfHosted/SandboxImage.ts", import.meta.url), sandboxImage)
 	await writeFile(join(image, "Dockerfile"), "FROM scratch\n")
 	const { stdout, stderr } = await execute("bun", [script], { cwd: checkout })
 	expect(stderr).toBe("")

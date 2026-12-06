@@ -24,7 +24,7 @@ vi.mock("../../apps/cli/src/Deployment/Distribution.ts", () => ({
 	makeGithubDistribution: () => ({ release: () => Promise.resolve(published) }),
 }))
 
-vi.mock("../../apps/cli/scripts/Image.ts", () => ({
+vi.mock("../../apps/cli/src/SelfHosted/SandboxImage.ts", () => ({
 	workspaceImageTag: () => Promise.resolve("workspace"),
 }))
 vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
