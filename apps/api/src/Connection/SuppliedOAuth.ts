@@ -2,6 +2,7 @@ import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { CustodyEncryption } from "./CustodyCipher.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
+import { refreshAt } from "./OAuthHttp.ts"
 import type { OAuthProfile } from "./OAuthGrantStore.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { CustodySql, PutMode, PutOutcome } from "./SecretCustody.ts"
@@ -68,6 +69,7 @@ export const supplyOAuthGrant = (
 	options: {
 		readonly encryption?: CustodyEncryption
 		readonly replaced?: (credentialId: string) => void
+		readonly now?: () => number
 	} = {},
 ): PutOutcome =>
 	sql.transaction(() => {
@@ -97,6 +99,7 @@ export const supplyOAuthGrant = (
 				access_token: grant.access_token,
 				refresh_token: grant.refresh?.refresh_token ?? null,
 				expires_at: grant.expires_at,
+				refresh_at: refreshAt((options.now ?? Date.now)(), grant.expires_at),
 				scope: grant.refresh?.scope ?? "",
 			})
 		) {

@@ -2,6 +2,13 @@ import type { OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const MAX_RESPONSE_BYTES = 128 * 1024
+export const REFRESH_MARGIN_MS = 60_000
+
+// Refresh a minute early, or halfway through a token that lives less than two minutes.
+export const refreshAt = (issuedAt: number, expiresAt: number | null): number | null =>
+	expiresAt === null
+		? null
+		: expiresAt - Math.min(REFRESH_MARGIN_MS, Math.max(0, Math.floor((expiresAt - issuedAt) / 2)))
 const HTTP_TIMEOUT_MS = 10_000
 export const oauthEndpoint = (value: string): URL => {
 	const url = new URL(value)
@@ -157,6 +164,7 @@ export const refreshOAuthTokens = async (
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token ?? grant.refresh_token,
 		expires_at: expiresAt,
+		refresh_at: refreshAt(sentAt, expiresAt),
 		scope: oauthScopes(tokens.scope ?? grant.scope).join(" "),
 	}
 }

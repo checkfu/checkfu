@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
-import { oauthEndpoint, oauthFetch, oauthScopes } from "./OAuthHttp.ts"
+import { oauthEndpoint, oauthFetch, oauthScopes, refreshAt } from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
 
 export class OAuthClientRequired extends Schema.TaggedError<
@@ -274,6 +274,7 @@ export const exchangeOAuthCode = async (
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token ?? null,
 		expires_at: expires,
+		refresh_at: refreshAt(sentAt, expires),
 		scope: granted.join(" "),
 	}
 }

@@ -204,6 +204,20 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			held: { token: reply.access_token },
 		})
 		expect(shortLived.sent).toHaveLength(1)
+		const halfway = fixture({
+			expires: 2500,
+			fetch: async () => Response.json({ ...reply, expires_in: 30 }),
+		})
+		expect(await halfway.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(halfway.grants.read(credential)).toMatchObject({
+			grant: { expires_at: 32_000, refresh_at: 17_000 },
+		})
+		expect(await halfway.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(halfway.sent).toHaveLength(1)
 		const unrefreshable = fixture({ expires: 2001, refresh: null })
 		expect(await unrefreshable.credentials.resolve(credential, server)).toMatchObject({
 			held: { token: original.access_token },

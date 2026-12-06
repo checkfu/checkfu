@@ -3,14 +3,15 @@ import { APPROVAL_AUTHORIZATION_CHANGED, staticCredential } from "./CredentialRe
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { grantAuthorization } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
-import { refreshOAuthTokens } from "./OAuthHttp.ts"
+import { REFRESH_MARGIN_MS, refreshOAuthTokens } from "./OAuthHttp.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import type { OAuthStatus } from "./OAuthCalls.ts"
+
+export { REFRESH_MARGIN_MS }
 
 const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
 const ROTATE =
 	"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API."
-export const REFRESH_MARGIN_MS = 60_000
 
 const reauthorize = (grant: StoredOAuthGrant | null): string =>
 	grant?.profile?.supplied === true ? ROTATE : AUTHORIZE
@@ -132,13 +133,15 @@ export const makeOAuthCredentials = (
 	}
 	const expired = (grant: StoredOAuthGrant): boolean =>
 		grant.expires_at !== null && grant.expires_at <= options.now()
-	// A token shorter-lived than the margin is due at once; one fresh refresh per request is enough.
-	const due = (grant: StoredOAuthGrant, refreshed: boolean): boolean =>
-		expired(grant) ||
-		(!refreshed &&
-			grant.refresh_token !== null &&
-			grant.expires_at !== null &&
-			grant.expires_at <= options.now() + REFRESH_MARGIN_MS)
+	const due = (grant: StoredOAuthGrant, refreshed: boolean): boolean => {
+		if (expired(grant)) {
+			return true
+		}
+		if (refreshed || grant.refresh_token === null || grant.expires_at === null) {
+			return false
+		}
+		return (grant.refresh_at ?? grant.expires_at - REFRESH_MARGIN_MS) <= options.now()
+	}
 	const resolve: CredentialResolver = async (credentialId, url, signal, expectedAuthorization) => {
 		let seen: StoredOAuthGrant | null = null
 		try {

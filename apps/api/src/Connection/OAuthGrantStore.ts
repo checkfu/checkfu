@@ -43,6 +43,7 @@ export const OAuthTokenPair = Schema.Struct({
 	access_token: PrivateText,
 	refresh_token: Schema.NullOr(PrivateText),
 	expires_at: Schema.NullOr(Schema.Int),
+	refresh_at: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type OAuthTokenPair = typeof OAuthTokenPair.Type
@@ -55,6 +56,7 @@ export const StoredOAuthGrant = Schema.Struct({
 	access_token: Schema.NullOr(PrivateText),
 	refresh_token: Schema.NullOr(PrivateText),
 	expires_at: Schema.NullOr(Schema.Int),
+	refresh_at: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
@@ -175,6 +177,7 @@ export const makeOAuthGrantStore = (
 							access_token: tokens.access_token,
 							refresh_token: tokens.refresh_token,
 							expires_at: tokens.expires_at,
+							refresh_at: tokens.refresh_at ?? null,
 							scope: tokens.scope,
 						},
 			)
