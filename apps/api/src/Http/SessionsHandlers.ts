@@ -28,13 +28,14 @@ import {
 } from "@checkfu/harnesses/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
-import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
 	SessionAgentOverrides,
 	ContentBlock,
 	SessionEventType,
 	TextBlock,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -224,6 +225,7 @@ import {
 	keepSessionPreviews,
 } from "./SessionPreviewSource.ts"
 import { ViewEventsOverObjectSockets, objectSocketChanges } from "./ObjectSocketEvents.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
 export const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
@@ -445,6 +447,7 @@ const sessionOverridesOf = (overrides: SessionAgentOverrides | undefined) =>
 
 const serializeSession = (
 	{
+		workspace_id: _workspaceId,
 		agent_id: _agentId,
 		agent_version: _agentVersion,
 		preview: _preview,
@@ -833,18 +836,36 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					: pinned
 			})
 
-		const existing = (id: SessionId) => {
-			const ref = Session.ref(id)
-			return readExisting({
-				current: sessionViews.get(ref),
-				missing: Effect.flatMap(sessions.get(id), (committed) =>
-					!sessionWasAdmitted(committed) ? reject(404, `Session ${id} not found.`) : Effect.void,
-				),
-				projected: Effect.flatMap(SessionReadWaitTimeout, (timeout) =>
-					sessionViews.waitFor(ref, { id }, { timeout }),
-				),
+		const requireAdmitted = (id: SessionId) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const committed = yield* sessions.get(id)
+				if (!sessionWasAdmitted(committed) || committed.workspace_id !== workspaceId) {
+					return yield* reject(404, `Session ${id} not found.`)
+				}
+				return committed
 			})
-		}
+
+		const existing = (id: SessionId) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const ref = Session.ref(id)
+				const snapshot = yield* readExisting({
+					current: sessionViews.get(ref),
+					missing: Effect.flatMap(sessions.get(id), (committed) =>
+						!sessionWasAdmitted(committed) || committed.workspace_id !== workspaceId
+							? reject(404, `Session ${id} not found.`)
+							: Effect.void,
+					),
+					projected: Effect.flatMap(SessionReadWaitTimeout, (timeout) =>
+						sessionViews.waitFor(ref, { id }, { timeout }),
+					),
+				})
+				if (snapshot.workspace_id !== workspaceId) {
+					return yield* reject(404, `Session ${id} not found.`)
+				}
+				return snapshot
+			})
 
 		const resolvePinnedAgent = (agentId: string, version: number) =>
 			Effect.gen(function* () {
@@ -931,19 +952,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			where: string,
 			admit: Effect.Effect<void, E, R>,
 			scope: readonly [sessionId: SessionId, ...coordinates: ReadonlyArray<unknown>],
+			workspaceId: WorkspaceId,
 		) {
 			if (pending.length === 0) {
 				return [] as MessageImages
 			}
 			yield* admit
 			yield* checkImageBytes(where, text.map((block) => block.text).join("\n"), pending)
-			return yield* storeImages(intake, pending, scope)
+			return yield* storeImages(intake, pending, scope, workspaceId)
 		})
 
 		const checkRuntime = (
 			harness: AgentHarness,
 			modelId: string,
 			agent: AgentVersionSnapshot,
+			workspaceId: WorkspaceId,
 			tools: ReadonlyArray<AgentTool> = agent.tools,
 		) =>
 			Effect.gen(function* () {
@@ -994,7 +1017,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const credential =
 						registry === null
 							? null
-							: yield* registry.getProviderCredential(ProviderCredentialId.make(credentialId))
+							: yield* registry.getProviderCredential(
+									ProviderCredentialId.make(credentialId),
+									workspaceId,
+								)
 					if (
 						credential === null ||
 						credential.provider !==
@@ -1067,6 +1093,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					environment_id: EnvironmentId.make(session.environment_id),
 					vault_ids: session.vault_ids,
 					explicit: [...(asked.mcp_server_credentials ?? []), ...carried],
+					workspace_id: session.workspace_id,
 				})
 				const next = { ...kept, ...configured }
 				const overrides = encodeSessionOverrides(next)
@@ -1118,6 +1145,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const idempotencyKey = headers["idempotency-key"]
 					const agent = payload.agent
 					const rawAgentId = typeof agent === "string" ? agent : agent.id
@@ -1160,7 +1188,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const chosenText = encodeSessionOverrides(chosen)
 					const title = payload.title ?? null
 					const splits = yield* Effect.forEach(payload.initial_events ?? [], ({ content }, index) =>
-						splitImages(intake, content, `initial_events[${index}]`),
+						splitImages(intake, content, `initial_events[${index}]`, workspaceId),
 					)
 					const imageCount = splits.reduce((count, { pending }) => count + pending.length, 0)
 					const messages = yield* Effect.forEach(splits, ({ text, pending }, index) =>
@@ -1195,6 +1223,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						resource: "session",
 						prefix: "sess",
 						key: idempotencyKey,
+						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
 						body: {
 							agent_id: agentId,
 							agent_version: agentVersion,
@@ -1232,6 +1261,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (committed._tag === "AdmissionFenced") {
 							return yield* reusedKey
 						}
+						if (sessionWasAdmitted(committed) && committed.workspace_id !== workspaceId) {
+							return yield* reusedKey
+						}
 						replay = sessionWasAdmitted(committed)
 					}
 					const given = replay
@@ -1247,6 +1279,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								agentVersion,
 								environmentId,
 								payload,
+								workspaceId,
 								askedTools === undefined
 									? undefined
 									: (version) =>
@@ -1284,6 +1317,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							pinned.harness,
 							overrideModel.id,
 							pinned,
+							workspaceId,
 							sessionToolConfiguration(pinned, given.overrides).tools,
 						)
 					}
@@ -1303,7 +1337,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							splits.flatMap(({ pending }) => pending),
 						)
 						initialImages = yield* Effect.forEach(splits, ({ pending }, index) =>
-							storeImages(intake, pending, [id, "initial", index]),
+							storeImages(intake, pending, [id, "initial", index], workspaceId),
 						)
 					}
 					const plan =
@@ -1320,7 +1354,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? []
 						: yield* decodeResources(
 								yield* Effect.forEach(
-									yield* Effect.forEach(mounting, requestedResource),
+									yield* Effect.forEach(mounting, (resource) =>
+										requestedResource(resource, workspaceId),
+									),
 									(resource, index) =>
 										Effect.map(
 											idempotencyKey === undefined
@@ -1329,6 +1365,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 														"create",
 														"session",
 														"resource",
+														...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
 														idempotencyKey,
 														index,
 													]),
@@ -1338,6 +1375,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
 					const admission = {
 						session_id: id,
+						workspace_id: workspaceId,
 						agent_id: agentId,
 						agent_version: given.agent_version,
 						mcp_server_credentials: given.text,
@@ -1485,6 +1523,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					if (query.agent_version !== undefined && query.agent_id === undefined) {
 						return yield* reject(400, "Specify agent_id when filtering by agent_version.")
 					}
@@ -1505,6 +1544,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const dates = sessionCreationRange(query)
 					const title = listingSearchKey(query.title ?? "")
 					const filters = {
+						workspace_id: workspaceId,
 						...dates,
 						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 						...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
@@ -1587,6 +1627,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("setModelSpendLimit", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const sessionId = params.session_id
+					yield* requireAdmitted(sessionId)
 					const receipt = yield* sessions.send(
 						new SetSessionModelSpendLimit({
 							session_id: sessionId,
@@ -1635,6 +1676,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("selectRuntime", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const model = normalizeAgentModel(payload.model)
 					const { harness } = payload
 					const sessionId = params.session_id
@@ -1644,6 +1686,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						harness,
 						model.id,
 						agent,
+						workspaceId,
 						sessionToolConfiguration(agent, decodeSessionOverrides(current.overrides)).tools,
 					)
 					const receipt = yield* sessions.send(
@@ -1663,6 +1706,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("archive", ({ params }) =>
 				Effect.gen(function* () {
+					yield* requireAdmitted(params.session_id)
 					const result = yield* archiveAndRead(
 						params.session_id,
 						"Session",
@@ -1679,9 +1723,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
 					const id = params.session_id
-					if (!sessionWasAdmitted(yield* sessions.get(id))) {
-						return yield* reject(404, `Session ${id} not found.`)
-					}
+					yield* requireAdmitted(id)
 					const archived = yield* sessions.send(new ArchiveSession({ session_id: id }))
 					const view = Option.getOrNull(
 						yield* sessionViews
@@ -1729,9 +1771,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("getOutputs", ({ params }) =>
 				Effect.gen(function* () {
 					const sessionId = params.session_id
-					if (!sessionWasAdmitted(yield* sessions.get(sessionId))) {
-						return yield* reject(404, `Session ${sessionId} not found.`)
-					}
+					yield* requireAdmitted(sessionId)
 					const record = yield* outputs.get(sessionId)
 					const saved = yield* Effect.forEach(
 						decodeSavedOutputs(record.files),
@@ -1872,7 +1912,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					const resource = yield* decodeFileMount({
 						id: yield* randomId(random, "sesrsc"),
-						...(yield* requestedResource(payload)),
+						...(yield* requestedResource(payload, session.workspace_id)),
 					}).pipe(Effect.orDie)
 					yield* decodeResources([...session.resources, resource]).pipe(
 						Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
@@ -1951,7 +1991,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("sendEvents", ({ params, headers, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
+					const committedSession = yield* sessions.get(id)
+					if (
+						sessionWasAdmitted(committedSession) &&
+						committedSession.workspace_id !== workspaceId
+					) {
+						return yield* reject(404, `Session ${id} not found.`)
+					}
 					const idempotencyKey = headers["idempotency-key"]
 					const seenEventIds = new Set<string>()
 					const prepared: Array<
@@ -2003,12 +2051,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.custom_tool_result") {
-							const split = yield* splitImages(intake, event.content, `events[${index}]`)
+							const split = yield* splitImages(
+								intake,
+								event.content,
+								`events[${index}]`,
+								workspaceId,
+							)
 							const images = yield* intakeImages(
 								split,
 								`events[${index}]`,
 								requireSessionImageInput(id, "custom_tool_result"),
 								[id, commandId],
+								workspaceId,
 							)
 							const text = split.text
 							const content = yield* Schema.decodeEffect(ToolResultContent)([
@@ -2041,7 +2095,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							})
 							continue
 						}
-						const split = yield* splitImages(intake, event.content, `events[${index}]`)
+						const split = yield* splitImages(intake, event.content, `events[${index}]`, workspaceId)
 						const content = yield* messageContent(split.text, split.pending.length > 0).pipe(
 							Effect.catch(() =>
 								reject(
@@ -2055,6 +2109,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`events[${index}]`,
 							requireSessionImageInput(id, "user_message"),
 							[id, commandId],
+							workspaceId,
 						)
 						prepared.push({
 							type: event.type,
@@ -2331,9 +2386,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handleRaw("streamEvents", ({ params, query, request }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					const ref = Session.ref(id)
 					const projected = yield* sessionViews.snapshot(ref)
+					if (projected.state !== null && projected.state.workspace_id !== workspaceId) {
+						return yield* reject(404, `Session ${id} not found.`)
+					}
 					const head =
 						projected.state !== null
 							? projected

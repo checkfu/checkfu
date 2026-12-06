@@ -11,8 +11,9 @@ import { RecordSessionOutputs } from "@checkfu/domain/Outputs/RecordSessionOutpu
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
 import { SkipSessionOutputs } from "@checkfu/domain/Outputs/SkipSessionOutputs.command"
 import { OutputsSaver } from "@checkfu/domain/Session/OutputsSaver.external"
+import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { FileName } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, FileName } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -84,6 +85,7 @@ const byPath = (left: { readonly path: string }, right: { readonly path: string 
 
 export const makeOutputsSaver = Effect.gen(function* () {
 	const workspaces = yield* SessionWorkspaces
+	const sessions = yield* Session
 	const files = yield* File
 	const outputs = yield* SessionOutputs
 	const digest = yield* Digest.Digest
@@ -195,6 +197,10 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		if (skipped.length > MAX_OUTPUT_FILES) {
 			return skippedTurn(`${skipped.length} outputs could not be saved.`)
 		}
+		const sessionState = yield* sessions.get(sessionId)
+		const workspaceId = sessionWasAdmitted(sessionState)
+			? sessionState.workspace_id
+			: DEFAULT_WORKSPACE_ID
 		for (const file of wanted) {
 			const bytes = read.get(file.path)
 			if (bytes === undefined) {
@@ -206,6 +212,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 			)
 			const outcome = yield* storeFile({
 				id: file.id,
+				workspace_id: workspaceId,
 				filename: file.path.slice(file.path.lastIndexOf("/") + 1),
 				content_type,
 				origin: { session_id: sessionId, turn, path: file.path },

@@ -1,7 +1,9 @@
 import { AbandonTurn, SessionErrorEvent, TurnAbandoned } from "./AbandonTurn.command.ts"
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { millisOf, resourceTimestampFields } from "../ResourceTimestamps.ts"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import {
 	ArchiveSession,
 	FenceSessionAdmission,
@@ -109,6 +111,7 @@ const Uninitialized = Schema.TaggedStruct("Uninitialized", {})
 const AdmissionFenced = Schema.TaggedStruct("AdmissionFenced", {})
 const Deleted = Schema.TaggedStruct("Deleted", {})
 const Idle = Schema.TaggedStruct("Idle", {
+	workspace_id: StoredWorkspaceId,
 	turn: NonNegativeInt,
 	initial_messages_remaining: Schema.optionalKey(NonNegativeInt),
 	...sessionModelSpendLimitFields,
@@ -116,10 +119,12 @@ const Idle = Schema.TaggedStruct("Idle", {
 	...liveTimestampFields,
 })
 const Terminated = Schema.TaggedStruct("Terminated", {
+	workspace_id: StoredWorkspaceId,
 	archived: Schema.Boolean,
 	...resourceTimestampFields,
 })
 const Running = Schema.TaggedStruct("Running", {
+	workspace_id: StoredWorkspaceId,
 	turn: PositiveInt,
 	open_model_request_id: Schema.NullOr(NonEmptyString),
 	model_requests_started: NonNegativeInt,
@@ -629,6 +634,10 @@ export class Session extends Domain.Aggregate("Session", {
 					(event._tag !== "session.status_idle" && event._tag !== "session.status_terminated") ||
 					event.event_ids === (before._tag === "Running" ? before.awaiting_ids : NO_TOOL_USE_IDS),
 			),
+		WorkspaceImmutable: ({ before, after }) =>
+			!sessionWasAdmitted(before) ||
+			!sessionWasAdmitted(after) ||
+			before.workspace_id === after.workspace_id,
 	},
 	decide: {
 		CreateSession: (state, cmd, ctx) =>
@@ -636,6 +645,7 @@ export class Session extends Domain.Aggregate("Session", {
 				? new SessionAlreadyExists({ session_id: ctx.id })
 				: [
 						new SessionCreated({
+							workspace_id: cmd.workspace_id ?? DEFAULT_WORKSPACE_ID,
 							agent_id: cmd.agent_id,
 							agent_version: cmd.agent_version,
 							environment_id: cmd.environment_id,
@@ -1078,6 +1088,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Uninitialized"
 				? {
 						_tag: "Idle" as const,
+						workspace_id: e.workspace_id,
 						turn: 0,
 						created_at: millisOf(envelope),
 						updated_at: millisOf(envelope),
@@ -1172,6 +1183,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Idle"
 				? {
 						_tag: "Running" as const,
+						workspace_id: state.workspace_id,
 						turn: e.turn,
 						...runtimeOf(state),
 						...sessionModelSpendLimitOf(state),
@@ -1233,6 +1245,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Running" && e.stop_reason.type !== "requires_action"
 				? {
 						_tag: "Idle" as const,
+						workspace_id: state.workspace_id,
 						turn: e.turn,
 						...runtimeOf(state),
 						...sessionModelSpendLimitOf(state),
@@ -1246,6 +1259,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Idle" || state._tag === "Running"
 				? {
 						_tag: "Terminated" as const,
+						workspace_id: state.workspace_id,
 						archived: false,
 						...timesOf(state),
 						updated_at: millisOf(envelope),
@@ -1256,6 +1270,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Terminated"
 				? {
 						_tag: "Terminated" as const,
+						workspace_id: state.workspace_id,
 						archived: true,
 						created_at: state.created_at,
 						updated_at: millisOf(envelope),

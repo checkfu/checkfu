@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import type * as Projection from "@alchemy.run/domain/Projection"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -19,7 +20,11 @@ import {
 	AutomationRunWaitOpened,
 	AutomationRunWaitResolved,
 } from "../Automation/AutomationRunWait.command.ts"
-import { automationRunId, automationRunPosition } from "../Automation/Automation.id.ts"
+import {
+	AutomationId,
+	automationRunId,
+	automationRunPosition,
+} from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import {
@@ -133,6 +138,7 @@ const changeOf = ({
 			return {
 				kind: "agent",
 				id,
+				...(event._tag === "agent.created" ? { workspace_id: event.workspace_id } : {}),
 				created_at,
 				agent_id: null,
 				status: LISTED,
@@ -146,6 +152,7 @@ const changeOf = ({
 			return {
 				kind: "environment",
 				id,
+				...(event._tag === "environment.created" ? { workspace_id: event.workspace_id } : {}),
 				created_at,
 				agent_id: null,
 				status: LISTED,
@@ -160,6 +167,7 @@ const changeOf = ({
 			return {
 				kind: "session",
 				id,
+				workspace_id: event.workspace_id,
 				created_at,
 				agent_id: event.agent_id,
 				status: LISTED,
@@ -208,6 +216,7 @@ const changeOf = ({
 			return {
 				kind: "automation",
 				id,
+				...(event._tag === "automation.created" ? { workspace_id: event.workspace_id } : {}),
 				created_at,
 				agent_id: event.agent_id,
 				status: LISTED,
@@ -271,6 +280,7 @@ const changeOf = ({
 			return {
 				kind: "artifact",
 				id,
+				workspace_id: event.workspace_id,
 				created_at,
 				agent_id: null,
 				status: LISTED,
@@ -282,6 +292,7 @@ const changeOf = ({
 			return {
 				kind: "file",
 				id,
+				workspace_id: event.workspace_id,
 				created_at,
 				agent_id: null,
 				status: LISTED,
@@ -291,7 +302,14 @@ const changeOf = ({
 		case "file.deleted":
 			return { kind: "file", id, created_at, agent_id: null, status: DELETED }
 		case "memory_store.created":
-			return { kind: "memory_store", id, created_at, agent_id: null, status: LISTED }
+			return {
+				kind: "memory_store",
+				id,
+				workspace_id: event.workspace_id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+			}
 		case "memory_store.archived":
 			return { kind: "memory_store", id, created_at, agent_id: null, status: ARCHIVED }
 		case "memory_store.deleted":
@@ -305,15 +323,45 @@ export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {
 		const store = yield* ListingStore
 		const automations = yield* AutomationView
+		const automationAggregates = yield* Automation
+		const workspaceForAutomation = Effect.fnUntraced(function* (automationId: string) {
+			const state = yield* automationAggregates.get(AutomationId.make(automationId))
+			return state.workspace_id === "" ? DEFAULT_WORKSPACE_ID : WorkspaceId.make(state.workspace_id)
+		})
 		const write = Effect.fnUntraced(function* (
 			batch: ReadonlyArray<Projection.InputOf<typeof Listing>>,
 		) {
-			const rows = batch.flatMap((input) =>
+			const rawRows = batch.flatMap((input) =>
 				(input.event._tag === "file.created" || input.event._tag === "file.deleted") &&
 				input.event.internal
 					? []
 					: [changeOf(input)],
 			)
+			const runAutomationIds = new Set<string>()
+			for (const row of rawRows) {
+				if (row.kind === "deployment_run") {
+					const automationId = row.deployment_id ?? automationRunPosition(row.id)?.id
+					if (automationId !== undefined) {
+						runAutomationIds.add(automationId)
+					}
+				}
+			}
+			const runWorkspaces = new Map<string, WorkspaceId>()
+			for (const automationId of runAutomationIds) {
+				runWorkspaces.set(automationId, yield* workspaceForAutomation(automationId))
+			}
+			const rows =
+				runWorkspaces.size === 0
+					? rawRows
+					: rawRows.map((row) => {
+							if (row.kind !== "deployment_run") {
+								return row
+							}
+							const automationId = row.deployment_id ?? automationRunPosition(row.id)?.id
+							const workspace_id =
+								automationId === undefined ? undefined : runWorkspaces.get(automationId)
+							return workspace_id === undefined ? row : { ...row, workspace_id }
+						})
 			const opening = batch.find(
 				({ event }) =>
 					event._tag === "automation_run.execution_queued" ||

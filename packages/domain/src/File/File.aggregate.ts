@@ -1,6 +1,8 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	CreateFile,
@@ -19,6 +21,9 @@ import { FileReserved, ReserveFile } from "./ReserveFile.command.ts"
 
 export const FileState = Schema.Struct({
 	status: Schema.Literals(["", "ready", "deleted"]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	filename: Schema.String,
 	content_type: Schema.String,
 	size: NonNegativeInt,
@@ -46,6 +51,7 @@ export class File extends Domain.Aggregate("File", {
 	state: FileStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		filename: "",
 		content_type: "",
 		size: 0,
@@ -68,14 +74,19 @@ export class File extends Domain.Aggregate("File", {
 			[
 				[
 					s.status === "",
+					s.workspace_id === "",
 					s.filename === "",
 					s.content_type === "",
 					s.sha256 === "",
 					s.size === 0,
 				].every((ok) => ok),
-				[s.status !== "", s.filename !== "", s.content_type !== "", s.sha256 !== ""].every(
-					(ok) => ok,
-				),
+				[
+					s.status !== "",
+					s.workspace_id !== "",
+					s.filename !== "",
+					s.content_type !== "",
+					s.sha256 !== "",
+				].every((ok) => ok),
 			].some((ok) => ok),
 		AnOriginNamesASessionATurnAndAPathOrNone: (s) =>
 			[
@@ -93,6 +104,8 @@ export class File extends Domain.Aggregate("File", {
 			[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok),
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		CreatedFileNeverReturnsToUninitialized: ({ before, after }) =>
 			[before.status === "", after.status !== ""].some((ok) => ok),
 		DeletedStaysDeleted: ({ before, after }) =>
@@ -162,6 +175,7 @@ export class File extends Domain.Aggregate("File", {
 			}
 			return [
 				new FileCreated({
+					workspace_id: cmd.workspace_id,
 					filename: cmd.filename,
 					content_type: cmd.content_type,
 					size: cmd.size,
@@ -196,6 +210,7 @@ export class File extends Domain.Aggregate("File", {
 				? {
 						...state,
 						status: "ready" as const,
+						workspace_id: e.workspace_id,
 						open_reservation: 0,
 						filename: e.filename,
 						content_type: e.content_type,

@@ -16,6 +16,7 @@ import { EnvironmentId } from "../Environment/Environment.id.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../Mcp/McpServers.ts"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
+import { DEFAULT_WORKSPACE_ID } from "../Workspaces/Workspace.id.ts"
 import { AutomationRunSetup } from "./AutomationRunSetup.aggregate.ts"
 import { AutomationRunPrepared } from "./PrepareAutomationRun.command.ts"
 
@@ -36,6 +37,7 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 				yield* environments.send(
 					new CreateEnvironment({
 						environment_id: environmentId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
 						name: "Run environment",
 						description: null,
 						config: { type: "cloud", networking: { type: "unrestricted" } },
@@ -46,6 +48,7 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 						metadata: EMPTY_RESOURCE_METADATA,
 						harness: "pi",
 						agent_id: agentId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
 						version_id: AgentVersionId.make("aver_automation_run"),
 						name: "Run agent",
 						model: { id: "test-model", provider_credential_id: "", effort: "" },
@@ -60,6 +63,7 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 				yield* admissions.send(
 					new AdmitAutomation({
 						automation_id: AutomationId.make("auto_run"),
+						workspace_id: DEFAULT_WORKSPACE_ID,
 						capacity_id: AUTOMATION_CAPACITY,
 						name: "Run automation",
 						description: null,

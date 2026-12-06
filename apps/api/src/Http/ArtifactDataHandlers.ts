@@ -6,6 +6,7 @@ import { DocumentCalls, isDocumentRefused } from "../ArtifactData/DocumentCalls.
 import type { DocumentRefused } from "../ArtifactData/DocumentCalls.ts"
 import { artifactReads } from "./ArtifactsHandlers.ts"
 import { handled, reject } from "./HttpHelpers.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const answered = <A, E, R>(effect: Effect.Effect<A, E | DocumentRefused, R>) =>
 	effect.pipe(
@@ -22,50 +23,62 @@ export const ArtifactDataLive = HttpApiBuilder.group(CheckfuApi, "artifact_data"
 
 		return handlers
 			.handle("getDatabase", ({ params }) =>
-				Effect.andThen(
-					requireActive(params.artifact_id),
-					documents.describe(params.artifact_id),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					Effect.andThen(
+						requireActive(params.artifact_id, workspaceId),
+						documents.describe(params.artifact_id),
+					),
 				).pipe(answered),
 			)
 			.handle("listDocuments", ({ params, query }) =>
-				Effect.andThen(
-					requireActive(params.artifact_id),
-					documents.list(
-						params.artifact_id,
-						params.collection,
-						query.page === undefined ? 0 : Number(query.page),
-						query.limit ?? DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					Effect.andThen(
+						requireActive(params.artifact_id, workspaceId),
+						documents.list(
+							params.artifact_id,
+							params.collection,
+							query.page === undefined ? 0 : Number(query.page),
+							query.limit ?? DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
+						),
 					),
 				).pipe(answered),
 			)
 			.handle("addDocument", ({ params, payload, headers }) =>
-				Effect.andThen(
-					requireActive(params.artifact_id),
-					documents.add(
-						params.artifact_id,
-						params.collection,
-						payload.data,
-						headers["idempotency-key"],
-						"owner",
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					Effect.andThen(
+						requireActive(params.artifact_id, workspaceId),
+						documents.add(
+							params.artifact_id,
+							params.collection,
+							payload.data,
+							headers["idempotency-key"],
+							"owner",
+						),
 					),
 				).pipe(answered),
 			)
 			.handle("getDocument", ({ params }) =>
-				Effect.andThen(
-					requireActive(params.artifact_id),
-					documents.get(params.artifact_id, params.collection, params.document_id),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					Effect.andThen(
+						requireActive(params.artifact_id, workspaceId),
+						documents.get(params.artifact_id, params.collection, params.document_id),
+					),
 				).pipe(answered),
 			)
 			.handle("putDocument", ({ params, payload }) =>
-				Effect.andThen(
-					requireActive(params.artifact_id),
-					documents.put(params.artifact_id, params.collection, params.document_id, payload.data),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					Effect.andThen(
+						requireActive(params.artifact_id, workspaceId),
+						documents.put(params.artifact_id, params.collection, params.document_id, payload.data),
+					),
 				).pipe(answered),
 			)
 			.handle("deleteDocument", ({ params }) =>
-				Effect.andThen(
-					requireActive(params.artifact_id),
-					documents.remove(params.artifact_id, params.collection, params.document_id),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					Effect.andThen(
+						requireActive(params.artifact_id, workspaceId),
+						documents.remove(params.artifact_id, params.collection, params.document_id),
+					),
 				).pipe(answered),
 			)
 	}),

@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -30,6 +31,9 @@ import {
 
 export const EnvironmentState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	version: NonNegativeInt,
 	name: Schema.String,
 	description: Schema.NullOr(Schema.String),
@@ -55,6 +59,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 	state: EnvironmentStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		version: 0,
 		name: "",
 		description: null,
@@ -82,8 +87,8 @@ export class Environment extends Domain.Aggregate("Environment", {
 			].some((ok) => ok),
 		CreatedExactlyWhenVersioned: (s) =>
 			[
-				[s.status === "", s.version === 0, s.name === ""].every((ok) => ok),
-				[s.status !== "", s.version >= 1, s.name !== ""].every((ok) => ok),
+				[s.status === "", s.workspace_id === "", s.version === 0, s.name === ""].every((ok) => ok),
+				[s.status !== "", s.workspace_id !== "", s.version >= 1, s.name !== ""].every((ok) => ok),
 			].some((ok) => ok),
 		ConfiguredExactlyWhenCreated: (s) =>
 			[
@@ -101,6 +106,8 @@ export class Environment extends Domain.Aggregate("Environment", {
 			].some((ok) => ok),
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		AnUpdateAppliesOnlyAtTheExpectedVersion: ({ before, after, command }) =>
 			command._tag !== "UpdateEnvironment" ||
 			after.version === before.version ||
@@ -188,6 +195,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 			}
 			return [
 				new EnvironmentCreated({
+					workspace_id: cmd.workspace_id,
 					version: 1,
 					name: cmd.name,
 					description: cmd.description,
@@ -265,6 +273,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 			state.status === ""
 				? {
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						version: e.version,
 						name: e.name,
 						description: e.description,

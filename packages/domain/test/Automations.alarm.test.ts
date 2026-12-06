@@ -1,6 +1,6 @@
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
-import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -394,6 +394,7 @@ describe("Automation alarms", () => {
 				skills: NO_AGENT_SKILLS,
 				subagents: "",
 				agent_id: AgentId.make("agent_alarm"),
+				workspace_id: DEFAULT_WORKSPACE_ID,
 				version_id: AgentVersionId.make("aver_alarm"),
 				name: "Reporter",
 				model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
@@ -402,12 +403,14 @@ describe("Automation alarms", () => {
 			})
 			yield* domain.CreateEnvironment({
 				environment_id: EnvironmentId.make("env_alarm"),
+				workspace_id: DEFAULT_WORKSPACE_ID,
 				name: "Cloud",
 				description: null,
 				config: { type: "cloud", networking: { type: "unrestricted" } },
 			})
 			yield* domain.AdmitAutomation({
 				automation_id: id,
+				workspace_id: DEFAULT_WORKSPACE_ID,
 				capacity_id: AUTOMATION_CAPACITY,
 				name: "Morning report",
 				description: null,

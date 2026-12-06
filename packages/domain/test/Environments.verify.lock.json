@@ -8,7 +8,7 @@
 			},
 			"Environment.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.version === 0, s.name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.version >= 1, s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.version === 0, s.name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.version >= 1, s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Environment.CreatedEnvironmentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -61,6 +61,10 @@
 			"Environment.RunnerKeyOnlyOnSelfHosted": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.runner_key_digest === \"\", s.runner_key_created_at === null].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.runner_key_digest !== \"\",\n\t\t\t\t\ts.runner_key_created_at !== null,\n\t\t\t\t\ts.config !== null && s.config.type === \"self_hosted\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Environment.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

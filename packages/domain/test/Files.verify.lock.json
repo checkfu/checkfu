@@ -8,7 +8,7 @@
 			},
 			"File.DescribedExactlyWhenCreated": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.filename === \"\",\n\t\t\t\t\ts.content_type === \"\",\n\t\t\t\t\ts.sha256 === \"\",\n\t\t\t\t\ts.size === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.filename !== \"\", s.content_type !== \"\", s.sha256 !== \"\"].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.filename === \"\",\n\t\t\t\t\ts.content_type === \"\",\n\t\t\t\t\ts.sha256 === \"\",\n\t\t\t\t\ts.size === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.filename !== \"\",\n\t\t\t\t\ts.content_type !== \"\",\n\t\t\t\t\ts.sha256 !== \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"File.AReservationIsOpenOnlyBeforeCreation": {
 				"kind": "invariant",
@@ -97,6 +97,10 @@
 			"SessionOutputs.NothingChangesWithoutARecord": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\t[\n\t\t\t\tevents.length !== 0,\n\t\t\t\t[\n\t\t\t\t\tafter.turn === before.turn,\n\t\t\t\t\tafter.outcome === before.outcome,\n\t\t\t\t\tafter.reason === before.reason,\n\t\t\t\t\tafter.files === before.files,\n\t\t\t\t\tafter.skipped === before.skipped,\n\t\t\t\t\tafter.recorded_at === before.recorded_at,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"File.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

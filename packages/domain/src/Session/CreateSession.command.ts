@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
 import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { VaultId } from "../Vault/Vault.id.ts"
+import { StoredWorkspaceId, WorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
@@ -30,6 +31,7 @@ export const sessionTagsOf = (cmd: {
 }) => ({ vault_ids: cmd.vault_ids, metadata: cmd.metadata })
 
 export class SessionCreated extends Domain.Event("session.created", {
+	workspace_id: StoredWorkspaceId,
 	agent_id: ResourceId,
 	agent_version: PositiveInt,
 	environment_id: ResourceId,
@@ -60,6 +62,7 @@ export class SessionAlreadyExists extends Domain.Rejection(
 export class CreateSession extends Domain.Command("CreateSession", {
 	input: {
 		session_id: SessionId,
+		workspace_id: Schema.optionalKey(WorkspaceId),
 		agent_id: ResourceId,
 		agent_version: PositiveInt,
 		environment_id: ResourceId,

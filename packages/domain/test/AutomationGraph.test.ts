@@ -4,6 +4,7 @@ import type { AutomationGraph, AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import type { AutomationSnapshot } from "../src/Automation/AutomationView.view.ts"
 import { evaluateAutomationRun } from "../src/Automation/AutomationRunExecution.ts"
@@ -105,6 +106,7 @@ describe("automation graph", () => {
 			const state: AutomationSnapshot = {
 				id: automation,
 				type: "automation",
+				workspace_id: DEFAULT_WORKSPACE_ID,
 				name: "Review",
 				description: null,
 				metadata: EMPTY_RESOURCE_METADATA,

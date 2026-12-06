@@ -8,7 +8,7 @@
 			},
 			"Artifact.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.version === 0, s.name === \"\", s.manifest === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.version >= 1, s.name !== \"\", s.manifest !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.manifest === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.manifest !== \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Artifact.CreatedArtifactNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -157,6 +157,10 @@
 			"Artifact.ARevokedPublicationMatchesItsCondition": {
 				"kind": "transition",
 				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UnpublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === command.if_current,\n\t\t\t].some((ok) => ok)\n\t\t}"
+			},
+			"Artifact.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

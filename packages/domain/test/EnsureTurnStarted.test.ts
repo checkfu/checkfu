@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
 import { messageContent } from "../src/Session/SendUserMessage.command.ts"
@@ -248,6 +249,7 @@ const run = <A, E, R>(
 			skills: NO_AGENT_SKILLS,
 			subagents: "",
 			agent_id: AgentId.make("agent_ensure"),
+			workspace_id: DEFAULT_WORKSPACE_ID,
 			version_id: AgentVersionId.make("aver_ensure"),
 			name: "Agent",
 			model: { id: "gpt-4o-mini", provider_credential_id: "", effort: "" },
@@ -256,12 +258,14 @@ const run = <A, E, R>(
 		})
 		yield* domain.CreateEnvironment({
 			environment_id: EnvironmentId.make("env_ensure"),
+			workspace_id: DEFAULT_WORKSPACE_ID,
 			name: "Env",
 			description: null,
 			config: { type: "cloud", networking: { type: "unrestricted" } },
 		})
 		yield* domain.AdmitSession({
 			session_id: sessionId,
+			workspace_id: DEFAULT_WORKSPACE_ID,
 			agent_id: BoundedAgentId.make("agent_ensure"),
 			agent_version: null,
 			environment_id: BoundedEnvironmentId.make("env_ensure"),

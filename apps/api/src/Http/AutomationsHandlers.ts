@@ -177,7 +177,9 @@ import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	cloudflareDecisionModel,
 	defaultAutomationReplayNode,
+	DEFAULT_WORKSPACE_ID,
 	isDecisionCredentialProvider,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { byResourceName, creationTimeRange, listPage, makeLister } from "./Listing.ts"
 import { containsListingTime, parseListingCursor } from "@checkfu/domain/Listing/ListingStore"
@@ -193,6 +195,7 @@ import {
 	reject,
 	retryAfterCommit,
 } from "./HttpHelpers.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AutomationReadWaitTimeout",
@@ -209,6 +212,7 @@ const automationResource = (
 	incoming: IncomingTriggers = [],
 ): AutomationResource => {
 	const {
+		workspace_id: _workspaceId,
 		agent_id,
 		agent_version,
 		text,
@@ -501,7 +505,7 @@ const validateGraph = (graph: AutomationGraph, text?: string) => {
 		: reject(400, problems.join("\n"), { code: ERROR_CODES.automationGraphUnusable })
 }
 
-const requireJudgment = (graph: AutomationGraph) =>
+const requireJudgment = (graph: AutomationGraph, workspaceId: WorkspaceId) =>
 	Effect.gen(function* () {
 		const decisions = Object.entries(graph.nodes).flatMap(([id, node]) => {
 			const config =
@@ -564,7 +568,8 @@ const requireJudgment = (graph: AutomationGraph) =>
 			if (credential === undefined || checked.has(credential)) {
 				continue
 			}
-			const record = registry === null ? null : yield* registry.getProviderCredential(credential)
+			const record =
+				registry === null ? null : yield* registry.getProviderCredential(credential, workspaceId)
 			if (!isDecisionCredentialProvider(record?.provider)) {
 				return yield* reject(400, `${id}: choose an available decision model credential.`, {
 					code: ERROR_CODES.decisionModelUnavailable,
@@ -607,16 +612,14 @@ const rejectUnusableGraph = () =>
 		code: ERROR_CODES.automationGraphUnusable,
 	})
 
-const testAutomation = Effect.fnUntraced(function* ({
-	start,
-	nodes,
-	text,
-	trigger,
-}: TestAutomationBody) {
+const testAutomation = Effect.fnUntraced(function* (
+	{ start, nodes, text, trigger }: TestAutomationBody,
+	workspaceId: WorkspaceId,
+) {
 	const graph = { start, nodes }
 	yield* validateGraph(graph, text)
 	yield* storedGraph(graph)
-	yield* requireJudgment(graph)
+	yield* requireJudgment(graph, workspaceId)
 	if (
 		new TextEncoder().encode(JSON.stringify(trigger.body)).length >
 		MAX_AUTOMATION_DELIVERY_BODY_LENGTH
@@ -740,7 +743,7 @@ const presentWithIncoming = Effect.fnUntraced(function* (snapshot: AutomationSna
 	if (inbound !== null) {
 		let cursor: string | undefined
 		for (;;) {
-			const page = yield* inbound.list(cursor)
+			const page = yield* inbound.list(cursor, snapshot.workspace_id)
 			for (const { automation_id, id, type, event } of page.data) {
 				if (automation_id === snapshot.id) {
 					incoming.push({ id, type, ...(event === undefined ? {} : { event }) })
@@ -800,12 +803,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			agent_version: number | null,
 			environment_id: EnvironmentId,
 			inputs: AutomationSessionInputs,
+			workspaceId: WorkspaceId,
 			purpose?: "automation-create",
 		) =>
 			isDefaultSessionInputs(inputs)
 				? Effect.void
 				: sessionInputs
-						.resolve(id, agent_id, agent_version, environment_id, inputs, purpose)
+						.resolve(id, agent_id, agent_version, environment_id, inputs, purpose, workspaceId)
 						.pipe(Effect.asVoid, Effect.catchTags(referenceRefusals))
 
 		const checkWorkflowAgents = Effect.fnUntraced(function* (
@@ -817,6 +821,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				readonly environment_id: EnvironmentId
 			},
 			inputs: AutomationSessionInputs,
+			workspaceId: WorkspaceId,
 			purpose?: "automation-create",
 		) {
 			for (const node of Object.values(graph.nodes)) {
@@ -841,6 +846,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						environment,
 						overrideAutomationSessionInputs(inputs, node),
 						purpose,
+						workspaceId,
 					)
 					.pipe(Effect.catchTags(referenceRefusals))
 			}
@@ -848,8 +854,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const committed = (id: AutomationId) =>
 			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
 				const state = yield* automations.get(id)
-				if (state.status === "") {
+				if (state.status === "" || state.workspace_id !== workspaceId) {
 					return yield* reject(404, `Automation ${id} not found.`)
 				}
 				return state
@@ -1512,6 +1519,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					...content,
 					id,
 					type: "automation",
+					workspace_id: WorkspaceId.make(state.workspace_id),
 					agent_id: state.agent_id,
 					agent_version: state.agent_version,
 					environment_id: state.environment_id,
@@ -1559,16 +1567,27 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			})
 
 		const snapshotOf = (id: AutomationId) =>
-			Effect.flatMap(automationViews.get(Automation.ref(id)), (found) => {
-				const snapshot = Option.getOrNull(found)
-				return snapshot === null ? projected(id) : Effect.succeed(snapshot)
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const found = Option.getOrNull(yield* automationViews.get(Automation.ref(id)))
+				const snapshot = found === null ? yield* projected(id) : found
+				if (snapshot.workspace_id !== workspaceId) {
+					return yield* reject(404, `Automation ${id} not found.`)
+				}
+				return snapshot
 			})
 
 		const currentOf = (id: AutomationId, revision?: number) =>
 			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
 				const found = Option.getOrNull(yield* automationViews.get(Automation.ref(id)))
-				if (found !== null && (revision === undefined || revision === found.revision)) {
-					return found
+				if (found !== null) {
+					if (found.workspace_id !== workspaceId) {
+						return yield* reject(404, `Automation ${id} not found.`)
+					}
+					if (revision === undefined || revision === found.revision) {
+						return found
+					}
 				}
 				const head = yield* committed(id)
 				if (revision === undefined) {
@@ -1672,6 +1691,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const archive = (id: AutomationId, revision?: number) =>
 			Effect.gen(function* () {
+				yield* committed(id)
 				const commit =
 					revision === undefined
 						? yield* automations.send(new ArchiveAutomation({ automation_id: id }))
@@ -1687,18 +1707,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* after(id, commit)
 			}).pipe(handled)
 		const pause = (id: AutomationId) =>
-			Effect.flatMap(automations.send(new PauseAutomation({ automation_id: id })), (receipt) =>
-				after(id, receipt, undefined, PAUSED_MANUALLY),
-			)
+			Effect.gen(function* () {
+				yield* committed(id)
+				const receipt = yield* automations.send(new PauseAutomation({ automation_id: id }))
+				return yield* after(id, receipt, undefined, PAUSED_MANUALLY)
+			})
 		const unpause = (id: AutomationId) =>
-			Effect.flatMap(automations.send(new ResumeAutomation({ automation_id: id })), (commit) =>
-				after(id, commit),
-			)
+			Effect.gen(function* () {
+				yield* committed(id)
+				const commit = yield* automations.send(new ResumeAutomation({ automation_id: id }))
+				return yield* after(id, commit)
+			})
 
 		const create = Effect.fnUntraced(function* (
 			payload: CreateAutomationBody,
 			idempotencyKey: string | undefined,
 		) {
+			const workspaceId = yield* CurrentWorkspace
 			const { agent_id, agent_version } = yield* agentOf(payload.agent)
 			const environment_id = yield* environmentOf(payload.environment_id)
 			const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
@@ -1735,15 +1760,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				resource: "automation",
 				prefix: "auto",
 				key: idempotencyKey,
+				...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
 				body: command,
 			})
 			const id = AutomationId.make(identity.id)
 			const wasCreated =
 				identity.options === undefined
 					? Effect.succeed(false)
-					: Effect.map(automations.get(id), (state) => state.status !== "")
+					: Effect.map(
+							automations.get(id),
+							(state) => state.status !== "" && state.workspace_id === workspaceId,
+						)
 			if (!(yield* wasCreated)) {
-				yield* requireJudgment(graph).pipe(
+				yield* requireJudgment(graph, workspaceId).pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
 					),
@@ -1754,13 +1783,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					agent_version,
 					environment_id,
 					inputs,
+					workspaceId,
 					"automation-create",
 				).pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
 					),
 				)
-				yield* checkWorkflowAgents(graph, id, command, inputs, "automation-create").pipe(
+				yield* checkWorkflowAgents(
+					graph,
+					id,
+					command,
+					inputs,
+					workspaceId,
+					"automation-create",
+				).pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
 					),
@@ -1771,8 +1808,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.send(
 					new AdmitAutomation({
 						automation_id: id,
+						workspace_id: workspaceId,
 						...command,
-						capacity_id: capacityId ?? AUTOMATION_CAPACITY,
+						capacity_id:
+							capacityId ??
+							(workspaceId === DEFAULT_WORKSPACE_ID ? AUTOMATION_CAPACITY : workspaceId),
 					}),
 					identity.options,
 				)
@@ -1813,6 +1853,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const update = Effect.fnUntraced(function* (id: AutomationId, payload: UpdateAutomationBody) {
+			const workspaceId = yield* CurrentWorkspace
 			const agent = payload.agent === undefined ? undefined : yield* agentOf(payload.agent)
 			const environment_id =
 				payload.environment_id === undefined
@@ -1855,7 +1896,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							: encodeAutomationPolling(payload.polling)
 				yield* validateGraph(graph, text ?? current.text)
 				if (graphChanged) {
-					yield* requireJudgment(graph)
+					yield* requireJudgment(graph, workspaceId)
 				}
 				const next = {
 					name: payload.name ?? current.name,
@@ -1881,6 +1922,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						next.agent_version,
 						EnvironmentId.make(next.environment_id),
 						inputs,
+						workspaceId,
 					)
 				}
 				const metadata =
@@ -1893,7 +1935,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					agent !== undefined ||
 					environment_id !== undefined
 				) {
-					yield* checkWorkflowAgents(graph, id, next, inputs)
+					yield* checkWorkflowAgents(graph, id, next, inputs, workspaceId)
 				}
 				const content_changed = [
 					metadata !== current.metadata,
@@ -2000,6 +2042,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
+			yield* committed(id)
 			const commandId =
 				key === undefined
 					? undefined
@@ -2012,6 +2055,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			key: string | undefined,
 			input: Schema.Json,
 		) {
+			yield* committed(id)
 			const body = canonicalJson(input)
 			if (new TextEncoder().encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
 				return yield* reject(400, "The automation input exceeds 64 KiB.")
@@ -2106,7 +2150,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		return handlers
 			.handle("testAutomation", ({ payload }) =>
-				testAutomation(payload).pipe(Effect.provide(SystemOneJudgmentLive), handled),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					testAutomation(payload, workspaceId),
+				).pipe(Effect.provide(SystemOneJudgmentLive), handled),
 			)
 			.handle("testTools", ({ payload }) => testAutomationTools(payload, random).pipe(handled))
 			.handle("create", ({ payload, headers }) =>
@@ -2116,8 +2162,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				update(params.automation_id, payload).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("automation", byResourceName(query), (id) =>
-					Effect.flatMap(snapshotOf(AutomationId.make(id)), present),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					list("automation", { ...byResourceName(query), workspace_id: workspaceId }, (id) =>
+						Effect.flatMap(snapshotOf(AutomationId.make(id)), present),
+					),
 				).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
@@ -2216,6 +2264,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("listAutomationRuns", ({ query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const range = creationTimeRange(query)
 					if (query.page !== undefined) {
 						const position = parseListingCursor(query.page)
@@ -2238,7 +2287,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const readOwner = (id: AutomationId, run: number) =>
 						Cache.get(owners, id).pipe(
 							Effect.filterOrElse(
-								(state) => state.status !== "" && state.runs >= run,
+								(state) =>
+									state.status !== "" && state.workspace_id === workspaceId && state.runs >= run,
 								() => committed(id),
 							),
 						)
@@ -2246,6 +2296,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						"deployment_run",
 						{
 							...rest,
+							workspace_id: workspaceId,
 							...(runStatus === undefined ? {} : { run_status: runStatus }),
 							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
 							...range,

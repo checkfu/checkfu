@@ -63,7 +63,11 @@ import {
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 } from "@checkfu/sdk/Limits"
-import { MAX_SESSION_INITIAL_EVENTS, MAX_TITLE_LENGTH } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_SESSION_INITIAL_EVENTS,
+	MAX_TITLE_LENGTH,
+} from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Arbitrary from "effect/Arbitrary"
 import * as DateTime from "effect/DateTime"
@@ -4750,6 +4754,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const snapshot = {
 						id: sessionId,
 						type: "session" as const,
+						workspace_id: DEFAULT_WORKSPACE_ID,
 						mcp_server_credentials: [],
 						machine_credentials: [],
 						vault_ids: [],

@@ -1,5 +1,5 @@
 import type { ConsistencyTimeout, WaitTimeout } from "@alchemy.run/domain"
-import { AutomationPlatformTrigger } from "@checkfu/sdk/Schemas"
+import { AutomationPlatformTrigger, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
@@ -50,13 +50,15 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 		const scopedSubscriptions = yield* PlatformAutomationSubscriptions
 		const subscriptions =
 			scopedSubscriptions ??
-			((event) =>
-				Effect.succeed<PlatformSubscriptions>({
-					capacityId: AUTOMATION_CAPACITY,
+			((event) => {
+				const workspaceId = event.workspace_id ?? DEFAULT_WORKSPACE_ID
+				return Effect.succeed<PlatformSubscriptions>({
+					capacityId: workspaceId === DEFAULT_WORKSPACE_ID ? AUTOMATION_CAPACITY : workspaceId,
 					page: (page) =>
 						listing.page(
 							{
 								kind: "automation",
+								workspace_id: workspaceId,
 								include_archived: false,
 								agent_id: null,
 								order: "asc",
@@ -64,7 +66,8 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 							},
 							page,
 						),
-				}))
+				})
+			})
 
 		const identifyProducer = Effect.fn(function* (
 			event: WebhookEventPublication,
@@ -164,7 +167,11 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					Effect.fn(function* ({ id: raw }) {
 						const id = AutomationId.make(raw)
 						const committed = yield* automations.get(id)
-						if (committed.status !== "active" || capacityOf(committed) !== scope.capacityId) {
+						if (
+							committed.status !== "active" ||
+							capacityOf(committed) !== scope.capacityId ||
+							(event.workspace_id !== undefined && committed.workspace_id !== event.workspace_id)
+						) {
 							return
 						}
 						const subscriber = yield* Effect.result(readSubscriber(id, committed.revision))

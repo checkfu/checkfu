@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { MemoryId } from "./Memory.id.ts"
 import { MemoryStoreId } from "./MemoryStore.id.ts"
 import { MemoryStoreArchivedError } from "./MemoryStoreArchived.rejection.ts"
@@ -22,6 +23,7 @@ const MemoryWritePrecondition = Schema.Union([
 export type MemoryWritePrecondition = typeof MemoryWritePrecondition.Type
 
 export class MemoryWritten extends Domain.Event("memory.written", {
+	workspace_id: StoredWorkspaceId,
 	memory_store_id: MemoryStoreId,
 	path: RecordedMemoryPath,
 	content: MemoryContent,

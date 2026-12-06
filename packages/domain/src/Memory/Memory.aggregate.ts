@@ -1,5 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	EMPTY_RESOURCE_TIMESTAMPS,
@@ -13,6 +15,9 @@ import { MemoryWritten } from "./WriteMemory.command.ts"
 
 export const MemoryState = Schema.Struct({
 	status: Schema.Literals(["", "present", "deleted"]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	memory_store_id: Schema.String,
 	path: Schema.String,
 	content_sha256: Schema.String,
@@ -33,6 +38,7 @@ export class Memory extends Domain.Aggregate("Memory", {
 	state: MemoryStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		memory_store_id: "",
 		path: "",
 		content_sha256: "",
@@ -47,17 +53,24 @@ export class Memory extends Domain.Aggregate("Memory", {
 			[
 				[
 					s.status === "",
+					s.workspace_id === "",
 					s.memory_store_id === "",
 					s.path === "",
 					s.content_sha256 === "",
 					s.version === 0,
 				].every((ok) => ok),
-				[s.status !== "", s.memory_store_id !== "", s.path !== "", s.version >= 1].every(
-					(ok) => ok,
-				),
+				[
+					s.status !== "",
+					s.workspace_id !== "",
+					s.memory_store_id !== "",
+					s.path !== "",
+					s.version >= 1,
+				].every((ok) => ok),
 			].some((ok) => ok),
 	},
 	transitions: {
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 		AMemoryNeverLeavesItsPlace: ({ before, after }) =>
 			[
 				before.status === "",
@@ -77,11 +90,16 @@ export class Memory extends Domain.Aggregate("Memory", {
 				e.version === state.version + 1,
 				[
 					state.status === "",
-					[state.memory_store_id === e.memory_store_id, state.path === e.path].every((ok) => ok),
+					[
+						state.workspace_id === e.workspace_id,
+						state.memory_store_id === e.memory_store_id,
+						state.path === e.path,
+					].every((ok) => ok),
 				].some((ok) => ok),
 			].every((ok) => ok)
 				? {
 						status: "present" as const,
+						workspace_id: e.workspace_id,
 						memory_store_id: e.memory_store_id,
 						path: e.path,
 						content_sha256: e.content_sha256,

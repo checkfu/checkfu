@@ -523,3 +523,35 @@ it("keeps saved File attachments byte-for-byte behind the dashboard session cook
 	available = false
 	expect((await fetchFile("HEAD")).status).toBe(404)
 })
+
+it("forwards a valid checkfu_workspace cookie as X-Checkfu-Workspace unless already specified", async () => {
+	const { env, seen } = makeEnv()
+	const cookie = await sessionCookie(env)
+	await worker.fetch(
+		new Request(`${ORIGIN}/v1/sessions`, {
+			headers: { cookie: `${cookie}; checkfu_workspace=ws_alpha` },
+		}),
+		env,
+	)
+	expect(seen[0]?.headers.get("x-checkfu-workspace")).toBe("ws_alpha")
+	expect(seen[0]?.headers.get("cookie")).toBeNull()
+
+	await worker.fetch(
+		new Request(`${ORIGIN}/v1/sessions`, {
+			headers: {
+				cookie: `${cookie}; checkfu_workspace=ws_alpha`,
+				"x-checkfu-workspace": "ws_beta",
+			},
+		}),
+		env,
+	)
+	expect(seen[1]?.headers.get("x-checkfu-workspace")).toBe("ws_beta")
+
+	await worker.fetch(
+		new Request(`${ORIGIN}/v1/sessions`, {
+			headers: { cookie: `${cookie}; checkfu_workspace=bad/value` },
+		}),
+		env,
+	)
+	expect(seen[2]?.headers.get("x-checkfu-workspace")).toBeNull()
+})

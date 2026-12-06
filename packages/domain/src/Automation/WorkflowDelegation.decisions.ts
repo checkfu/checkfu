@@ -1,6 +1,7 @@
 import { SessionId } from "../Session/Session.id.ts"
 import * as Domain from "@alchemy.run/domain"
 import { MAX_AUTOMATION_CRITERIA_ATTEMPTS, PositiveInt, ResourceId } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "../Workspaces/Workspace.id.ts"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import * as Boolean from "effect/Boolean"
@@ -27,6 +28,7 @@ import { AutomationRunParent } from "./WorkflowChild.ts"
 export class StartWorkflowChild extends Domain.Command("StartWorkflowChild", {
 	input: {
 		automation_id: AutomationId,
+		workspace_id: Schema.optionalKey(WorkspaceId),
 		parent: AutomationRunParent,
 		position: AutomationStepPosition,
 		delivery: AutomationDelivery,
@@ -38,7 +40,11 @@ export class StartWorkflowChild extends Domain.Command("StartWorkflowChild", {
 export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChild, {
 	reads: { automation: Automation, run: AutomationRunControl },
 	keyOf: (command) => ({ automation: command.automation_id, run: command.parent.run_id }),
-	decide: ({ automation, run }, { _tag, automation_id, position, ...details }, ctx) => {
+	decide: (
+		{ automation, run },
+		{ _tag, automation_id, workspace_id, position, ...details },
+		ctx,
+	) => {
 		const now = DateTime.toEpochMillis(ctx.now)
 		if (run.state.delegation !== undefined || !runCanDelegate(run.state, position, now)) {
 			return []
@@ -46,6 +52,7 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 		if (
 			automation.state.status === "" ||
 			automation.state.status === "archived" ||
+			(workspace_id !== undefined && automation.state.workspace_id !== workspace_id) ||
 			!hasAutomationFiringCapacity(automation.state, now)
 		) {
 			return []

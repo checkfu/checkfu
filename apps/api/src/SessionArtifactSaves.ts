@@ -5,7 +5,7 @@ import { encodeMadeFrom } from "@checkfu/domain/Artifact/ArtifactMadeFrom"
 import { CreateArtifact } from "@checkfu/domain/Artifact/CreateArtifact.command"
 import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
 import { FileId } from "@checkfu/domain/File/File.id"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session/SessionResource"
 import { isClientEventId } from "@checkfu/sdk/IdempotencyKey"
 import {
@@ -24,6 +24,7 @@ import {
 	ArtifactDocumentId,
 	ArtifactName,
 	ArtifactPath,
+	DEFAULT_WORKSPACE_ID,
 	FileName,
 	SessionId,
 } from "@checkfu/sdk/Schemas"
@@ -153,6 +154,11 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const { build, loadFiles, copyIn, stage, capabilitiesOf } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
+
+	const workspaceOf = (sessionId: string) =>
+		Effect.map(sessions.get(SessionId.make(sessionId)), (state) =>
+			sessionWasAdmitted(state) ? state.workspace_id : DEFAULT_WORKSPACE_ID,
+		)
 
 	const stopped = (sessionId: string, turn: number) =>
 		Effect.map(sessions.get(SessionId.make(sessionId)), (state) => {
@@ -387,9 +393,11 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 										: Effect.fail({ _tag: "ArtifactSaveStopped" as const, ended }),
 								),
 							)
+							const workspaceId = yield* workspaceOf(sessionId)
 							const outcome = yield* storeFile(
 								{
 									id,
+									workspace_id: workspaceId,
 									filename,
 									content_type: Option.getOrElse(
 										Mime.getType(`./${path}`),
@@ -535,9 +543,11 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						if (ended !== undefined) {
 							return ended
 						}
+						const workspaceId = yield* workspaceOf(sessionId)
 						const created = yield* artifacts.send(
 							new CreateArtifact({
 								artifact_id: id,
+								workspace_id: workspaceId,
 								name,
 								manifest: built.manifest_hash,
 								file_count: built.file_count,

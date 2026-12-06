@@ -321,6 +321,10 @@
 			"Session.UpdatingTitleOrMetadataKeepsTheSessionState": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.updated\") ||\n\t\t\t(sessionWasAdmitted(before) &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\t((before._tag !== \"Idle\" && before._tag !== \"Running\") ||\n\t\t\t\t\t((after._tag === \"Idle\" || after._tag === \"Running\") && after.turn === before.turn)))"
+			},
+			"Session.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) ||\n\t\t\t!sessionWasAdmitted(after) ||\n\t\t\tbefore.workspace_id === after.workspace_id"
 			}
 		}
 	}

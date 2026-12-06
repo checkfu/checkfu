@@ -1,4 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Schema from "effect/Schema"
+import { StoredWorkspaceId, WorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { ArtifactId } from "./Artifact.id.ts"
 import { CapabilitiesText } from "./ArtifactCapabilities.ts"
 import { MadeFromText } from "./ArtifactMadeFrom.ts"
@@ -14,6 +16,7 @@ import {
 } from "./ArtifactTypes.ts"
 
 export class ArtifactCreated extends Domain.Event("artifact.created", {
+	workspace_id: StoredWorkspaceId,
 	version: PositiveInt,
 	name: NonEmptyString,
 	manifest: ManifestHash,
@@ -34,6 +37,7 @@ export class ArtifactAlreadyExists extends Domain.Rejection(
 export class CreateArtifact extends Domain.Command("CreateArtifact", {
 	input: {
 		artifact_id: ArtifactId,
+		workspace_id: Schema.optionalKey(WorkspaceId),
 		name: ArtifactName,
 		manifest: ManifestHash,
 		file_count: PositiveInt,

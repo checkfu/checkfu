@@ -84,6 +84,7 @@ const STANDING = {
 	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
+	"Automation.WorkspaceImmutable": "proved",
 	"Automations.AutomationViewMatchesAutomation": "checked",
 	"Automations.RunLedgerHoldsEveryReportedRun": "checked",
 	"Automations.AutomationViewRevisionMatchesAutomation": "checked",

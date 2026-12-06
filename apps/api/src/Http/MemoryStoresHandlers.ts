@@ -1,4 +1,6 @@
 import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { MemoryStoreNotFound } from "@checkfu/domain/Memory/MemoryStoreNotFound.rejection"
 import { ArchiveMemoryStore } from "@checkfu/domain/Memory/ArchiveMemoryStore.command"
 import { CreateMemoryStore } from "@checkfu/domain/Memory/CreateMemoryStore.command"
@@ -33,6 +35,7 @@ import * as Schema from "effect/Schema"
 import { MemoryAccess } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { CheckfuApi } from "./Api.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { listPage, makeLister } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import {
@@ -79,9 +82,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 
-		const storeMissing = (id: MemoryStoreId) =>
+		const storeMissing = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
 			Effect.flatMap(stores.get(id), (committed) =>
-				committed.status === "" || committed.status === "deleted"
+				committed.status === "" ||
+				committed.status === "deleted" ||
+				committed.workspace_id !== workspaceId
 					? reject(404, `Memory store ${id} not found.`)
 					: Effect.void,
 			)
@@ -89,9 +94,14 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const expectedConfiguration = Effect.fnUntraced(function* (
 			id: MemoryStoreId,
 			sha256: string | undefined,
+			workspaceId: WorkspaceId,
 		) {
 			const committed = yield* stores.get(id)
-			if (committed.status === "" || committed.status === "deleted") {
+			if (
+				committed.status === "" ||
+				committed.status === "deleted" ||
+				committed.workspace_id !== workspaceId
+			) {
 				return yield* new MemoryStoreNotFound({ memory_store_id: id })
 			}
 			const { name, description, metadata, configuration_version } = committed
@@ -109,10 +119,14 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			return { configuration_version, metadata }
 		})
 
-		const committedStore = (id: MemoryStoreId) =>
+		const committedStore = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				const state = yield* stores.get(id)
-				if (state.status === "" || state.status === "deleted") {
+				if (
+					state.status === "" ||
+					state.status === "deleted" ||
+					state.workspace_id !== workspaceId
+				) {
 					return yield* reject(404, `Memory store ${id} not found.`)
 				}
 				if (state.created_at === 0) {
@@ -130,12 +144,12 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				} satisfies MemoryStoreSnapshot
 			})
 
-		const existingStore = (id: MemoryStoreId) => {
+		const existingStore = (id: MemoryStoreId, workspaceId: WorkspaceId) => {
 			const ref = MemoryStore.ref(id)
 			return readExisting({
 				missingFirst: true,
 				current: storeViews.get(ref),
-				missing: storeMissing(id),
+				missing: storeMissing(id, workspaceId),
 				projected: Effect.flatMap(MemoryReadWaitTimeout, (timeout) =>
 					storeViews.waitFor(ref, { id }, { timeout }),
 				),
@@ -223,9 +237,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				return Option.getOrNull(result) ?? (yield* deletedAfterWrite)
 			})
 
-		const existingMemory = (storeId: MemoryStoreId, memoryId: MemoryId) =>
+		const existingMemory = (storeId: MemoryStoreId, memoryId: MemoryId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
-				yield* storeMissing(storeId)
+				yield* storeMissing(storeId, workspaceId)
 				const found = yield* access
 					.read(storeId, memoryId)
 					.pipe(
@@ -239,11 +253,13 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		return handlers
 			.handle("create", ({ payload, request }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const { name, description, metadata } = memoryStoreProjectDefinition(payload).body
 					const identity = yield* createIdentity(digest, random, {
 						resource: "memory_store",
 						prefix: "memstore",
 						key: request.headers["idempotency-key"],
+						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
 						body: { name, description, ...(metadata === undefined ? {} : { metadata }) },
 					})
 					const id = MemoryStoreId.make(identity.id)
@@ -251,6 +267,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						.send(
 							new CreateMemoryStore({
 								memory_store_id: id,
+								workspace_id: workspaceId,
 								name,
 								description,
 								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
@@ -262,7 +279,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						.get(MemoryStore.ref(id), { atLeast: receipt })
 						.pipe(Effect.as(true), orCommitted(Effect.succeed(false)))
 					if (!caughtUp) {
-						return storeResource(yield* committedStore(id))
+						return storeResource(yield* committedStore(id, workspaceId))
 					}
 					const page = yield* storeViews.list(MemoryStore.ref(id), { take: 1, order: "asc" })
 					const created = page.entries[0]
@@ -284,17 +301,28 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("memory_store", query, (id) => existingStore(MemoryStoreId.make(id))).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* list("memory_store", { ...query, workspace_id: workspaceId }, (id) =>
+						existingStore(MemoryStoreId.make(id), workspaceId),
+					)
+				}).pipe(handled),
 			)
-			.handle("get", ({ params }) => existingStore(params.memory_store_id).pipe(handled))
+			.handle("get", ({ params }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					existingStore(params.memory_store_id, workspaceId),
+				).pipe(handled),
+			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
+					yield* storeMissing(id, workspaceId)
 					const { precondition, metadata, ...changes } = payload
 					const expected =
 						precondition === undefined && metadata === undefined
 							? undefined
-							: yield* expectedConfiguration(id, precondition?.configuration_sha256)
+							: yield* expectedConfiguration(id, precondition?.configuration_sha256, workspaceId)
 					const encoded =
 						metadata === undefined || expected === undefined
 							? undefined
@@ -310,17 +338,19 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					)
 					const result = yield* storeViews
 						.get(MemoryStore.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(Effect.asSome(committedStore(id))))
+						.pipe(orCommitted(Effect.asSome(committedStore(id, workspaceId))))
 					return storeResource(yield* present(result, 404, `Memory store ${id} not found.`))
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
+					yield* storeMissing(id, workspaceId)
 					const expected =
 						query.configuration_sha256 === undefined
 							? undefined
-							: yield* expectedConfiguration(id, query.configuration_sha256)
+							: yield* expectedConfiguration(id, query.configuration_sha256, workspaceId)
 					const result = yield* archiveAndRead(
 						id,
 						"Memory store",
@@ -333,14 +363,16 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							}),
 						),
 						(receipt) => storeViews.get(MemoryStore.ref(id), { atLeast: receipt }),
-						committedStore(id),
+						committedStore(id, workspaceId),
 					)
 					return storeResource(result)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
+					yield* storeMissing(id, workspaceId)
 					const receipt = yield* stores.send(new DeleteMemoryStore({ memory_store_id: id }))
 					yield* storeViews
 						.get(MemoryStore.ref(id), { atLeast: receipt })
@@ -350,8 +382,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			)
 			.handle("createMemory", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const storeId = params.memory_store_id
-					yield* storeMissing(storeId)
+					yield* storeMissing(storeId, workspaceId)
 					const memoryId = MemoryId.make(yield* memoryIdOf(digest, storeId, payload.path))
 					return yield* write(storeId, memoryId, payload.path, payload.content, {
 						type: "absent",
@@ -360,8 +393,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			)
 			.handle("listMemories", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const storeId = params.memory_store_id
-					yield* storeMissing(storeId)
+					yield* storeMissing(storeId, workspaceId)
 					const prefix = query.path_prefix ?? "/"
 					const depth = query.depth ?? "0"
 					const limit = query.limit ?? 50
@@ -413,11 +447,18 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				}).pipe(handled),
 			)
 			.handle("getMemory", ({ params }) =>
-				existingMemory(params.memory_store_id, params.memory_id).pipe(handled),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					existingMemory(params.memory_store_id, params.memory_id, workspaceId),
+				).pipe(handled),
 			)
 			.handle("updateMemory", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const current = yield* existingMemory(params.memory_store_id, params.memory_id)
+					const workspaceId = yield* CurrentWorkspace
+					const current = yield* existingMemory(
+						params.memory_store_id,
+						params.memory_id,
+						workspaceId,
+					)
 					return yield* write(
 						params.memory_store_id,
 						params.memory_id,
@@ -429,6 +470,8 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			)
 			.handle("deleteMemory", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					yield* storeMissing(params.memory_store_id, workspaceId)
 					const receipt = yield* deleteMemory.send(
 						new DeleteMemory({
 							memory_id: params.memory_id,

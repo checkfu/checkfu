@@ -587,10 +587,11 @@ const inboundObject = Effect.gen(function* () {
 
 			const create = (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
+					const targetWorkspace = workspaceId ?? DEFAULT_WORKSPACE_ID
 					const automation = Option.getOrNull(
 						yield* automationViews.get(Automation.ref(input.automation_id)),
 					)
-					if (automation?.status !== "active") {
+					if (automation?.status !== "active" || automation.workspace_id !== targetWorkspace) {
 						return null
 					}
 					const random =

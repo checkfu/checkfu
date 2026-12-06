@@ -7,7 +7,8 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { ArtifactContentType, FileName } from "@checkfu/sdk/Schemas"
+import { ArtifactContentType, DEFAULT_WORKSPACE_ID, FileName } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Multipart from "effect/http/Multipart"
 import * as Mime from "effect/http/Mime"
@@ -22,12 +23,24 @@ import { CheckfuApi, ERRORS, FileResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { makeLister } from "./Listing.ts"
 import { errorResponse, handled, idempotentId, randomId, reject, reusedKey } from "./HttpHelpers.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
-export const keyedFileId = (digest: Digest.Digest["Service"], idempotencyKey: string) =>
-	Effect.map(idempotentId(digest, "file", ["upload", "file", "id", idempotencyKey]), (id) =>
-		FileId.make(id.slice(0, "file_".length + 32)),
+export const keyedFileId = (
+	digest: Digest.Digest["Service"],
+	idempotencyKey: string,
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+) =>
+	Effect.map(
+		idempotentId(digest, "file", [
+			"upload",
+			"file",
+			"id",
+			...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
+			idempotencyKey,
+		]),
+		(id) => FileId.make(id.slice(0, "file_".length + 32)),
 	)
 
 const stored = <A, E extends { readonly _tag: string }, R>(
@@ -151,10 +164,11 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const random = yield* SecureRandom.SecureRandom
 		const list = yield* makeLister
 
-		const requireReady = (id: FileId) =>
+		const requireReady = (id: FileId, workspaceId: WorkspaceId) =>
 			files.get(id).pipe(
 				Effect.filterOrElse(
-					(state) => state.status === "ready" && !state.internal,
+					(state) =>
+						state.status === "ready" && !state.internal && state.workspace_id === workspaceId,
 					() => reject(404, `File ${id} not found.`),
 				),
 			)
@@ -162,6 +176,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		return handlers
 			.handleRaw("upload", ({ query, headers, request }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase()
 					const upload =
 						mediaType === "multipart/form-data"
@@ -171,10 +186,11 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					const id =
 						idempotencyKey === undefined
 							? FileId.make(yield* randomId(random, "file"))
-							: yield* keyedFileId(digest, idempotencyKey)
+							: yield* keyedFileId(digest, idempotencyKey, workspaceId)
 					const outcome = yield* stored(
 						storeFile({
 							id,
+							workspace_id: workspaceId,
 							origin: null,
 							...upload,
 							expires_in_seconds: query.expires_in_seconds ?? 0,
@@ -199,26 +215,37 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					)
 				}).pipe(Effect.catchIf(isUploadTooLarge, errorResponse), handled),
 			)
-			.handle("list", ({ query }) => {
-				const filename = listingSearchKey(query.filename ?? "")
-				return list(
-					"file",
-					{ ...query, ...(filename === "" ? {} : { filename_contains: filename }) },
-					(id) =>
-						Effect.map(requireReady(FileId.make(id)), (state) =>
-							fileResource(FileId.make(id), state),
-						),
-				).pipe(handled)
-			})
+			.handle("list", ({ query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const filename = listingSearchKey(query.filename ?? "")
+					return yield* list(
+						"file",
+						{
+							...query,
+							workspace_id: workspaceId,
+							...(filename === "" ? {} : { filename_contains: filename }),
+						},
+						(id) =>
+							Effect.map(requireReady(FileId.make(id), workspaceId), (state) =>
+								fileResource(FileId.make(id), state),
+							),
+					)
+				}).pipe(handled),
+			)
 			.handle("get", ({ params }) =>
-				Effect.map(requireReady(params.file_id), (state) =>
-					fileResource(params.file_id, state),
-				).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* Effect.map(requireReady(params.file_id, workspaceId), (state) =>
+						fileResource(params.file_id, state),
+					)
+				}).pipe(handled),
 			)
 			.handleRaw("content", ({ params, request }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.file_id
-					const state = yield* requireReady(id)
+					const state = yield* requireReady(id, workspaceId)
 					const etag = `"${state.sha256}"`
 					const headers = {
 						"content-disposition": attachmentNamed(state.filename),
@@ -254,7 +281,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					}
 					const body = yield* stored(store.content(id, range))
 					if (body === null) {
-						yield* requireReady(id)
+						yield* requireReady(id, workspaceId)
 						yield* Effect.logError("File bytes are missing", { file_id: id })
 						return yield* reject(500, "Failed to load the file.")
 					}
@@ -271,9 +298,10 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.file_id
 					const state = yield* files.get(id)
-					if (state.status === "" || state.internal) {
+					if (state.status === "" || state.internal || state.workspace_id !== workspaceId) {
 						return yield* reject(404, `File ${id} not found.`)
 					}
 					if (state.status !== "deleted") {

@@ -28,6 +28,7 @@ export const mountedRefusal = (
 	files: ReadonlyArray<Read<typeof File>>,
 	artifacts: ReadonlyArray<Read<typeof Artifact>>,
 	memoryStores: ReadonlyArray<Read<typeof MemoryStore>>,
+	workspaceId?: string,
 ) => {
 	const invalidFile = filesOf(resources).find(
 		(mount) =>
@@ -35,6 +36,7 @@ export const mountedRefusal = (
 				Boolean.every([
 					file.id === mount.file_id,
 					file.state.status === "ready",
+					workspaceId === undefined || file.state.workspace_id === workspaceId,
 					file.state.sha256 === mount.sha256,
 					file.state.size === mount.size,
 				]),
@@ -47,7 +49,11 @@ export const mountedRefusal = (
 	const invalidArtifact = mounts.find(
 		(mount) =>
 			!artifacts.some((artifact) =>
-				Boolean.every([artifact.id === mount.artifact_id, artifact.state.status === "active"]),
+				Boolean.every([
+					artifact.id === mount.artifact_id,
+					artifact.state.status === "active",
+					workspaceId === undefined || artifact.state.workspace_id === workspaceId,
+				]),
 			),
 	)
 	if (invalidArtifact !== undefined) {
@@ -67,11 +73,14 @@ export const mountedRefusal = (
 	}
 	for (const mount of memoryStoresOf(resources)) {
 		const memory_store_id = MemoryStoreId.make(mount.memory_store_id)
-		const status = memoryStores.find((store) => store.id === memory_store_id)?.state.status
-		if (status === "archived") {
+		const store = memoryStores.find((entry) => entry.id === memory_store_id)?.state
+		if (store === undefined || (workspaceId !== undefined && store.workspace_id !== workspaceId)) {
+			return new MemoryStoreNotFound({ memory_store_id })
+		}
+		if (store.status === "archived") {
 			return new MemoryStoreArchivedError({ memory_store_id })
 		}
-		if (status !== "active") {
+		if (store.status !== "active") {
 			return new MemoryStoreNotFound({ memory_store_id })
 		}
 	}

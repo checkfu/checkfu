@@ -20,7 +20,12 @@ import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
-import { AutomationCronSchedule } from "@checkfu/sdk/Schemas"
+import {
+	AutomationCronSchedule,
+	DEFAULT_WORKSPACE_ID,
+	WORKSPACE_HEADER,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as FindMyWay from "effect/http/FindMyWay"
@@ -70,8 +75,30 @@ writeScopeRoutes.on(
 writeScopeRoutes.on("POST", "/v1/agents", "agent")
 writeScopeRoutes.on(["GET", "POST"], "/v1/agents/:agent_id", "agent")
 const validSchedule = Schema.is(AutomationCronSchedule)
+const isWorkspaceId = Schema.is(WorkspaceId)
+const WORKSPACE_COOKIE = "checkfu_workspace"
 const openApiPreviewInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 const utf8 = new TextEncoder()
+
+const workspaceFromCookie = (cookieHeader: string | null): string | undefined => {
+	if (cookieHeader === null) {
+		return undefined
+	}
+	for (const part of cookieHeader.split(";")) {
+		const trimmed = part.trim()
+		if (trimmed.startsWith(`${WORKSPACE_COOKIE}=`)) {
+			const raw = trimmed.slice(WORKSPACE_COOKIE.length + 1)
+			let decoded: string
+			try {
+				decoded = decodeURIComponent(raw)
+			} catch {
+				return undefined
+			}
+			return isWorkspaceId(decoded) && decoded !== DEFAULT_WORKSPACE_ID ? decoded : undefined
+		}
+	}
+	return undefined
+}
 
 const assetPolicy = async (): Promise<string> => {
 	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(THEME_SCRIPT)))
@@ -191,10 +218,16 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 		writeRoute === "automation-write" || (writeRoute !== undefined && scope !== null)
 	const key = env.CHECKFU_API_KEY
 	const authenticated = key !== undefined && (await signedIn(request, env, now))
+	const cookieWorkspace = headers.has(WORKSPACE_HEADER)
+		? undefined
+		: workspaceFromCookie(request.headers.get("cookie"))
 	headers.delete("cookie")
 	headers.delete("x-api-key")
 	headers.delete("authorization")
 	headers.delete(DASHBOARD_SCOPE_HEADER)
+	if (cookieWorkspace !== undefined) {
+		headers.set(WORKSPACE_HEADER, cookieWorkspace)
+	}
 	if (scopedRotation || scopedWrite) {
 		if (!authenticated) {
 			return new Response(null, { status: 401, headers: NO_STORE })

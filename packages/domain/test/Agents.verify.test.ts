@@ -28,6 +28,7 @@ const STANDING = {
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",
 	"Agent.ArchivedAgentStaysArchived": "proved",
 	"Agent.VersionGrowsByOneOrNotAtAll": "proved",
+	"Agent.WorkspaceImmutable": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
 	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",

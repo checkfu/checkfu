@@ -16,7 +16,7 @@
 			},
 			"Agent.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.current_version_id === \"\",\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.harness === \"pi\",\n\t\t\t\t\ts.model_id === \"\",\n\t\t\t\t\ts.provider_credential_id === \"\",\n\t\t\t\t\ts.model_effort === \"\",\n\t\t\t\t\t!s.has_system,\n\t\t\t\t\ts.system === \"\",\n\t\t\t\t\t!s.has_description,\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.current_version_id !== \"\",\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.model_id !== \"\",\n\t\t\t\t\t[s.has_system, s.system === \"\"].some((ok) => ok),\n\t\t\t\t\t[s.has_description, s.description === \"\"].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.current_version_id === \"\",\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.harness === \"pi\",\n\t\t\t\t\ts.model_id === \"\",\n\t\t\t\t\ts.provider_credential_id === \"\",\n\t\t\t\t\ts.model_effort === \"\",\n\t\t\t\t\t!s.has_system,\n\t\t\t\t\ts.system === \"\",\n\t\t\t\t\t!s.has_description,\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.current_version_id !== \"\",\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.model_id !== \"\",\n\t\t\t\t\t[s.has_system, s.system === \"\"].some((ok) => ok),\n\t\t\t\t\t[s.has_description, s.description === \"\"].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Agent.VersionChangesUseAnAvailableHarness": {
 				"kind": "transition",
@@ -44,7 +44,7 @@
 			},
 			"Environment.CreatedExactlyWhenVersioned": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.version === 0, s.name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.version >= 1, s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.version === 0, s.name === \"\"].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.version >= 1, s.name !== \"\"].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Environment.ConfiguredExactlyWhenCreated": {
 				"kind": "invariant",
@@ -304,7 +304,7 @@
 			},
 			"Automation.RevisedExactlyWhenCreated": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Automation.CreatedAutomationNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -444,7 +444,7 @@
 			},
 			"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t].every((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.agent.workspace_id === command.workspace_id,\n\t\t\t\tbefore.environment.workspace_id === command.workspace_id,\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t\tafter.automation.workspace_id === command.workspace_id,\n\t\t\t].every((ok) => ok)"
 			},
 			"AdmitAutomation.PinnedVersionWithinAgentHead": {
 				"kind": "transition",
@@ -460,7 +460,7 @@
 			},
 			"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.session._tag === \"Uninitialized\",\n\t\t\t\tafter.session._tag === \"Running\",\n\t\t\t].every((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.agent.workspace_id === command.workspace_id,\n\t\t\t\tbefore.environment.workspace_id === command.workspace_id,\n\t\t\t\tbefore.session._tag === \"Uninitialized\",\n\t\t\t\tafter.session._tag === \"Running\" && after.session.workspace_id === command.workspace_id,\n\t\t\t].every((ok) => ok)"
 			},
 			"OpenAutomationSession.AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued": {
 				"kind": "transition",
@@ -549,6 +549,22 @@
 			"Environment.RunnerKeyOnlyOnSelfHosted": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.runner_key_digest === \"\", s.runner_key_created_at === null].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.runner_key_digest !== \"\",\n\t\t\t\t\ts.runner_key_created_at !== null,\n\t\t\t\t\ts.config !== null && s.config.type === \"self_hosted\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Agent.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
+			"Environment.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
+			"Session.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) ||\n\t\t\t!sessionWasAdmitted(after) ||\n\t\t\tbefore.workspace_id === after.workspace_id"
+			},
+			"Automation.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			}
 		}
 	}

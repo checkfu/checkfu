@@ -74,6 +74,7 @@ describe("Agents", () => {
 		] as const) {
 			const fact = {
 				_tag,
+				...(_tag === "agent.created" ? { workspace_id: "ws_default" } : {}),
 				...standardConfiguration,
 				subagents: encodeAgentSubagents({ max_concurrent: 2 }),
 				model: {

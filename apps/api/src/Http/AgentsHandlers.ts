@@ -1,4 +1,5 @@
-import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
 	harnessModelProvider,
@@ -7,7 +8,6 @@ import {
 	MAX_MODEL_ID_LENGTH,
 } from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
-import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAgentIfCurrent,
@@ -68,6 +68,7 @@ import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { byResourceName, hydratePage, listPage, makeLister } from "./Listing.ts"
 import {
@@ -168,14 +169,20 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			)
 		const list = yield* makeLister
 		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
-		const declaredSkills = Effect.fnUntraced(function* (skills: AgentSkills) {
+		const declaredSkills = Effect.fnUntraced(function* (
+			skills: AgentSkills,
+			workspaceId: WorkspaceId,
+		) {
 			const names = new Map<string, string>()
 			const stored: Array<StoredAgentSkill> = []
 			for (const skill of skills) {
-				const pinned = yield* artifactVersion({
-					...skill,
-					artifact_id: ArtifactId.make(skill.artifact_id),
-				})
+				const pinned = yield* artifactVersion(
+					{
+						...skill,
+						artifact_id: ArtifactId.make(skill.artifact_id),
+					},
+					workspaceId,
+				)
 				const reading = yield* inspectSkill(pinned)
 				if (!reading.ok) {
 					return yield* reject(
@@ -210,10 +217,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		})
 		const listedVersion = Effect.fnUntraced(function* (
 			entry: NonNullable<AgentSubagents["agents"]>[number],
+			workspaceId: WorkspaceId,
 		) {
 			const agentId = AgentId.make(entry.agent_id)
 			const head = yield* agents.get(agentId)
-			if (head.status !== "active") {
+			if (head.status !== "active" || head.workspace_id !== workspaceId) {
 				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
 			}
 			const version = entry.version ?? head.version
@@ -243,6 +251,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				readonly repliesOnly: boolean | undefined
 				readonly model: AgentModelWithCredential
 			},
+			workspaceId: WorkspaceId,
 		) {
 			if (subagents === null) {
 				return NO_AGENT_SUBAGENTS
@@ -256,7 +265,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const pinned: Array<{ agent_id: string; version: number }> = []
 			const roster: Array<SubagentAgent> = []
 			for (const entry of subagents.agents ?? []) {
-				const listed = yield* listedVersion(entry)
+				const listed = yield* listedVersion(entry, workspaceId)
 				const named = `Subagent ${entry.agent_id} (version ${listed.version})`
 				if (listed.harness !== "pi") {
 					return yield* reject(400, `${named} must use the pi harness.`)
@@ -324,12 +333,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const automationViews = yield* AutomationView
 		const guardedArchive = yield* ArchiveAgentIfCurrentDecision
 
-		const retrieve = (id: AgentId) => {
+		const retrieve = (id: AgentId, workspaceId: WorkspaceId) => {
 			const ref = Agent.ref(id)
 			return readExisting({
+				missingFirst: true,
 				current: agentViews.get(ref),
 				missing: Effect.flatMap(agents.get(id), (committed) =>
-					committed.status === "" ? reject(404, `Agent ${id} not found.`) : Effect.void,
+					committed.status === "" || committed.workspace_id !== workspaceId
+						? reject(404, `Agent ${id} not found.`)
+						: Effect.void,
 				),
 				projected: Effect.flatMap(AgentVersionWaitTimeout, (timeout) =>
 					agentViews.waitFor(ref, { version: { gte: 1 } }, { timeout }),
@@ -372,9 +384,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}
 			})
 
-		const retrieveVersion = (id: AgentId, version: number) =>
+		const retrieveVersion = (id: AgentId, version: number, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
-				const head = yield* retrieve(id)
+				const head = yield* retrieve(id, workspaceId)
 				const committed = yield* agents.get(id)
 				if (version > committed.version) {
 					return yield* reject(404, `Agent ${id} version ${version} not found.`)
@@ -385,6 +397,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const validateExecution = (
 			harness: AgentHarness,
 			model: AgentModelWithCredential,
+			workspaceId: WorkspaceId,
 			emptyCreate = false,
 		) =>
 			Effect.gen(function* () {
@@ -421,17 +434,19 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					const registry = yield* ProviderCredentialRegistry
 					const credential =
-						registry === null ? null : yield* registry.getProviderCredential(credentialId)
+						registry === null
+							? null
+							: yield* registry.getProviderCredential(credentialId, workspaceId)
 					if (credential === null || credential.provider !== provider) {
 						return yield* reject(400, "Select an active credential for the model's provider.")
 					}
 				}
 			})
 
-		const committed = (id: AgentId) =>
+		const committed = (id: AgentId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				const state = yield* agents.get(id)
-				if (state.status === "") {
+				if (state.status === "" || state.workspace_id !== workspaceId) {
 					return yield* reject(404, `Agent ${id} not found.`)
 				}
 				if (state.created_at === 0) {
@@ -468,6 +483,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			version: number,
 			agentCommit: { readonly stream: string; readonly version: number } | undefined,
 			missingMessage: string,
+			workspaceId: WorkspaceId,
 		) =>
 			Effect.gen(function* () {
 				const waitTimeout = yield* AgentVersionWaitTimeout
@@ -520,9 +536,17 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					updated_at: minted.created_at,
 					archived_at: null,
 				}
-			}).pipe(orCommitted(committed(id)))
+			}).pipe(orCommitted(committed(id, workspaceId)))
 
-		const archiveCommit = Effect.fnUntraced(function* (id: AgentId, version?: number) {
+		const archiveCommit = Effect.fnUntraced(function* (
+			id: AgentId,
+			workspaceId: WorkspaceId,
+			version?: number,
+		) {
+			const head = yield* agents.get(id)
+			if (head.status === "" || head.workspace_id !== workspaceId) {
+				return yield* new AgentNotFound({ agent_id: id })
+			}
 			if (version === undefined) {
 				return yield* agents.send(new ArchiveAgent({ agent_id: id }))
 			}
@@ -540,25 +564,27 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							capacity_id: capacityId,
 						}),
 					),
+				workspaceId,
 			)
 			return commitForStream(receipt.commits, `Agent/${id}`)
 		})
 
-		const archive = (id: AgentId, version?: number) =>
+		const archive = (id: AgentId, workspaceId: WorkspaceId, version?: number) =>
 			archiveAndRead(
 				id,
 				"Agent",
-				archiveCommit(id, version),
+				archiveCommit(id, workspaceId, version),
 				(commit) =>
 					agentViews
 						.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit })
 						.pipe(Effect.map(Option.map((agent) => (agent === null ? null : publicAgent(agent))))),
-				committed(id),
+				committed(id, workspaceId),
 			).pipe(handled)
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const idempotencyKey = headers["idempotency-key"]
 					const {
 						name,
@@ -575,10 +601,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
+					const workspaceScope =
+						workspaceId === DEFAULT_WORKSPACE_ID ? undefined : ([workspaceId] as const)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "agent",
 						prefix: "agent",
 						key: idempotencyKey,
+						...(workspaceScope === undefined ? {} : { scope: workspaceScope }),
 						body: {
 							name,
 							harness,
@@ -597,7 +626,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const versionId = AgentVersionId.make(
 						idempotencyKey === undefined
 							? yield* randomId(random, "aver")
-							: yield* idempotentId(digest, "aver", ["create", "agent", "version", idempotencyKey]),
+							: yield* idempotentId(digest, "aver", [
+									"create",
+									"agent",
+									"version",
+									...(workspaceScope ?? []),
+									idempotencyKey,
+								]),
 					)
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
 					let toolsText: string
@@ -608,7 +643,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skillsText = existing.skills
 						subagentsText = existing.subagents
 					} else {
-						yield* validateExecution(harness, model, idempotencyKey !== undefined)
+						yield* validateExecution(harness, model, workspaceId, idempotencyKey !== undefined)
 						const declared = yield* declaredTools(
 							yield* imported(toolInput ?? [], serverNames),
 							serverNames,
@@ -616,18 +651,23 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						yield* validateManagedModelTool(harness, model, declared.tools)
 						yield* validateBuiltinToolset(repliesOnly, declared.tools)
 						toolsText = declared.text
-						skillsText = yield* declaredSkills(skills ?? [])
-						subagentsText = yield* declaredSubagents(subagents ?? null, {
-							harness,
-							repliesOnly,
-							model,
-						})
+						skillsText = yield* declaredSkills(skills ?? [], workspaceId)
+						subagentsText = yield* declaredSubagents(
+							subagents ?? null,
+							{
+								harness,
+								repliesOnly,
+								model,
+							},
+							workspaceId,
+						)
 					}
 					const sendOptions = identity.options
 					const receipt = yield* createAgent
 						.send(
 							new CreateAgent({
 								agent_id: id,
+								workspace_id: workspaceId,
 								version_id: versionId,
 								name,
 								harness,
@@ -649,24 +689,33 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						receipt.reply.version,
 						commitForStream(receipt.commits, `Agent/${id}`),
 						"Failed to load created agent.",
+						workspaceId,
 					)
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("agent", byResourceName(query), (id) =>
-					retrieve(AgentId.make(id)).pipe(Effect.map(publicAgent)),
-				).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* list(
+						"agent",
+						{ ...byResourceName(query), workspace_id: workspaceId },
+						(id) => retrieve(AgentId.make(id), workspaceId).pipe(Effect.map(publicAgent)),
+					)
+				}).pipe(handled),
 			)
 			.handle("get", ({ params, query }) =>
-				(query.version === undefined
-					? retrieve(params.agent_id).pipe(Effect.map(publicAgent))
-					: retrieveVersion(params.agent_id, query.version)
-				).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* query.version === undefined
+						? retrieve(params.agent_id, workspaceId).pipe(Effect.map(publicAgent))
+						: retrieveVersion(params.agent_id, query.version, workspaceId)
+				}).pipe(handled),
 			)
 			.handle("listVersions", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.agent_id
-					const head = yield* retrieve(id)
+					const head = yield* retrieve(id, workspaceId)
 					const committed = yield* agents.get(id)
 					const start =
 						query.page === undefined
@@ -692,6 +741,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.agent_id
 					const {
 						version,
@@ -704,7 +754,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						...named
 					} = payload
 					const head = yield* agents.get(id)
-					if (head.status === "") {
+					if (head.status === "" || head.workspace_id !== workspaceId) {
 						return yield* new AgentNotFound({ agent_id: id })
 					}
 					if (head.status !== "active") {
@@ -755,7 +805,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						if (toolsInput === undefined) {
 							yield* toolsetsNameServers(savedTools, serverNames)
 						}
-						yield* validateExecution(harness, model)
+						yield* validateExecution(harness, model, workspaceId)
 					}
 					const tools =
 						toolsInput === undefined
@@ -781,7 +831,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								: named.description,
 						mcp_servers: declared?.text ?? head.mcp_servers,
 						tools: tools?.text ?? head.tools,
-						skills: skillsInput === undefined ? head.skills : yield* declaredSkills(skillsInput),
+						skills:
+							skillsInput === undefined
+								? head.skills
+								: yield* declaredSkills(skillsInput, workspaceId),
 						subagents:
 							subagentsInput === undefined &&
 							named.harness === undefined &&
@@ -793,6 +846,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 											? decodeAgentSubagents(head.subagents)
 											: subagentsInput,
 										{ harness, repliesOnly, model },
+										workspaceId,
 									),
 						metadata:
 							metadataPatch === undefined
@@ -812,9 +866,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						receipt.reply.version,
 						commitForStream(receipt.commits, `Agent/${id}`),
 						"Failed to load updated agent.",
+						workspaceId,
 					)
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params, query }) => archive(params.agent_id, query.version))
+			.handle("archive", ({ params, query }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					archive(params.agent_id, workspaceId, query.version),
+				),
+			)
 	}),
 )

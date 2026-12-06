@@ -8,6 +8,7 @@ import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rej
 import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
 import { SelfHostedSecretsUnavailable } from "../Environment/SelfHostedSecretsUnavailable.rejection.ts"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
+import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { SessionAlreadyExists, SessionCreated, sessionTagFields } from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
@@ -44,6 +45,7 @@ export const repositoryResources = SessionResources.check(
 
 export const admissionFields = {
 	session_id: SessionId,
+	workspace_id: StoredWorkspaceId,
 	agent_id: BoundedAgentId,
 	agent_version: Schema.NullOr(PositiveInt),
 	environment_id: BoundedEnvironmentId,

@@ -61,11 +61,15 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (!isUsableGraphText(cmd.graph, cmd.text)) {
 			return new AutomationGraphUnusable()
 		}
-		const agentRefused = agentChanged ? agentRefusal(agent, agentVersion) : undefined
+		const agentRefused = agentChanged
+			? agentRefusal(agent, agentVersion, current.workspace_id)
+			: undefined
 		if (agentRefused !== undefined) {
 			return agentRefused
 		}
-		const environmentRefused = environmentChanged ? environmentRefusal(environment) : undefined
+		const environmentRefused = environmentChanged
+			? environmentRefusal(environment, current.workspace_id)
+			: undefined
 		if (environmentRefused !== undefined) {
 			return environmentRefused
 		}

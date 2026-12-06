@@ -19,7 +19,8 @@ import {
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
 } from "@checkfu/domain/Environment/UpdateEnvironment.command"
-import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { EnvironmentConfig, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -28,6 +29,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -77,13 +79,15 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 		const automationViews = yield* AutomationView
 		const guardedArchive = yield* ArchiveEnvironmentIfCurrentDecision
 
-		const retrieve = (id: EnvironmentId) => {
+		const retrieve = (id: EnvironmentId, workspaceId: WorkspaceId) => {
 			const ref = Environment.ref(id)
 			return readExisting({
 				missingFirst: true,
 				current: environmentViews.get(ref),
 				missing: Effect.flatMap(environments.get(id), (committed) =>
-					committed.status === "" || committed.status === "deleted"
+					committed.status === "" ||
+					committed.status === "deleted" ||
+					committed.workspace_id !== workspaceId
 						? reject(404, `Environment ${id} not found.`)
 						: Effect.void,
 				),
@@ -93,10 +97,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			})
 		}
 
-		const committed = (id: EnvironmentId) =>
+		const committed = (id: EnvironmentId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				const state = yield* environments.get(id)
-				if (state.status === "" || state.status === "deleted") {
+				if (
+					state.status === "" ||
+					state.status === "deleted" ||
+					state.workspace_id !== workspaceId
+				) {
 					return yield* reject(404, `Environment ${id} not found.`)
 				}
 				if (state.created_at === 0 || state.config === null) {
@@ -120,9 +128,18 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				} satisfies EnvironmentSnapshot
 			})
 
-		const readCommitted = (id: EnvironmentId) => Effect.asSome(committed(id))
+		const readCommitted = (id: EnvironmentId, workspaceId: WorkspaceId) =>
+			Effect.asSome(committed(id, workspaceId))
 
-		const archiveCommit = Effect.fnUntraced(function* (id: EnvironmentId, version?: number) {
+		const archiveCommit = Effect.fnUntraced(function* (
+			id: EnvironmentId,
+			workspaceId: WorkspaceId,
+			version?: number,
+		) {
+			const head = yield* environments.get(id)
+			if (head.status === "" || head.status === "deleted" || head.workspace_id !== workspaceId) {
+				return yield* new EnvironmentNotFound({ environment_id: id })
+			}
 			if (version === undefined) {
 				return yield* environments.send(new ArchiveEnvironment({ environment_id: id }))
 			}
@@ -140,26 +157,28 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							capacity_id: capacityId,
 						}),
 					),
+				workspaceId,
 			)
 			return commitForStream(receipt.commits, `Environment/${id}`)
 		})
 
-		const archive = (id: EnvironmentId, version?: number) =>
+		const archive = (id: EnvironmentId, workspaceId: WorkspaceId, version?: number) =>
 			archiveAndRead(
 				id,
 				"Environment",
-				archiveCommit(id, version),
+				archiveCommit(id, workspaceId, version),
 				(commit) =>
 					environmentViews.get(
 						Environment.ref(id),
 						commit === undefined ? {} : { atLeast: commit },
 					),
-				committed(id),
+				committed(id, workspaceId),
 			).pipe(Effect.map(publicEnvironment), handled)
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const idempotencyKey = headers["idempotency-key"]
 					const description = payload.description ?? null
 					const config = materializeEnvironmentConfig(payload.config)
@@ -170,6 +189,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						resource: "environment",
 						prefix: "env",
 						key: idempotencyKey,
+						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
 						body: { name: payload.name, description, config, ...metadataFields },
 					})
 					const id = EnvironmentId.make(identity.id)
@@ -178,6 +198,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						.send(
 							new CreateEnvironment({
 								environment_id: id,
+								workspace_id: workspaceId,
 								name: payload.name,
 								description,
 								config,
@@ -188,7 +209,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						.pipe(Effect.catchTag("EnvironmentAlreadyExists", () => reusedKey))
 					const result = yield* environmentViews
 						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(readCommitted(id)))
+						.pipe(orCommitted(readCommitted(id, workspaceId)))
 					const head = Option.getOrNull(result)
 					if (head !== null) {
 						if (head.version === receipt.reply.version && head.archived_at === null) {
@@ -240,26 +261,42 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("environment", byResourceName(query), (id) =>
-					retrieve(EnvironmentId.make(id)).pipe(Effect.map(publicEnvironment)),
-				).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* list(
+						"environment",
+						{ ...byResourceName(query), workspace_id: workspaceId },
+						(id) =>
+							retrieve(EnvironmentId.make(id), workspaceId).pipe(Effect.map(publicEnvironment)),
+					)
+				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
-				retrieve(params.environment_id).pipe(Effect.map(publicEnvironment), handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					return yield* retrieve(params.environment_id, workspaceId).pipe(
+						Effect.map(publicEnvironment),
+					)
+				}).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
 					const { version, config: input, metadata: patch, ...changes } = payload
 					let config =
 						input?.networking === undefined ? undefined : materializeEnvironmentConfig(input)
 					let metadata: string | undefined
 					let expected = version ?? null
+					const head = yield* environments.get(id)
+					if (
+						head.status === "" ||
+						head.status === "deleted" ||
+						head.workspace_id !== workspaceId
+					) {
+						return yield* new EnvironmentNotFound({ environment_id: id })
+					}
 					if (patch !== undefined || (input !== undefined && config === undefined)) {
-						const head = yield* environments.get(id)
-						if (head.status === "" || head.status === "deleted") {
-							return yield* new EnvironmentNotFound({ environment_id: id })
-						}
 						if (head.status !== "active") {
 							return yield* new EnvironmentArchivedError({ environment_id: id })
 						}
@@ -299,23 +336,32 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					)
 					const result = yield* environmentViews
 						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(readCommitted(id)))
-					const head = Option.getOrNull(result)
-					if (head === null) {
+						.pipe(orCommitted(readCommitted(id, workspaceId)))
+					const updatedHead = Option.getOrNull(result)
+					if (updatedHead === null) {
 						const latest = yield* environments.get(id)
 						return latest.status === "deleted"
 							? yield* reject(404, `Environment ${id} was deleted after the update committed.`)
 							: yield* reject(500, "Failed to load updated environment.")
 					}
-					if (head.version === receipt.reply.version && head.archived_at === null) {
-						return publicEnvironment(head)
+					if (updatedHead.version === receipt.reply.version && updatedHead.archived_at === null) {
+						return publicEnvironment(updatedHead)
 					}
-					return publicEnvironment(yield* committed(id))
+					return publicEnvironment(yield* committed(id, workspaceId))
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
+					const head = yield* environments.get(id)
+					if (
+						head.status === "" ||
+						head.status === "deleted" ||
+						head.workspace_id !== workspaceId
+					) {
+						return yield* new EnvironmentNotFound({ environment_id: id })
+					}
 					const receipt = yield* environments.send(new DeleteEnvironment({ environment_id: id }))
 					yield* environmentViews
 						.get(Environment.ref(id), { atLeast: receipt })
@@ -323,10 +369,23 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					return { id, type: "environment_deleted" as const }
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params, query }) => archive(params.environment_id, query.version))
+			.handle("archive", ({ params, query }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					archive(params.environment_id, workspaceId, query.version),
+				),
+			)
 			.handle("createRunnerKey", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
+					const head = yield* environments.get(id)
+					if (
+						head.status === "" ||
+						head.status === "deleted" ||
+						head.workspace_id !== workspaceId
+					) {
+						return yield* new EnvironmentNotFound({ environment_id: id })
+					}
 					const key = yield* newRunnerKey(random)
 					const receipt = yield* environments.send(
 						new SetRunnerKey({ environment_id: id, digest: yield* runnerKeyDigest(digest, key) }),
@@ -347,16 +406,25 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			)
 			.handle("deleteRunnerKey", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
+					const current = yield* environments.get(id)
+					if (
+						current.status === "" ||
+						current.status === "deleted" ||
+						current.workspace_id !== workspaceId
+					) {
+						return yield* new EnvironmentNotFound({ environment_id: id })
+					}
 					const receipt = yield* environments.send(
 						new SetRunnerKey({ environment_id: id, digest: "" }),
 					)
 					const result = yield* environmentViews
 						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(readCommitted(id)))
+						.pipe(orCommitted(readCommitted(id, workspaceId)))
 					const head = Option.getOrNull(result)
 					return publicEnvironment(
-						head !== null && head.runner_key === null ? head : yield* committed(id),
+						head !== null && head.runner_key === null ? head : yield* committed(id, workspaceId),
 					)
 				}).pipe(handled),
 			)
