@@ -187,7 +187,7 @@ export const WorkflowApprovals = Html.component({
 									cell: (row) => {
 										const href = automationRunPath(row.automation_id, row.run)
 										return routeLink(h, href, Message.Navigate({ href }))
-											.attrs(sx(ui.link))
+											.attrs(sx(ui.underlined, ui.medium))
 											.children(labelFor(row))
 									},
 								},
@@ -200,6 +200,7 @@ export const WorkflowApprovals = Html.component({
 								{
 									key: "created",
 									heading: "Requested",
+									style: ui.muted,
 									cell: ({ created_at }) => timeAgo(created_at),
 								},
 								{
