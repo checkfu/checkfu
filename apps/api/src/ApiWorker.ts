@@ -38,9 +38,9 @@ import { CredentialSecretsLive, credentialAccessInVault } from "./Connection/Cre
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
-import { ApiWorker, calledBy } from "./Api.ts"
+import { ApiWorker } from "./Api.ts"
+import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
-import type { ApiCaller } from "./Api.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
@@ -77,8 +77,6 @@ import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
-import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
-import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
 
 const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
 	onExcessProperty: "error",
@@ -259,9 +257,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		Effect.provide(services),
 		Effect.provideService(RuntimeContext, yield* Cloudflare.Worker),
 	)
-	const memory = yield* SessionMemoryAccess.pipe(Effect.provide(services))
 	const machineCredentials = yield* MachineCredentialAccess.pipe(Effect.provide(services))
-	const artifacts = yield* SessionArtifactAccess.pipe(Effect.provide(services))
 	const saves = yield* Effect.cached(
 		Effect.promise(() => import("./SessionArtifactSaves.ts")).pipe(
 			Effect.flatMap(({ SessionArtifactSaves }) => SessionArtifactSaves),
@@ -276,11 +272,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	)
 	const resolveArtifactVersion = yield* ArtifactVersionResolver.pipe(Effect.provide(services))
 	const resolvePublication = yield* PublicationResolver.pipe(Effect.provide(services))
-	const runtime = yield* Cloudflare.Worker
-	const from =
-		(caller: ApiCaller) =>
-		<A, E>(call: Effect.Effect<A, E>) =>
-			calledBy(caller)(call).pipe(Effect.provideService(RuntimeContext, runtime))
+	const { from, sessionMounts } = yield* makeApiWorkerCalls.pipe(Effect.provide(services))
 	const fromHarness = from("harness")
 	const fromContent = from("content")
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
@@ -348,24 +340,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
 		resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),
 		resolvePublication: (...args) => fromContent(resolvePublication(...args)),
-		memoryMounts: (sessionId) => fromHarness(Effect.orDie(memory.memoryMounts(sessionId))),
-		memoryList: (sessionId, name, after) =>
-			fromHarness(Effect.orDie(memory.memoryList(sessionId, name, after))),
-		memoryStat: (sessionId, name, path) =>
-			fromHarness(Effect.orDie(memory.memoryStat(sessionId, name, path))),
-		memoryRead: (sessionId, name, path) =>
-			fromHarness(Effect.orDie(memory.memoryRead(sessionId, name, path))),
-		memoryReadRange: (sessionId, name, path, range) =>
-			fromHarness(Effect.orDie(memory.memoryReadRange(sessionId, name, path, range))),
-		memoryWrite: (sessionId, name, path, content, exclusive) =>
-			fromHarness(Effect.orDie(memory.memoryWrite(sessionId, name, path, content, exclusive))),
-		memoryRemove: (sessionId, name, path, expected) =>
-			fromHarness(Effect.orDie(memory.memoryRemove(sessionId, name, path, expected))),
-		artifactMounts: (sessionId) => fromHarness(Effect.orDie(artifacts.artifactMounts(sessionId))),
-		artifactFiles: (sessionId, mountPath, path) =>
-			fromHarness(Effect.orDie(artifacts.artifactFiles(sessionId, mountPath, path))),
-		artifactRead: (sessionId, mountPath, path, offset, length) =>
-			fromHarness(Effect.orDie(artifacts.artifactRead(sessionId, mountPath, path, offset, length))),
+		...sessionMounts,
 		sessionArtifactSourceCheck: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSourceCheck(...args))),
 		sessionFileSave: (...args) =>
