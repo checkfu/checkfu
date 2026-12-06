@@ -34,9 +34,6 @@ env:
 # running them on every pull request push needed more runners than the plan has. A failure there is
 # fixed on main.
 jobs:
-  # Generated files, format, lint and every package's typecheck, on one runner.
-  # The heavy jobs below wait for this one: a pull request that fails lint or the typecheck, or is
-  # replaced by a newer push within its first minute, then never starts them.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -47,7 +44,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: typecheck
-      # Each check runs even when one before it fails, so a run lists every failure.
       - run: bun run generate:check
       - if: ${{ !cancelled() }}
         run: bun run format:check
@@ -67,8 +63,6 @@ jobs:
         name: Fail if a check changed any tracked file
         run: git diff --exit-code
 
-  # Each package's tests already use Vitest workers, so packages that share a runner run one at a
-  # time. The heaviest get runners of their own; the last leg is every package the others leave out.
   test-packages:
     name: test (${{ matrix.leg.name }})
     runs-on: ubuntu-latest
@@ -101,7 +95,6 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check includes package tests and, on main, the journeys.
   test:
     needs: [test-packages, journeys]
     if: ${{ always() }}
@@ -117,7 +110,6 @@ jobs:
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.journeys.result }}
 
-  # Long Z3 proofs get their own runners. The other domain files share one, in parallel.
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
@@ -148,7 +140,6 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check: it passes only when every domain-proofs shard passed.
   domain:
     needs: domain-proofs
     if: ${{ always() }}
@@ -159,7 +150,6 @@ jobs:
         env:
           RESULT: ${{ needs.domain-proofs.result }}
 
-  # The unified proof has its own job so the exploration can finish beside the other proofs.
   domain-checkfu:
     runs-on: ubuntu-latest
     timeout-minutes: 70
@@ -179,17 +169,11 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # Builds the image of the sessions' machines and runs them under the runner's Docker.
-  # The PiSession and harness suites start Alchemy stacks and run on dedicated runners.
-  # Keep the Automation trigger and handoff files on the same leg, each with its own stack.
-  # The sandbox contract starts a machine for each clause, on Cloudflare's containers and on plain
-  # Docker through the platform adapter. Other workerd files share one runner.
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Keep time for dependency setup outside the Workerd limit.
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     strategy:
       fail-fast: false
@@ -283,7 +267,6 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check: it passes only when every workerd leg passed.
   workerd:
     needs: workerd-tests
     if: ${{ always() }}
@@ -300,7 +283,6 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Keep time for cold dependency setup outside the journey limit.
     timeout-minutes: ${{ matrix.group == 'browser' && 40 || 32 }}
     strategy:
       fail-fast: false
@@ -322,7 +304,6 @@ jobs:
       - run: bun run verify ${{ matrix.group }}
         timeout-minutes: ${{ matrix.group == 'browser' && 30 || 10 }}
 
-  # Exercise the CLI on each supported platform after a push to main.
   cli-platforms:
     needs: static
     if: github.event_name == 'push'

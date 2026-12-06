@@ -2829,7 +2829,6 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(created.body.signing_secret?.startsWith("whsec_")).toBe(true)
 		const webhookId = created.body.id
 
-		// Registration is immediately visible in D1 WebhookListing upon 201 (no polling required).
 		const page = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
 			"/v1/webhooks?limit=100",
 		)
@@ -2879,7 +2878,6 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(afterLocalRefusal.body.consecutive_failures).toBe(0)
 		expect(afterLocalRefusal.body.last_failure_at).toBeNull()
 
-		// Creating an agent triggers PublishWebhookEvents -> WebhookEventsLive -> WebhookDeliverer DO SQLite.
 		const triggeredAgent = await apiJson<{ readonly id: string }>("/v1/agents", {
 			method: "POST",
 			body: { name: "Webhook Fanout Agent", model: "gpt-4o-mini" },

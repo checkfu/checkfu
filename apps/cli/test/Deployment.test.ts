@@ -440,7 +440,7 @@ describe("managed deployment lifecycle", () => {
 			signal(),
 		)
 		expect(destroy).toMatchObject(source(second))
-		expect(f.calls).toEqual(lastCalls) // Destroy uses recorded source; no main/GitHub dependency.
+		expect(f.calls).toEqual(lastCalls)
 		expect((await stat(join(directory, "deploy", "active.json"))).mode & 0o777).toBe(0o600)
 		await writeFile(join(updated.root, "alchemy.run.ts"), "tampered")
 		await prepareManaged(directory, { operation: "deploy" }, f.options, signal())

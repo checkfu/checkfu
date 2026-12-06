@@ -910,7 +910,6 @@ describe("interrupted turns and turn recovery", () => {
 				})
 				expect(sent.status).toBe(200)
 
-				// Poll until turn 1 settles via the graceful deadline (at ~200ms).
 				let status = ""
 				for (let i = 0; i < 60; i += 1) {
 					const got = yield* sendRequest(apiFetch, {
@@ -967,7 +966,6 @@ describe("interrupted turns and turn recovery", () => {
 					message: "The turn reached its time limit before finishing.",
 				})
 
-				// Next turn continues cleanly in the same session.
 				yield* sendAndSettle(apiFetch, session.id, ["continue"], 2)
 				expect(turnCount).toBe(2)
 			}).pipe(Effect.scoped, Effect.provide(layer)),

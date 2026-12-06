@@ -95,8 +95,6 @@ describe("Webhook egress", () => {
 				expect(runtimeConfig.localRuntime).toBe(true)
 				expect(runtimeConfig.egressUrl).toBeNull()
 
-				// Loopback http:// proxy is still rejected when stage === "production",
-				// while an https:// proxy URL is permitted in local production stage.
 				const exitHttp = yield* Effect.exit(
 					apiWorkerWebhookEgressProps.pipe(
 						Effect.provide([
@@ -645,7 +643,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						occurred_at: latestCreatedAt,
 					}
 
-					// Register a latecomer strictly AFTER event.occurred_at — must never receive boundedEvent.
 					const lateId = WebhookId.make("whe_fanout_late_99")
 					const lateReceipt = yield* webhooks.send(
 						new CreateWebhookEndpoint({
@@ -657,7 +654,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						}),
 					)
 					yield* webhookListing.waitFor(lateReceipt)
-					// Ensure listing entry for latecomer has created_at > event.occurred_at.
 					yield* listing.record([
 						{
 							kind: "webhook",
@@ -667,7 +663,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 							status: 0,
 						},
 					])
-					// Also test a fresh listing record with strictly later created_at.
 					const laterStillId = WebhookId.make("whe_fanout_late_100")
 					yield* listing.record([
 						{
@@ -679,8 +674,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						},
 					])
 
-					// 1) Saturate subscriber #2 on page 1: page 1 STILL enqueues the other 3 healthy
-					//    subscribers AND schedules continuation with both afterCursor AND retryWebhookIds=[ids[2]].
 					fullQueues.add(ids[2]!)
 					yield* events.publish(boundedEvent)
 					expect(enqueued.size).toBe(3)
@@ -689,7 +682,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					expect(queuedContinuations[0]!.work.retryWebhookIds).toEqual([ids[2]!])
 					expect(queuedContinuations[0]!.work.afterCursor).not.toBeNull()
 
-					// 2) Drain page 2 even while subscriber #2 is STILL saturated AND subscriber #6 is also full.
 					fullQueues.add(ids[6]!)
 					const page2 = yield* listing.page(WEBHOOK_FANOUT_LISTING_FILTER, {
 						take: 4,
@@ -705,8 +697,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					expect(page2Result.reachedEventTimeBound).toBe(false)
 					expect(enqueued.size).toBe(6)
 
-					// 3) Drain page 3: encounters the latecomer created AFTER event.occurred_at,
-					//    excludes it, and signals reachedEventTimeBound = true to stop pagination!
 					const page3 = yield* listing.page(WEBHOOK_FANOUT_LISTING_FILTER, {
 						take: 4,
 						after: page2.cursor!,
@@ -721,7 +711,6 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					expect(page3Result.reachedEventTimeBound).toBe(true)
 					expect(enqueued.has(laterStillId)).toBe(false)
 					expect(enqueued.size).toBe(8)
-					// Healthy subscribers on page 3 received the event even while #2 and #6 remained full!
 					expect(enqueued.has(ids[8]!)).toBe(true)
 					expect(enqueued.has(ids[9]!)).toBe(true)
 				}).pipe(Effect.provide(testLayer))

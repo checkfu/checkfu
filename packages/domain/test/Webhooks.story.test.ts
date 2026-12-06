@@ -101,7 +101,6 @@ describe("WebhookUrl SSRF validation", () => {
 			"https://[2001:db8::1]/hook",
 			"https://[2001:0db8::1]/hook",
 			"https://[2002:7f00:1::]/hook",
-			// Canonicalizes via UTF-8 percent-encoding past the 2048-byte limit.
 			`https://hooks.example.com/${"é".repeat(400)}`,
 		]) {
 			expect(parsePublicHttpsWebhookUrl(bad), bad).toBeNull()
@@ -215,7 +214,6 @@ describe("Webhooks model stories", () => {
 					previous_secret_expires_at: grace1,
 				}),
 
-				// Overlapping rotation 1 hour later is refused so revision 1's advertised 24h grace period stays intact.
 				Story.clock(DateTime.makeUnsafe(t0Ms + 3_600_000)),
 				Story.when(
 					new RotateWebhookSecret({
@@ -238,7 +236,6 @@ describe("Webhooks model stories", () => {
 					previous_secret_expires_at: grace1,
 				}),
 
-				// Once grace1 elapses, the expiry alarm clears rev 1, and a second rotation succeeds.
 				Story.clock(DateTime.makeUnsafe(grace1)),
 				Story.then(endpoint, new WebhookPreviousSecretExpired({ expired_revision: 1 })),
 				Story.when(
@@ -258,7 +255,6 @@ describe("Webhooks model stories", () => {
 						previous_secret_expires_at: grace2,
 					}),
 				),
-				// Stale expiry for revision 2 is ignored while revision 3's alarm fires at grace2.
 				Story.when(
 					new ExpirePreviousWebhookSecret({
 						webhook_id: endpoint.id,
@@ -398,7 +394,6 @@ describe("Webhooks model stories", () => {
 					}),
 				),
 
-				// Healthy delivery with no failure window is a zero-event no-op.
 				Story.when(
 					new RecordWebhookOutcome({
 						webhook_id: endpoint.id,
@@ -486,7 +481,6 @@ describe("Webhooks model stories", () => {
 				),
 				Story.then(endpoint, new WebhookHealthCleared()),
 
-				// Redirect disables immediately; stale revision outcomes are ignored after reactivation.
 				Story.when(
 					new RecordWebhookOutcome({
 						webhook_id: endpoint.id,
@@ -533,7 +527,6 @@ describe("Webhooks model stories", () => {
 					consecutive_failures: 0,
 				}),
 
-				// Partial description-only update preserves url and event_types atomically.
 				Story.when(
 					new UpdateWebhookEndpoint({
 						webhook_id: endpoint.id,
@@ -560,7 +553,6 @@ describe("Webhooks model stories", () => {
 					definition_revision: 3,
 				}),
 
-				// Stale outcome from revision 1 is ignored.
 				Story.when(
 					new RecordWebhookOutcome({
 						webhook_id: endpoint.id,
@@ -571,7 +563,6 @@ describe("Webhooks model stories", () => {
 				),
 				Story.then(endpoint),
 
-				// Failures spanning >= 24h disable with disabled_sustained_failure.
 				Story.when(
 					new RecordWebhookOutcome({
 						webhook_id: endpoint.id,
@@ -605,7 +596,6 @@ describe("Webhooks model stories", () => {
 				),
 				Story.state(endpoint, { status: "disabled_sustained_failure" }),
 
-				// Resume bumps definition_revision and clears health.
 				Story.when(new ResumeWebhookEndpoint({ webhook_id: endpoint.id })),
 				Story.then(endpoint, new WebhookEndpointResumed()),
 				Story.state(endpoint, {
@@ -616,7 +606,6 @@ describe("Webhooks model stories", () => {
 					consecutive_failures: 0,
 				}),
 
-				// Pause and resume round-trip.
 				Story.when(new PauseWebhookEndpoint({ webhook_id: endpoint.id })),
 				Story.then(endpoint, new WebhookEndpointPaused()),
 				Story.state(endpoint, { status: "paused" }),
@@ -630,7 +619,6 @@ describe("Webhooks model stories", () => {
 					consecutive_failures: 0,
 				}),
 
-				// Delete clears all secrets and refuses subsequent mutations.
 				Story.when(new DeleteWebhookEndpoint({ webhook_id: endpoint.id })),
 				Story.then(endpoint, new WebhookEndpointDeleted()),
 				Story.state(endpoint, {

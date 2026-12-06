@@ -51,7 +51,6 @@ export const OutputEntry = Schema.Struct({
 
 export interface OutputFiles {
 	readonly list: (limit: number) => Promise<ReadonlyArray<typeof OutputEntry.Type>>
-	/** Read at most this many bytes from a regular file, relative to the output directory. */
 	readonly read: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer>>
 	readonly inspect?: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer> | "too_large">
 }

@@ -87,15 +87,6 @@ export const parseWebhookEgressUrl = (
 	return canonical
 }
 
-/**
- * Plan-time Worker props for `ApiWorker`:
- * - Marks EVERY local Alchemy runtime (`alchemyContext.dev === true`, regardless
- *   of stage name) via `CHECKFU_WEBHOOK_LOCAL_RUNTIME="local-workerd"` so the
- *   deliverer refuses direct `fetch()` through local `workerd`'s private-permitting
- *   egress unless a public-only egress URL is configured.
- * - Keeps the rule for allowing a loopback `http://` proxy URL separate: allowed
- *   only in local non-production stages.
- */
 export const apiWorkerWebhookEgressProps = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext)) {

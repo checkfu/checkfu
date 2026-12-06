@@ -969,7 +969,6 @@ describe("checkfu deploy", () => {
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 
-			// 1. OpenRouter key exported in shell
 			const orFiles = virtualFiles(checkout)
 			const orResult = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -988,7 +987,6 @@ describe("checkfu deploy", () => {
 				`${COMMAND} agents create --name Assistant --model openrouter/anthropic/claude-sonnet-5.5`,
 			)
 
-			// 2. Cloudflare AI Gateway with zero-token native AI binding (CLOUDFLARE_GATEWAY_ID only)
 			const gwFiles = virtualFiles(checkout)
 			const gwResult = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1007,7 +1005,6 @@ describe("checkfu deploy", () => {
 				`${COMMAND} agents create --name Assistant --model cloudflare-ai-gateway/claude-sonnet-5-5`,
 			)
 
-			// 3. Deployment credentials (CLOUDFLARE_API_KEY) are never copied into .env as inference tokens
 			const globalKeyFiles = virtualFiles(checkout)
 			const globalKeyResult = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1027,8 +1024,6 @@ describe("checkfu deploy", () => {
 			)
 			expect(globalKeyFiles[ENV_FILE]).not.toContain("global-deploy-secret")
 
-			// 4. CLOUDFLARE_GATEWAY_ID + CLOUDFLARE_AI_API_KEY without CLOUDFLARE_ACCOUNT_ID fails fast
-			//    because neither HTTPS transport nor native AI binding can run on the harness.
 			const brokenGwCalls: Array<ReadonlyArray<string>> = []
 			const brokenGwResult = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1044,7 +1039,6 @@ describe("checkfu deploy", () => {
 			expect(brokenGwResult.errorMessage).toContain("CLOUDFLARE_ACCOUNT_ID")
 			expect(brokenGwCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// 5. CLOUDFLARE_GATEWAY_ID + CLOUDFLARE_AI_API_KEY + CLOUDFLARE_ACCOUNT_ID deploys HTTPS gateway
 			const httpsGwFiles = virtualFiles(checkout)
 			const httpsGwResult = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1062,7 +1056,6 @@ describe("checkfu deploy", () => {
 				`${COMMAND} agents create --name Assistant --model cloudflare-ai-gateway/claude-sonnet-5-5`,
 			)
 
-			// 6. Custom format-compatible provider declared via CHECKFU_PROVIDERS
 			const customManifest = JSON.stringify({
 				xai: {
 					name: "xAI",
@@ -1094,8 +1087,6 @@ describe("checkfu deploy", () => {
 				`${COMMAND} agents create --name Assistant --model xai/grok-4`,
 			)
 
-			// 7. Exported pretty-printed multiline CHECKFU_PROVIDERS compacts into .env and
-			//    shell-quotes custom default_model IDs containing glob/shell metacharacters.
 			const prettyCustomManifest = JSON.stringify(
 				{
 					acme: {
@@ -1129,8 +1120,6 @@ describe("checkfu deploy", () => {
 				`${COMMAND} agents create --name Assistant --model 'acme/model[v1];id'`,
 			)
 
-			// 7b. Exported CHECKFU_PROVIDERS with both apostrophes and backticks inside strings
-			//     escapes cleanly into .env and round-trips back to identical strings.
 			const quotedCustomManifest = JSON.stringify({
 				acme: {
 					name: "Acme's `prod` LLM",
@@ -1160,7 +1149,6 @@ describe("checkfu deploy", () => {
 			expect(parsedQuotedProviders[0]?.name).toBe("Acme's `prod` LLM")
 			expect(parsedQuotedProviders[0]?.headers).toEqual({ "x-note": 'it\'s `ok` "yes"' })
 
-			// 8. Missing custom-provider secret_headers variable reports the exact missing env var
 			const missingCustomCalls: Array<ReadonlyArray<string>> = []
 			const missingCustom = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1184,8 +1172,6 @@ describe("checkfu deploy", () => {
 			expect(missingCustom.errorMessage).toContain("CHECKFU_PROVIDER_SECRET_XAI_GW_TOKEN")
 			expect(missingCustomCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// 8b. Missing custom-provider credentials still block deploy when a built-in key or
-			//     another custom provider is already configured.
 			const mixedBuiltinCalls: Array<ReadonlyArray<string>> = []
 			const mixedBuiltin = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1238,8 +1224,6 @@ describe("checkfu deploy", () => {
 			expect(mixedMultiCustom.errorMessage).toContain("CHECKFU_PROVIDER_SECRET_XAI_GW_TOKEN")
 			expect(mixedMultiCustomCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// 9. Custom provider omitting default_model uses declared model (including empty overrides
-			//    and namespaced wire IDs) when present, or a placeholder instead of fabricating `<provider>/default`.
 			const declaredOnlyResult = yield* cli.run(["deploy", "--yes"], {
 				env: {
 					CHECKFU_CONFIG_DIR: "/config",
@@ -1284,8 +1268,6 @@ describe("checkfu deploy", () => {
 			)
 			expect(noDefaultResult.stderr).not.toContain("acme/default")
 
-			// 10. Invalid CHECKFU_PROVIDERS (inline secret, non-namespaced secret env, or non-ASCII
-			//     header value) stops before deploying.
 			const badCalls: Array<ReadonlyArray<string>> = []
 			const badCustom = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1350,7 +1332,6 @@ describe("checkfu deploy", () => {
 			expect(badHeaderCustom.errorMessage).toContain('Custom provider "bad" header "x-tenant"')
 			expect(badHeaderCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// 11. Malformed CHECKFU_PROVIDERS JSON never echoes unquoted credentials into CLI errors
 			const leakedSecret = "sk_unquoted_ci_secret_4242"
 			const badJsonCalls: Array<ReadonlyArray<string>> = []
 			const badJsonCustom = yield* cli.run(["deploy", "--yes"], {
@@ -1368,8 +1349,6 @@ describe("checkfu deploy", () => {
 			expect(badJsonCustom.stderr).not.toContain(leakedSecret)
 			expect(badJsonCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// 12. Pasted credential in auth.type never leaks into CLI errors, and duplicate
-			//     object-form provider IDs stop before deploying.
 			const pastedBearer = "Bearer sk_accidental_auth_type_secret"
 			const badAuthTypeCustom = yield* cli.run(["deploy", "--yes"], {
 				env: {
@@ -1406,9 +1385,6 @@ describe("checkfu deploy", () => {
 			expect(dupObjectCustom.exitCode).toBe(USAGE_EXIT_CODE)
 			expect(dupObjectCustom.errorMessage).toContain('Duplicate custom provider id "acme"')
 
-			// 13. Oversized CHECKFU_PROVIDERS (including Alchemy-packed Redacted encoding) or
-			//     serialized CHECKFU_PROVIDER_CATALOG (> 5,120 UTF-8 bytes) stops before writing
-			//     .env or invoking Alchemy.
 			const packedOverflowCalls: Array<ReadonlyArray<string>> = []
 			const packedOverflowFiles = virtualFiles(checkout)
 			const packedOverflow = yield* cli.run(["deploy", "--yes"], {
@@ -1490,9 +1466,6 @@ describe("checkfu deploy", () => {
 			expect(oversizedCatalogFiles[ENV_FILE]).toBeUndefined()
 			expect(oversizedCatalogCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// 14. Custom credentials that cannot be sent as HTTP headers (embedded newlines,
-			//     non-ASCII, or whitespace in bearer tokens) fail before deploy and report
-			//     only the env var name; interior spaces remain allowed in api_key_header / secret_headers.
 			const customSecretManifest = JSON.stringify({
 				xai: {
 					name: "xAI",
@@ -1583,8 +1556,6 @@ describe("checkfu deploy", () => {
 			expect(spacedBearer.errorMessage).not.toContain("sk-accidental-prefix")
 			expect(spacedBearerFiles[ENV_FILE]).toBeUndefined()
 
-			// Exported shell secrets with trailing newlines or surrounding spaces are rejected
-			// before trimming or writing .env (matching quoted .env validation).
 			const trailingNewlineShellFiles = virtualFiles(checkout)
 			const trailingNewlineShellCalls: Array<ReadonlyArray<string>> = []
 			const trailingNewlineShell = yield* cli.run(["deploy", "--yes"], {
@@ -1627,8 +1598,6 @@ describe("checkfu deploy", () => {
 			expect(surroundingSpaceHeaderFiles[ENV_FILE]).toBeUndefined()
 			expect(surroundingSpaceHeaderCalls.filter((call) => call[0] !== "query")).toEqual([])
 
-			// Printable custom secrets whose Alchemy-packed binding exceeds 5,120 UTF-8 bytes fail
-			// before writing .env or deploying, reporting only the variable name and size.
 			const oversizedSecretFiles = virtualFiles(checkout)
 			const oversizedSecretCalls: Array<ReadonlyArray<string>> = []
 			const oversizedSecret = yield* cli.run(["deploy", "--yes"], {
@@ -1698,9 +1667,6 @@ describe("checkfu deploy", () => {
 			})
 			expect(spacedHeaderAuthResult.errorMessage).toBeUndefined()
 
-			// 15. Valid exported custom secrets containing all three quote characters (', ", `)
-			//     pass validation and deploy via Alchemy's inherited shell ConfigProvider fallback
-			//     without corrupting .env (even when .env holds an empty placeholder line).
 			const allQuotesSecret = "sk-'single'-\"double\"-`backtick`"
 			for (const initialEnvContents of [
 				undefined,
@@ -1729,8 +1695,6 @@ describe("checkfu deploy", () => {
 				expect(allQuotesResult.stderr).not.toContain(allQuotesSecret)
 				const envText = allQuotesFiles[ENV_FILE] ?? ""
 				expect(envText).not.toContain(allQuotesSecret)
-				// Verify Alchemy's `--env-file` ConfigProvider (`orElse(dotEnv, shell)`) resolves the
-				// exact lossless secret from the inherited shell environment.
 				const alchemyProvider = ConfigProvider.orElse(
 					ConfigProvider.fromDotEnvContents(envText),
 					ConfigProvider.fromEnvRecord(allQuotesEnv),

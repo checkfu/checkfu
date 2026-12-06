@@ -85,7 +85,6 @@ const model = await run(["models", "retrieve", "--model-id", modelPage.data[0].i
 assert.deepEqual(model, modelPage.data[0])
 assert.deepEqual(model, await get(`models/${encodeURIComponent(model.id)}`))
 
-// Resource versions and a stale write: inspect the backend independently of CLI output.
 const agent = await run([
 	"agents",
 	"create",
@@ -147,7 +146,6 @@ assert.equal(
 )
 await run(["environments", "delete", ...runnerEnvironmentId])
 
-// Durable memory, binary-safe artifact files, and credentials must all survive real transport.
 const store = await run(["memory-stores", "create", "--name", "CLI memory"])
 const storeId = ["--memory-store-id", store.id]
 await run(["memory-stores", "update", ...storeId, "--description", "Shared notes"])
@@ -308,7 +306,6 @@ assert.deepEqual(await run(["provider-credentials", "delete", ...providerKeyId])
 	type: "provider_credential_deleted",
 })
 
-// The Agent and Environment IDs come from flags while the repository token stays on stdin.
 const session = await run(
 	[
 		"sessions",
@@ -489,7 +486,6 @@ assert.deepEqual(recorded.trigger, { type: "manual" })
 assert.ok(recorded.session_id)
 assert.ok((await run(["automations", "archive", ...onDemandId])).archived_at)
 
-// Drive the saved graph with the packaged CLI. Read the resulting state through HTTP.
 const graph = {
 	start: "gate",
 	nodes: {
@@ -646,7 +642,6 @@ const redelivered = await run(["webhooks:deliveries", "redeliver", ...deliveryId
 assert.equal(redelivered.webhook_id, webhook.id)
 await run(["webhooks", "delete", ...webhookId])
 
-// A file uploaded from disk comes back byte for byte, and is gone once deleted.
 const uploadedBytes = Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * 31) % 251))
 const uploadPath = join(project, "upload.bin")
 await writeFile(uploadPath, uploadedBytes)
@@ -674,7 +669,6 @@ await run(["agents", "archive", ...agentId])
 await run(["environments", "archive", ...environmentId])
 await run(["environments", "delete", ...environmentId])
 
-// Local authoring and reconciliation through the installed binary, with actual lock/data readback.
 const authored = join(project, "authored")
 await mkdir(join(authored, "agents"), { recursive: true })
 const agentFile = join(authored, "agents", "assistant.md")

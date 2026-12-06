@@ -121,12 +121,6 @@ export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec
 		}
 	}).pipe(Effect.orDie)
 
-/**
- * Attaches the native Cloudflare Workers `AI` binding to `PiHarnessWorker` on
- * deploy when `CLOUDFLARE_GATEWAY_ID` is configured without a `CLOUDFLARE_AI_API_KEY`,
- * enabling zero-token in-account AI Gateway passthrough. Never attached in
- * `alchemy dev`, so local development and offline workerd tests stay fully local.
- */
 export const piHarnessAiBindingProps = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext) || alchemyContext.value.dev) {

@@ -1174,7 +1174,6 @@ describe("workspace machine", () => {
 		saved.fail = true
 		await expect(machine.sleep()).rejects.toThrow("no room to save")
 
-		// Next bash command includes the failed-save warning once.
 		const first = await machine.command(
 			["echo", "one"],
 			{ cwd: "/workspace", seconds: 5 },
@@ -1184,7 +1183,6 @@ describe("workspace machine", () => {
 		expect(textOf(first)).toContain("last automatic save of this workspace failed")
 		expect(textOf(first)).toContain("ok")
 
-		// Subsequent command does not repeat the same warning.
 		const second = await machine.command(
 			["echo", "two"],
 			{ cwd: "/workspace", seconds: 5 },
@@ -1192,7 +1190,6 @@ describe("workspace machine", () => {
 		)
 		expect(textOf(second)).toBe("ok")
 
-		// Another failed save arms the warning again, and a successful checkpoint clears it before the next command.
 		await expect(machine.checkpoint()).rejects.toThrow("no room to save")
 		saved.fail = false
 		await machine.checkpoint()

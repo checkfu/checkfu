@@ -203,7 +203,6 @@ export const makeArtifactMount = (
 	}
 }
 
-/** One mount whose own directory holds the files, rather than a directory of mounts. */
 export const makeFilesMount = (
 	mountPath: string,
 	artifacts: SessionArtifacts,

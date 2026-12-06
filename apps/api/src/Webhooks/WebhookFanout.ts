@@ -32,11 +32,6 @@ const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 export const WEBHOOK_FANOUT_MAX_RETRY_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const WEBHOOK_FANOUT_SHARD_COUNT = 16
 
-/**
- * Deterministically routes an event publication onto a bounded pool of
- * `WebhookFanout` Durable Object shards (`shard_0`..`shard_15`). Bounding the
- * shard count bounds the number of SQLite databases while allowing fan-out in parallel.
- */
 export const webhookFanoutShardId = (eventId: string): string => {
 	let hash = 2_166_136_261
 	for (let index = 0; index < eventId.length; index++) {

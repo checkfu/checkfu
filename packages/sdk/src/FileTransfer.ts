@@ -136,7 +136,6 @@ const openFileContent = (
 	})
 }
 
-/** Effect client file transfer methods. */
 export class EffectFiles extends EffectFilesResource {
 	readonly #rt: EffectSdkRuntime
 
@@ -231,7 +230,6 @@ export class EffectFiles extends EffectFilesResource {
 	readonly download = this.content.bind(this)
 }
 
-/** Promise client file transfer methods. */
 export class Files extends FilesResource {
 	readonly #rt: PromiseSdkRuntime
 
