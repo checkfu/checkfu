@@ -678,6 +678,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"UpdateEnvironment",
 			"ArchiveEnvironment",
 			"DeleteEnvironment",
+			"SetRunnerKey",
 			"AdmitSession",
 			"SendUserMessage",
 			"SelectSessionRuntime",
