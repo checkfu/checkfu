@@ -195,6 +195,71 @@ it.skipIf(!required && !chrome)(
 								await click("Insert step")
 								await selected("approve_1")
 								await fill("#workflow-approve_1-message", "Confirm the follow-up request.")
+								const map = `document.querySelector('[aria-label="Workflow map"]')`
+								const key = async (key: string, windowsVirtualKeyCode: number) => {
+									const input = { key, code: key, windowsVirtualKeyCode }
+									await send(
+										"Input.dispatchKeyEvent",
+										key === "Enter"
+											? { type: "keyDown", text: "\r", ...input }
+											: { type: "rawKeyDown", ...input },
+									)
+									await send("Input.dispatchKeyEvent", { type: "keyUp", ...input })
+								}
+								const focusedCard = (id: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const map = ${map};
+											const card = document.activeElement;
+											if (!map?.contains(card) || card.title !== ${JSON.stringify(id)}) return false;
+											const {left, right, top, bottom} = card.getBoundingClientRect();
+											const frame = map.getBoundingClientRect();
+											return left >= frame.left && right <= frame.right && top >= frame.top && bottom <= frame.bottom;
+										})()`),
+										`keyboard focus on the visible ${id} step`,
+										4000,
+									)
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const first = ${map}?.querySelector('button[title="route"]');
+										if (!first) return false;
+										first.scrollIntoView({block: 'nearest', inline: 'nearest'});
+										first.focus({preventScroll: true});
+										return document.activeElement === first;
+									})()`),
+									"focus on the first workflow step before moving with the keyboard",
+								)
+								await key("ArrowRight", 39)
+								await focusedCard("decide_1")
+								expect(
+									await evaluate<boolean>(
+										"document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'",
+									),
+								).toBe(true)
+								await key("ArrowDown", 40)
+								await focusedCard("approve_1")
+								await key("ArrowUp", 38)
+								await focusedCard("decide_1")
+								expect(
+									await evaluate<string>(
+										`${map}.querySelector('button[aria-pressed="true"]').title`,
+									),
+								).toBe("approve_1")
+								await key("Enter", 13)
+								await until(
+									() =>
+										evaluate<boolean>(`${map}.querySelector('button[aria-pressed="true"]').title === 'decide_1' &&
+										document.querySelector('[aria-label="Selected workflow node"] h3')?.textContent.trim() === 'decide_1'`),
+									"the editor opens the keyboard-selected decision",
+								)
+								await key("ArrowLeft", 37)
+								await focusedCard("route")
+								expect(
+									await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+								).toBe(true)
+								await selectStep("approve_1")
 
 								await openInsertion()
 								await choose("workflow-step-kind", "if")

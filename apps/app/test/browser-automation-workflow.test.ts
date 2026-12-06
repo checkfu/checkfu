@@ -724,16 +724,35 @@ it.skipIf(!required && !chrome)(
 								["no", "End workflow"],
 								["unsure", "End workflow"],
 							])
+							const overviewMap = `document.querySelector('section[aria-labelledby="automation-workflow-heading"] [aria-label="Workflow map"]')`
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {
-									const map = document.querySelector('section[aria-labelledby="automation-workflow-heading"] [aria-label="Workflow map"]')
-									const agent = map?.querySelector('button[title="agent"]')
-									if (!agent || !map.querySelector('svg path')) return false
-									if (agent.getAttribute('aria-pressed') !== 'true') agent.click()
-									return agent.getAttribute('aria-pressed') === 'true'
+									const map = ${overviewMap};
+									const gate = map?.querySelector('button[title="gate"][aria-pressed="true"]');
+									if (!gate || !map.querySelector('svg path')) return false;
+									gate.focus();
+									return document.activeElement === gate;
 								})()`),
-								"selecting a node on the workflow map",
+								"the saved decision has focus on the workflow map",
+							)
+							const right = { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }
+							await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...right })
+							await send("Input.dispatchKeyEvent", { type: "keyUp", ...right })
+							await until(
+								() =>
+									evaluate<boolean>(`${overviewMap}?.contains(document.activeElement) === true &&
+									document.activeElement.title === 'agent' &&
+									document.activeElement.getAttribute('aria-pressed') === 'false'`),
+								"the saved Agent step can be reached without changing the selected step",
+							)
+							await enterPath()
+							await until(
+								() =>
+									evaluate<boolean>(
+										`${overviewMap}?.querySelector('button[title="agent"]')?.getAttribute('aria-pressed') === 'true'`,
+									),
+								"Enter selects the saved Agent step",
 							)
 							await click("Show list")
 							await until(

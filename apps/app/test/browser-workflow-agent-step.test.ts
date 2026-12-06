@@ -408,11 +408,12 @@ it.skipIf(!required && !chrome)(
 									withChrome(chrome, async (browser) => {
 										const { evaluate, send } = browser
 										const { click } = connectionControls(browser)
-										const press = async (name: "Enter" | "Tab") => {
+										const keyCodes = { Enter: 13, Tab: 9, ArrowRight: 39 }
+										const press = async (name: keyof typeof keyCodes) => {
 											const key = {
 												key: name,
 												code: name,
-												windowsVirtualKeyCode: name === "Enter" ? 13 : 9,
+												windowsVirtualKeyCode: keyCodes[name],
 											}
 											await send("Input.dispatchKeyEvent", {
 												type: "keyDown",
@@ -430,16 +431,28 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + runHref })
 										await enterDashboardKey(browser, TEST_API_KEY)
 										await click("Sign in")
+										const map = `document.querySelector('[aria-label="Workflow path"] [aria-label="Workflow map"]')`
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
-												const step = document.querySelector('[aria-label="Workflow path"] [aria-label="Workflow map"] button[title="agent_1"]')
+												const step = ${map}?.querySelector('button[title="intake"]')
 												step?.focus()
 												return step != null && document.activeElement === step
 											})()`),
-											"the keyboard-accessible second Agent step in the run map",
+											"the first step in the recorded run map",
 											5000,
 										)
+										for (const step of ["handoff", "agent_1"]) {
+											await press("ArrowRight")
+											await until(
+												() =>
+													evaluate<boolean>(`${map}?.contains(document.activeElement) === true &&
+													document.activeElement.title === ${JSON.stringify(step)} &&
+													document.activeElement.getAttribute('aria-pressed') === 'false'`),
+												`focus on the recorded ${step} step before opening it`,
+												5000,
+											)
+										}
 										await press("Enter")
 										await until(
 											() =>

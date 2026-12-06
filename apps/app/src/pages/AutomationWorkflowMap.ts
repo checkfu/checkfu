@@ -67,8 +67,14 @@ export const revealWorkflowCard = (node: string) =>
 		block: "nearest",
 		inline: "nearest",
 	})
+export const focusWorkflowCard = (node: string) =>
+	[
+		HtmlCommand.focus(WorkflowCard.at(node), () => Component.noop, { preventScroll: true }),
+		revealWorkflowCard(node),
+	] as const
 
 const styles = stylex.create({
+	mapGroup: { display: "grid", gap: space.sm, minWidth: 0 },
 	frame: {
 		overflow: "auto",
 		maxHeight: "24rem",
@@ -100,7 +106,12 @@ const styles = stylex.create({
 		backgroundColor: color.background,
 		color: color.foreground,
 	},
-	button: { cursor: "pointer" },
+	button: {
+		cursor: "pointer",
+		outline: { default: null, ":focus-visible": `2px solid ${color.focus}` },
+		outlineOffset: 2,
+		scrollMargin: 4,
+	},
 	selected: { borderColor: color.foreground, boxShadow: `0 0 0 1px ${color.foreground}` },
 	visited: { backgroundColor: color.blueSurface, borderColor: color.blue },
 	id: {
@@ -192,6 +203,42 @@ export interface WorkflowMapNode {
 	readonly repeat?: string
 }
 
+type PositionedCard = WorkflowMapNode & { readonly x: number; readonly y: number }
+
+function cardInDirection(
+	cards: ReadonlyArray<PositionedCard>,
+	from: PositionedCard,
+	{ key, alt, ctrl, meta, shift, composing }: Html.KeyPayload,
+) {
+	if (alt || ctrl || meta || shift || composing) {
+		return undefined
+	}
+	switch (key) {
+		case "ArrowLeft":
+		case "ArrowRight": {
+			const direction = key === "ArrowLeft" ? -1 : 1
+			const closest = cards
+				.filter((card) => (card.x - from.x) * direction > 0)
+				.toSorted(
+					(left, right) =>
+						(left.x - right.x) * direction ||
+						Math.abs(left.y - from.y) - Math.abs(right.y - from.y),
+				)[0]
+			return closest?.id ?? from.id
+		}
+		case "ArrowUp":
+		case "ArrowDown": {
+			const direction = key === "ArrowUp" ? -1 : 1
+			const closest = cards
+				.filter((card) => card.x === from.x && (card.y - from.y) * direction > 0)
+				.toSorted((above, below) => (above.y - below.y) * direction)[0]
+			return closest?.id ?? from.id
+		}
+		default:
+			return undefined
+	}
+}
+
 const placeNodes = (nodes: ReadonlyArray<WorkflowMapNode>) => {
 	const incoming = new Map(nodes.map(({ id }) => [id, 0]))
 	const depth = new Map(nodes.map(({ id }) => [id, 0]))
@@ -223,29 +270,43 @@ const placeNodes = (nodes: ReadonlyArray<WorkflowMapNode>) => {
 	const rows = Math.max(1, ...Array.from(columns.values(), (column) => column.length))
 	const width = Math.max(0, ...columns.keys()) * COLUMN_PITCH + CARD_WIDTH + PADDING * 2
 	const height = (rows - 1) * ROW_PITCH + CARD_HEIGHT + PADDING * 2
-	const cards = Array.from(columns.entries()).flatMap(([column, members]) =>
-		members.map((node, row) => ({
-			...node,
-			x: PADDING + column * COLUMN_PITCH,
-			y: PADDING + (row + (rows - members.length) / 2) * ROW_PITCH,
-		})),
-	)
+	const cards = Array.from(columns.entries())
+		.sort(([left], [right]) => left - right)
+		.flatMap(([column, members]) =>
+			members.map((node, row) => ({
+				...node,
+				x: PADDING + column * COLUMN_PITCH,
+				y: PADDING + (row + (rows - members.length) / 2) * ROW_PITCH,
+			})),
+		)
 	return { cards, width, height }
+}
+
+interface WorkflowMapNavigation<M> {
+	readonly select: (id: string) => M
+	readonly focus: (id: string) => M
 }
 
 export function automationWorkflowMap<M>(
 	h: Html.H<M>,
 	nodes: ReadonlyArray<WorkflowMapNode>,
 	selected: string,
-	select: ((id: string) => M) | undefined,
+	navigation: WorkflowMapNavigation<M> | undefined,
 	steps: ReadonlyArray<AutomationRunStep>,
 ) {
 	const { cards, width, height } = placeNodes(nodes)
 	const endpoints = new Map(cards.map((card) => [card.id, card]))
 	const visited = new Map(steps.map(({ node, exit }) => [node, exit]))
 	const taken = new Set(steps.slice(1).map(({ node }, index) => `${steps[index]?.node}/${node}`))
-	return h.div
-		.attrs({ ...sx(styles.frame), role: "region", "aria-label": "Workflow map", tabindex: "0" })
+	const map = h.div
+		.attrs({
+			...sx(styles.frame),
+			role: "region",
+			"aria-label": "Workflow map",
+			"aria-description":
+				navigation === undefined ? undefined : "Use arrow keys to move between steps.",
+			tabindex: "0",
+		})
 		.children(
 			h.div.attrs({ ...sx(styles.map), style: `width:${width}px;height:${height}px` }).children(
 				h.svg
@@ -288,7 +349,7 @@ export function automationWorkflowMap<M>(
 					const attrs = {
 						...sx(
 							styles.card,
-							select === undefined ? undefined : styles.button,
+							navigation === undefined ? undefined : styles.button,
 							visited.has(card.id) ? styles.visited : undefined,
 							card.id === selected ? styles.selected : undefined,
 						),
@@ -299,7 +360,7 @@ export function automationWorkflowMap<M>(
 						h.strong.attrs(sx(styles.id)).children(card.label ?? card.id),
 						h.small.attrs(sx(styles.type)).children(visited.get(card.id) ?? nodeLabel[card.type]),
 					]
-					return select === undefined
+					return navigation === undefined
 						? h.div.key(card.id).attrs(attrs).children(contents)
 						: h.button
 								.key(card.id)
@@ -309,18 +370,34 @@ export function automationWorkflowMap<M>(
 									type: "button",
 									"aria-pressed": card.id === selected ? "true" : "false",
 								})
-								.on("click", select(card.id))
+								.on("click", navigation.select(card.id))
+								.on(
+									"keydown",
+									(event) => {
+										const target = cardInDirection(cards, card, event)
+										return target === undefined ? undefined : navigation.focus(target)
+									},
+									{ preventDefault: true },
+								)
 								.children(contents)
 				}),
 			),
 		)
+	return navigation === undefined
+		? map
+		: h.div
+				.attrs(sx(styles.mapGroup))
+				.children(
+					map,
+					h.p.attrs(sx(ui.hint)).children("Arrow keys move between steps. Enter opens a step."),
+				)
 }
 
 export const automationPathMap = <M>(
 	h: Html.H<M>,
 	steps: ReadonlyArray<AutomationRunStep>,
 	selected: string,
-	select: (step: string) => M,
+	navigation: WorkflowMapNavigation<M>,
 ) => {
 	const trace = steps.map((step, index) => ({ ...step, node: String(index) }))
 	return automationWorkflowMap(
@@ -336,7 +413,7 @@ export const automationPathMap = <M>(
 			}
 		}),
 		selected,
-		select,
+		navigation,
 		trace,
 	)
 }
@@ -608,6 +685,7 @@ function selectedStep<M>(
 const MapMessage = UiSchema.TaggedEnum({ Selected: { node: Schema.String } })
 const PreviewMessage = UiSchema.TaggedEnum({
 	Selected: { node: Schema.String },
+	FocusCard: { node: Schema.String },
 	Reveal: { node: Schema.String },
 })
 
@@ -634,6 +712,7 @@ export const AutomationWorkflowPreviewMap = Html.component({
 				],
 	update: {
 		Selected: ($, { node }) => $.emit(MapMessage.Selected({ node })),
+		FocusCard: ($, { node }) => $.run(...focusWorkflowCard(node)),
 		Reveal: ($, { node }) => $.run(revealWorkflowCard(node)),
 	},
 	view: (h) => {
@@ -643,7 +722,16 @@ export const AutomationWorkflowPreviewMap = Html.component({
 			return node._tag === "None" ? [] : [{ id, type: node.value.type, ...mapTargets(node.value) }]
 		})
 		return h.div.attrs(sx(styles.preview)).children(
-			automationWorkflowMap(h, nodes, selected, (node) => PreviewMessage.Selected({ node }), []),
+			automationWorkflowMap(
+				h,
+				nodes,
+				selected,
+				{
+					select: (node) => PreviewMessage.Selected({ node }),
+					focus: (node) => PreviewMessage.FocusCard({ node }),
+				},
+				[],
+			),
 			selectedStep(h, selected, definition.nodes[selected], agent),
 		)
 	},
