@@ -148,6 +148,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 4,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 1,
 							stop_reason: { type: "end_turn" },
 						},
@@ -158,6 +159,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 7,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 2,
 							stop_reason: { type: "end_turn" },
 						},
@@ -175,6 +177,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 4,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 1,
 							stop_reason: { type: "end_turn" },
 						},
@@ -186,6 +189,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 7,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 2,
 							stop_reason: { type: "end_turn" },
 						},
@@ -207,6 +211,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 4,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 1,
 							stop_reason: { type: "end_turn" },
 						},
@@ -216,6 +221,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 4,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 1,
 							stop_reason: { type: "end_turn" },
 						},
@@ -226,6 +232,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 7,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 2,
 							stop_reason: { type: "end_turn" },
 						},
@@ -266,7 +273,13 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 			{ _tag: "event", event: { seq: 2, type: "session.status_running", turn: 1 } },
 			{
 				_tag: "event",
-				event: { seq: 4, type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 4,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 		])
 		expect(duplicates).toEqual([2])
@@ -318,6 +331,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 2,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 1,
 							stop_reason: { type: "refusal" },
 						},
@@ -339,6 +353,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 						event: {
 							seq: 2,
 							type: "session.status_idle",
+							usage: { input_tokens: 0, output_tokens: 0 },
 							turn: 1,
 							stop_reason: { type: "end_turn" },
 						},
@@ -392,6 +407,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 2,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "interrupted" },
 				},
@@ -412,7 +428,13 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 			{ _tag: "receipt", label: "m2", receipt: { turn: 2, queued: true } },
 			{
 				_tag: "event",
-				event: { seq: 2, type: "session.status_idle", turn: 1, stop_reason: { type: "refusal" } },
+				event: {
+					seq: 2,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "refusal" },
+				},
 			},
 		])
 		expect(wokeAtEvents).toEqual([2])
@@ -472,7 +494,13 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 			{ _tag: "receipt", label: "m2", receipt: { turn: 2, queued: false } },
 			{
 				_tag: "event",
-				event: { seq: 2, type: "session.status_idle", turn: 1, stop_reason: { type: "refusal" } },
+				event: {
+					seq: 2,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "refusal" },
+				},
 			},
 		])
 		expect(evaluatePipedSettlement(startedInsteadOfQueued)).toBe("wait")
@@ -499,6 +527,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 3,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "retries_exhausted" },
 				},
@@ -560,6 +589,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 2,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "retries_exhausted" },
 				},
@@ -592,7 +622,13 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 			mcpError,
 			{
 				_tag: "event",
-				event: { seq: 3, type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 3,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 		])
 		expect(completed.latestTurnError).toBeUndefined()
@@ -609,6 +645,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 3,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "retries_exhausted" },
 				},
@@ -626,12 +663,24 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 			{ _tag: "receipt", label: "m2", receipt: { turn: 2, queued: true } },
 			{
 				_tag: "event",
-				event: { seq: 2, type: "session.status_idle", turn: 1, stop_reason: { type: "refusal" } },
+				event: {
+					seq: 2,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "refusal" },
+				},
 			},
 			{ _tag: "event", event: { seq: 3, type: "session.status_running", turn: 2 } },
 			{
 				_tag: "event",
-				event: { seq: 4, type: "session.status_idle", turn: 2, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 4,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 2,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 			{ _tag: "event", event: { seq: 5, type: "session.archived" } },
 			{ _tag: "mark_ended" },
@@ -661,7 +710,13 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		const { state: resumedIdle } = runSequence(ttyIdleInitial(0), [
 			{
 				_tag: "event",
-				event: { seq: 16, type: "session.status_idle", turn: 4, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 16,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 4,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 		])
 		expect(observedTurnOf(resumedIdle)).toBe(4)
@@ -674,6 +729,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		const pause: ConnectSessionEvent = {
 			seq: 12,
 			type: "session.status_idle",
+			usage: { input_tokens: 0, output_tokens: 0 },
 			turn: 1,
 			stop_reason: { type: "requires_action", event_ids: ["tu_1", "tu_2"] },
 		}
@@ -712,12 +768,24 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		const ended = runSequence(answered.state, [
 			{
 				_tag: "event",
-				event: { seq: 16, type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 16,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 			{ _tag: "event", event: { seq: 17, type: "session.status_running", turn: 2 } },
 			{
 				_tag: "event",
-				event: { seq: 19, type: "session.status_idle", turn: 2, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 19,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 2,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 		])
 		expect(settledTurnOf(ended.state)).toBe(2)
@@ -730,6 +798,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 14,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "interrupted" },
 				},
@@ -746,6 +815,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 5,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 3,
 					stop_reason: { type: "requires_action", event_ids: ["tu_9"] },
 				},
@@ -758,13 +828,20 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 			{ _tag: "receipt", label: "m1", receipt: { turn: 1, queued: false } },
 			{
 				_tag: "event",
-				event: { seq: 3, type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+				event: {
+					seq: 3,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "end_turn" },
+				},
 			},
 			{
 				_tag: "event",
 				event: {
 					seq: 8,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 2,
 					stop_reason: { type: "requires_action", event_ids: ["tu_2"] },
 				},
@@ -799,6 +876,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				event: {
 					seq: 5,
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "requires_action", event_ids: ["tu_1", "tu_2"] },
 				},
@@ -849,6 +927,7 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 				type: "session.status_idle",
 				turn: 2,
 				seq: 10,
+				usage: { input_tokens: 0, output_tokens: 0 },
 				stop_reason: { type: "requires_action", event_ids: ["tu_1", "tu_2"] },
 			},
 			{ type: "user.tool_confirmation", tool_use_id: "tu_1", result: "allow", seq: 12 },

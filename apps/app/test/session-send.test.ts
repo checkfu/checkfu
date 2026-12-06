@@ -385,6 +385,7 @@ it.each(["live", "history"] as const)(
 			turn: 2,
 			stop_reason: { type: "budget_unavailable" },
 			stop_details: null,
+			usage: { input_tokens: 0, output_tokens: 0 },
 		} satisfies JsonSessionEvent
 		const outputsFor = (turn: number): JsonSessionOutputs => ({
 			type: "session_outputs",

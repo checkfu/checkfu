@@ -17,7 +17,8 @@ Every stored event carries `id`, `seq`, `type`, `created_at`, and `processed_at`
 		"type": "requires_action",
 		"event_ids": ["sevt_sess_..._tool_..."]
 	},
-	"turn": 2
+	"turn": 2,
+	"usage": { "input_tokens": 1840, "output_tokens": 212 }
 }
 ```
 
@@ -89,17 +90,19 @@ MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result sti
 
 ## Session and span events
 
-| Type                        | Fields                                       | Meaning                                          |
-| :-------------------------- | :------------------------------------------- | :----------------------------------------------- |
-| `session.status_running`    | `turn`                                       | A turn started or resumed.                       |
-| `session.status_idle`       | `stop_reason`, `turn`, `cancelled_event_ids` | A turn stopped.                                  |
-| `session.error`             | `error`                                      | A turn failed, or went on without an MCP server. |
-| `session.status_terminated` | `cancelled_event_ids`                        | The Session ended.                               |
-| `session.archived`          |                                              | The Session was archived. Always last.           |
-| `span.model_request_start`  | `model_request_start_id`                     | A model request started.                         |
-| `span.model_request_end`    | `start_event_id`, `model_usage`, `is_error`  | It finished, with token usage.                   |
+| Type                        | Fields                                                | Meaning                                          |
+| :-------------------------- | :---------------------------------------------------- | :----------------------------------------------- |
+| `session.status_running`    | `turn`                                                | A turn started or resumed.                       |
+| `session.status_idle`       | `stop_reason`, `turn`, `usage`, `cancelled_event_ids` | A turn stopped, with the turn's token usage.     |
+| `session.error`             | `error`                                               | A turn failed, or went on without an MCP server. |
+| `session.status_terminated` | `cancelled_event_ids`                                 | The Session ended.                               |
+| `session.archived`          |                                                       | The Session was archived. Always last.           |
+| `span.model_request_start`  | `model_request_start_id`                              | A model request started.                         |
+| `span.model_request_end`    | `start_event_id`, `model_usage`, `is_error`           | It finished, with token usage.                   |
 
 `span.model_request_end.start_event_id` points to the corresponding start event's `id`, including when the start predates the page or stream cursor. The `model_request_start_id` field still carries the request key on both events for clients that join on it.
+
+`session.status_idle.usage` sums `model_usage` over every `span.model_request_end` in the turn so far: `input_tokens`, `output_tokens`, and the cache fields when the provider reported them. A `requires_action` pause reports the turn up to the pause; the idle event that ends the turn reports its total, so a stream reader gets per-turn usage without calling the usage endpoint. The Session resource's `usage` holds the running total across turns.
 
 `cancelled_event_ids` lists tool calls that were still waiting when the turn or Session ended; they can no longer be answered.
 

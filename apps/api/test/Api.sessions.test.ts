@@ -497,6 +497,80 @@ describe("Session agent overrides", () => {
 	})
 })
 
+describe("Turn usage on the event stream", () => {
+	it("reports each turn's own model usage on the idle event that ends it", async () => {
+		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
+			requests.length === 1
+				? makeAssistantReply(model, null, "first", 7, 3)
+				: makeAssistantReply(model, null, "second", 11, 5),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const json = (res: Response) => Effect.promise(() => res.json())
+					const post = (path: string, body: unknown) =>
+						sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+					const agent = (yield* json(
+						yield* post("/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
+					)) as { readonly id: string }
+					const environment = (yield* json(yield* post("/v1/environments", { name: "Env" }))) as {
+						readonly id: string
+					}
+					const session = (yield* json(
+						yield* post("/v1/sessions", { agent: agent.id, environment_id: environment.id }),
+					)) as { readonly id: string }
+					for (const [turn, text] of [
+						[1, "One"],
+						[2, "Two"],
+					] as const) {
+						yield* post(`/v1/sessions/${session.id}/events`, {
+							events: [{ type: "user.message", content: messageContent(text) }],
+						})
+						yield* waitForSession(
+							apiFetch,
+							session.id,
+							(read) => read.status === "idle" && read.turn === turn,
+						)
+					}
+					const listed = (yield* json(
+						yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+						}),
+					)) as {
+						readonly data: ReadonlyArray<{
+							readonly type: string
+							readonly turn?: number
+							readonly usage?: unknown
+							readonly model_usage?: unknown
+						}>
+					}
+					expect(
+						listed.data
+							.filter(({ type }) => type === "span.model_request_end")
+							.map(({ model_usage }) => model_usage),
+					).toEqual([
+						{ input_tokens: 7, output_tokens: 3 },
+						{ input_tokens: 11, output_tokens: 5 },
+					])
+					expect(
+						listed.data
+							.filter(({ type }) => type === "session.status_idle")
+							.map(({ turn, usage }) => ({ turn, usage })),
+					).toEqual([
+						{ turn: 1, usage: { input_tokens: 7, output_tokens: 3 } },
+						{ turn: 2, usage: { input_tokens: 11, output_tokens: 5 } },
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
+
 describe("Session tool overrides", () => {
 	it("runs the tools chosen at create or by an idle update, and refuses an ended session", async () => {
 		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
@@ -4457,6 +4531,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					stop_reason: { type: "end_turn" },
 					turn: 1,
 					event_ids: "[]",
+					usage: { input_tokens: 10, output_tokens: 5 },
 				}),
 				expectedJson: {
 					id: `sevt_${sessionId}_12`,
@@ -4467,6 +4542,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					stop_reason: { type: "end_turn" },
 					turn: 1,
 					stop_details: null,
+					usage: { input_tokens: 10, output_tokens: 5 },
 				},
 			},
 			{
@@ -4549,6 +4625,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					stop_reason: { type: "requires_action" },
 					event_ids: encodeToolUseIds(["tu_20", "tu_21"]),
 					turn: 1,
+					usage: { input_tokens: 0, output_tokens: 0 },
 				}),
 				expectedJson: {
 					id: `sevt_${sessionId}_17`,
@@ -4562,6 +4639,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					},
 					turn: 1,
 					stop_details: null,
+					usage: { input_tokens: 0, output_tokens: 0 },
 				},
 			},
 			{
@@ -4685,6 +4763,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						resources: [],
 						turn: 1,
 						usage: { input_tokens: 10, output_tokens: 5 },
+						turn_usage: { input_tokens: 10, output_tokens: 5 },
 						created_at: at,
 						updated_at: at,
 						archived_at: at,

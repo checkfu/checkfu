@@ -163,7 +163,7 @@ const outputs = await client.sessions.outputs.retrieve(session.id)
 
 ## Usage
 
-The Session's `usage` totals reflect token counts reported by its harness. `GET /v1/sessions/{session_id}/usage` summarizes the model requests Checkfu recorded, and `/v1/sessions/{session_id}/usage/requests` lists the individual receipts. Built-in harnesses and custom harnesses using Checkfu-managed models write these receipts. A custom harness can also report token usage for its own provider calls. Those calls have no Checkfu request receipt.
+The Session's `usage` totals reflect token counts reported by its harness. Each `session.status_idle` event carries the turn's own `usage`, so a client reading the event stream sees token counts per turn as each one ends. `GET /v1/sessions/{session_id}/usage` summarizes the model requests Checkfu recorded, and `/v1/sessions/{session_id}/usage/requests` lists the individual receipts. Built-in harnesses and custom harnesses using Checkfu-managed models write these receipts. A custom harness can also report token usage for its own provider calls. Those calls have no Checkfu request receipt.
 
 `known_cost_micro_usd` is null until a settled request has a known cost.
 

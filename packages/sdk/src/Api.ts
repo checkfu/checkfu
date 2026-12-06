@@ -141,6 +141,7 @@ import {
 	MachineCredentialRequests,
 	McpServerUrl,
 	MessageText,
+	ModelUsage,
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_IDENTIFIER_LENGTH,
@@ -2572,6 +2573,10 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 		}),
 	).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	cancelled_event_ids: Schema.optionalKey(CancelledEventIds),
+	usage: ModelUsage.annotate({
+		description:
+			"Tokens this turn's model requests used up to this event, summed over every span.model_request_end in the turn. A requires_action pause reports the turn so far; the idle event that ends the turn carries its total.",
+	}),
 }).annotate({
 	description:
 		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action.",

@@ -5806,6 +5806,7 @@ describe("application tool recovery", () => {
 		turn: 1,
 		stop_reason: { type: "requires_action", event_ids: [call.id] },
 		stop_details: null,
+		usage: { input_tokens: 0, output_tokens: 0 },
 	}
 	const clientFixture = () => {
 		const pages: Array<string | null> = []

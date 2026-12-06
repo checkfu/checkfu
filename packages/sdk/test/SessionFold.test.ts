@@ -62,6 +62,7 @@ const anEvent: fc.Arbitrary<SessionFoldEvent> = fc.oneof(
 	fc.record({
 		type: fc.constant("session.status_idle" as const),
 		turn: fc.integer({ min: 1, max: 4 }),
+		usage: fc.constant({ input_tokens: 0, output_tokens: 0 }),
 		stop_reason: fc.record({
 			type: fc.constant("requires_action" as const),
 			event_ids: fc.uniqueArray(id, { maxLength: 3 }),
@@ -70,6 +71,7 @@ const anEvent: fc.Arbitrary<SessionFoldEvent> = fc.oneof(
 	fc.record({
 		type: fc.constant("session.status_idle" as const),
 		turn: fc.integer({ min: 1, max: 4 }),
+		usage: fc.constant({ input_tokens: 0, output_tokens: 0 }),
 		stop_reason: fc.record({ type: fc.constantFrom("end_turn" as const, "interrupted" as const) }),
 		cancelled_event_ids: fc.uniqueArray(id, { maxLength: 2 }),
 	}),
@@ -219,6 +221,7 @@ describe("the session fold", () => {
 			type: "session.status_idle" as const,
 			turn,
 			stop_reason: { type },
+			usage: { input_tokens: 0, output_tokens: 0 },
 		})
 		expect(after([{ type: "session.status_running", turn: 3 }])).toEqual({
 			turn: 2,
@@ -237,6 +240,7 @@ describe("the session fold", () => {
 				{ type: "session.status_running", turn: 2 },
 				{
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 2,
 					stop_reason: { type: "requires_action", event_ids: ["tu_1"] },
 				},
@@ -315,6 +319,7 @@ describe("the session fold", () => {
 					{
 						type: "session.status_idle",
 						turn: 1,
+						usage: { input_tokens: 0, output_tokens: 0 },
 						stop_reason: {
 							type: "requires_action",
 							event_ids: ["ordinary", "mcp", "early", "custom", "remaining"],
@@ -394,6 +399,7 @@ describe("the session fold", () => {
 				})),
 				{
 					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
 					turn: 1,
 					stop_reason: { type: "requires_action", event_ids: ids },
 				},
@@ -430,6 +436,7 @@ describe("the session fold", () => {
 			},
 			{
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				turn: 1,
 				seq: 7,
 				stop_reason: { type: "requires_action", event_ids: ["tu_1"] },
@@ -514,6 +521,7 @@ describe("the session fold", () => {
 			{ type: "agent.custom_tool_use", tool_use_id: "tu_2", name: "refund", input: { order: 7 } },
 			{
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				turn: 2,
 				seq: 12,
 				stop_reason: { type: "requires_action", event_ids: ["tu_1", "tu_2"] },
@@ -572,6 +580,7 @@ describe("the session fold", () => {
 			{ type: "user.tool_confirmation", tool_use_id: "tu_3", result: "allow" },
 			{
 				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
 				turn: 1,
 				stop_reason: { type: "interrupted" },
 				cancelled_event_ids: ["tu_9"],

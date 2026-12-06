@@ -570,6 +570,7 @@ export const serializeSessionEvent = (
 			}
 		case "session.status_idle": {
 			const unanswered = decodeToolUseIds(event.event_ids).map((call) => toolUseEventId(id, call))
+			const usage = event.usage ?? { input_tokens: 0, output_tokens: 0 }
 			return event.stop_reason.type === "requires_action"
 				? {
 						...base,
@@ -577,6 +578,7 @@ export const serializeSessionEvent = (
 						stop_reason: { type: "requires_action", event_ids: unanswered },
 						turn: event.turn,
 						stop_details: null,
+						usage,
 					}
 				: {
 						...base,
@@ -587,6 +589,7 @@ export const serializeSessionEvent = (
 						turn: event.turn,
 						stop_details: null,
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
+						usage,
 					}
 		}
 		case "session.status_terminated": {

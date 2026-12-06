@@ -187,6 +187,7 @@ const runTurn = (rounds: ReadonlyArray<ReadonlyArray<Made>>, calls: TurnCalls): 
 		}
 		log.push({
 			type: "session.status_idle",
+			usage: { input_tokens: 0, output_tokens: 0 },
 			turn: 1,
 			stop_reason: {
 				type: "requires_action",
@@ -218,6 +219,7 @@ const runTurn = (rounds: ReadonlyArray<ReadonlyArray<Made>>, calls: TurnCalls): 
 	read()
 	log.push({
 		type: "session.status_idle",
+		usage: { input_tokens: 0, output_tokens: 0 },
 		turn: 1,
 		stop_reason: { type: "end_turn" },
 	})
