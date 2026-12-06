@@ -1,3 +1,4 @@
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -30,10 +31,16 @@ const decodeCursor = Schema.decodeUnknownResult(
 	Schema.fromJsonString(Schema.Struct({ search: Schema.String, after: Schema.String })),
 )
 
+export const ModelCatalogHarnessPolicy = Context.Reference<(harness: AgentHarness) => boolean>(
+	"@checkfu/api/ModelCatalogHarnessPolicy",
+	{ defaultValue: () => () => true },
+)
+
 export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) =>
 	Effect.gen(function* () {
 		const providers = yield* configuredApiCustomProviders
 		const customHarness = yield* customHarnessEnabled
+		const allowsHarness = yield* ModelCatalogHarnessPolicy
 		const ids = suggestedCatalogModelIds(providers)
 		const modelsFor = (harness: AgentHarness) =>
 			ids.filter((id) =>
@@ -91,11 +98,15 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 			}
 			return found
 		})
-		const runnable = (harness: AgentHarness, ids: ReadonlySet<string>) =>
-			byHarness[harness].filter((id) => {
+		const runnable = (harness: AgentHarness, ids: ReadonlySet<string>) => {
+			if (!allowsHarness(harness)) {
+				return []
+			}
+			return byHarness[harness].filter((id) => {
 				const provider = providerOf(harness, id)
 				return provider !== undefined && ids.has(provider)
 			})
+		}
 		return handlers
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {

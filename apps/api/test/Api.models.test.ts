@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { BUILTIN_PROVIDERS } from "@checkfu/harnesses/providers"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { ModelCatalogHarnessPolicy } from "../src/Http/ModelsHandlers.ts"
 import { CUSTOM_PROVIDERS_ENV, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -308,6 +309,48 @@ it("lists only models whose provider has a deployment key or a saved credential"
 	} finally {
 		await base.closeAll()
 		store.close()
+	}
+})
+
+it("shows only models runnable by the host's supported harnesses", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
+		{
+			env: {
+				CHECKFU_API_KEY: TEST_API_KEY,
+				OPENAI_API_KEY: "sk-openai-test",
+				ANTHROPIC_API_KEY: "sk-anthropic-test",
+			},
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(ModelCatalogHarnessPolicy, (harness) => harness === "codex"),
+					)
+					const get = (path: string) =>
+						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
+					const codex = yield* get("/v1/models?harness=codex")
+					expect(codex.status).toBe(200)
+					expect(modelPage(yield* Effect.promise(() => codex.json())).data).toContainEqual({
+						type: "model",
+						id: "gpt-6.2-sol",
+					})
+					const claude = yield* get("/v1/models?harness=claude-code")
+					expect(claude.status).toBe(200)
+					expect(modelPage(yield* Effect.promise(() => claude.json()))).toEqual({
+						data: [],
+						next_page: null,
+					})
+					expect((yield* get("/v1/models/gpt-6.2-sol")).status).toBe(200)
+					expect((yield* get("/v1/models/claude-sonnet-5-5")).status).toBe(404)
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	} finally {
+		await closeAll()
 	}
 })
 

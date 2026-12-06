@@ -8,7 +8,7 @@ import {
 	usesLoopbackHttpBaseUrl,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 	allProviders,
-	checkCatalogProviderCredentials,
+	checkProviderCredentials,
 	providerRequiredConfigEnvs,
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
@@ -123,13 +123,17 @@ export const apiWorkerCustomProvidersProps = Effect.gen(function* () {
 	assertCloudflareWorkerEnvByteLimit(CUSTOM_PROVIDERS_ENV, packEnvValue(Redacted.make(raw)), {
 		alreadyEncoded: true,
 	})
+	return { env: customProviderCatalogEnv(providers) }
+}).pipe(Effect.orDie)
+
+export const customProviderCatalogEnv = (providers: ReadonlyArray<ProviderSpec>) => {
 	if (providers.length === 0) {
 		return {}
 	}
-	const serializedCatalog = serializeCustomProviderCatalog(providers)
-	assertCloudflareWorkerEnvByteLimit(CUSTOM_PROVIDER_CATALOG_ENV, serializedCatalog)
-	return { env: { [CUSTOM_PROVIDER_CATALOG_ENV]: serializedCatalog } }
-}).pipe(Effect.orDie)
+	const catalog = serializeCustomProviderCatalog(providers)
+	assertCloudflareWorkerEnvByteLimit(CUSTOM_PROVIDER_CATALOG_ENV, catalog)
+	return { [CUSTOM_PROVIDER_CATALOG_ENV]: catalog }
+}
 
 /**
  * Loads the stripped validation-only view of custom providers for `ApiWorker`.
@@ -174,21 +178,25 @@ export const loadProviderEnv = (
 		return Object.fromEntries(entries)
 	}).pipe(Effect.orDie)
 
+export const configuredProviderIdsFromEnv = (
+	env: Readonly<Record<string, string | undefined>>,
+	customProviders: ReadonlyArray<ProviderSpec>,
+	allowsAiBinding: boolean,
+): ReadonlyArray<string> => {
+	const aiBinding =
+		allowsAiBinding && shouldBindCloudflareAiGateway(env) ? { fetch: globalThis.fetch } : null
+	return allProviders(customProviders)
+		.filter((provider) => checkProviderCredentials(provider, { env, aiBinding }).ok)
+		.map(({ id }) => id)
+		.sort()
+}
+
 const providersWithCredentials = (customProviders: ReadonlyArray<ProviderSpec>, bound: boolean) =>
 	Effect.gen(function* () {
-		const providers = allProviders(customProviders)
-		const env = yield* loadProviderEnv(providers)
-		const aiBinding =
-			bound && shouldBindCloudflareAiGateway(env) ? { fetch: globalThis.fetch } : null
+		const env = yield* loadProviderEnv(allProviders(customProviders))
 		const deepSeek = yield* Effect.orDie(optionalSecret(DEEPSEEK_API_KEY_ENV))
-		return [
-			...providers
-				.filter(
-					({ id }) => checkCatalogProviderCredentials(id, { env, aiBinding }, customProviders).ok,
-				)
-				.map(({ id }) => id),
-			...(deepSeek === null ? [] : ["deepseek"]),
-		].sort()
+		const ids = configuredProviderIdsFromEnv(env, customProviders, bound)
+		return deepSeek === null ? ids : [...new Set([...ids, "deepseek"])].sort()
 	})
 
 export const apiWorkerConfiguredProvidersEnv = Effect.gen(function* () {
