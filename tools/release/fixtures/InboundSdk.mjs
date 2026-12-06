@@ -24,7 +24,28 @@ const linearId = "inb_222222222222222222222222"
 const token = "inb_000000000000000000000000"
 const collection = "/v1/inbound_bindings"
 const path = (binding_id) => ({ binding_id })
-const summary = { ...input, id, path: `/v1/incoming/${id}` }
+const at = "2026-01-01T00:00:00.000Z"
+const stamps = { metadata: {}, created_at: at, updated_at: at }
+const summary = { ...input, id, path: `/v1/incoming/${id}`, ...stamps }
+const notion = {
+	type: "notion",
+	automation_id: "aut_fixture",
+	id: notionId,
+	path: `/v1/incoming/${notionId}`,
+	event: "page.created",
+	...stamps,
+}
+const linear = {
+	type: "linear",
+	automation_id: "aut_fixture",
+	id: linearId,
+	path: `/v1/incoming/${linearId}`,
+	event: "Issue.create",
+	...stamps,
+}
+const update = { metadata: { team: "core" } }
+const updated = { ...summary, metadata: { team: "core" } }
+const deleted = { id, type: "inbound_binding_deleted" }
 const signingSecret = "fixture-signing-secret"
 const verificationToken = "fixture-verification-token"
 const page = { data: [summary], next_page: null }
@@ -35,16 +56,23 @@ const setSecret = { signing_secret: signingSecret }
 const expected = [
 	[`GET ${collection}?page=${token}`, undefined, 200, page],
 	[`POST ${collection}`, input, 201, receipt],
+	[`GET ${collection}/${id}`, undefined, 200, summary],
+	[`POST ${collection}/${id}`, update, 200, updated],
 	[`GET ${collection}/${notionId}/setup`, undefined, 200, setup],
-	[`POST ${collection}/${notionId}/confirm`, confirm, 204],
-	[`PUT ${collection}/${linearId}/signing_secret`, setSecret, 204],
-	[`DELETE ${collection}/${id}`, undefined, 204],
+	[`POST ${collection}/${notionId}/confirm`, confirm, 200, notion],
+	[`PUT ${collection}/${linearId}/signing_secret`, setSecret, 200, linear],
+	[`DELETE ${collection}/${id}`, undefined, 200, deleted],
 ]
 
 assert.match(provenance.openapi.sha256, /^[a-f0-9]{64}$/u)
 assert.equal(openapi.paths[collection].get["x-checkfu-mcp"].name, "inbound_bindings_listBindings")
+assert.equal(
+	openapi.paths[`${collection}/{binding_id}`].get["x-checkfu-mcp"].name,
+	"inbound_bindings_getBinding",
+)
 for (const [url, method] of [
 	[collection, "post"],
+	[`${collection}/{binding_id}`, "post"],
 	[`${collection}/{binding_id}/setup`, "get"],
 	[`${collection}/{binding_id}/confirm`, "post"],
 	[`${collection}/{binding_id}/signing_secret`, "put"],
@@ -63,7 +91,7 @@ const fetch = async (request, init) => {
 	assert.equal(sent.headers.get("authorization"), `Bearer ${apiKey}`)
 	assert.equal(sent.headers.get("idempotency-key"), null)
 	assert.deepEqual(sent.body === null ? undefined : await sent.json(), body)
-	return status === 204 ? new Response(null, { status }) : Response.json(answer, { status })
+	return Response.json(answer, { status })
 }
 
 const client = new Checkfu({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })
@@ -72,16 +100,18 @@ try {
 	const listed = await bindings.list({ page: token })
 	assert.deepEqual({ data: listed.data, next_page: listed.next_page }, page)
 	assert.deepEqual(await bindings.create(input), receipt)
+	assert.deepEqual(await bindings.retrieve(id), summary)
+	assert.deepEqual(await bindings.update(id, update), updated)
 	assert.deepEqual(await bindings.setup(notionId), setup)
-	assert.equal(
+	assert.deepEqual(
 		await bindings.confirm(notionId, { verification_token: secret(verificationToken) }),
-		undefined,
+		notion,
 	)
-	assert.equal(
+	assert.deepEqual(
 		await bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
-		undefined,
+		linear,
 	)
-	assert.equal((await bindings.revoke(id).withResponse()).response.status, 204)
+	assert.deepEqual(await bindings.revoke(id), deleted)
 } finally {
 	await client.close()
 }
@@ -91,16 +121,18 @@ await Effect.runPromise(
 		const { inboundBindings: bindings } = yield* CheckfuClient
 		assert.deepEqual(yield* bindings.list({ page: token }), page)
 		assert.deepEqual(yield* bindings.create(input), receipt)
+		assert.deepEqual(yield* bindings.retrieve(id), summary)
+		assert.deepEqual(yield* bindings.update(id, update), updated)
 		assert.deepEqual(yield* bindings.setup(notionId), setup)
-		assert.equal(
+		assert.deepEqual(
 			yield* bindings.confirm(notionId, { verification_token: secret(verificationToken) }),
-			undefined,
+			notion,
 		)
-		assert.equal(
+		assert.deepEqual(
 			yield* bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
-			undefined,
+			linear,
 		)
-		assert.equal(yield* bindings.revoke(id), undefined)
+		assert.deepEqual(yield* bindings.revoke(id), deleted)
 	}).pipe(
 		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
 	),
@@ -109,16 +141,18 @@ await Effect.runPromise(
 const request = createFetchClient({ fetch, headers: { authorization: `Bearer ${apiKey}` } })
 assert.deepEqual(await request("inboundBindings.list", { query: { page: token } }), page)
 assert.deepEqual(await request("inboundBindings.create", { body: input }), receipt)
+assert.deepEqual(await request("inboundBindings.retrieve", { path: path(id) }), summary)
+assert.deepEqual(await request("inboundBindings.update", { path: path(id), body: update }), updated)
 assert.deepEqual(await request("inboundBindings.setup", { path: path(notionId) }), setup)
-assert.equal(
+assert.deepEqual(
 	await request("inboundBindings.confirm", { path: path(notionId), body: confirm }),
-	undefined,
+	notion,
 )
-assert.equal(
+assert.deepEqual(
 	await request("inboundBindings.setSigningSecret", { path: path(linearId), body: setSecret }),
-	undefined,
+	linear,
 )
-assert.equal(await request("inboundBindings.revoke", { path: path(id) }), undefined)
+assert.deepEqual(await request("inboundBindings.revoke", { path: path(id) }), deleted)
 assert.equal(calls, expected.length * 3)
 
 const openingPage = { data: [], next_page: token }
@@ -229,10 +263,15 @@ try {
 	}
 	assert.deepEqual(JSON.parse(await run(["list", "--page", token])), page)
 	assert.deepEqual(JSON.parse(await run(["create"], input)), receipt)
+	assert.deepEqual(JSON.parse(await run(["retrieve", "--binding-id", id])), summary)
+	assert.deepEqual(JSON.parse(await run(["update", "--binding-id", id], update)), updated)
 	assert.deepEqual(JSON.parse(await run(["setup", "--binding-id", notionId])), setup)
-	assert.equal(await run(["confirm", "--binding-id", notionId], confirm), "")
-	assert.equal(await run(["set-signing-secret", "--binding-id", linearId], setSecret), "")
-	assert.equal(await run(["revoke", "--binding-id", id]), "")
+	assert.deepEqual(JSON.parse(await run(["confirm", "--binding-id", notionId], confirm)), notion)
+	assert.deepEqual(
+		JSON.parse(await run(["set-signing-secret", "--binding-id", linearId], setSecret)),
+		linear,
+	)
+	assert.deepEqual(JSON.parse(await run(["revoke", "--binding-id", id])), deleted)
 	assert.equal(calls, expected.length * 4)
 	process.stdout.write(JSON.stringify({ commands }) + "\n")
 } finally {

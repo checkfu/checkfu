@@ -11,16 +11,28 @@ import * as Stream from "effect/Stream"
 
 const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4o-mini" }
 const client = new Checkfu({ apiKey: "type-check", baseURL: "https://example.com" })
+type JsonInboundBinding = {
+	readonly id: string
+	readonly metadata: Readonly<Record<string, string>>
+	readonly created_at: string
+	readonly updated_at: string
+}
 export const inboundBindings = (binding_id: string) => {
 	const request = createFetchClient()
-	const revoke: Promise<void> = request("inboundBindings.revoke", { path: { binding_id } })
-	const confirm: Promise<void> = client.inboundBindings.confirm(binding_id, {
+	const revoke: Promise<{ readonly id: string; readonly type: "inbound_binding_deleted" }> =
+		request("inboundBindings.revoke", { path: { binding_id } })
+	const retrieve: Promise<JsonInboundBinding> = client.inboundBindings.retrieve(binding_id)
+	const update: Promise<JsonInboundBinding> = client.inboundBindings.update(binding_id, {
+		metadata: { team: "core", stale: null },
+	})
+	const confirm: Promise<JsonInboundBinding> = client.inboundBindings.confirm(binding_id, {
 		verification_token: secret("notion-fixture-token"),
 	})
-	const setSigningSecret: Promise<void> = client.inboundBindings.setSigningSecret(binding_id, {
-		signing_secret: secret("linear-fixture-secret"),
-	})
-	return { revoke, confirm, setSigningSecret }
+	const setSigningSecret: Promise<JsonInboundBinding> = client.inboundBindings.setSigningSecret(
+		binding_id,
+		{ signing_secret: secret("linear-fixture-secret") },
+	)
+	return { revoke, retrieve, update, confirm, setSigningSecret }
 }
 const created = (): Promise<JsonAgent> => client.agents.create(body)
 const sessionHistory = async (

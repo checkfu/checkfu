@@ -6,6 +6,7 @@ import type { Stub } from "alchemy/Workers/ObjectHost"
 import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
@@ -132,6 +133,7 @@ it(
 				},
 			})
 			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+			const createdAt = now
 			const binding = yield* created<{ readonly id: string; readonly path: string }>(
 				"/v1/inbound_bindings",
 				{
@@ -211,6 +213,37 @@ it(
 			const delivery = yield* request("GET", `/v1/automation_runs/${review.id}/delivery`)
 			expect(delivery.body).toMatchObject({ source: "discord", event: "checkfu" })
 			expect(JSON.stringify(delivery.body)).not.toContain(command.token)
+
+			const bindingUrl = `/v1/inbound_bindings/${binding.id}`
+			const stamp = DateTime.formatIso(DateTime.makeUnsafe(createdAt))
+			expect(yield* request("GET", bindingUrl)).toEqual({
+				status: 200,
+				body: {
+					id: binding.id,
+					type: "discord",
+					automation_id,
+					path: binding.path,
+					metadata: {},
+					created_at: stamp,
+					updated_at: stamp,
+				},
+			})
+			const updated = yield* request("POST", bindingUrl, { metadata: { team: "core" } })
+			expect(updated).toMatchObject({
+				status: 200,
+				body: { metadata: { team: "core" }, created_at: stamp },
+			})
+			expect(
+				(yield* request("POST", bindingUrl, {
+					metadata: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, "v"])),
+				})).status,
+			).toBe(400)
+			expect(yield* request("DELETE", bindingUrl)).toEqual({
+				status: 200,
+				body: { id: binding.id, type: "inbound_binding_deleted" },
+			})
+			expect((yield* request("DELETE", bindingUrl)).status).toBe(200)
+			expect((yield* request("GET", bindingUrl)).status).toBe(404)
 		})
 		try {
 			await Effect.runPromise(

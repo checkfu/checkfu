@@ -1,9 +1,4 @@
-import type {
-	InboundBinding,
-	InboundBindingInput,
-	InboundBindingPage,
-	InboundSetup,
-} from "@checkfu/sdk/Api"
+import type { InboundBinding, InboundBindingInput, InboundSetup } from "@checkfu/sdk/Api"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
@@ -16,13 +11,36 @@ export interface InboundReply {
 	readonly retry_at?: number
 }
 
+export type InboundBindingRecord = Omit<InboundBinding, "created_at" | "updated_at"> & {
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+export interface InboundBindingRecordPage {
+	readonly data: ReadonlyArray<InboundBindingRecord>
+	readonly next_page: string | null
+}
+
+export type InboundMetadataPatch = Readonly<Record<string, string | null>> | null
+
 interface InboundService {
-	readonly list: (cursor?: string) => Effect.Effect<InboundBindingPage>
-	readonly create: (id: string, input: InboundBindingInput) => Effect.Effect<InboundBinding | null>
+	readonly list: (cursor?: string) => Effect.Effect<InboundBindingRecordPage>
+	readonly get: (id: string) => Effect.Effect<InboundBindingRecord | null>
+	readonly create: (
+		id: string,
+		input: InboundBindingInput,
+	) => Effect.Effect<(InboundBindingRecord & { readonly signing_secret?: string }) | null>
+	readonly update: (
+		id: string,
+		metadata: InboundMetadataPatch | undefined,
+	) => Effect.Effect<InboundBindingRecord | null | "invalid">
 	readonly setup: (id: string) => Effect.Effect<InboundSetup | null>
-	readonly confirm: (id: string, token: string) => Effect.Effect<boolean>
-	readonly setSigningSecret: (id: string, token: string) => Effect.Effect<boolean | "invalid">
-	readonly revoke: (id: string) => Effect.Effect<void>
+	readonly confirm: (id: string, token: string) => Effect.Effect<InboundBindingRecord | null>
+	readonly setSigningSecret: (
+		id: string,
+		token: string,
+	) => Effect.Effect<InboundBindingRecord | null | "invalid">
+	readonly revoke: (id: string) => Effect.Effect<boolean>
 	readonly receive: (
 		id: string,
 		headers: Readonly<Record<string, string>>,

@@ -4007,6 +4007,14 @@ const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "applicationId",
 			flagName: "application-id",
 			wireName: "application_id",
@@ -4085,6 +4093,11 @@ const inboundBindingsCreateCommand = CommandMake(
 			FlagWithDescription("Body field automation_id"),
 			FlagOptional,
 		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the incoming endpoint. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
 		applicationId: FlagString("application-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Body field application_id"),
@@ -4157,6 +4170,34 @@ const inboundBindingsListCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
 ).pipe(CommandWithDescription("List incoming endpoints without credential material"))
+
+const inboundBindingsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings retrieve",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve an incoming endpoint by ID, without credential material."))
 
 const inboundBindingsRevokeCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings revoke",
@@ -4247,6 +4288,53 @@ const inboundBindingsSetupCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Read Notion webhook setup and its pending verification token, when available.",
+	),
+)
+
+const inboundBindingsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings update",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsUpdateCommand = CommandMake(
+	"update",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Change an incoming endpoint's metadata. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7623,9 +7711,11 @@ export const buildGeneratedResourceCommands = <
 				inboundBindingsConfirmCommand,
 				inboundBindingsCreateCommand,
 				inboundBindingsListCommand,
+				inboundBindingsRetrieveCommand,
 				inboundBindingsRevokeCommand,
 				inboundBindingsSetSigningSecretCommand,
 				inboundBindingsSetupCommand,
+				inboundBindingsUpdateCommand,
 				...(extras?.["inbound-bindings"] ?? ([] as const)),
 			]),
 		),

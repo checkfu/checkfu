@@ -229,6 +229,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"files_deleteFile",
 				"files_getFile",
 				"files_listFiles",
+				"inbound_bindings_getBinding",
 				"inbound_bindings_listBindings",
 				"memoryStores_archiveMemoryStore",
 				"memoryStores_createMemory",
@@ -352,6 +353,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				files_deleteFile: "writes, destructive, repeatable",
 				files_getFile: "read-only, additive, repeatable",
 				files_listFiles: "read-only, additive, repeatable",
+				inbound_bindings_getBinding: "read-only, additive, repeatable",
 				inbound_bindings_listBindings: "read-only, additive, repeatable",
 				memoryStores_archiveMemoryStore: "writes, destructive, repeatable",
 				memoryStores_createMemory: "writes, additive, not repeatable",
@@ -762,6 +764,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					files_deleteFile: file,
 					files_getFile: file,
 					files_listFiles: { query: { limit: 5, order: "desc" } },
+					inbound_bindings_getBinding: { path: { binding_id: "inb_0123456789abcdef01234567" } },
 					inbound_bindings_listBindings: { query: { page: "inb_0123456789abcdef01234567" } },
 					memoryStores_archiveMemoryStore: store,
 					memoryStores_createMemory: {

@@ -177,7 +177,6 @@ const bindings = new Map(
 					requiresIdempotencyKey: Boolean(flags & SdkFetchFlags.requiresIdempotencyKey),
 					hasBody: Boolean(flags & SdkFetchFlags.hasBody),
 					bodyRequired: Boolean(flags & SdkFetchFlags.bodyRequired),
-					noContent: Boolean(flags & SdkFetchFlags.noContent),
 					pathParams: (path.match(/\{[^{}]+\}/gu) ?? []).map((field) => field.slice(1, -1)),
 					queryParams,
 					requiredQueryParams,
@@ -388,9 +387,6 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 					unconfirmedIndex: indexOr(envelope.unconfirmed_index),
 				},
 			)
-		}
-		if (response.status === 204 && binding.noContent) {
-			return undefined
 		}
 		const text = await response.text()
 		if (text === "") {

@@ -89,9 +89,9 @@ Pass `wait.visit` when the run reports a repeated visit. Signal waits use a one-
 
 ## Operations with no tool
 
-| Operation                                                      | Instead                                                                                                                                |
-| :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| Streaming session events                                       | Page through `sessions_listEvents` with `next_page`.                                                                                   |
-| File upload and download, single-file raw Artifact download    | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). `artifacts_getArtifactFile` reads one file as text or base64.        |
-| Creating or updating a Credential, rotating a repository token | Secrets are excluded from MCP tool schemas. Use the HTTP API, CLI, or [Dashboard](/dashboard).                                         |
-| Model provider credentials, incoming endpoint setup and revoke | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). MCP lists incoming endpoints with `inbound_bindings_listBindings`. |
+| Operation                                                              | Instead                                                                                                                                                                  |
+| :--------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Streaming session events                                               | Page through `sessions_listEvents` with `next_page`.                                                                                                                     |
+| File upload and download, single-file raw Artifact download            | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). `artifacts_getArtifactFile` reads one file as text or base64.                                          |
+| Creating or updating a Credential, rotating a repository token         | Secrets are excluded from MCP tool schemas. Use the HTTP API, CLI, or [Dashboard](/dashboard).                                                                           |
+| Model provider credentials, incoming endpoint setup, update and revoke | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). MCP reads incoming endpoints with `inbound_bindings_listBindings` and `inbound_bindings_getBinding`. |

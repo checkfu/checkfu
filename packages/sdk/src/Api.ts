@@ -98,6 +98,8 @@ import {
 	CronExpression,
 	AutomationSnapshot,
 	InboundBinding,
+	InboundBindingCreated,
+	InboundBindingDeleted,
 	InboundBindingId,
 	InboundBindingPage,
 	InboundSetup,
@@ -2969,14 +2971,20 @@ const InboundSigningSecret = Schema.Redacted(
 	),
 )
 
+const InboundBindingMetadata = Schema.optionalKey(
+	ResourceMetadata.annotate({ description: "Key-value metadata for the incoming endpoint." }),
+)
+
 export const InboundBindingInput = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("webhook"),
 		automation_id: AutomationId,
+		metadata: InboundBindingMetadata,
 	}),
 	Schema.Struct({
 		type: Schema.Literal("discord"),
 		automation_id: AutomationId,
+		metadata: InboundBindingMetadata,
 		application_id: DiscordSnowflake,
 		guild_id: DiscordSnowflake,
 		channel_id: DiscordSnowflake,
@@ -2985,6 +2993,7 @@ export const InboundBindingInput = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("github"),
 		automation_id: AutomationId,
+		metadata: InboundBindingMetadata,
 		repository_id: DiscordSnowflake,
 		event: Schema.Literals([
 			"issues.opened",
@@ -2996,23 +3005,41 @@ export const InboundBindingInput = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("linear"),
 		automation_id: AutomationId,
+		metadata: InboundBindingMetadata,
 		organization_id: InboundAccountId,
 		event: Schema.Literals(["Issue.create", "Issue.update"]),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("notion"),
 		automation_id: AutomationId,
+		metadata: InboundBindingMetadata,
 		workspace_id: InboundAccountId,
 		event: Schema.Literals(["page.created", "page.content_updated"]),
 	}),
 	Schema.Struct({
 		type: EndpointWebhookSource,
 		automation_id: AutomationId,
+		metadata: InboundBindingMetadata,
 		event: Schema.String.check(Schema.isMaxLength(100)),
 	}),
 ])
 export type InboundBindingInput = typeof InboundBindingInput.Type
-export type { InboundBinding, InboundBindingPage, InboundSetup } from "./Schemas.ts"
+export type {
+	InboundBinding,
+	InboundBindingCreated,
+	InboundBindingDeleted,
+	InboundBindingPage,
+	InboundSetup,
+} from "./Schemas.ts"
+
+export const UpdateInboundBindingBody = Schema.Struct({
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+})
+export type UpdateInboundBindingBody = typeof UpdateInboundBindingBody.Type
 
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
@@ -3032,7 +3059,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/inbound_bindings", {
 			payload: InboundBindingInput,
-			success: InboundBinding.pipe(HttpApiSchema.status(201)),
+			success: InboundBindingCreated.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a signed endpoint for an automation")
@@ -3044,6 +3071,40 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "create",
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/inbound_bindings/:binding_id", {
+			params: InboundBindingParams,
+			success: InboundBinding,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve an incoming endpoint")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve an incoming endpoint by ID, without credential material.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "get" },
+				"x-checkfu-mcp": { name: "inbound_bindings_getBinding" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/inbound_bindings/:binding_id", {
+			params: InboundBindingParams,
+			payload: UpdateInboundBindingBody,
+			success: InboundBinding,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update an incoming endpoint")
+			.annotate(OpenApi.Description, "Change an incoming endpoint's metadata.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "update" },
 				"x-checkfu-mcp": false,
 			}),
 	)
@@ -3069,7 +3130,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 		HttpApiEndpoint.post("confirm", "/v1/inbound_bindings/:binding_id/confirm", {
 			params: InboundBindingParams,
 			payload: Schema.Struct({ verification_token: NotionVerificationToken }),
-			success: HttpApiSchema.NoContent,
+			success: InboundBinding,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Confirm a Notion webhook after verifying its subscription")
@@ -3084,7 +3145,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 		HttpApiEndpoint.put("set_signing_secret", "/v1/inbound_bindings/:binding_id/signing_secret", {
 			params: InboundBindingParams,
 			payload: Schema.Struct({ signing_secret: InboundSigningSecret }),
-			success: HttpApiSchema.NoContent,
+			success: InboundBinding,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Install or replace an incoming webhook signing secret")
@@ -3099,7 +3160,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.delete("revoke", "/v1/inbound_bindings/:binding_id", {
 			params: InboundBindingParams,
-			success: HttpApiSchema.NoContent,
+			success: InboundBindingDeleted,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Revoke a signed endpoint")

@@ -1,6 +1,7 @@
 import { webhooks } from "@checkfu/integrations/webhooks"
 import type {
-	InboundBinding as BindingSchema,
+	InboundBinding as ListedSchema,
+	InboundBindingCreated as BindingSchema,
 	InboundBindingPage as BindingPageSchema,
 	InboundSetup as SetupSchema,
 } from "@checkfu/sdk/Schemas"
@@ -9,6 +10,7 @@ import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
 
 export type InboundBinding = typeof BindingSchema.Encoded
+type ListedBinding = typeof ListedSchema.Encoded
 type InboundBindingPage = typeof BindingPageSchema.Encoded
 export type InboundSetup = typeof SetupSchema.Encoded
 
@@ -43,6 +45,9 @@ interface Wire {
 	readonly event?: unknown
 	readonly source_account?: unknown
 	readonly needs_signing_secret?: unknown
+	readonly metadata?: unknown
+	readonly created_at?: unknown
+	readonly updated_at?: unknown
 	readonly data?: unknown
 	readonly next_page?: unknown
 	readonly status?: unknown
@@ -62,14 +67,17 @@ const isBindingIdentity = (value: unknown): value is Omit<InboundBinding, "signi
 const isBinding = (value: unknown): value is InboundBinding =>
 	isRecord(value) &&
 	(value.signing_secret === undefined || typeof value.signing_secret === "string") &&
-	isBindingIdentity(value)
-const isSummary = (value: unknown): value is InboundBindingPage["data"][number] =>
-	isRecord(value) &&
-	!("signing_secret" in value) &&
 	(value.event === undefined || typeof value.event === "string") &&
 	(value.source_account === undefined || typeof value.source_account === "string") &&
 	(value.needs_signing_secret === undefined || typeof value.needs_signing_secret === "boolean") &&
-	isBinding(value)
+	isRecord(value.metadata) &&
+	typeof value.created_at === "string" &&
+	typeof value.updated_at === "string" &&
+	isBindingIdentity(value)
+const isSummary = (value: unknown): value is ListedBinding =>
+	isRecord(value) && !("signing_secret" in value) && isBinding(value)
+const isDeleted = (value: unknown): value is { readonly id: string; readonly type: string } =>
+	isRecord(value) && typeof value.id === "string" && value.type === "inbound_binding_deleted"
 const isPage = (value: unknown): value is InboundBindingPage =>
 	isRecord(value) &&
 	Array.isArray(value.data) &&
@@ -174,20 +182,32 @@ export const createBinding = async (
 	}
 	return body
 }
-export const revokeBinding = (id: string, signal?: AbortSignal) =>
-	inboundRequest(bindingPath(id), { method: "DELETE", ...(signal === undefined ? {} : { signal }) })
-export const setBindingSecret = (id: string, secret: string, signal?: AbortSignal) =>
-	inboundRequest(bindingPath(id) + "/signing_secret", {
-		...json({ signing_secret: secret }, "PUT"),
-		...(signal === undefined ? {} : { signal }),
-	})
+export const revokeBinding = async (id: string, signal?: AbortSignal) =>
+	checked(
+		await inboundRequest(bindingPath(id), {
+			method: "DELETE",
+			...(signal === undefined ? {} : { signal }),
+		}),
+		isDeleted,
+	)
+export const setBindingSecret = async (id: string, secret: string, signal?: AbortSignal) =>
+	checked(
+		await inboundRequest(bindingPath(id) + "/signing_secret", {
+			...json({ signing_secret: secret }, "PUT"),
+			...(signal === undefined ? {} : { signal }),
+		}),
+		isSummary,
+	)
 export const readBindingSetup = async (id: string, signal?: AbortSignal) =>
 	checked(
 		await inboundRequest(bindingPath(id) + "/setup", signal === undefined ? undefined : { signal }),
 		isSetup,
 	)
-export const confirmBinding = (id: string, token: string, signal?: AbortSignal) =>
-	inboundRequest(bindingPath(id) + "/confirm", {
-		...json({ verification_token: token }),
-		...(signal === undefined ? {} : { signal }),
-	})
+export const confirmBinding = async (id: string, token: string, signal?: AbortSignal) =>
+	checked(
+		await inboundRequest(bindingPath(id) + "/confirm", {
+			...json({ verification_token: token }),
+			...(signal === undefined ? {} : { signal }),
+		}),
+		isSummary,
+	)

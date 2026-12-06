@@ -30,12 +30,8 @@ import {
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
-import type {
-	InboundBinding,
-	InboundBindingInput,
-	InboundBindingPage,
-	InboundSetup,
-} from "@checkfu/sdk/Api"
+import type { InboundBinding, InboundBindingInput, InboundSetup } from "@checkfu/sdk/Api"
+import { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
@@ -50,7 +46,12 @@ import { idempotentCommandId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
-import type { InboundReply } from "./Inbound.ts"
+import type {
+	InboundBindingRecord,
+	InboundBindingRecordPage,
+	InboundMetadataPatch,
+	InboundReply,
+} from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
@@ -80,6 +81,7 @@ const decodeInteraction = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Union([Schema.Struct({ type: Schema.Literal(1) }), DiscordCommand])),
 )
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
+const isResourceMetadata = Schema.is(ResourceMetadata)
 const isLinearIssueEvent = Schema.is(LinearIssueEvent)
 const uuid = Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
 const readLinearIssue = Schema.decodeUnknownOption(
@@ -175,13 +177,22 @@ interface NativeBinding {
 	readonly pendingUntil: number | null
 }
 
-type Binding =
-	| (Omit<Extract<InboundBindingInput, { type: "webhook" }>, "automation_id"> &
-			StoredTarget &
-			({ readonly secret: string } | { readonly sealed: string }))
-	| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id"> & StoredTarget)
-	| NativeBinding
-	| (NativeBinding & EventRoute)
+interface Stamps {
+	readonly metadata: InboundBinding["metadata"]
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+type Binding = Stamps &
+	(
+		| (Omit<Extract<InboundBindingInput, { type: "webhook" }>, "automation_id" | "metadata"> &
+				StoredTarget &
+				({ readonly secret: string } | { readonly sealed: string }))
+		| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id" | "metadata"> &
+				StoredTarget)
+		| NativeBinding
+		| (NativeBinding & EventRoute)
+	)
 
 type RunRef = {
 	readonly number: number
@@ -348,14 +359,21 @@ const inboundObject = Effect.gen(function* () {
 					(route) => route ?? ("event" in binding ? binding : undefined),
 				)
 			const summarize = Effect.fnUntraced(function* (id: string, binding: Binding) {
-				const base = { id, path: `/v1/incoming/${id}`, type: binding.type }
+				const base = {
+					id,
+					path: `/v1/incoming/${id}`,
+					type: binding.type,
+					metadata: binding.metadata,
+					created_at: binding.created_at,
+					updated_at: binding.updated_at,
+				}
 				if (binding.type === "webhook" || binding.type === "discord") {
 					return { ...base, automation_id: targetAutomationId(binding) }
 				}
 				const route = yield* loadRoute(id, binding)
 				return route === undefined
 					? null
-					: {
+					: ({
 							...base,
 							...(binding.account === WEBHOOK_ENDPOINT_ACCOUNT
 								? {}
@@ -365,10 +383,15 @@ const inboundObject = Effect.gen(function* () {
 								: {}),
 							automation_id: targetAutomationId(route),
 							event: route.event,
-						}
+						} satisfies InboundBindingRecord)
 			})
+			const read = (id: string) =>
+				Effect.gen(function* () {
+					const binding = yield* loadBinding(id)
+					return binding === undefined || binding === null ? null : yield* summarize(id, binding)
+				})
 			const list = Effect.fnUntraced(function* (cursor?: string) {
-				const data: Array<InboundBinding> = []
+				const data: Array<InboundBindingRecord> = []
 				let startAfter = cursor === undefined ? undefined : bindingKey(cursor)
 				for (;;) {
 					const records = yield* storage.list<Binding | null>({
@@ -389,11 +412,11 @@ const inboundObject = Effect.gen(function* () {
 							return {
 								data: data.slice(0, 25),
 								next_page: data[24]?.id ?? null,
-							} satisfies InboundBindingPage
+							} satisfies InboundBindingRecordPage
 						}
 					}
 					if (records.size < 26) {
-						return { data, next_page: null } satisfies InboundBindingPage
+						return { data, next_page: null } satisfies InboundBindingRecordPage
 					}
 				}
 			})
@@ -534,22 +557,36 @@ const inboundObject = Effect.gen(function* () {
 							? "whsec_" + Base64.encode(crypto.getRandomValues(new Uint8Array(32)))
 							: null
 					const sealed = random === null ? null : yield* secrets.seal(id, random)
-					const pendingUntil =
-						input.type === "notion" ? (yield* Clock.currentTimeMillis) + SETUP_WINDOW_MS : null
+					const now = yield* Clock.currentTimeMillis
+					const pendingUntil = input.type === "notion" ? now + SETUP_WINDOW_MS : null
+					const stamps: Stamps = {
+						metadata: input.metadata ?? {},
+						created_at: now,
+						updated_at: now,
+					}
 					let binding: Binding
 					let route: EventRoute | null = null
 					switch (input.type) {
 						case "discord":
-							binding = input
+							binding = {
+								...stamps,
+								type: input.type,
+								automation_id: input.automation_id,
+								application_id: input.application_id,
+								guild_id: input.guild_id,
+								channel_id: input.channel_id,
+								public_key: input.public_key,
+							}
 							break
 						case "webhook":
 							if (sealed === null) {
 								return yield* Effect.die(new Error("Generated webhook secret is missing."))
 							}
-							binding = { ...input, sealed }
+							binding = { ...stamps, type: input.type, automation_id: input.automation_id, sealed }
 							break
 						default:
 							binding = {
+								...stamps,
 								type: input.type,
 								account: (input.type === "github"
 									? input.repository_id
@@ -579,13 +616,11 @@ const inboundObject = Effect.gen(function* () {
 							if (pendingUntil !== null) {
 								yield* expireSetup.schedule(id, { at: pendingUntil, payload: id })
 							}
-							return {
-								id,
-								type: input.type,
-								automation_id: input.automation_id,
-								path: `/v1/incoming/${id}`,
-								...(random === null ? {} : { signing_secret: random }),
-							} satisfies InboundBinding
+							const created = yield* summarize(id, binding)
+							if (created === null) {
+								return yield* Effect.die(new Error("Created incoming endpoint has no route."))
+							}
+							return random === null ? created : { ...created, signing_secret: random }
 						}),
 					)
 				})
@@ -617,11 +652,11 @@ const inboundObject = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
 					if (binding?.type !== "notion" || binding.sealed === null) {
-						return false
+						return null
 					}
 					const stored = yield* secrets.open(id, binding.sealed)
 					if (stored !== token) {
-						return false
+						return null
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
@@ -632,10 +667,11 @@ const inboundObject = Effect.gen(function* () {
 								current.sealed !== binding.sealed ||
 								(current.pendingUntil !== null && current.pendingUntil <= now)
 							) {
-								return false
+								return null
 							}
-							yield* storage.put(bindingKey(id), { ...current, pendingUntil: null })
-							return true
+							const confirmed = { ...current, pendingUntil: null, updated_at: now }
+							yield* storage.put(bindingKey(id), confirmed)
+							return yield* summarize(id, confirmed)
 						}),
 					)
 				})
@@ -648,7 +684,7 @@ const inboundObject = Effect.gen(function* () {
 						binding === undefined ||
 						(binding.type !== "linear" && !isEndpointWebhookSource(binding.type))
 					) {
-						return false
+						return null
 					}
 					if (binding.type !== "linear" && !isWebhookEndpointSecret(binding.type, secret)) {
 						return "invalid" as const
@@ -658,13 +694,56 @@ const inboundObject = Effect.gen(function* () {
 						Effect.gen(function* () {
 							const current = yield* loadBinding(id)
 							if (current?.type !== binding.type) {
-								return false
+								return null
 							}
-							yield* storage.put(bindingKey(id), { ...current, sealed })
-							return true
+							const saved = { ...current, sealed, updated_at: yield* Clock.currentTimeMillis }
+							yield* storage.put(bindingKey(id), saved)
+							return yield* summarize(id, saved)
 						}),
 					)
 				})
+
+			const update = (id: string, patch: InboundMetadataPatch | undefined) =>
+				storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						if (current === undefined || current === null) {
+							return null
+						}
+						if (patch === undefined) {
+							return yield* summarize(id, current)
+						}
+						const metadata = new Map(Object.entries(patch === null ? {} : current.metadata))
+						for (const [key, value] of Object.entries(patch ?? {})) {
+							if (value === null) {
+								metadata.delete(key)
+							} else {
+								metadata.set(key, value)
+							}
+						}
+						const next = Object.fromEntries(metadata)
+						if (!isResourceMetadata(next)) {
+							return "invalid" as const
+						}
+						const saved = { ...current, metadata: next, updated_at: yield* Clock.currentTimeMillis }
+						yield* storage.put(bindingKey(id), saved)
+						return yield* summarize(id, saved)
+					}),
+				)
+
+			const revoke = (id: string) =>
+				storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						if (current === undefined || current === null) {
+							return (yield* storage.get<boolean>(revokedKey(id))) === true
+						}
+						yield* storage.put(revokedKey(id), true)
+						yield* storage.delete(bindingKey(id))
+						yield* storage.delete(routeKey(id))
+						return true
+					}),
+				)
 
 			const receive = (id: string, headers: Readonly<Record<string, string>>, bytes: Uint8Array) =>
 				Effect.gen(function* () {
@@ -820,24 +899,16 @@ const inboundObject = Effect.gen(function* () {
 				})
 			return {
 				list: (cursor?: string) => reportDefects(Effect.orDie(list(cursor))),
+				get: (id: string) => reportDefects(Effect.orDie(read(id))),
+				update: (id: string, patch?: InboundMetadataPatch) =>
+					reportDefects(Effect.orDie(update(id, patch))),
 				create: (id: string, input: InboundBindingInput) =>
 					reportDefects(Effect.orDie(create(id, input))),
 				setup: (id: string) => reportDefects(Effect.orDie(setup(id))),
 				confirm: (id: string, token: string) => reportDefects(Effect.orDie(confirm(id, token))),
 				setSigningSecret: (id: string, secret: string) =>
 					reportDefects(Effect.orDie(setSigningSecret(id, secret))),
-				revoke: (id: string) =>
-					reportDefects(
-						Effect.orDie(
-							storage.transaction(
-								Effect.gen(function* () {
-									yield* storage.put(revokedKey(id), true)
-									yield* storage.delete(bindingKey(id))
-									yield* storage.delete(routeKey(id))
-								}),
-							),
-						),
-					),
+				revoke: (id: string) => reportDefects(Effect.orDie(revoke(id))),
 				receive: (id: string, headers: Readonly<Record<string, string>>, encoded: string) => {
 					const body = Base64.decode(encoded)
 					return Result.isFailure(body)
@@ -857,15 +928,44 @@ export const InboundObjectsLive = Layer.effect(
 		return {
 			list: (cursor) =>
 				cursor === undefined
-					? callPlacedObject<InboundBindingPage>(objects, objectId, "list")
-					: callPlacedObject<InboundBindingPage>(objects, objectId, "list", cursor),
+					? callPlacedObject<InboundBindingRecordPage>(objects, objectId, "list")
+					: callPlacedObject<InboundBindingRecordPage>(objects, objectId, "list", cursor),
+			get: (id) => callPlacedObject<InboundBindingRecord | null>(objects, objectId, "get", id),
 			create: (id, input) =>
-				callPlacedObject<InboundBinding | null>(objects, objectId, "create", id, input),
+				callPlacedObject<(InboundBindingRecord & { readonly signing_secret?: string }) | null>(
+					objects,
+					objectId,
+					"create",
+					id,
+					input,
+				),
+			update: (id, patch) =>
+				patch === undefined
+					? callPlacedObject<InboundBindingRecord | null | "invalid">(
+							objects,
+							objectId,
+							"update",
+							id,
+						)
+					: callPlacedObject<InboundBindingRecord | null | "invalid">(
+							objects,
+							objectId,
+							"update",
+							id,
+							patch,
+						),
 			setup: (id) => callPlacedObject<InboundSetup | null>(objects, objectId, "setup", id),
-			confirm: (id, token) => callPlacedObject<boolean>(objects, objectId, "confirm", id, token),
+			confirm: (id, token) =>
+				callPlacedObject<InboundBindingRecord | null>(objects, objectId, "confirm", id, token),
 			setSigningSecret: (id, secret) =>
-				callPlacedObject<boolean | "invalid">(objects, objectId, "setSigningSecret", id, secret),
-			revoke: (id) => callPlacedObject<void>(objects, objectId, "revoke", id),
+				callPlacedObject<InboundBindingRecord | null | "invalid">(
+					objects,
+					objectId,
+					"setSigningSecret",
+					id,
+					secret,
+				),
+			revoke: (id) => callPlacedObject<boolean>(objects, objectId, "revoke", id),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<InboundReply>(
 					objects,
