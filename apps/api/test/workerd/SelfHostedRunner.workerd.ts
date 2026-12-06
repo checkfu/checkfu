@@ -157,15 +157,34 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(first.join("\n")).toContain("Linux")
 			expect(first.join("\n")).toContain("self-hosted")
 			expect(containers()).toHaveLength(1)
+			await expect.poll(containers, { timeout: 90_000, interval: 250 }).toEqual([])
+			const readSavedFiles = {
+				kind: "tool_call",
+				name: "bash",
+				arguments: {
+					command:
+						"test ! -e /workspace/replacement-sentinel && cat /workspace/note.txt && cat /mnt/session/outputs/report.md",
+				},
+			} satisfies FakeOpenAIAction
+			const saved = "self-hosted\nfrom the runner"
+			expect(await turn(session.id, 2, "Wake the machine.", [readSavedFiles])).toEqual([saved])
 
-			spawnSync("docker", ["rm", "-f", ...containers()])
-			const replaced = await turn(session.id, 2, "Check the machine.", [
-				{ kind: "tool_call", name: "bash", arguments: { command: "echo still-here" } },
+			const runningMachines = containers()
+			expect(runningMachines).toHaveLength(1)
+			expect(spawnSync("docker", ["rm", "-f", ...runningMachines]).status).toBe(0)
+			const replaced = await turn(session.id, 3, "Check the machine.", [
+				{
+					kind: "tool_call",
+					name: "bash",
+					arguments: { command: "touch /workspace/replacement-sentinel" },
+				},
+				readSavedFiles,
 			])
-			expect(replaced.join("\n")).toContain("machine was replaced")
-			expect(replaced.join("\n")).toContain("still-here")
+			expect(replaced).toHaveLength(2)
+			expect(replaced[0]).toContain("machine was replaced")
+			expect(replaced[1]).toBe(saved)
 
-			const crashed = turn(session.id, 3, "Run a slow command.", [
+			const crashed = turn(session.id, 4, "Run a slow command.", [
 				{ kind: "tool_call", name: "bash", arguments: { command: "sleep 60; echo late" } },
 			])
 			const deadline = Date.now() + 60_000
@@ -182,7 +201,7 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(slow.join("\n")).not.toContain("late")
 
 			const stopping = startRunner()
-			const recovered = await turn(session.id, 4, "Try again.", [
+			const recovered = await turn(session.id, 5, "Try again.", [
 				{ kind: "tool_call", name: "bash", arguments: { command: "echo recovered" } },
 			])
 			expect(recovered.join("\n")).toContain("recovered")
