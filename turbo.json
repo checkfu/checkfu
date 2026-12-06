@@ -9,9 +9,7 @@
 		"typecheck": {
 			"dependsOn": ["^typecheck"]
 		},
-		"test": {
-			"dependsOn": ["^typecheck"]
-		},
+		"test": {},
 		"@checkfu/api#typecheck": {
 			"dependsOn": ["^typecheck"],
 			"inputs": [
@@ -24,7 +22,6 @@
 			]
 		},
 		"@checkfu/api#test": {
-			"dependsOn": ["^typecheck"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/alchemy.run.ts",
@@ -36,12 +33,10 @@
 			]
 		},
 		"@checkfu/domain#test": {
-			"dependsOn": ["^typecheck"],
 			"env": ["CHECKFU_PROVE"],
 			"passThroughEnv": ["GITHUB_ACTIONS"]
 		},
 		"@checkfu/cli#test": {
-			"dependsOn": ["^typecheck"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/package.json",
@@ -70,7 +65,6 @@
 			]
 		},
 		"@checkfu/release#test": {
-			"dependsOn": ["^typecheck"],
 			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.github/workflows/verify-candidate.yml"],
 			"cache": false
 		}
