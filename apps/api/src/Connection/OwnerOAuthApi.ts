@@ -34,9 +34,9 @@ import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/harnesses/session-protocol
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
-import type { OAuthStartRequest, OAuthStartResult, OAuthStatus } from "./OAuthCalls.ts"
+import type { OAuthStartRequest, OAuthStartResult, OwnerOAuthStatus } from "./OAuthCalls.ts"
 
-const unavailable: OAuthStatus = {
+const unavailable: OwnerOAuthStatus = {
 	state: "unavailable",
 	expires_at: null,
 	issuer: null,
@@ -55,6 +55,10 @@ const safe = <A, E, R>(call: Effect.Effect<A, E, R>, fallback: () => A) =>
 const readList = Schema.decodeUnknownOption(McpListOutcome)
 const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
 const schemaUnavailable = (): McpPreview => ({ status: "schema_unavailable" })
+const isApiManagedOAuth = (auth: string) => {
+	const kind = Option.getOrNull(decodeStoredCredentialAuth(auth))
+	return kind?.type === "mcp_oauth" && kind.refresh !== undefined
+}
 
 const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>): McpPreview => {
 	const summaries = tools.map(({ name, description }) => ({
@@ -101,6 +105,23 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 	const stored = yield* ConfirmCredentialStoredDecision
 	const digest = yield* Digest.Digest
 	const random = yield* SecureRandom.SecureRandom
+	const mcpAuthorizationStatus = (vaultId: string, credentialId: string) =>
+		safe(
+			Effect.gen(function* () {
+				if ((yield* credentialAccessInVault(vaultId, credentialId)) === "ended") {
+					return unavailable
+				}
+				const credential = yield* credentials.get(CredentialId.make(credentialId))
+				const status: OwnerOAuthStatus = yield* harness.mcpAuthorizationStatus(
+					vaultId,
+					credentialId,
+				)
+				return isApiManagedOAuth(credential.auth)
+					? { ...status, managed_by: "api" as const }
+					: status
+			}),
+			() => unavailable,
+		)
 	return {
 		startMcpAuthorization: (request: OAuthStartRequest) => {
 			let credentialId = request.credential_id
@@ -153,11 +174,10 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					return refused("unavailable", id)
 				}
 				const decoded = decodeCredentialAuth(current.auth)
-				const kind = Option.getOrNull(decodeStoredCredentialAuth(current.auth))
 				if (Option.isNone(decoded)) {
 					return refused("unavailable", id)
 				}
-				if (kind?.type === "mcp_oauth" && kind.refresh !== undefined) {
+				if (isApiManagedOAuth(current.auth)) {
 					return refused("changed", id)
 				}
 				const binding = credentialBinding(decoded.value)
@@ -212,16 +232,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						reason: "failed",
 					}) as const,
 			),
-		mcpAuthorizationStatus: (vaultId: string, credentialId: string) =>
-			safe(
-				Effect.gen(function* () {
-					if ((yield* credentialAccessInVault(vaultId, credentialId)) === "ended") {
-						return unavailable
-					}
-					return yield* harness.mcpAuthorizationStatus(vaultId, credentialId)
-				}),
-				() => unavailable,
-			),
+		mcpAuthorizationStatus,
 		previewMcpTools: (request: McpPreviewRequest) =>
 			safe(
 				Effect.gen(function* () {
@@ -256,10 +267,10 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						if ("access" in request) {
 							return previewUnavailable()
 						}
-						const auth = yield* harness.mcpAuthorizationStatus(
-							request.vault_id,
-							request.credential_id,
-						)
+						const auth = yield* mcpAuthorizationStatus(request.vault_id, request.credential_id)
+						if (auth.state === "reconnect" && auth.managed_by === "api") {
+							return { status: "oauth_tokens_required" } as const
+						}
 						return auth.state === "authorizing" || auth.state === "reconnect"
 							? ({ status: "sign_in_required" } as const)
 							: previewUnavailable()

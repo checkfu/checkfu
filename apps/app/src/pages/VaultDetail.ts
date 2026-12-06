@@ -543,6 +543,7 @@ export const VaultDetail = Html.component({
 															props: {
 																vaultId: vault.id,
 																credentialId: credential.id,
+																credentialIsOAuth: credential.oauth,
 																serverUrl: server,
 															},
 															onEmit: { ChangedConnection: () => refresh },

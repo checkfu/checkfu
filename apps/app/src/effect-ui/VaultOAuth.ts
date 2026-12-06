@@ -82,7 +82,7 @@ const Events = UiSchema.TaggedEnum({ ChangedConnection: {} })
 
 class OAuthStatus extends Query.Service<OAuthStatus>()("dashboard/VaultOAuthStatus", {
 	args: { vaultId: Schema.String, credentialId: Schema.String },
-	success: Schema.String,
+	success: Schema.Struct({ state: Schema.String, managedByApi: Schema.Boolean }),
 	error: Schema.String,
 	staleTime: 0,
 }) {
@@ -156,6 +156,7 @@ export const VaultOAuth = Html.component({
 	props: Schema.Struct({
 		vaultId: Schema.String,
 		credentialId: Schema.optionalKey(Schema.String),
+		credentialIsOAuth: Schema.optionalKey(Schema.Boolean),
 		serverUrl: Schema.optionalKey(Schema.String),
 		initialConnector: Schema.optionalKey(Schema.String),
 		initialServer: Schema.optionalKey(Schema.String),
@@ -309,9 +310,36 @@ export const VaultOAuth = Html.component({
 				error,
 			},
 		) => {
-			const { vaultId, credentialId, serverUrl } = h.props
+			const { vaultId, credentialId, credentialIsOAuth, serverUrl } = h.props
 			const id = `oauth-${vaultId}-${credentialId ?? "new"}`
-			const status = Option.getOrUndefined(AsyncResult.value(h.queries.status)) ?? ""
+			const connection = Option.getOrUndefined(AsyncResult.value(h.queries.status))
+			const status = connection?.state ?? ""
+			if (connection?.managedByApi === true) {
+				return h.div
+					.attrs(sx(styles.stack))
+					.children(
+						h.span
+							.attrs(sx(ui.caption))
+							.children(
+								status === "connected" || status === "refreshing"
+									? "Connected · Managed through the Vault API"
+									: "Managed through the Vault API",
+							),
+						status === "reconnect"
+							? h.p.attrs(sx(ui.controlHint)).children("Update its OAuth tokens to reconnect.")
+							: null,
+					)
+			}
+			if (credentialIsOAuth === true && connection === undefined) {
+				return h.p
+					.attr("role", "status")
+					.attrs(sx(ui.controlHint))
+					.children(
+						AsyncResult.isFailure(h.queries.status)
+							? "Connection status unavailable."
+							: "Checking connection status…",
+					)
+			}
 			const label =
 				status === "connected" || status === "refreshing" || status === "reconnect"
 					? "Reconnect"

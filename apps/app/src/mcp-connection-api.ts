@@ -18,11 +18,7 @@ export const oauthStatusLabels = new Map([
 	["authorizing", "Awaiting sign-in"],
 	["reconnect", "Sign-in required"],
 ])
-export const loadOAuthStatus = async (
-	vault: string,
-	credential: string,
-	signal?: AbortSignal,
-): Promise<string> => {
+export const loadOAuthStatus = async (vault: string, credential: string, signal?: AbortSignal) => {
 	const query = new URLSearchParams({ vault, credential })
 	const response = await fetch(`/connections/status?${query}`, {
 		credentials: "same-origin",
@@ -37,8 +33,8 @@ export const loadOAuthStatus = async (
 		body !== null &&
 		"state" in body &&
 		typeof body.state === "string"
-		? body.state
-		: "unavailable"
+		? { state: body.state, managedByApi: "managed_by" in body && body.managed_by === "api" }
+		: { state: "unavailable", managedByApi: false }
 }
 export const startOAuthConnection = async (body: URLSearchParams, signal?: AbortSignal) => {
 	const response = await fetch("/connections/start", {

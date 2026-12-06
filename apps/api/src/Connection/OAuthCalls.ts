@@ -65,6 +65,11 @@ export const OAuthStatus = Schema.Struct({
 	server_url: Schema.NullOr(Text),
 })
 export type OAuthStatus = typeof OAuthStatus.Type
+const OwnerOAuthStatus = Schema.Struct({
+	...OAuthStatus.fields,
+	managed_by: Schema.optionalKey(Schema.Literal("api")),
+})
+export type OwnerOAuthStatus = typeof OwnerOAuthStatus.Type
 
 export const OAuthApiCalls = {
 	startMcpAuthorization: { args: Schema.Tuple([OAuthStartRequest]), result: OAuthStartResult },
@@ -73,7 +78,7 @@ export const OAuthApiCalls = {
 		result: Schema.Boolean,
 	},
 	confirmMcpAuthorization: { args: Schema.Tuple([Id, Id, Text, Text]), result: OAuthOwnerResult },
-	mcpAuthorizationStatus: { args: Schema.Tuple([Id, Id]), result: OAuthStatus },
+	mcpAuthorizationStatus: { args: Schema.Tuple([Id, Id]), result: OwnerOAuthStatus },
 } as const
 
 export const OAuthHarnessCalls = {

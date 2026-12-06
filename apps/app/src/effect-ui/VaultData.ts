@@ -34,6 +34,7 @@ export const Credential = Schema.Struct({
 	id: Schema.String,
 	display_name: Schema.NullOr(Schema.String),
 	custody: Custody,
+	oauth: Schema.Boolean,
 	auth: Schema.Struct({
 		scope: Schema.Struct({
 			match: Schema.Literals(["exact", "prefix"]),
@@ -52,6 +53,7 @@ const credentialView = (entry: JsonVaultCredential): Credential => {
 		id: entry.id,
 		display_name: entry.display_name,
 		custody: entry.custody,
+		oauth: entry.auth.type === "mcp_oauth",
 		auth: { scope, send },
 		updated_at: entry.updated_at,
 		archived_at: entry.archived_at,
