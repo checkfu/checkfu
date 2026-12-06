@@ -260,3 +260,34 @@ it("streams Artifact file content from the Promise client", async () => {
 		await client.close()
 	}
 })
+
+it("lists artifact versions as summaries through client.artifacts.versions.list", async () => {
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const url = new URL(new Request(input, init).url)
+		expect(url.pathname).toBe("/v1/artifacts/" + artifact + "/versions")
+		expect(url.searchParams.get("limit")).toBe("1")
+		return Response.json({
+			data: [
+				{
+					type: "artifact_version",
+					artifact_id: artifact,
+					version: 2,
+					capabilities: {},
+					made_from: null,
+					file_count: 1,
+					total_bytes: 4,
+					created_at: "2026-12-01T00:00:00.000Z",
+				},
+			],
+			next_page: "page_art_download:1",
+		})
+	}
+	const client = new Checkfu({ ...config, fetch })
+	try {
+		const page = await client.artifacts.versions.list(artifact, { limit: 1 })
+		expect(page.data.map((entry) => [entry.version, entry.file_count])).toEqual([[2, 1]])
+		expect(page.next_page).toBe("page_art_download:1")
+	} finally {
+		await client.close()
+	}
+})

@@ -2741,6 +2741,56 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "artifacts_listArtifactVersions",
+		title: "List artifact versions",
+		description:
+			"List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those.",
+		method: "GET",
+		path: "/v1/artifacts/{artifact_id}/versions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						artifact_id: {
+							type: "string",
+							minLength: 1,
+							description: "Artifact ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["artifact_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						page: {
+							type: "string",
+							minLength: 1,
+							maxLength: 512,
+							description: "Opaque cursor returned by the previous page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 100,
+							description: "Maximum number of results to return (1-100, default 50)",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "artifacts_listArtifacts",
 		title: "List artifacts",
 		description:

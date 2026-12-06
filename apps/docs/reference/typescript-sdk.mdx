@@ -142,7 +142,7 @@ Use `client.inboundBindings` to manage incoming endpoint bindings and `client.we
 
 Use `client.sessions.usage.retrieve(sessionId)` for recorded model usage totals and `client.sessions.usage.requests.list(sessionId)` for individual request receipts. [Session usage](/concepts/sessions#usage)
 
-`files` includes `upload`, `content` (aliased as `download`), which returns a streamable `Response`, and `bytes`, which returns a `Uint8Array`, alongside metadata methods; see [Files](/concepts/files). `artifacts.versions.content(id, version, { file })` returns a file from a pinned version as a `Response` and `artifacts.versions.bytes` returns its bytes, while `artifacts.versions.file` returns JSON with text or base64 content.
+`files` includes `upload`, `content` (aliased as `download`), which returns a streamable `Response`, and `bytes`, which returns a `Uint8Array`, alongside metadata methods; see [Files](/concepts/files). `artifacts.versions.list(id)` pages through an Artifact's versions, newest first, as summaries without files. `artifacts.versions.content(id, version, { file })` returns a file from a pinned version as a `Response` and `artifacts.versions.bytes` returns its bytes, while `artifacts.versions.file` returns JSON with text or base64 content.
 
 ## Pagination
 

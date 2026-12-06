@@ -36,6 +36,8 @@ await client.artifacts.versions.create(artifact.id, {
 })
 ```
 
+List an Artifact's versions, newest first, with `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`). Each entry gives the version number, `created_at`, `made_from`, `file_count` and `total_bytes`, not the files; retrieve a version for those. Pass `limit` and follow `next_page` with `page` for more.
+
 ## Use one in a Session
 
 Agents have a `save_artifact` tool. Saving again under the same name in the same Session adds a new version.

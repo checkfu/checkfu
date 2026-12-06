@@ -2063,6 +2063,11 @@ export const ArtifactVersionResource = Schema.Struct({
 })
 export type ArtifactVersion = typeof ArtifactVersionResource.Type
 
+export const ArtifactVersionSummaryResource = ArtifactVersionResource.mapFields(
+	({ files: _files, ...fields }) => fields,
+)
+export type ArtifactVersionSummary = typeof ArtifactVersionSummaryResource.Type
+
 const ArtifactSkillInspection = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
@@ -2609,15 +2614,20 @@ const MemoryListPage = Schema.String.check(
 export const ListAutomationRunsResponse = listResponse(AutomationRunResource)
 export type ListAutomationRunsResponse = typeof ListAutomationRunsResponse.Type
 
-const AgentVersionPage = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(512),
-).annotate({ description: "Opaque cursor returned by the previous page." })
+const VersionPage = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
+	description: "Opaque cursor returned by the previous page.",
+})
 
 export const ListAgentVersionsResponse = Schema.Struct({
 	data: Schema.Array(AgentResource),
-	next_page: Schema.NullOr(AgentVersionPage),
+	next_page: Schema.NullOr(VersionPage),
 })
+
+export const ListArtifactVersionsResponse = Schema.Struct({
+	data: Schema.Array(ArtifactVersionSummaryResource),
+	next_page: Schema.NullOr(VersionPage),
+})
+export type ListArtifactVersionsResponse = typeof ListArtifactVersionsResponse.Type
 
 export const ListAgentsResponse = listResponse(AgentResource)
 export type ListAgentsResponse = typeof ListAgentsResponse.Type
@@ -3517,7 +3527,7 @@ const Agents = HttpApiGroup.make("agents")
 		HttpApiEndpoint.get("listVersions", "/v1/agents/:agent_id/versions", {
 			params: agentParams,
 			query: {
-				page: Schema.optionalKey(AgentVersionPage),
+				page: Schema.optionalKey(VersionPage),
 				limit: Schema.optionalKey(ListLimitFromString),
 			},
 			success: ListAgentVersionsResponse,
@@ -5380,6 +5390,29 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				},
 			})
 			.middleware(ArtifactBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("listVersions", "/v1/artifacts/:artifact_id/versions", {
+			params: artifactParams,
+			query: {
+				page: Schema.optionalKey(VersionPage),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListArtifactVersionsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List artifact versions")
+			.annotate(
+				OpenApi.Description,
+				"List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "artifacts.versions",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "artifacts", endpoint: "listVersions" },
+				"x-checkfu-mcp": { name: "artifacts_listArtifactVersions" },
+				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } } },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("getVersion", "/v1/artifacts/:artifact_id/versions/:version", {

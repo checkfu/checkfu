@@ -493,6 +493,77 @@ describe("Artifacts API", () => {
 			}),
 		))
 
+	it("lists an artifact's versions newest first, a page at a time, without their files", () =>
+		withApi(({ call }) =>
+			Effect.gen(function* () {
+				const artifact = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Versions",
+						files: [
+							{ path: "index.html", content: "<h1>v1</h1>" },
+							{ path: "notes.txt", content: "one" },
+						],
+					}),
+				)
+				const path = `/v1/artifacts/${artifact.id}/versions`
+				expect(
+					(yield* call("POST", path, {
+						version: 1,
+						files: [{ path: "index.html", content: "<h1>v2</h1>" }],
+					})).status,
+				).toBe(201)
+				expect(
+					(yield* call("POST", path, {
+						version: 2,
+						made_from: { artifact_id: artifact.id, version: 1 },
+						files: [{ path: "extra.txt", content: "three" }],
+					})).status,
+				).toBe(201)
+
+				interface VersionPage {
+					readonly data: ReadonlyArray<
+						Omit<VersionBody, "files"> & {
+							readonly made_from: { readonly artifact_id: string; readonly version: number } | null
+						}
+					>
+					readonly next_page: string | null
+				}
+				const all = yield* json<VersionPage>(yield* call("GET", path))
+				expect(all.next_page).toBeNull()
+				expect(all.data.map((entry) => [entry.version, entry.file_count, entry.made_from])).toEqual(
+					[
+						[3, 3, { artifact_id: artifact.id, version: 1 }],
+						[2, 1, null],
+						[1, 2, null],
+					],
+				)
+				expect(all.data[2]).toMatchObject({
+					type: "artifact_version",
+					artifact_id: artifact.id,
+					total_bytes: 14,
+					capabilities: expect.any(Object),
+					created_at: artifact.created_at,
+				})
+				expect(all.data.every((entry) => !("files" in entry))).toBe(true)
+
+				const head = yield* json<VersionPage>(yield* call("GET", `${path}?limit=2`))
+				expect(head.data.map((entry) => entry.version)).toEqual([3, 2])
+				expect(head.next_page).toEqual(expect.any(String))
+				const tail = yield* json<VersionPage>(
+					yield* call("GET", `${path}?limit=2&page=${encodeURIComponent(head.next_page ?? "")}`),
+				)
+				expect(tail).toEqual({ data: [all.data[2]], next_page: null })
+
+				const tampered = `${head.next_page ?? ""}0`
+				expect((yield* call("GET", `${path}?page=${encodeURIComponent(tampered)}`)).status).toBe(
+					400,
+				)
+
+				expect((yield* call("DELETE", `/v1/artifacts/${artifact.id}`)).status).toBe(200)
+				expect((yield* call("GET", path)).status).toBe(404)
+			}),
+		))
+
 	it("answers 404 for a missing artifact, version, and file, and 409 for a stale version", () =>
 		withApi(({ call }) =>
 			Effect.gen(function* () {

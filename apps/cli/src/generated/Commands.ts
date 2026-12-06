@@ -1599,6 +1599,65 @@ const artifactsVersionsLinkCommand = CommandMake(
 	]),
 )
 
+const artifactsVersionsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "artifacts:versions list",
+	apiGroup: "artifacts",
+	apiEndpoint: "listVersions",
+	hasBody: false,
+	flags: [
+		{
+			propName: "artifactId",
+			flagName: "artifact-id",
+			wireName: "artifact_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const artifactsVersionsListCommand = CommandMake(
+	"list",
+	{
+		artifactId: FlagString("artifact-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Artifact ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque cursor returned by the previous page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(artifactsVersionsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those.",
+	),
+)
+
 const artifactsVersionsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "artifacts:versions retrieve",
 	apiGroup: "artifacts",
@@ -8315,6 +8374,7 @@ export const buildGeneratedResourceCommands = <
 				artifactsVersionsCreateCommand,
 				artifactsVersionsFileCommand,
 				artifactsVersionsLinkCommand,
+				artifactsVersionsListCommand,
 				artifactsVersionsRetrieveCommand,
 				...(extras?.["artifacts:versions"] ?? ([] as const)),
 			]),

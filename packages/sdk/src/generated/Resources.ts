@@ -254,6 +254,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "createLink">,
 		EndpointJsonBody<"artifacts", "createLink">
 	>
+	readonly "artifacts.versions.list": OperationShape<
+		EndpointParams<"artifacts", "listVersions">,
+		RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">>,
+		RequestBody<"artifacts", "listVersions">,
+		EndpointSuccess<"artifacts", "listVersions">,
+		EndpointJsonSuccess<"artifacts", "listVersions">,
+		EndpointJsonBody<"artifacts", "listVersions">
+	>
 	readonly "artifacts.versions.retrieve": OperationShape<
 		EndpointParams<"artifacts", "getVersion">,
 		EndpointQuery<"artifacts", "getVersion">,
@@ -1980,6 +1988,95 @@ export class EffectArtifactsVersionsResource {
 			),
 			options,
 		)
+	}
+
+	/** List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those. */
+	list(
+		artifactId: PathParam<"artifacts", "listVersions", "artifact_id">,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"artifacts", "listVersions">>, CheckfuSdkError>
+	list(
+		artifactId: PathParam<"artifacts", "listVersions", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"artifacts", "listVersions">, CheckfuSdkError>
+	list(
+		artifactId: PathParam<"artifacts", "listVersions", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"artifacts", "listVersions">
+		| WithResponse<EndpointSuccess<"artifacts", "listVersions">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("artifacts", "listVersions", { artifact_id: artifactId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("artifacts.versions.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.artifacts.versions.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.artifacts.listVersions({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those. */
+	listPages(
+		artifactId: PathParam<"artifacts", "listVersions", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"artifacts", "listVersions">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						artifactId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those. */
+	listStream(
+		artifactId: PathParam<"artifacts", "listVersions", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"artifacts", "listVersions">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						artifactId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve one version of an artifact and its file list */
@@ -8388,6 +8485,32 @@ export class ArtifactsVersionsResource {
 				...effectOpts,
 				withResponse: true,
 			}),
+		)
+	}
+
+	/** List the versions of an artifact, newest first, each with its size and origin but not its files; retrieve a version for those. */
+	list(
+		artifactId: PathParam<"artifacts", "listVersions", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "listVersions">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"artifacts", "listVersions">>>,
+		ItemOf<EndpointJsonSuccess<"artifacts", "listVersions">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectArtifactsVersionsResource(effectRuntime).list(
+					artifactId,
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
 		)
 	}
 
