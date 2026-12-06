@@ -5068,6 +5068,245 @@ const modelsRetrieveCommand = CommandMake(
 	),
 )
 
+const providerCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "provider-credentials create",
+	apiGroup: "provider_credentials",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "provider",
+			flagName: "provider",
+			wireName: "provider",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "displayName",
+			flagName: "display-name",
+			wireName: "display_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const providerCredentialsCreateCommand = CommandMake(
+	"create",
+	{
+		provider: FlagLiterals("provider", [
+			"openai",
+			"anthropic",
+			"openrouter",
+			"typesafe",
+			"deepseek",
+		]).pipe(FlagWithDescription("Model provider the key is for"), FlagOptional),
+		displayName: FlagString("display-name").pipe(
+			FlagWithDescription("Human-readable credential name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the credential. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(providerCredentialsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Store a model provider API key that agents can select. The key is never returned. (accepts flags and/or JSON/YAML on stdin; key is read only from stdin because it carries a secret)",
+	),
+)
+
+const providerCredentialsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "provider-credentials delete",
+	apiGroup: "provider_credentials",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "credentialId",
+			flagName: "credential-id",
+			wireName: "credential_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const providerCredentialsDeleteCommand = CommandMake(
+	"delete",
+	{
+		credentialId: FlagString("credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Provider credential ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(providerCredentialsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete a provider credential and erase its key. Every Agent version that selects it loses access before its next provider request. The ID is never reused. Sending the delete again is safe.",
+	),
+)
+
+const providerCredentialsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "provider-credentials list",
+	apiGroup: "provider_credentials",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const providerCredentialsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(providerCredentialsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List model provider credentials, newest first. Deleted credentials are left out.",
+	),
+)
+
+const providerCredentialsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "provider-credentials retrieve",
+	apiGroup: "provider_credentials",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "credentialId",
+			flagName: "credential-id",
+			wireName: "credential_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const providerCredentialsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		credentialId: FlagString("credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Provider credential ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(providerCredentialsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a provider credential by ID. Its key is never returned."))
+
+const providerCredentialsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "provider-credentials update",
+	apiGroup: "provider_credentials",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "credentialId",
+			flagName: "credential-id",
+			wireName: "credential_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "displayName",
+			flagName: "display-name",
+			wireName: "display_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const providerCredentialsUpdateCommand = CommandMake(
+	"update",
+	{
+		credentialId: FlagString("credential-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Provider credential ID"),
+		),
+		displayName: FlagString("display-name").pipe(
+			FlagWithDescription("Updated credential name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(providerCredentialsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Rename a provider credential, patch its metadata, or replace its key (accepts flags and/or JSON/YAML on stdin; key is read only from stdin because it carries a secret)",
+	),
+)
+
 const sessionsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions archive",
 	apiGroup: "sessions",
@@ -7551,6 +7790,7 @@ export const buildGeneratedResourceCommands = <
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -7576,6 +7816,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
+	readonly "provider-credentials"?: ProviderCredentialsExtras
 	readonly sessions?: SessionsExtras
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
@@ -7748,6 +7989,17 @@ export const buildGeneratedResourceCommands = <
 				modelsListCommand,
 				modelsRetrieveCommand,
 				...(extras?.["models"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("provider-credentials").pipe(
+			CommandWithDescription("Manage provider-credentials"),
+			CommandWithSubcommands([
+				providerCredentialsCreateCommand,
+				providerCredentialsDeleteCommand,
+				providerCredentialsListCommand,
+				providerCredentialsRetrieveCommand,
+				providerCredentialsUpdateCommand,
+				...(extras?.["provider-credentials"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions").pipe(
