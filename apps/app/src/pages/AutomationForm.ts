@@ -414,11 +414,13 @@ export const AutomationForm = Html.component({
 					? $.model
 					: $.evolve({ navigation: null, discardingDraft: true }).run(
 							Router.Retry.make({ attempt: navigation }).pipe(
-								Command.map(() => Message.RetriedNavigation()),
+								Command.map((outcome) =>
+									outcome === "blocked" ? Message.RetryBlocked() : Component.noop,
+								),
 							),
 						)
 			},
-			RetriedNavigation: ($) => $.evolve({ discardingDraft: false }),
+			RetryBlocked: ($) => $.evolve({ discardingDraft: false }),
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
 			SetTrigger: ($, { trigger }) => {
