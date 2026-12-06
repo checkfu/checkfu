@@ -49,7 +49,8 @@ export class MissingStackStateError extends Schema.TaggedError<
 
 const BindingEnvelope = Schema.Struct({
 	data: Schema.Struct({
-		bindings: Schema.Array(Schema.Unknown),
+		bindings: Schema.optional(Schema.Array(Schema.Unknown)),
+		retiringClasses: Schema.optional(Schema.Array(Schema.Unknown)),
 	}),
 })
 
@@ -60,6 +61,12 @@ const DurableObjectBinding = Schema.Struct({
 	renamedFrom: Schema.optional(Schema.String),
 })
 
+const RetiringClass = Schema.Struct({
+	className: Schema.String,
+	group: Schema.String,
+	binding: Schema.String,
+})
+
 const WorkerAttr = Schema.Struct({
 	workerName: Schema.optional(Schema.String),
 	durableObjectNamespaces: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -67,11 +74,21 @@ const WorkerAttr = Schema.Struct({
 
 const isBindingEnvelope = Schema.is(BindingEnvelope)
 const isDurableObjectBinding = Schema.is(DurableObjectBinding)
+const isRetiringClass = Schema.is(RetiringClass)
 const isWorkerAttr = Schema.is(WorkerAttr)
 
 const durableObjectBindings = (bindings: ReadonlyArray<unknown> | undefined) =>
 	(bindings ?? []).flatMap((binding) =>
-		isBindingEnvelope(binding) ? binding.data.bindings.filter(isDurableObjectBinding) : [],
+		isBindingEnvelope(binding) ? (binding.data.bindings ?? []).filter(isDurableObjectBinding) : [],
+	)
+
+const migratedByProvider = (bindings: ReadonlyArray<unknown> | undefined) =>
+	(bindings ?? []).flatMap((binding) =>
+		isBindingEnvelope(binding)
+			? (binding.data.retiringClasses ?? [])
+					.filter(isRetiringClass)
+					.map(({ className }) => className)
+			: [],
 	)
 
 interface WorkerVersion {
@@ -84,17 +101,30 @@ const workerAttr = (version: WorkerVersion) => (isWorkerAttr(version.attr) ? ver
 /**
  * The classes a Worker's state row may host on Cloudflare. A deploy that stopped part way
  * leaves the row with the bindings it was applying and the attributes from before, and either
- * may be live, so both versions count. A binding to another Worker's class hosts nothing here.
+ * may be live, so both versions count. Completed rows can still declare classes the provider
+ * omitted from the upload. Use their confirmed namespaces when available.
  */
-const hostedBy = (row: WorkerVersion & { readonly old?: WorkerVersion }) => {
+const hostedBy = (
+	row: WorkerVersion & { readonly status: string; readonly old?: WorkerVersion },
+) => {
 	const versions = [row, row.old].filter((version) => version !== undefined)
 	const names = new Set(versions.flatMap((version) => workerAttr(version).workerName ?? []))
 	const hosted = new Set<string>()
 	const elsewhere = new Set<string>()
-	for (const binding of versions.flatMap((version) => durableObjectBindings(version.bindings))) {
-		;(binding.scriptName === undefined || names.has(binding.scriptName) ? hosted : elsewhere).add(
-			binding.className,
-		)
+	for (const version of versions) {
+		const namespaces = workerAttr(version).durableObjectNamespaces
+		const inProgress = version === row && row.status !== "created" && row.status !== "updated"
+		for (const binding of durableObjectBindings(version.bindings)) {
+			if (binding.scriptName !== undefined && !names.has(binding.scriptName)) {
+				elsewhere.add(binding.className)
+			} else if (
+				namespaces === undefined ||
+				inProgress ||
+				Object.hasOwn(namespaces, binding.className)
+			) {
+				hosted.add(binding.className)
+			}
+		}
 	}
 	for (const className of versions.flatMap((version) =>
 		Object.keys(workerAttr(version).durableObjectNamespaces ?? {}),
@@ -115,8 +145,9 @@ export interface KeepDurableObjectsOptions {
  * not be hosted after it. Alchemy deletes such a class, and its data, in the Worker's update.
  * Every Worker row in the stage is checked against the planned Worker that will update it: the
  * one that claims the row with `renamedFrom`, otherwise the one with its id. A row no planned
- * Worker updates keeps nothing. A class renamed with `renamedFrom` keeps its objects; one listed
- * in `retired` may go.
+ * Worker updates keeps nothing. A class renamed with `renamedFrom` keeps its objects. A class
+ * in `retiringClasses` goes through the provider migration, which must empty it before removal.
+ * A class listed in `retired` may be deleted with its data.
  */
 export const keepDurableObjects = (
 	retired: Readonly<Record<string, string>>,
@@ -153,15 +184,17 @@ export const keepDurableObjects = (
 			}
 			const { names, hosted } = hostedBy(row)
 			const updater = updaterOf(fqn)
-			const kept = new Set(
-				(updater === undefined ? [] : durableObjectBindings(stack.bindings[updater.FQN]))
+			const bindings = updater === undefined ? undefined : stack.bindings[updater.FQN]
+			const kept = new Set([
+				...migratedByProvider(bindings),
+				...durableObjectBindings(bindings)
 					.filter((binding) => binding.scriptName === undefined || names.has(binding.scriptName))
 					.flatMap(({ className, renamedFrom }) =>
 						renamedFrom !== undefined && !hosted.has(className)
 							? [className, renamedFrom]
 							: [className],
 					),
-			)
+			])
 			for (const className of hosted) {
 				const id = `${fqn}/${className}`
 				if (!kept.has(className) && !(id in retired)) {

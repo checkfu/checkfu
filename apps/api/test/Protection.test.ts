@@ -273,6 +273,29 @@ describe("keepDurableObjects", () => {
 				)
 				expect(halfDeployed).toContain("ApiWorker/Checkfu.HalfDeployedAggregate")
 
+				const legacy = yield* planWithGuard(
+					PRODUCTION_STAGE,
+					{ ApiWorker: ["Checkfu.DroppedAggregate"] },
+					{},
+					{ ApiWorker: { attr: {} } },
+				)
+				expect(legacy).toContain("ApiWorker/Checkfu.DroppedAggregate")
+
+				const settled = yield* planWithGuard(
+					PRODUCTION_STAGE,
+					{ ApiWorker: ["Checkfu.SessionAggregate"] },
+					{},
+					{
+						ApiWorker: {
+							bindings: [
+								doBinding("Checkfu.SessionAggregate"),
+								doBinding("Checkfu.OmittedAggregate"),
+							],
+						},
+					},
+				)
+				expect(settled).not.toContain("Deploy refused")
+
 				const workerName = "checkfu-api-production"
 				const crossWorkerAllowed = yield* planWithGuard(
 					PRODUCTION_STAGE,

@@ -37,6 +37,7 @@ import {
 } from "../src/CustomDomain.ts"
 import { JURISDICTION_ENV } from "../src/Placement.ts"
 import { sandboxMachineProps } from "../src/Sandbox/CloudflareSandboxes.do.ts"
+import { keepDurableObjects } from "../src/Protection.ts"
 
 const RemovalPolicyName = Schema.Literals(["retain", "destroy", "protect"])
 
@@ -419,6 +420,93 @@ describe("Alchemy stack and worker entry", () => {
 			)
 			expect(requests).toBe(0)
 		}),
+	)
+
+	it.live(
+		"protects a retained API Worker while Domain migrates its old Durable Object classes",
+		() =>
+			Effect.gen(function* () {
+				const scratch = yield* Effect.acquireRelease(
+					Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-retained-plan-"))),
+					(dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+				)
+				yield* Effect.acquireRelease(
+					Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
+					() => Effect.sync(() => vi.unstubAllEnvs()),
+				)
+				const stage = "staging"
+				const plan = yield* Alchemist.plan({
+					stack: checkfuStack(Effect.void),
+					stage,
+					operation: "deploy",
+					dev: true,
+				}).pipe(
+					Effect.provide(Alchemist.layer()),
+					Effect.provideService(Alchemy.AlchemyContext, {
+						dotAlchemy: join(scratch, "project"),
+						dev: true,
+						adopt: false,
+					}),
+				)
+				const retained = [
+					"Checkfu.AgentAggregate",
+					"Checkfu.SessionAggregate",
+					"Checkfu.AutomationRunViewViewRun",
+					"Vaults.VaultAggregate",
+					"Webhooks.WebhookEndpointAggregate",
+				]
+				const omitted = [
+					"Checkfu.AgentVersionByNumberViewViewV12",
+					"Checkfu.AgentVersionByNumberViewViewV12Run",
+					"Checkfu.ListingProjectionV16",
+					"Checkfu.ListingProjectionV16Run",
+				]
+				const protect = (classes: ReadonlyArray<string>) =>
+					keepDurableObjects({}).pipe(
+						Effect.provideService(Alchemy.Stack, Context.get(plan.context, Alchemy.Stack)),
+						Effect.provide(
+							Alchemy.inMemoryState({
+								Checkfu: {
+									[stage]: {
+										ApiWorker: {
+											resourceType: "Cloudflare.Worker",
+											status: "created",
+											fqn: "ApiWorker",
+											logicalId: "ApiWorker",
+											namespace: undefined,
+											instanceId: "retained-api",
+											providerVersion: 1,
+											downstream: [],
+											bindings: omitted.map((className) => ({
+												sid: className,
+												data: { bindings: [{ type: "durable_object_namespace", className }] },
+											})),
+											props: {},
+											attr: {
+												workerName: "checkfu-api-staging",
+												durableObjectNamespaces: Object.fromEntries(
+													classes.map((name) => [name, `ns-${name}`]),
+												),
+											},
+										},
+									},
+								},
+							}),
+						),
+						Effect.exit,
+					)
+				const migrating = yield* protect(retained)
+				expect(
+					Exit.isSuccess(migrating),
+					Exit.isFailure(migrating) ? Cause.pretty(migrating.cause) : "",
+				).toBe(true)
+				const forgotten = "Checkfu.ForgottenAggregate"
+				const missing = yield* protect([...retained, forgotten])
+				expect(Exit.isFailure(missing) && Cause.pretty(missing.cause)).toContain(
+					`ApiWorker/${forgotten}`,
+				)
+			}),
+		{ timeout: 60_000, tags: ["acceptance"] },
 	)
 
 	it.live(
