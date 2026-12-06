@@ -1,0 +1,33 @@
+{
+	"exchanges": [
+		{
+			"body": "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"authorization-discovery\",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n\n",
+			"headers": {
+				"content-type": "text/event-stream"
+			},
+			"method": "POST",
+			"status": 200,
+			"url": "https://mcp.clerk.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://clerk.clerk.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.clerk.com/mcp\",\"scopes_supported\":[\"user:org:read\",\"applications:read\",\"applications:manage\",\"users:read\",\"users:manage\",\"application_logs:read\",\"organizations:read\",\"application_domains:read\",\"application_domains:manage\",\"support_tickets:manage\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.clerk.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://clerk.clerk.com/oauth/authorize\",\"authorization_response_iss_parameter_supported\":true,\"claims_supported\":[\"aud\",\"email\",\"email_verified\",\"exp\",\"family_name\",\"given_name\",\"iat\",\"iss\",\"name\",\"picture\",\"preferred_username\",\"sub\",\"org_id\"],\"client_id_metadata_document_supported\":true,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\",\"urn:ietf:params:oauth:grant-type:token-exchange\"],\"id_token_signing_alg_values_supported\":[\"RS256\"],\"issuer\":\"https://clerk.clerk.com\",\"jwks_uri\":\"https://clerk.clerk.com/.well-known/jwks.json\",\"op_tos_uri\":\"https://clerk.com/legal/standard-terms\",\"protected_resources\":[\"https://clerk.com\"],\"registration_endpoint\":\"https://clerk.clerk.com/oauth/register\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://clerk.clerk.com/oauth/token/revoke\",\"scopes_supported\":[\"openid\",\"profile\",\"email\",\"offline_access\",\"user:org:read\",\"poppy:browser-sign-in\",\"application_domains:manage\",\"application_domains:read\",\"application_logs:read\",\"applications:manage\",\"applications:read\",\"organizations:read\",\"support_tickets:manage\",\"users:manage\",\"users:read\"],\"service_documentation\":\"https://clerk.com/docs/oauth/scoped-access\",\"subject_types_supported\":[\"public\"],\"token_endpoint\":\"https://clerk.clerk.com/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"none\",\"client_secret_post\"],\"ui_locales_supported\":[\"en\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://clerk.clerk.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "clerk",
+	"url": "https://mcp.clerk.com/mcp"
+}

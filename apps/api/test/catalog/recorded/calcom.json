@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"unauthorized\",\"error_description\":\"Bearer token required\"}",
+			"headers": {
+				"content-type": "application/json",
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.cal.com/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.cal.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.cal.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.cal.com/mcp\"}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.cal.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://mcp.cal.com/oauth/authorize\",\"client_id_metadata_document_supported\":true,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://mcp.cal.com\",\"registration_endpoint\":\"https://mcp.cal.com/oauth/register\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://mcp.cal.com/oauth/revoke\",\"token_endpoint\":\"https://mcp.cal.com/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"none\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.cal.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "calcom",
+	"url": "https://mcp.cal.com/mcp"
+}

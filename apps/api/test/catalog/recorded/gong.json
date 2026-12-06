@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"unauthorized\",\"error_description\":\"Authorization header missing or invalid\"}",
+			"headers": {
+				"content-type": "application/json;charset=ISO-8859-1",
+				"www-authenticate": "Bearer realm=\"mcp\", resource_metadata=\"https://mcp.gong.io/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.gong.io/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.gong.io\"],\"resource\":\"https://mcp.gong.io/mcp\",\"scopes_supported\":[\"mcp:read\",\"mcp:write\",\"mcp:destructive\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.gong.io/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://app.gong.io/oauth2/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://mcp.gong.io\",\"registration_endpoint\":\"https://app.gong.io/oauth2/register\",\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"mcp:read\",\"mcp:write\",\"mcp:destructive\"],\"token_endpoint\":\"https://app.gong.io/oauth2/generate-mcp-token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.gong.io/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "gong",
+	"url": "https://mcp.gong.io/mcp"
+}

@@ -1,0 +1,48 @@
+name: Catalog probe
+
+# Reads each catalog MCP server's public sign-in metadata with Checkfu's own connect code, once a
+# week, and opens a pull request when what the servers answer has changed. It never pushes to main.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run --cwd apps/api catalog:probe
+      - run: bun run --cwd apps/api test test/OAuthCatalogReplay.test.ts -u
+      - name: Open a pull request when the recordings changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- apps/api/test/catalog)" ]; then
+            echo "No change."
+            exit 0
+          fi
+          branch="catalog-probe/$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add apps/api/test/catalog
+          git commit -m "Record this week's catalog probe"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Record this week's catalog probe" \
+            --body "The weekly probe found changed sign-in metadata. Read the diff of apps/api/test/catalog/results.md first: a changed result is a provider that now connects differently or not at all."

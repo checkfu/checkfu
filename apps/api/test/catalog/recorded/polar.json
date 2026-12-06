@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"unauthorized\"}",
+			"headers": {
+				"content-type": "application/json",
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.polar.sh/.well-known/oauth-protected-resource/mcp/polar-mcp\", scope=\"benefits:read checkout_links:read checkouts:read custom_fields:read customer_meters:read customer_seats:read customers:read discounts:read events:read files:read license_keys:read members:read meters:read metrics:read orders:read organizations:read payments:read products:read refunds:read subscriptions:read webhooks:read benefits:write checkout_links:write custom_fields:write customer_seats:write customers:write discounts:write events:write files:write license_keys:write members:write meters:write orders:write organizations:write products:write refunds:write subscriptions:write webhooks:write\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.polar.sh/mcp/polar-mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://api.polar.sh\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.polar.sh/mcp/polar-mcp\",\"resource_name\":\"Polar\",\"scopes_supported\":[\"benefits:read\",\"checkout_links:read\",\"checkouts:read\",\"custom_fields:read\",\"customer_meters:read\",\"customer_seats:read\",\"customers:read\",\"discounts:read\",\"events:read\",\"files:read\",\"license_keys:read\",\"members:read\",\"meters:read\",\"metrics:read\",\"orders:read\",\"organizations:read\",\"payments:read\",\"products:read\",\"refunds:read\",\"subscriptions:read\",\"webhooks:read\",\"benefits:write\",\"checkout_links:write\",\"custom_fields:write\",\"customer_seats:write\",\"customers:write\",\"discounts:write\",\"events:write\",\"files:write\",\"license_keys:write\",\"members:write\",\"meters:write\",\"orders:write\",\"organizations:write\",\"products:write\",\"refunds:write\",\"subscriptions:write\",\"webhooks:write\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.polar.sh/.well-known/oauth-protected-resource/mcp/polar-mcp"
+		},
+		{
+			"body": "{\"agent_auth\":{\"claim_endpoint\":\"https://api.polar.sh/v1/agent/identity/claim\",\"identity_endpoint\":\"https://api.polar.sh/v1/agent/identity\",\"identity_types_supported\":[\"anonymous\"],\"skill\":\"https://api.polar.sh/auth.md\"},\"authorization_endpoint\":\"https://polar.sh/oauth2/authorize\",\"authorization_response_iss_parameter_supported\":true,\"claims_supported\":[\"sub\",\"name\",\"email\",\"email_verified\"],\"code_challenge_methods_supported\":[\"S256\",\"plain\"],\"grant_types_supported\":[\"urn:workos:agent-auth:grant-type:claim\",\"authorization_code\",\"refresh_token\",\"web\",\"urn:ietf:params:oauth:grant-type:jwt-bearer\"],\"id_token_signing_alg_values_supported\":[\"RS256\",\"ES256\"],\"introspection_endpoint\":\"https://api.polar.sh/v1/oauth2/introspect\",\"introspection_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\"],\"issuer\":\"https://api.polar.sh\",\"jwks_uri\":\"https://api.polar.sh/.well-known/jwks.json\",\"registration_endpoint\":\"https://api.polar.sh/v1/oauth2/register\",\"response_modes_supported\":[\"query\"],\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://api.polar.sh/v1/oauth2/revoke\",\"revocation_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\"],\"scopes_supported\":[\"openid\",\"profile\",\"email\",\"user:read\",\"user:write\",\"organizations:read\",\"organizations:write\",\"custom_fields:read\",\"custom_fields:write\",\"discounts:read\",\"discounts:write\",\"checkout_links:read\",\"checkout_links:write\",\"checkouts:read\",\"checkouts:write\",\"transactions:read\",\"transactions:write\",\"payouts:read\",\"payouts:write\",\"products:read\",\"products:write\",\"benefits:read\",\"benefits:write\",\"catalogs:read\",\"catalogs:write\",\"events:read\",\"events:write\",\"meters:read\",\"meters:write\",\"files:read\",\"files:write\",\"subscriptions:read\",\"subscriptions:write\",\"customers:read\",\"customers:write\",\"members:read\",\"members:write\",\"wallets:read\",\"wallets:write\",\"disputes:read\",\"disputes:write\",\"customer_meters:read\",\"customer_sessions:write\",\"member_sessions:write\",\"customer_seats:read\",\"customer_seats:write\",\"orders:read\",\"orders:write\",\"refunds:read\",\"refunds:write\",\"payments:read\",\"metrics:read\",\"metrics:write\",\"webhooks:read\",\"webhooks:write\",\"license_keys:read\",\"license_keys:write\",\"customer_portal:read\",\"customer_portal:write\",\"notifications:read\",\"notifications:write\",\"notification_recipients:read\",\"notification_recipients:write\"],\"service_documentation\":\"https://polar.sh/docs\",\"subject_types_supported\":[\"public\"],\"token_endpoint\":\"https://api.polar.sh/v1/oauth2/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\",\"none\"],\"userinfo_endpoint\":\"https://api.polar.sh/v1/oauth2/userinfo\"}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://api.polar.sh/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "polar",
+	"url": "https://mcp.polar.sh/mcp/polar-mcp"
+}

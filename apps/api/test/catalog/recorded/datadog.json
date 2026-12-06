@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "datadog",
+	"skipped": "templated",
+	"url": "https://mcp.{site}/v1/mcp"
+}

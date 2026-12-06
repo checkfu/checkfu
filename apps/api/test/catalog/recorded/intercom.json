@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "intercom",
+	"skipped": "templated",
+	"url": "https://{region.mcp}/mcp"
+}

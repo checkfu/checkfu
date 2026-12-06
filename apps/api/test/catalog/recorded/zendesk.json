@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "zendesk",
+	"skipped": "templated",
+	"url": "https://{subdomain}.zendesk.com/mcp"
+}

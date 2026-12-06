@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"Missing authentication token.\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8",
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.frontapp.com/.well-known/oauth-protected-resource\", scope=\"feature:mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.frontapp.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://app.frontapp.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.frontapp.com\",\"scopes_supported\":[\"feature:mcp\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.frontapp.com/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://app.frontapp.com/oauth/authorize\",\"authorization_response_iss_parameter_supported\":true,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\",\"client_credentials\"],\"issuer\":\"https://app.frontapp.com\",\"jwks_uri\":\"https://app.frontapp.com/.well-known/jwks.json\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://app.frontapp.com/oauth/revoke\",\"scopes_supported\":[\"feature:mcp\"],\"token_endpoint\":\"https://app.frontapp.com/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_post\",\"client_secret_basic\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://app.frontapp.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "front",
+	"url": "https://mcp.frontapp.com/mcp"
+}

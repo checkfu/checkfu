@@ -1,0 +1,31 @@
+{
+	"exchanges": [
+		{
+			"body": "",
+			"headers": {},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.contentful.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.contentful.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.contentful.com/mcp\"}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.contentful.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://mcp.contentful.com/authorize\",\"authorization_response_iss_parameter_supported\":true,\"client_id_metadata_document_supported\":false,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://mcp.contentful.com\",\"registration_endpoint\":\"https://mcp.contentful.com/register\",\"response_modes_supported\":[\"query\"],\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://mcp.contentful.com/token\",\"token_endpoint\":\"https://mcp.contentful.com/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\",\"none\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.contentful.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "contentful",
+	"url": "https://mcp.contentful.com/mcp"
+}

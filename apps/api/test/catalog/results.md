@@ -1,0 +1,76 @@
+| provider | result |
+|---|---|
+| airtable | client-ID document (none) |
+| asana | needs a pre-registered client |
+| attio | dynamic registration |
+| bamboohr | skipped: address has a placeholder |
+| bitbucket | client-ID document (none) |
+| box | needs a pre-registered client |
+| brevo | dynamic registration |
+| calcom | client-ID document (none) |
+| calendly | dynamic registration |
+| checkr | client-ID document (none) |
+| circleci | dynamic registration |
+| clerk | client-ID document (none) |
+| clickup | client-ID document (none) |
+| cloudflare | client-ID document (none) |
+| coda | dynamic registration |
+| confluence | client-ID document (none) |
+| contentful | dynamic registration |
+| datadog | skipped: address has a placeholder |
+| digitalocean | dynamic registration |
+| docusign | skipped: address has a placeholder |
+| dropbox | dynamic registration |
+| figma | skipped: address has a placeholder |
+| freshdesk | skipped: address has a placeholder |
+| front | needs a pre-registered client |
+| github | needs a pre-registered client |
+| gitlab | skipped: address has a placeholder |
+| gmail | needs a pre-registered client |
+| gong | dynamic registration |
+| google-calendar | needs a pre-registered client |
+| google-chat | needs a pre-registered client |
+| google-docs | needs a pre-registered client |
+| google-drive | needs a pre-registered client |
+| google-sheets | needs a pre-registered client |
+| google-tasks | needs a pre-registered client |
+| helpscout | dynamic registration |
+| hubspot | needs a pre-registered client |
+| incidentio | client-ID document (none) |
+| intercom | skipped: address has a placeholder |
+| jira | client-ID document (none) |
+| jotform | dynamic registration |
+| klaviyo | client-ID document (none) |
+| launchdarkly | client-ID document (none) |
+| linear | client-ID document (none) |
+| mattermost | skipped: address has a placeholder |
+| miro | dynamic registration |
+| mixpanel | skipped: address has a placeholder |
+| monday | client-ID document (none) |
+| netlify | dynamic registration |
+| notion | client-ID document (none) |
+| paddle | client-ID document (none) |
+| pagerduty | skipped: address has a placeholder |
+| persona | client-ID document (none) |
+| pipedrive | client-ID document (none) |
+| polar | dynamic registration |
+| posthog | client-ID document (none) |
+| render | needs a pre-registered client |
+| resend | client-ID document (none) |
+| salesforce | skipped: address has a placeholder |
+| sanity | dynamic registration |
+| sentry | client-ID document (none) |
+| slack | needs a pre-registered client |
+| smartsheet | refused: The server does not advertise authorization code support with PKCE. |
+| square | dynamic registration |
+| stripe | dynamic registration |
+| supabase | dynamic registration |
+| tally | dynamic registration |
+| todoist | client-ID document (none) |
+| typeform | client-ID document (none) |
+| vercel | client-ID document (none) |
+| webflow | dynamic registration |
+| wordpress | dynamic registration |
+| x | needs a pre-registered client |
+| zendesk | skipped: address has a placeholder |
+| zoom | skipped: address has a placeholder |

@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"invalid_token\",\"error_description\":\"Missing Authorization header\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8",
+				"www-authenticate": "Bearer error=\"invalid_token\", error_description=\"Missing Authorization header\", resource_metadata=\"https://mcp.sanity.io/.well-known/oauth-protected-resource\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.sanity.io/"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.sanity.io\"],\"resource\":\"https://mcp.sanity.io\",\"resource_documentation\":\"https://www.sanity.io/docs/ai/mcp-server\",\"scopes_supported\":[\"global\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.sanity.io/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://mcp.sanity.io/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://mcp.sanity.io\",\"registration_endpoint\":\"https://mcp.sanity.io/register\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://mcp.sanity.io/revoke\",\"revocation_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\",\"none\"],\"scopes_supported\":[\"global\"],\"token_endpoint\":\"https://mcp.sanity.io/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\",\"none\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.sanity.io/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "sanity",
+	"url": "https://mcp.sanity.io"
+}
