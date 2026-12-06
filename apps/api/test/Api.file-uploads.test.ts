@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import * as InMemory from "@alchemy.run/domain/InMemory"
 import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
@@ -33,6 +34,7 @@ interface FileBody {
 	readonly sha256: string
 	readonly origin: { readonly type: string }
 	readonly created_at: string
+	readonly expires_at: string | null
 }
 
 interface ErrorBody {
@@ -64,9 +66,11 @@ const withFiles = <A>(
 		) => Effect.Effect<Response>
 	}) => Effect.Effect<A>,
 	beforePut: (reservation: number) => Effect.Effect<void> = () => Effect.void,
+	platform?: ReturnType<typeof InMemory.make>,
 ) => {
-	const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, "ok", 1, 1),
+	const { layer, closeAll, fileStore } = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		platform === undefined ? {} : { platform: platform.layer },
 	)
 	return Effect.runPromise(
 		Effect.gen(function* () {
@@ -288,6 +292,7 @@ describe("Files API", () => {
 					sha256: sha256(data),
 					origin: { type: "upload" },
 					created_at: expect.any(String),
+					expires_at: null,
 				})
 				expect(yield* json(yield* call("GET", `/v1/files/${file.id}`))).toEqual(file)
 				expect(
@@ -315,6 +320,54 @@ describe("Files API", () => {
 				expect((yield* call("GET", "/v1/files/file_missing")).status).toBe(404)
 			}),
 		))
+
+	it("deletes a file and erases its bytes when its lifetime ends", () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		const platform = InMemory.make({ now: () => now })
+		return withFiles(
+			({ call, upload, store }) =>
+				Effect.gen(function* () {
+					const status = (query: string) =>
+						Effect.map(upload(query, bytesOf(8)), (response) => response.status)
+					expect(yield* status("filename=a.txt&expires_in_seconds=3599")).toBe(400)
+					expect(yield* status("filename=a.txt&expires_in_seconds=31536001")).toBe(400)
+					expect(yield* status("filename=a.txt&expires_in_seconds=1.5")).toBe(400)
+					expect(store.objects.size).toBe(0)
+
+					const expiring = yield* json<FileBody>(
+						yield* upload("filename=a.txt&expires_in_seconds=3600", bytesOf(8)),
+					)
+					expect(expiring.created_at).toBe("2026-01-05T12:00:00.000Z")
+					expect(expiring.expires_at).toBe("2026-01-05T13:00:00.000Z")
+					expect(yield* json(yield* call("GET", `/v1/files/${expiring.id}`))).toEqual(expiring)
+					const deletedFirst = yield* json<FileBody>(
+						yield* upload("filename=b.txt&expires_in_seconds=3600", bytesOf(8, 3)),
+					)
+					expect((yield* call("DELETE", `/v1/files/${deletedFirst.id}`)).status).toBe(200)
+					const kept = yield* json<FileBody>(yield* upload("filename=c.txt", bytesOf(8, 5)))
+					expect(kept.expires_at).toBeNull()
+					yield* platform.control.drain
+
+					now += 3_600_000 - 1
+					yield* platform.control.drain
+					expect((yield* call("GET", `/v1/files/${expiring.id}`)).status).toBe(200)
+
+					now += 1
+					yield* platform.control.drain
+					expect((yield* call("GET", `/v1/files/${expiring.id}`)).status).toBe(404)
+					expect((yield* call("GET", `/v1/files/${expiring.id}/content`)).status).toBe(404)
+					expect((yield* call("GET", `/v1/files/${deletedFirst.id}`)).status).toBe(404)
+					expect((yield* call("DELETE", `/v1/files/${expiring.id}`)).status).toBe(200)
+					expect([...store.objects.keys()]).toEqual([contentKey(kept.id)])
+					expect(
+						(yield* json<{ data: ReadonlyArray<FileBody> }>(yield* call("GET", "/v1/files"))).data,
+					).toEqual([kept])
+					expect(platform.control.failures).toEqual([])
+				}),
+			undefined,
+			platform,
+		)
+	})
 
 	it("takes the content type from the query, then the filename, then a default", () =>
 		withFiles(({ upload }) =>

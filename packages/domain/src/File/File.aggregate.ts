@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	CreateFile,
@@ -9,6 +10,7 @@ import {
 	FileOriginIncomplete,
 } from "./CreateFile.command.ts"
 import { DeleteFile, FileDeleted } from "./DeleteFile.command.ts"
+import { ExpireFile } from "./ExpireFile.command.ts"
 import { ExpireFileReservation, FileReservationExpired } from "./ExpireFileReservation.command.ts"
 import { FileId } from "./File.id.ts"
 import { FileNotFound } from "./FileNotFound.rejection.ts"
@@ -28,6 +30,7 @@ export const FileState = Schema.Struct({
 	reservations: NonNegativeInt,
 	open_reservation: NonNegativeInt,
 	created_at: NonNegativeInt,
+	expires_in_seconds: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 export type FileState = typeof FileState.Type
 
@@ -53,8 +56,9 @@ export class File extends Domain.Aggregate("File", {
 		reservations: 0,
 		open_reservation: 0,
 		created_at: 0,
+		expires_in_seconds: 0,
 	},
-	commands: [ReserveFile, ExpireFileReservation, CreateFile, DeleteFile],
+	commands: [ReserveFile, ExpireFileReservation, CreateFile, DeleteFile, ExpireFile],
 	keyOf: (cmd) => cmd.file_id,
 	invariants: {
 		StatusIsKnown: (s) =>
@@ -103,6 +107,7 @@ export class File extends Domain.Aggregate("File", {
 					after.origin_session_id === before.origin_session_id,
 					after.origin_turn === before.origin_turn,
 					after.origin_path === before.origin_path,
+					after.expires_in_seconds === before.expires_in_seconds,
 				].every((ok) => ok),
 			].some((ok) => ok),
 		ReservationsAreNumberedInOrder: ({ before, after, command }) =>
@@ -162,11 +167,13 @@ export class File extends Domain.Aggregate("File", {
 					origin_session_id: cmd.origin_session_id,
 					origin_turn: cmd.origin_turn,
 					origin_path: cmd.origin_path,
+					expires_in_seconds: cmd.expires_in_seconds,
 				}),
 			]
 		},
 		DeleteFile: (state, _cmd, ctx) =>
 			state.status !== "ready" ? new FileNotFound({ file_id: ctx.id }) : [new FileDeleted()],
+		ExpireFile: (state) => (state.status === "ready" ? [new FileDeleted()] : []),
 	},
 	reply: {
 		ReserveFile: (state) => ({ reservation: state.reservations }),
@@ -192,6 +199,7 @@ export class File extends Domain.Aggregate("File", {
 						origin_turn: e.origin_turn,
 						origin_path: e.origin_path,
 						created_at: DateTime.toEpochMillis(envelope.at),
+						expires_in_seconds: e.expires_in_seconds,
 					}
 				: state,
 		"file.deleted": (state) =>

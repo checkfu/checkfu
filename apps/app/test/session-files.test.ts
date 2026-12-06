@@ -78,6 +78,7 @@ const file = {
 	sha256: "a".repeat(64),
 	origin: { type: "session", session_id: sessionId, turn: 2, path: "reports/résumé.csv" },
 	created_at: at,
+	expires_at: null,
 } satisfies JsonSessionOutputs["files"][number]
 const none = {
 	type: "session_outputs",

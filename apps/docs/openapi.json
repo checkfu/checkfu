@@ -30054,6 +30054,17 @@
 													},
 													"created_at": {
 														"type": "string"
+													},
+													"expires_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When the file is deleted automatically, or null when it is kept until deleted"
 													}
 												},
 												"required": [
@@ -30064,7 +30075,8 @@
 													"size",
 													"sha256",
 													"origin",
-													"created_at"
+													"created_at",
+													"expires_at"
 												],
 												"additionalProperties": false
 											}
@@ -32432,6 +32444,17 @@
 																},
 																"created_at": {
 																	"type": "string"
+																},
+																"expires_at": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	],
+																	"description": "When the file is deleted automatically, or null when it is kept until deleted"
 																}
 															},
 															"required": [
@@ -32442,7 +32465,8 @@
 																"size",
 																"sha256",
 																"origin",
-																"created_at"
+																"created_at",
+																"expires_at"
 															],
 															"additionalProperties": false
 														},
@@ -63562,6 +63586,16 @@
 						"required": false
 					},
 					{
+						"name": "expires_in_seconds",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,9}$",
+							"description": "Seconds until the file is deleted automatically (3600 to 31536000); kept until deleted when omitted"
+						},
+						"required": false
+					},
+					{
 						"name": "Content-Length",
 						"in": "header",
 						"required": false,
@@ -63669,6 +63703,17 @@
 										},
 										"created_at": {
 											"type": "string"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the file is deleted automatically, or null when it is kept until deleted"
 										}
 									},
 									"required": [
@@ -63679,7 +63724,8 @@
 										"size",
 										"sha256",
 										"origin",
-										"created_at"
+										"created_at",
+										"expires_at"
 									],
 									"additionalProperties": false
 								}
@@ -64307,6 +64353,17 @@
 													},
 													"created_at": {
 														"type": "string"
+													},
+													"expires_at": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "When the file is deleted automatically, or null when it is kept until deleted"
 													}
 												},
 												"required": [
@@ -64317,7 +64374,8 @@
 													"size",
 													"sha256",
 													"origin",
-													"created_at"
+													"created_at",
+													"expires_at"
 												],
 												"additionalProperties": false
 											}
@@ -64811,6 +64869,17 @@
 										},
 										"created_at": {
 											"type": "string"
+										},
+										"expires_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "When the file is deleted automatically, or null when it is kept until deleted"
 										}
 									},
 									"required": [
@@ -64821,7 +64890,8 @@
 										"size",
 										"sha256",
 										"origin",
-										"created_at"
+										"created_at",
+										"expires_at"
 									],
 									"additionalProperties": false
 								}

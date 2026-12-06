@@ -408,6 +408,7 @@ it.each(["live", "history"] as const)(
 						path: `report-${turn}.txt`,
 					},
 					created_at: AT,
+					expires_at: null,
 				},
 			],
 			skipped: [],

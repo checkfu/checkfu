@@ -823,6 +823,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				"ExpireArtifactReservations",
 				"ReleaseArtifactBytes",
 				"ExpireFileReservations",
+				"ExpireFiles",
 				"ReleaseFileBytes",
 			],
 			// CheckfuLifecycleApi admits ordinary Sessions. The Automation and Run proofs

@@ -1,4 +1,5 @@
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
+import { MAX_FILE_LIFETIME_SECONDS, MIN_FILE_LIFETIME_SECONDS } from "@checkfu/sdk/Limits"
 import { ArtifactContentType, FileId, FileName, MAX_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { cancelResponseBody, streamResponseBody } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
@@ -29,6 +30,13 @@ const uploadCommand = Command.make(
 			Flag.withDescription("Media type of the file (default: taken from the name)"),
 			Flag.optional,
 		),
+		expiresInSeconds: Flag.Int("expires-in-seconds").pipe(
+			Flag.withMetavar("SECONDS"),
+			Flag.withDescription(
+				"Delete the file automatically after this many seconds (1 hour to 365 days)",
+			),
+			Flag.optional,
+		),
 		idempotencyKey: Flag.String("idempotency-key").pipe(
 			Flag.withMetavar("KEY"),
 			Flag.withDescription("Key that makes a retried upload answer with the same file"),
@@ -50,6 +58,16 @@ const uploadCommand = Command.make(
 							usageError("--content-type must be a valid media type, such as text/plain."),
 						),
 					)
+			const expiresInSeconds = Option.getOrUndefined(input.expiresInSeconds)
+			if (
+				expiresInSeconds !== undefined &&
+				(expiresInSeconds < MIN_FILE_LIFETIME_SECONDS ||
+					expiresInSeconds > MAX_FILE_LIFETIME_SECONDS)
+			) {
+				return yield* usageError(
+					`--expires-in-seconds must be between ${MIN_FILE_LIFETIME_SECONDS} and ${MAX_FILE_LIFETIME_SECONDS}.`,
+				)
+			}
 			const idempotencyKey = Option.isNone(input.idempotencyKey)
 				? undefined
 				: yield* validateIdempotencyKeyHeader(input.idempotencyKey.value)
@@ -91,6 +109,7 @@ const uploadCommand = Command.make(
 					query: {
 						filename,
 						...(contentType === undefined ? {} : { content_type: contentType }),
+						...(expiresInSeconds === undefined ? {} : { expires_in_seconds: expiresInSeconds }),
 					},
 					headers,
 					payload: bytes,

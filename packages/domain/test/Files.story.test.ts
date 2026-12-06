@@ -113,6 +113,37 @@ describe("Files", () => {
 		)
 	})
 
+	it.effect("deletes a file when its lifetime ends, and expires a deleted file as a no-op", () => {
+		const file = File.ref("file_expiring")
+		const deleted = File.ref("file_deleted_first")
+		const expiring = { ...described, expires_in_seconds: 3600 }
+		return story(
+			Story.clock(t0),
+			Story.when(new ReserveFile({ file_id: file.id })),
+			Story.then(file, new FileReserved({ reservation: 1 })),
+			Story.when(new CreateFile({ file_id: file.id, ...expiring, reservation: 1 })),
+			Story.then(file, new FileCreated(expiring)),
+			Story.state(file, { status: "ready", expires_in_seconds: 3600 }),
+			Story.when(new ReserveFile({ file_id: deleted.id })),
+			Story.then(deleted, new FileReserved({ reservation: 1 })),
+			Story.when(new CreateFile({ file_id: deleted.id, ...expiring, reservation: 1 })),
+			Story.then(deleted, new FileCreated(expiring)),
+			Story.when(new DeleteFile({ file_id: deleted.id })),
+			Story.then(deleted, new FileDeleted()),
+			Story.call(FileBytes.purge, { file_id: deleted.id }),
+			Story.succeed(FileBytes.purge, undefined),
+			Story.advance("59 minutes"),
+			Story.state(file, { status: "ready" }),
+			Story.advance("1 minute"),
+			Story.then(file, new FileDeleted()),
+			Story.call(FileBytes.purge, { file_id: file.id }),
+			Story.succeed(FileBytes.purge, undefined),
+			Story.state(file, { status: "deleted", expires_in_seconds: 3600 }),
+			Story.then(deleted),
+			Story.state(deleted, { status: "deleted" }),
+		)
+	})
+
 	it.effect(
 		"creates only with the open reservation, and releases the bytes of one that lapsed",
 		() => {

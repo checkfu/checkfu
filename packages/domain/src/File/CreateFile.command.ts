@@ -1,4 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { FileId } from "./File.id.ts"
 import { FileReservationLapsed } from "./FileReservationLapsed.rejection.ts"
 import {
@@ -18,6 +20,10 @@ const Described = {
 	origin_session_id: OriginSessionId,
 	origin_turn: NonNegativeInt,
 	origin_path: OriginPath,
+	expires_in_seconds: NonNegativeInt.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(0)),
+		Schema.withConstructorDefault(Effect.succeed(0)),
+	),
 }
 
 export class FileCreated extends Domain.Event("file.created", Described) {}

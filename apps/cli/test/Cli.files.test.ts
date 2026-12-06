@@ -97,6 +97,35 @@ describe("CLI files", () => {
 		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)
 
+	it.live("uploads a file that expires, and refuses a lifetime out of range", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const root = yield* fs.makeTempDirectoryScoped()
+				const source = path.join(root, "source.bin")
+				const cli = yield* makeTestServer()
+				yield* fs.writeFile(source, Uint8Array.of(1, 2, 3))
+				const options = { fileSystem: NodeFileSystem.layer }
+				const short = yield* cli.run(
+					["files", "upload", source, "--expires-in-seconds", "59"],
+					options,
+				)
+				expect(short.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(short.stderr).toContain("--expires-in-seconds must be between 3600 and 31536000")
+				const kept = yield* cli.run(["files", "upload", source], options)
+				expect(JSON.parse(kept.stdout)).toMatchObject({ expires_at: null })
+				const expiring = yield* cli.run(
+					["files", "upload", source, "--expires-in-seconds", "3600"],
+					options,
+				)
+				expect(expiring.exitCode, expiring.stderr).toBe(0)
+				const file = JSON.parse(expiring.stdout) as { created_at: string; expires_at: string }
+				expect(Date.parse(file.expires_at) - Date.parse(file.created_at)).toBe(3_600_000)
+			}),
+		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	)
+
 	it.live("validates a supplied upload key before accessing the source file", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

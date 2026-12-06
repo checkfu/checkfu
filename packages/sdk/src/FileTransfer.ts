@@ -52,6 +52,8 @@ export interface UploadFileParams {
 	readonly filename: NonNullable<EndpointQuery<"files", "upload">["filename"]>
 	/** Media type; inferred from the filename extension when omitted. */
 	readonly content_type?: EndpointQuery<"files", "upload">["content_type"]
+	/** Seconds until the file is deleted automatically (1 hour to 365 days); kept until deleted when omitted. */
+	readonly expires_in_seconds?: EndpointQuery<"files", "upload">["expires_in_seconds"]
 }
 
 const fileTooLarge = () =>
@@ -160,7 +162,7 @@ export class EffectFiles extends EffectFilesResource {
 		const requestOptions = snapshotRequestOptions(options)
 		return unwrapResponse(
 			Effect.gen(function* () {
-				const { body, filename, content_type } = params
+				const { body, filename, content_type, expires_in_seconds } = params
 				const key = yield* resolveCallIdempotencyKey(rt, requestOptions)
 				const bytes = yield* snapshotUploadBytes(body)
 				return yield* executeWithRetries(
@@ -174,6 +176,7 @@ export class EffectFiles extends EffectFilesResource {
 							query: {
 								filename,
 								...(content_type === undefined ? {} : { content_type }),
+								...(expires_in_seconds === undefined ? {} : { expires_in_seconds }),
 							},
 							payload: bytes,
 							responseMode: "decoded-and-response",

@@ -172,7 +172,14 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 						idempotencyKey === undefined
 							? FileId.make(yield* randomId(random, "file"))
 							: yield* keyedFileId(digest, idempotencyKey)
-					const outcome = yield* stored(storeFile({ id, origin: null, ...upload }))
+					const outcome = yield* stored(
+						storeFile({
+							id,
+							origin: null,
+							...upload,
+							expires_in_seconds: query.expires_in_seconds ?? 0,
+						}),
+					)
 					if (outcome._tag === "Taken") {
 						return yield* reusedKey
 					}
