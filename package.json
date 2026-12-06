@@ -70,6 +70,7 @@
 		"persisted:cut": "bun apps/api/test/persisted/main.ts cut",
 		"release:build": "bun tools/release/Build.ts",
 		"release:pack-workspace": "bun tools/release/PackWorkspace.ts",
+		"release:publish-workspace": "bun tools/release/PublishWorkspace.ts",
 		"verify": "bun tools/release/Verify.ts"
 	},
 	"dependencies": {

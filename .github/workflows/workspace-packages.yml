@@ -1,0 +1,60 @@
+name: Workspace packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check publish credentials
+        id: creds
+        shell: bash
+        env:
+          HAS_ACCOUNT: ${{ secrets.PKG_R2_ACCOUNT_ID != '' }}
+          HAS_KEY_ID: ${{ secrets.PKG_R2_ACCESS_KEY_ID != '' }}
+          HAS_SECRET: ${{ secrets.PKG_R2_SECRET_ACCESS_KEY != '' }}
+        run: |
+          if [[ "$HAS_ACCOUNT" == "true" && "$HAS_KEY_ID" == "true" && "$HAS_SECRET" == "true" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping workspace package publish because PKG_R2_* secrets are not configured."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: ${{ steps.creds.outputs.enabled == 'true' }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - if: ${{ steps.creds.outputs.enabled == 'true' }}
+        uses: ./.github/actions/setup
+
+      - if: ${{ steps.creds.outputs.enabled == 'true' }}
+        name: Pack deterministic workspace packages
+        run: >-
+          bun run release:pack-workspace
+          --out "$RUNNER_TEMP/workspace-packages"
+          --base-url https://pkg.checkfu.com
+
+      - if: ${{ steps.creds.outputs.enabled == 'true' }}
+        name: Publish packages and commit manifest to pkg.checkfu.com
+        env:
+          PKG_R2_ACCOUNT_ID: ${{ secrets.PKG_R2_ACCOUNT_ID }}
+          PKG_R2_ACCESS_KEY_ID: ${{ secrets.PKG_R2_ACCESS_KEY_ID }}
+          PKG_R2_SECRET_ACCESS_KEY: ${{ secrets.PKG_R2_SECRET_ACCESS_KEY }}
+        run: >-
+          bun run release:publish-workspace
+          --manifest "$RUNNER_TEMP/workspace-packages/manifest.json"
+          --bucket checkfu-packages
+          --base-url https://pkg.checkfu.com
