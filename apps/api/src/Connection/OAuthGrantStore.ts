@@ -58,6 +58,8 @@ export const StoredOAuthGrant = Schema.Struct({
 	expires_at: Schema.NullOr(Schema.Int),
 	refresh_at: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	refresh_retry_at: Schema.optionalKey(Schema.Int),
+	rejected: Schema.optionalKey(Schema.Literal(true)),
+	rejection_refresh_at: Schema.optionalKey(Schema.Int),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
@@ -83,7 +85,7 @@ const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
 
 const withTokens =
 	(tokens: OAuthTokenPair) =>
-	({ refresh_retry_at, ...grant }: StoredOAuthGrant): StoredOAuthGrant => ({
+	({ refresh_retry_at, rejected, ...grant }: StoredOAuthGrant): StoredOAuthGrant => ({
 		...grant,
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token,
@@ -256,7 +258,7 @@ export const makeOAuthGrantStore = (
 			tokens: OAuthTokenPair,
 			hooks?: { readonly admitted?: () => boolean; readonly committed?: () => void },
 		) => commit(credentialId, epoch, withTokens(tokens), oauthAuthorizationCommitted, hooks),
-		beginRefresh: (credentialId: string, epoch: number): StoredOAuthGrant | null =>
+		beginRefresh: (credentialId: string, epoch: number, now: number): StoredOAuthGrant | null =>
 			sql.transaction(() => {
 				const current = read(credentialId)
 				if (
@@ -270,12 +272,18 @@ export const makeOAuthGrantStore = (
 				if (next === current.grant.lifecycle) {
 					return null
 				}
-				const grant = { ...current.grant, lifecycle: next }
+				const grant = {
+					...current.grant,
+					lifecycle: next,
+					...(current.grant.rejected === true ? { rejection_refresh_at: now } : {}),
+				}
 				write(credentialId, grant)
 				return grant
 			}),
 		commitRefresh: (credentialId: string, epoch: number, tokens: OAuthTokenPair) =>
 			commit(credentialId, epoch, withTokens(tokens), oauthRefreshCommitted),
+		resumeRefresh: (credentialId: string, epoch: number) =>
+			commit(credentialId, epoch, (grant) => grant, oauthRefreshCommitted),
 		deferRefresh: (credentialId: string, epoch: number, retryAt: number | null) =>
 			commit(
 				credentialId,
@@ -295,7 +303,7 @@ export const makeOAuthGrantStore = (
 				) {
 					return false
 				}
-				write(credentialId, { ...current.grant, expires_at: 0 })
+				write(credentialId, { ...current.grant, rejected: true })
 				return true
 			}),
 		lose: (credentialId: string, epoch: number): boolean =>

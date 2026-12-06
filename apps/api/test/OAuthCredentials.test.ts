@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Schema from "effect/Schema"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "../src/Connection/CredentialResolver.ts"
-import { makeOAuthCredentials, REFRESH_MARGIN_MS } from "../src/Connection/OAuthCredentials.ts"
+import {
+	makeOAuthCredentials,
+	REFRESH_MARGIN_MS,
+	REJECTION_REFRESH_INTERVAL_MS,
+} from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
@@ -727,21 +731,117 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		}
 	})
 
-	it("requires reauthorization after eviction of an uncertain refresh instead of replaying it", async () => {
+	it.each([
+		["keeps a working grant", () => Response.json(reply), "ready"],
+		[
+			"ends the grant",
+			() => Response.json({ error: "invalid_grant" }, { status: 400 }),
+			"reauthorize",
+		],
+	] as const)(
+		"retries an uncertain refresh once after eviction and %s on the provider's answer",
+		async (_, answer, phase) => {
+			const f = fixture({ fetch: async () => answer() })
+			expect(f.grants.beginRefresh(credential, f.epoch, 0)).not.toBeNull()
+			const reopened = makeOAuthCredentials(
+				f.custody,
+				makeOAuthGrantStore(f.db.sql, f.custody),
+				f.settings,
+			)
+			const first = await reopened.resolve(credential, server)
+			expect(first).toMatchObject(phase === "ready" ? { held: { token: reply.access_token } } : {})
+			expect(f.sent).toHaveLength(1)
+			expect(new URLSearchParams(await f.sent[0]?.text()).get("refresh_token")).toBe(
+				original.refresh_token,
+			)
+			expect(f.grants.read(credential)).toMatchObject({ grant: { lifecycle: { phase } } })
+		},
+	)
+
+	it("reports a refresh abandoned by a restart as connected without erasing it", () => {
 		const f = fixture()
-		expect(f.grants.beginRefresh(credential, f.epoch)).not.toBeNull()
+		expect(f.grants.beginRefresh(credential, f.epoch, 0)).not.toBeNull()
 		const reopened = makeOAuthCredentials(
 			f.custody,
 			makeOAuthGrantStore(f.db.sql, f.custody),
 			f.settings,
 		)
-		expect(await reopened.resolve(credential, server)).toHaveProperty("refused")
-		expect(await reopened.resolve(credential, server)).toHaveProperty("refused")
-		expect(f.sent).toHaveLength(0)
+		expect(reopened.status(credential)).toMatchObject({ state: "connected" })
 		expect(f.grants.read(credential)).toMatchObject({
-			type: "held",
-			grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+			grant: { lifecycle: { phase: "ready" }, refresh_token: original.refresh_token },
 		})
+		expect(f.sent).toHaveLength(0)
+	})
+
+	it("hands out a still-valid token when its early refresh fails", async () => {
+		const f = fixture({
+			expires: 2000 + 30_000,
+			fetch: async () => new Response(null, { status: 503 }),
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: original.access_token },
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: original.access_token },
+		})
+		expect(f.sent).toHaveLength(1)
+	})
+
+	it("refuses an expired token when its refresh fails", async () => {
+		const f = fixture({ fetch: async () => new Response(null, { status: 503 }) })
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			refused: "The connection could not be refreshed. Try again.",
+		})
+		expect(f.sent).toHaveLength(1)
+	})
+
+	it("sends one token request for five rejected calls in five seconds", async () => {
+		let now = 2000
+		const f = fixture({ expires: null, now: () => now })
+		const refusals: Array<string> = []
+		for (let call = 0; call < 5; call++) {
+			const lease = await f.credentials.resolve(credential, server)
+			if ("refused" in lease) {
+				refusals.push(lease.refused)
+			} else {
+				lease.rejected?.()
+			}
+			now += 1000
+		}
+		expect(f.sent).toHaveLength(1)
+		expect(refusals).toEqual(Array(3).fill("The server rejected a fresh token. Try again shortly."))
+		now += REJECTION_REFRESH_INTERVAL_MS
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(f.sent).toHaveLength(2)
+	})
+
+	it("never brakes a refresh that is due by the clock", async () => {
+		let now = 2000
+		const f = fixture({
+			expires: null,
+			now: () => now,
+			fetch: async () => Response.json({ ...reply, expires_in: 10 }),
+		})
+		const first = await f.credentials.resolve(credential, server)
+		if ("refused" in first) {
+			throw new Error(first.refused)
+		}
+		first.rejected?.()
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		const second = await f.credentials.resolve(credential, server)
+		if ("refused" in second) {
+			throw new Error(second.refused)
+		}
+		second.rejected?.()
+		now += 10_000
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(f.sent).toHaveLength(2)
 	})
 
 	it("marks a rejected access token for the next request and ignores an old rejection after rotation", async () => {

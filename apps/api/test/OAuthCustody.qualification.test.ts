@@ -153,7 +153,7 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 		expect(f.sent).toHaveLength(0)
 	})
 
-	it("does not send a recorded intent after another owner recovers it before dispatch", async () => {
+	it("retries a recorded intent once after another owner recovers it, and fences the interrupted owner", async () => {
 		const f = fixture()
 		const checking = Promise.withResolvers<void>()
 		const release = Promise.withResolvers<boolean>()
@@ -164,10 +164,12 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 			})
 			.credentials.resolve(credential, target)
 		await checking.promise
-		expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+		expect(token(await f.reopen().credentials.resolve(credential, target))).toBe(
+			rotation.access_token,
+		)
 		release.resolve(true)
 		expect(await interrupted).toHaveProperty("refused")
-		expect(f.sent).toHaveLength(0)
+		expect(f.sent).toHaveLength(1)
 	})
 
 	it("requires a new authorization after a failed commit without replaying a rotating token", async () => {
