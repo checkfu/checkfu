@@ -519,10 +519,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						}
 						await initializeWorkspace((await workspace()).fs)
+						// Let the caller retry a sandbox failure before a clone result is available.
 						const cloned = await cloneRepository(machine, repository, signal).catch(
-							(error: unknown) => failed(messageOf(error)),
+							(error: unknown) => {
+								if (signal.aborted) {
+									return null
+								}
+								throw error
+							},
 						)
-						if (signal.aborted) {
+						if (cloned === null || signal.aborted) {
 							return INTERRUPTED
 						}
 						if (cloned.isError) {
