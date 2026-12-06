@@ -66,7 +66,7 @@ import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggrega
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
 import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
-import { isUsableGraphText, isUsableGraphUpdate } from "../src/Automation/Graph.ts"
+import { isUsableGraphText } from "../src/Automation/Graph.ts"
 import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
@@ -750,7 +750,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					sessionIdOfNextRun,
 					isUsableAutomationSchedule,
 					isUsableGraphText,
-					isUsableGraphUpdate,
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,
