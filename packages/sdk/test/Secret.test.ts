@@ -81,43 +81,16 @@ describe("secret()", () => {
 		expect(bodies[0]).toMatchObject({ auth: { token: "ghp_plain_token_value" } })
 	})
 
-	it("sends a static_bearer credential as written", async () => {
-		const { bodies, client } = capture()
-		await client.vaults.credentials.create(credential.vault_id, {
-			auth: {
-				type: "static_bearer",
-				mcp_server_url: "https://api.githubcopilot.com/mcp/",
-				token: "ghp_plain_token_value",
-			},
-		})
-		expect(bodies[0]).toEqual({
-			auth: {
-				type: "static_bearer",
-				mcp_server_url: "https://api.githubcopilot.com/mcp/",
-				token: "ghp_plain_token_value",
-			},
-		})
-	})
-
 	it("sends credential updates given as auth", async () => {
 		const { bodies, client } = capture()
 		const ids = { vault_id: credential.vault_id }
 		await client.vaults.credentials
 			.update(credential.id, {
 				...ids,
-				auth: { type: "static_bearer", token: "ghp_rotated_value" },
-			})
-			.catch(() => undefined)
-		await client.vaults.credentials
-			.update(credential.id, {
-				...ids,
 				auth: { type: "mcp_oauth", access_token: "oauth_access_value" },
 			})
 			.catch(() => undefined)
-		expect(bodies).toEqual([
-			{ auth: { type: "static_bearer", token: "ghp_rotated_value" } },
-			{ auth: { type: "mcp_oauth", access_token: "oauth_access_value" } },
-		])
+		expect(bodies).toEqual([{ auth: { type: "mcp_oauth", access_token: "oauth_access_value" } }])
 	})
 
 	it("names the broken rule without the value", async () => {

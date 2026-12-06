@@ -1,6 +1,4 @@
-import { BEARER_SEND } from "@checkfu/sdk/CredentialTarget"
-import { parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
-import { CredentialAuth, McpServerUrl } from "@checkfu/sdk/Schemas"
+import { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
@@ -47,38 +45,6 @@ const RawSecretIdRow = Schema.Struct({
 })
 const decodeRawSecretIdRow = Schema.decodeUnknownOption(RawSecretIdRow)
 
-export const LegacyHeldSecret = Schema.Struct({
-	type: Schema.Literal("static_bearer"),
-	token: Schema.String,
-})
-
-export const RetainedBearerTarget = McpServerUrl.check(
-	Schema.makeFilter((target) => parsedUrl(target, true) !== undefined || "a valid MCP endpoint"),
-)
-
-const isRetainedBearerTarget = Schema.is(RetainedBearerTarget)
-
-export const retainedBearerTargetOf = ({ scope, send }: CredentialAuth): string | undefined =>
-	scope.match === "exact" &&
-	send.type === "header" &&
-	send.name.toLowerCase() === BEARER_SEND.name.toLowerCase() &&
-	send.value === BEARER_SEND.value &&
-	isRetainedBearerTarget(scope.targets[0])
-		? scope.targets[0]
-		: undefined
-
-export const retainedBearer = (token: string, target: string): HeldSecret => ({
-	auth: { type: "static_secret", scope: { match: "exact", targets: [target] }, send: BEARER_SEND },
-	token,
-})
-
-const LegacyHeldSecretJson = Schema.fromJsonString(LegacyHeldSecret)
-const encodeLegacyHeld = Schema.encodeSync(LegacyHeldSecretJson)
-const decodeLegacyHeld = Schema.decodeUnknownOption(LegacyHeldSecretJson)
-const decodeRawLegacyRow = Schema.decodeUnknownOption(
-	Schema.Struct({ secret: Schema.String, target: RetainedBearerTarget }),
-)
-
 export interface CustodySql {
 	readonly exec: (
 		query: string,
@@ -96,7 +62,7 @@ export interface SecretCustodyChanges {
 type HeldRow =
 	| { readonly status: "missing" }
 	| { readonly status: "locked" }
-	| { readonly status: "held"; readonly secret: HeldSecret; readonly legacyTarget?: string }
+	| { readonly status: "held"; readonly secret: HeldSecret }
 
 export const makeSecretCustody = (
 	sql: CustodySql,
@@ -108,10 +74,6 @@ export const makeSecretCustody = (
 	}
 	const { cipher, scope } = encryption
 	const aad = (credentialId: string) => `secret:${scope}:${credentialId}`
-	// Existing connection objects can still have a required target column.
-	const hasLegacyTarget = Array.from(sql.exec("PRAGMA table_info(secrets)")).some(
-		(column) => "name" in column && column.name === "target",
-	)
 	const first = (query: string, ...bindings: ReadonlyArray<string>) => {
 		for (const row of sql.exec(query, ...bindings)) {
 			return row
@@ -122,12 +84,7 @@ export const makeSecretCustody = (
 		first("SELECT 1 FROM vault WHERE sealed = 1") !== undefined ||
 		first("SELECT 1 FROM tombstones WHERE credential_id = ?", credentialId) !== undefined
 	const held = (credentialId: string): HeldRow => {
-		const raw = first(
-			hasLegacyTarget
-				? "SELECT secret, target FROM secrets WHERE credential_id = ?"
-				: "SELECT secret FROM secrets WHERE credential_id = ?",
-			credentialId,
-		)
+		const raw = first("SELECT secret FROM secrets WHERE credential_id = ?", credentialId)
 		const rawSecret = Option.getOrNull(decodeRawSecretRow(raw))
 		if (rawSecret === null) {
 			return { status: "missing" }
@@ -137,19 +94,7 @@ export const makeSecretCustody = (
 			return { status: "locked" }
 		}
 		const scoped = Option.getOrNull(decodeHeld(opened.value))
-		if (scoped !== null) {
-			return { status: "held", secret: scoped }
-		}
-		const rawLegacy = Option.getOrNull(decodeRawLegacyRow(raw))
-		const legacy = rawLegacy === null ? null : Option.getOrNull(decodeLegacyHeld(opened.value))
-		if (rawLegacy === null || legacy === null) {
-			return { status: "missing" }
-		}
-		return {
-			status: "held",
-			legacyTarget: rawLegacy.target,
-			secret: retainedBearer(legacy.token, rawLegacy.target),
-		}
+		return scoped === null ? { status: "missing" } : { status: "held", secret: scoped }
 	}
 	const read = (credentialId: string): HeldSecret | null => {
 		if (gone(credentialId)) {
@@ -173,30 +118,15 @@ export const makeSecretCustody = (
 				const previous = mode === "replace" && existing.status === "held" ? existing : null
 				const conflict =
 					mode === "replace" ? "DO UPDATE SET secret = excluded.secret" : "DO NOTHING"
-				// Earlier harness revisions can read a new exact bearer in a retained table.
-				// Rotation keeps the representation and target of the existing row.
-				const legacyTarget =
-					previous?.legacyTarget ??
-					(hasLegacyTarget && mode === "create" ? retainedBearerTargetOf(secret.auth) : undefined)
-				const encoded =
-					legacyTarget === undefined
-						? encodeHeld({ auth: previous?.secret.auth ?? secret.auth, token: secret.token })
-						: encodeLegacyHeld({ type: "static_bearer", token: secret.token })
-				const sealed = cipher.seal(encoded, aad(credentialId))
-				if (hasLegacyTarget) {
-					sql.exec(
-						`INSERT INTO secrets (credential_id, secret, target) VALUES (?, ?, ?) ON CONFLICT (credential_id) ${conflict}`,
-						credentialId,
-						sealed,
-						legacyTarget ?? "",
-					)
-				} else {
-					sql.exec(
-						`INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) ${conflict}`,
-						credentialId,
-						sealed,
-					)
-				}
+				const encoded = encodeHeld({
+					auth: previous?.secret.auth ?? secret.auth,
+					token: secret.token,
+				})
+				sql.exec(
+					`INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) ${conflict}`,
+					credentialId,
+					cipher.seal(encoded, aad(credentialId)),
+				)
 				if (mode === "replace") {
 					changes?.replaced(credentialId)
 				}

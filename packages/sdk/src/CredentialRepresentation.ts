@@ -1,11 +1,6 @@
 import { BEARER_SEND, credentialHostTarget } from "./CredentialTargetUrl.ts"
 import type { CredentialAuth } from "./Schemas.ts"
 
-export interface BearerCredentialAuth {
-	readonly type: "static_bearer"
-	readonly mcp_server_url: string
-}
-
 export interface OAuthCredentialAuth {
 	readonly type: "mcp_oauth"
 	readonly mcp_server_url: string
@@ -36,7 +31,7 @@ export const environmentVariableBinding = ({
 })
 
 type ScopedLike = { readonly type: "static_secret" }
-type OtherAuth = BearerCredentialAuth | OAuthCredentialAuth | EnvironmentVariableCredentialAuth
+type OtherAuth = OAuthCredentialAuth | EnvironmentVariableCredentialAuth
 
 const isScoped = <Auth extends ScopedLike | OtherAuth>(
 	auth: Auth,

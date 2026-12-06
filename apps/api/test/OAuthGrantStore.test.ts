@@ -34,14 +34,9 @@ afterEach(() => {
 	}
 })
 
-const fixture = (legacy = false) => {
+const fixture = () => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
-	if (legacy) {
-		db.sql.exec(
-			"CREATE TABLE secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-		)
-	}
 	const custody = makeSecretCustody(db.sql, {
 		replaced: (id) => grants.replaced(id),
 		erased: (id) => grants.erased(id),
@@ -137,24 +132,21 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 		expect(stored()).not.toContain(rotated.access_token)
 	})
 
-	it.each([false, true])(
-		"keeps both the old grant and static secret when a replacement transaction fails (retained table: %s)",
-		(legacy) => {
-			const { db, custody, grants, authorize, stored } = fixture(legacy)
-			authorize()
-			const before = stored()
-			db.failAt("INSERT INTO oauth_grants")
-			expect(() =>
-				custody.put(credential, exactToken("new-static-token", profile.server_url), "replace"),
-			).toThrow("stopped at")
-			expect(stored()).toBe(before)
-			expect(custody.read(credential)?.token).toBe("managed-placeholder")
-			expect(grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: { lifecycle: { phase: "ready" }, access_token: tokens.access_token },
-			})
-		},
-	)
+	it("keeps both the old grant and static secret when a replacement transaction fails", () => {
+		const { db, custody, grants, authorize, stored } = fixture()
+		authorize()
+		const before = stored()
+		db.failAt("INSERT INTO oauth_grants")
+		expect(() =>
+			custody.put(credential, exactToken("new-static-token", profile.server_url), "replace"),
+		).toThrow("stopped at")
+		expect(stored()).toBe(before)
+		expect(custody.read(credential)?.token).toBe("managed-placeholder")
+		expect(grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { lifecycle: { phase: "ready" }, access_token: tokens.access_token },
+		})
+	})
 
 	it.each(["credential", "vault"] as const)(
 		"erases tokens and client secrets with the %s and refuses every late result",

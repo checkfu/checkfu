@@ -1,70 +1,25 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import * as SchemaTransformation from "effect/SchemaTransformation"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { CredentialId } from "./Credential.id.ts"
-import {
-	CredentialUrlClaimed,
-	CredentialUrlClaimId,
-	credentialUrlClaimIdSync,
-} from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaimed, CredentialUrlClaimId } from "./CredentialUrlClaim.aggregate.ts"
 import { VaultId } from "./Vault.id.ts"
 import { VaultArchivedError } from "./VaultArchived.rejection.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
-import {
-	CredentialAuthText,
-	CredentialDisplayName,
-	PositiveInt,
-	RetainedCredentialAuth,
-	StoredCredentialAuthText,
-	retainedBearerAuthText,
-} from "./VaultTypes.ts"
+import { CredentialAuthText, CredentialDisplayName, PositiveInt } from "./VaultTypes.ts"
 
 export class CredentialAttached extends Domain.Event("vault.credential_attached", {
 	credential_id: CredentialId,
 }) {}
 
-const CurrentCredentialCreated = Domain.Event("vault_credential.created", {
+export class CredentialCreated extends Domain.Event("vault_credential.created", {
 	vault_id: VaultId,
 	auth: CredentialAuthText,
 	display_name: Schema.NullOr(Schema.String),
 	previous: Schema.String,
 	url_claim: CredentialUrlClaimId,
 	metadata: StoredResourceMetadata,
-})
-const { url_claim: _claim, ...retainedCreationFields } = CurrentCredentialCreated.fields
-const credentialCreationInput = Schema.Union([
-	Schema.Struct(CurrentCredentialCreated.fields),
-	Schema.Struct({
-		...retainedCreationFields,
-		auth: RetainedCredentialAuth,
-	}),
-])
-const credentialCreationCodec = credentialCreationInput.pipe(
-	Schema.decodeTo(
-		Schema.toType(CurrentCredentialCreated),
-		SchemaTransformation.transform({
-			decode: (event) =>
-				new CredentialCreated(
-					"url_claim" in event
-						? event
-						: {
-								...event,
-								auth: retainedBearerAuthText(event.auth.mcp_server_url),
-								url_claim: credentialUrlClaimIdSync(event.vault_id, event.auth.mcp_server_url),
-							},
-				),
-			encode: (event) => event,
-		}),
-	),
-)
-
-export class CredentialCreated extends CurrentCredentialCreated {
-	// Policies, views and replay share this same durable event tag.
-	static override get ast(): typeof CurrentCredentialCreated.ast {
-		return credentialCreationCodec.ast
-	}
-}
+}) {}
 
 export class CredentialAlreadyExists extends Domain.Rejection(
 	"CredentialAlreadyExists",
@@ -88,7 +43,7 @@ export class CreateCredential extends Domain.Command("CreateCredential", {
 	input: {
 		vault_id: VaultId,
 		credential_id: CredentialId,
-		auth: StoredCredentialAuthText,
+		auth: CredentialAuthText,
 		display_name: Schema.NullOr(CredentialDisplayName),
 		url_claim: CredentialUrlClaimId,
 		metadata: Schema.optionalKey(Schema.String),

@@ -1509,14 +1509,6 @@ const ScopedCredentialAuthInput = Schema.Struct({
 	}),
 }).annotate({ description: "The credential's fixed targets, send rule, and token" })
 
-const BearerCredentialAuthInput = Schema.Struct({
-	type: Schema.Literal("static_bearer"),
-	mcp_server_url: McpServerUrlInput,
-	token: CredentialSecret.annotate({
-		description: "Bearer token for the MCP server, at least 8 characters. Never returned.",
-	}),
-}).annotate({ description: "A bearer token sent to one MCP server URL" })
-
 export const OAuthTokenEndpointAuth = Schema.Literals([
 	"none",
 	"client_secret_basic",
@@ -1630,7 +1622,6 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 export const CreateCredentialBody = Schema.Struct({
 	auth: Schema.Union([
 		ScopedCredentialAuthInput,
-		BearerCredentialAuthInput,
 		OAuthCredentialAuthInput,
 		EnvironmentVariableCredentialAuthInput,
 	]),
@@ -1662,20 +1653,11 @@ export const UpdateCredentialBody = Schema.Struct({
 		}),
 	),
 	auth: Schema.optionalKey(
-		Schema.Union([
-			Schema.Struct({
-				type: Schema.Literal("static_bearer"),
-				token: Schema.optionalKey(Schema.NullOr(CredentialSecret)),
-			}).annotate({
-				description: "A replacement bearer token, the same as token",
-				"x-forge-sensitive": true,
-			}),
-			Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokenReplacementInput }).annotate({
-				description:
-					"Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
-				"x-forge-sensitive": true,
-			}),
-		]),
+		Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokenReplacementInput }).annotate({
+			description:
+				"Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
+			"x-forge-sensitive": true,
+		}),
 	),
 }).check(
 	Schema.makeFilter(
@@ -1692,14 +1674,6 @@ export type Vault = typeof VaultResource.Type
 
 export const CredentialResource = CredentialSnapshot.annotate({ identifier: "VaultCredential" })
 export type ScopedVaultCredential = typeof CredentialResource.Type
-
-export const BearerCredentialResource = Schema.Struct({
-	...CredentialSnapshot.fields,
-	auth: Schema.Struct({
-		type: Schema.Literal("static_bearer"),
-		mcp_server_url: McpServerUrl,
-	}),
-}).annotate({ identifier: "BearerVaultCredential" })
 
 export const OAuthCredentialResource = Schema.Struct({
 	...CredentialSnapshot.fields,
@@ -1732,7 +1706,6 @@ export const EnvironmentVariableCredentialResource = Schema.Struct({
 }).annotate({ identifier: "EnvironmentVariableVaultCredential" })
 
 export const CredentialResponse = Schema.Union([
-	BearerCredentialResource,
 	OAuthCredentialResource,
 	EnvironmentVariableCredentialResource,
 	CredentialResource,

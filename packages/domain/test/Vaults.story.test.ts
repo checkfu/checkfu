@@ -11,7 +11,6 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
-import * as Schema from "effect/Schema"
 import {
 	ArchiveCredential,
 	CredentialArchived,
@@ -126,23 +125,6 @@ const vault = Vault.ref("vlt_001")
 const credential = Credential.ref("vcrd_001")
 
 const created = Story.given(vault, new VaultCreated({ display_name: "Alice" }))
-
-it("reads an earlier credential creation command at its original claim", () => {
-	const target = "https://mcp.example.test/sse?room=read%20only"
-	const claim = urlClaimOf(vault.id, target)
-	const command = {
-		_tag: "CreateCredential",
-		vault_id: vault.id,
-		credential_id: credential.id,
-		auth: { type: "static_bearer", mcp_server_url: target },
-		display_name: "Retained credential",
-		url_claim: claim,
-	}
-	const codec = Schema.toCodecJson(CreateCredential)
-	const decoded = Schema.decodeSync(codec)(command)
-	const expectedAuth = encodeCredentialAuth(bearer(target))
-	expect(Schema.encodeSync(codec)(decoded)).toEqual({ ...command, auth: expectedAuth })
-})
 
 it("round-trips a complete credential policy at the supported scope and template limits", () => {
 	const targets = Array.from({ length: MAX_CREDENTIAL_TARGETS }, (_, index) => {

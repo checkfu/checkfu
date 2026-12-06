@@ -12,7 +12,6 @@ import { CredentialSecretErased } from "./ConfirmCredentialErased.command.ts"
 import { CredentialSecretStored } from "./ConfirmCredentialStored.command.ts"
 import { CredentialCreated } from "./CreateCredential.command.ts"
 import { CredentialId } from "./Credential.id.ts"
-import { credentialUrlClaimIdSync } from "./CredentialUrlClaim.aggregate.ts"
 import { CredentialDeleted } from "./DeleteCredential.command.ts"
 import {
 	CredentialErasureRetryDue,
@@ -21,7 +20,7 @@ import {
 import { VaultId } from "./Vault.id.ts"
 import { CredentialRotated } from "./RotateCredential.command.ts"
 import { CredentialRenamed } from "./UpdateCredential.command.ts"
-import { MAX_CREDENTIAL_AUTH_TEXT_LENGTH, retainedBearerAuthText } from "./VaultTypes.ts"
+import { MAX_CREDENTIAL_AUTH_TEXT_LENGTH } from "./VaultTypes.ts"
 
 export const CredentialState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
@@ -36,38 +35,14 @@ export const CredentialState = Schema.Struct({
 export type CredentialState = typeof CredentialState.Type
 
 const CREDENTIAL_STATE_SCHEMA_VERSION = 1
-const RetainedCredentialState = CredentialState.mapFields(
-	({ auth: _auth, url_claim: _claim, ...fields }) => ({
-		...fields,
-		mcp_server_url: Schema.String,
-	}),
-)
-
-export const CredentialStateSnapshot = Schema.Union([
-	Schema.Struct({
-		schema_version: Schema.Literal(CREDENTIAL_STATE_SCHEMA_VERSION),
-		state: CredentialState,
-	}),
-	Schema.Struct({
-		schema_version: Schema.Literal(CREDENTIAL_STATE_SCHEMA_VERSION),
-		state: RetainedCredentialState,
-	}),
-]).pipe(
+export const CredentialStateSnapshot = Schema.Struct({
+	schema_version: Schema.Literal(CREDENTIAL_STATE_SCHEMA_VERSION),
+	state: CredentialState,
+}).pipe(
 	Schema.decodeTo(
 		Schema.toType(CredentialState),
 		SchemaTransformation.transform({
-			decode: ({ state }) => {
-				if (!("mcp_server_url" in state)) {
-					return state
-				}
-				const { mcp_server_url, ...retained } = state
-				return {
-					...retained,
-					auth: mcp_server_url === "" ? "" : retainedBearerAuthText(mcp_server_url),
-					url_claim:
-						mcp_server_url === "" ? "" : credentialUrlClaimIdSync(state.vault_id, mcp_server_url),
-				}
-			},
+			decode: ({ state }) => state,
 			encode: (state) => ({ schema_version: CREDENTIAL_STATE_SCHEMA_VERSION, state }),
 		}),
 	),

@@ -118,11 +118,16 @@ try {
 	)
 	assert.equal(rawCredential.status, 200)
 	assert.deepEqual((await rawCredential.json()).auth, scopedAuth)
-	const bearerAuth = { type: "static_bearer", mcp_server_url: "https://mcp.example.test/bearer" }
+	const bearerUrl = "https://mcp.example.test/bearer"
+	const bearerAuth = {
+		type: "static_secret",
+		scope: { match: "exact", targets: [bearerUrl] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	}
 	const bearer = await client.vaults.credentials.create(vault.id, {
 		auth: {
 			type: "static_secret",
-			scope: { match: "exact", targets: [bearerAuth.mcp_server_url] },
+			scope: { match: "exact", targets: [bearerUrl] },
 			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 			token: Redacted.make("fixture-installed-sdk-bearer"),
 		},

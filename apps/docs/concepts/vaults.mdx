@@ -40,7 +40,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials
 
 </CodeGroup>
 
-A credential that sends `Authorization: Bearer {token}` to one exact URL is returned as `{ "type": "static_bearer", "mcp_server_url": ... }`. An `environment_variable` credential is returned as created, with its `name`, `allowed_hosts` and `send` rule. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
+An `environment_variable` credential is returned as created, with its `name`, `allowed_hosts` and `send` rule. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
 
 The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
 

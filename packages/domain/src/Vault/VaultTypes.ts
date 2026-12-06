@@ -1,7 +1,6 @@
 import { CredentialAuth, MachineCredentialEnv, McpServerUrl } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import * as SchemaTransformation from "effect/SchemaTransformation"
 
 export {
 	CredentialAuth,
@@ -80,25 +79,3 @@ const bindingOf = (auth: StoredCredentialAuth): CredentialAuth => {
 }
 export const decodeCredentialAuth = (text: string): Option.Option<CredentialAuth> =>
 	Option.map(decodeStoredCredentialAuth(text), bindingOf)
-
-export const RetainedCredentialAuth = Schema.Struct({
-	type: Schema.Literal("static_bearer"),
-	mcp_server_url: McpServerUrl,
-})
-
-export const retainedBearerAuthText = (target: string) =>
-	encodeCredentialAuth(exactBearerAuth(target))
-
-export const StoredCredentialAuthText = Schema.Union([
-	CredentialAuthText,
-	RetainedCredentialAuth,
-]).pipe(
-	Schema.decodeTo(
-		Schema.toType(CredentialAuthText),
-		SchemaTransformation.transform({
-			decode: (auth) =>
-				typeof auth === "string" ? auth : retainedBearerAuthText(auth.mcp_server_url),
-			encode: (auth) => auth,
-		}),
-	),
-)
