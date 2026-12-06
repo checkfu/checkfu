@@ -23,6 +23,38 @@ export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", 
 	)
 }
 
+export class RetryDiscardedNavigation extends Command.Service<RetryDiscardedNavigation>()(
+	"dashboard/RetryDiscardedNavigation",
+	{ args: { attempt: Router.Attempt }, success: Router.Outcome },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Router.Router,
+			(router) =>
+				({ attempt }) =>
+					Effect.gen(function* () {
+						if (attempt._tag === "Go" && typeof window !== "undefined") {
+							const { url, hash } = router.location()
+							const restored = new URL(url + hash, window.location.href).href
+							// Native Back has already left when the guard asks Chrome to restore the editor.
+							yield* Effect.callback<void>((resume) => {
+								const onRestore = () => {
+									if (window.location.href === restored) {
+										window.removeEventListener("popstate", onRestore)
+										resume(Effect.void)
+									}
+								}
+								window.addEventListener("popstate", onRestore)
+								onRestore()
+								return Effect.sync(() => window.removeEventListener("popstate", onRestore))
+							})
+						}
+						return yield* router.retry(attempt)
+					}),
+		),
+	)
+}
+
 // Preserve real link targets, new tabs, and browser context menus.
 export const followsLink = (event: Html.PointerPayload) =>
 	event.button === 0 && !event.ctrl && !event.meta && !event.shift && !event.alt

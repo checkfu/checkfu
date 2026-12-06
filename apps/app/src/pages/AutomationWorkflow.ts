@@ -34,7 +34,7 @@ import { attemptAutomationWrite, automationScopeChanged } from "../automation-wr
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { DraftDiscard } from "../effect-ui/Navigation.ts"
+import { DraftDiscard, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -1620,7 +1620,7 @@ const AutomationWorkflow = Html.component({
 				return discard === "close"
 					? $.emit(Events.Closed())
 					: $.evolve({ discard: null, leaving: true }).run(
-							Router.Retry.make({ attempt: discard }).pipe(
+							RetryDiscardedNavigation.make({ attempt: discard }).pipe(
 								Command.map(() => Message.FinishDiscard()),
 							),
 						)
@@ -3017,7 +3017,7 @@ const AutomationWorkflow = Html.component({
 			Load.layer,
 			PlanRemoval.layer,
 			AgentCredentials.layer,
-			Router.Retry.layer,
+			RetryDiscardedNavigation.layer,
 		]),
 	)
 

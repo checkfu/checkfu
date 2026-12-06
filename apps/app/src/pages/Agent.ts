@@ -22,7 +22,13 @@ import {
 	archiveFailureNotice,
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { DraftDiscard, hrefWith, Navigate, readRouteNumber } from "../effect-ui/Navigation.ts"
+import {
+	DraftDiscard,
+	hrefWith,
+	Navigate,
+	readRouteNumber,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
 import { signInSearch } from "../return-to.ts"
@@ -108,7 +114,7 @@ type Message = typeof Message.Type
 type Agent = typeof Agent.Type
 
 // The form releases its navigation guard when it unmounts.
-const RetryDiscardedNavigation = Mount.make(
+const ResumeAgentNavigation = Mount.make(
 	"dashboard/RetryDiscardedAgentNavigation",
 	{ args: { attempt: Router.Attempt } },
 	(_element: HTMLElement, { attempt }) => Effect.succeed(Message.ResumeNavigation({ attempt })),
@@ -357,7 +363,7 @@ const AgentDetail = Html.component({
 			},
 			ResumeNavigation: ($, { attempt }) =>
 				$.evolve({ resumeNavigation: null }).run(
-					Router.Retry.make({ attempt }).pipe(Command.asNoop),
+					RetryDiscardedNavigation.make({ attempt }).pipe(Command.asNoop),
 				),
 			SavedEdit: ($, { testHref }) => {
 				const key = agentKey($.props)
@@ -584,7 +590,7 @@ const AgentDetail = Html.component({
 					? null
 					: h.span
 							.attr("hidden", "")
-							.onMount(RetryDiscardedNavigation({ attempt: state.resumeNavigation })),
+							.onMount(ResumeAgentNavigation({ attempt: state.resumeNavigation })),
 				state.discard === null
 					? null
 					: AgentDraftDiscardDialog(h, {
@@ -682,7 +688,7 @@ const AgentDetail = Html.component({
 			ShowYaml.layer,
 			ExportAgent.layer,
 			ArchiveAgent.layer,
-			Router.Retry.layer,
+			RetryDiscardedNavigation.layer,
 		]),
 	)
 
