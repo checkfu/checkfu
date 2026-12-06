@@ -4,6 +4,7 @@ import { font } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { vaultCredentialPath } from "../effect-ui/VaultData.ts"
 import { ConnectionCheck } from "./ConnectionCheck.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 
@@ -112,7 +113,7 @@ export function workflowMcpFields<M>(
 					id: `${field}-tools`,
 					label: "List tools using the selected credential.",
 					connection: { ...credential, server_url: endpoint },
-					reconnectHref: `/vaults/${encodeURIComponent(credential.vault_id)}`,
+					reconnectHref: vaultCredentialPath(credential.vault_id, credential.credential_id),
 					chooseTool: true,
 				},
 				onEmit: { Selected: ({ name }) => update({ ...draft, name }) },

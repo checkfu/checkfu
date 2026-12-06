@@ -12,7 +12,7 @@ import { AgentTestAccount, agentTestAccountLabel } from "../agent-test-setup.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
-import { ListVaultCredentials, RefreshVault } from "../effect-ui/VaultData.ts"
+import { ListVaultCredentials, RefreshVault, vaultCredentialPath } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { mcpConnectors } from "../mcp-connectors.ts"
@@ -341,7 +341,7 @@ export const AgentMcpPreview = Html.component({
 										...("access" in connection
 											? {}
 											: {
-													reconnectHref: `/vaults/${encodeURIComponent(model.vault)}#vault-credential-${encodeURIComponent(model.credential)}`,
+													reconnectHref: vaultCredentialPath(model.vault, model.credential),
 												}),
 									},
 									onEmit: { Selected: ({ name }) => Message.AddRule({ name }) },

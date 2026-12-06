@@ -126,7 +126,7 @@ export const DashboardRoute = Route.union({
 	}),
 	VaultDetail: Route.make("/vaults/:vaultId", {
 		params: { vaultId: Schema.String },
-		search: { connector: optionalTextKey, server: optionalTextKey },
+		search: { connector: optionalTextKey, server: optionalTextKey, credential: optionalTextKey },
 	}),
 	NewMemoryStore: Route.make("/memory-stores/new"),
 	MemoryStore: Route.make("/memory-stores/:store", {
