@@ -43,6 +43,7 @@ const DashboardMessage = UiSchema.TaggedEnum({
 	},
 	ClickedRetry: {},
 	ClickedReload: {},
+	ClickedSkipLink: {},
 	ClickedSignOut: {},
 	SucceededSignOut: {},
 	FailedSignOut: { message: Schema.String },
@@ -238,6 +239,10 @@ export const Dashboard = Html.component({
 			},
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
 			ClickedReload: ($) => $.run(ReloadPage.make()),
+			ClickedSkipLink: ($) =>
+				$.evolve({ navigationOpen: false }).run(
+					HtmlCommand.focus(DashboardMain, () => Component.noop),
+				),
 			ClickedSignOut: ($) =>
 				$.evolve({ signOutError: null }).run(EndSession.make({ visit: $.model.visit })),
 			SucceededSignOut: ($) =>
@@ -330,7 +335,14 @@ export const Dashboard = Html.component({
 						)
 					: renderCoreRoute(h, route, fallback, !ready, access === false, ChangedOperation)
 			return h.div.attrs(sx(shellStyles.root)).children(
-				h.a.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) }).children("Skip to content"),
+				h.a
+					.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) })
+					.on(
+						"click",
+						(event) => (followsLink(event) ? DashboardMessage.ClickedSkipLink() : undefined),
+						{ preventDefault: true },
+					)
+					.children("Skip to content"),
 				h.aside
 					.attrs(sx(shellStyles.sidebar))
 					.on("keydown", ({ key }) =>
