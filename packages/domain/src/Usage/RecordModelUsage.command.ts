@@ -1,4 +1,8 @@
 import * as Domain from "@alchemy.run/domain"
+import {
+	beginModelUsageInput as harnessBeginModelUsageInput,
+	settleModelUsageInput as harnessSettleModelUsageInput,
+} from "@checkfu/harnesses/usage"
 import * as Schema from "effect/Schema"
 import { SessionId } from "../Session/Session.id.ts"
 import { SessionNotFound } from "../Session/SessionNotFound.rejection.ts"
@@ -11,13 +15,7 @@ import {
 	ModelRequestStarted,
 } from "./ModelRequest.aggregate.ts"
 import { UsageRequestCounted, UsageSettlementCounted } from "./SessionUsage.aggregate.ts"
-import {
-	ModelRequestCost,
-	NonEmptyString,
-	PositiveInt,
-	TokenCounts,
-	UsageJson,
-} from "./UsageTypes.ts"
+import { NonEmptyString, PositiveInt } from "./UsageTypes.ts"
 
 export class ModelUsageConflict extends Domain.Rejection(
 	"ModelUsageConflict",
@@ -53,21 +51,13 @@ export class ModelSpendUnconfirmed extends Domain.Rejection(
 ) {}
 
 export const beginModelUsageInput = {
+	...harnessBeginModelUsageInput,
 	session_id: SessionId,
-	request_id: NonEmptyString,
-	turn: PositiveInt,
-	provider: NonEmptyString,
-	model: NonEmptyString,
-	pricing_json: UsageJson,
 }
 
 export const settleModelUsageInput = {
+	...harnessSettleModelUsageInput,
 	session_id: SessionId,
-	request_id: NonEmptyString,
-	usage_known: Schema.Boolean,
-	close_unadmitted: Schema.optionalKey(Schema.Literal(true)),
-	cost: ModelRequestCost,
-	...TokenCounts,
 }
 
 export class BeginModelUsage extends Domain.Command("BeginModelUsage", {
