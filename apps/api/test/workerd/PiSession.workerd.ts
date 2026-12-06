@@ -96,6 +96,43 @@ describe("PiSession real Durable Object under workerd", () => {
 		await fakeGitHub?.close()
 	}, 30_000)
 
+	it("reads model image support on the harness Worker and sends exact image bytes", async () => {
+		const png =
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+		const prompt = "Read the Workerd image boundary probe."
+		const session = await createSession()
+		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "The image reached the model." }))
+		const sent = await apiFetch(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						type: "user.message",
+						content: [
+							{ type: "text", text: prompt },
+							{ type: "image", source: { type: "base64", media_type: "image/png", data: png } },
+						],
+					},
+				],
+			},
+		})
+		expect(sent.status, await sent.text()).toBe(200)
+		const request = await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === prompt)
+		expect(JSON.stringify(request.body)).toContain(`data:image/png;base64,${png}`)
+		await expect
+			.poll(
+				async () => {
+					const events = await listAllEvents(session.id)
+					return events
+						.filter(({ type }) => type === "agent.message")
+						.flatMap(({ content }) => content ?? [])
+						.map(({ text }) => text)
+				},
+				{ timeout: 20_000 },
+			)
+			.toEqual(["The image reached the model."])
+	}, 60_000)
+
 	it(
 		"takes a YAML project through installed npm clients and MCP without losing history or competing edits",
 		{

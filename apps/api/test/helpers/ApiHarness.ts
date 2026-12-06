@@ -58,6 +58,8 @@ import type { CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
+import { ModelImageSupport } from "../../src/Http/ModelImageSupport.ts"
+import { makePiModelImageSupport } from "../../src/Pi/PiModelImageSupport.ts"
 import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
 import type { CustomTool } from "@checkfu/domain/Mcp/McpServers"
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server"
@@ -972,6 +974,7 @@ export const makePiDurableTestLayer = (
 		CheckfuLive,
 		PiProviderLive,
 		CustomToolFaultsLive,
+		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		OpenApiImporterLive,
 		ArtifactLinksTest,
 	).pipe(

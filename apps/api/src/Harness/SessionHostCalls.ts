@@ -65,6 +65,10 @@ export const SessionHostCalls = {
 		result: Schema.Boolean,
 	},
 	runTurn: { args: Schema.Tuple([Schema.String, HarnessTurnRequest]), result: HarnessTurnOutcome },
+	modelAcceptsImages: {
+		args: Schema.Tuple([Schema.String, Schema.String]),
+		result: Schema.Boolean,
+	},
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
 	eraseConversation: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	listOutputs: {
