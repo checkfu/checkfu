@@ -38,12 +38,12 @@ export const automationWorkflowTestFixture = (
 	const start = async (stage?: string, signal?: AbortSignal) => {
 		worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
 			...(signal === undefined ? {} : { signal }),
+			// Bindings can restart the API after its first readiness line.
+			waitForApply: true,
 			fixture: {
 				config: `apps/api/test/workerd/${stack}.stack.ts`,
 				stack,
 				worker: "ApiWorker",
-				// Bindings can restart the API after its first readiness line.
-				waitForApply: true,
 			},
 		})
 	}

@@ -426,11 +426,11 @@ it(
 			startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
 				webhookEgressUrl: `http://127.0.0.1:${address.port}`,
 				signal,
+				waitForApply: true,
 				fixture: {
 					config: "apps/api/test/workerd/AutomationWorkflowRestartFixture.stack.ts",
 					stack: "AutomationWorkflowRestartFixture",
 					worker: "ApiWorker",
-					waitForApply: true,
 				},
 			})
 		let worker: Awaited<ReturnType<typeof start>> | undefined

@@ -391,8 +391,8 @@ interface WorkerdDevOptions {
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
 	readonly fixture?: typeof webhookFanoutFixture & {
 		readonly harness?: boolean
-		readonly waitForApply?: boolean
 	}
+	readonly waitForApply?: boolean
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly oauthProviderOrigin?: string
@@ -593,7 +593,7 @@ const startAlchemyDevOnce = async (
 	const waitsForHarness = fixture === undefined || fixture.harness === true
 	let harnessReady = !waitsForHarness
 	let alternateReady = !waitsForHarness
-	let applied = fixture?.waitForApply !== true
+	let applied = options?.waitForApply !== true
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
 	const ready = new Promise<string>((res, rej) => {

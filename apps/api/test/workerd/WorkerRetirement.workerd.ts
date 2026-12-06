@@ -5,11 +5,14 @@ const fixture = {
 	config: "apps/api/test/workerd/WorkerRetirementFixture.stack.ts",
 	stack: "WorkerRetirementFixture",
 	worker: "WorkerRetirementFixture",
-	waitForApply: true,
 }
 
 const start = (signal: AbortSignal, stage?: string) =>
-	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, { fixture, signal })
+	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		fixture,
+		signal,
+		waitForApply: true,
+	})
 
 const stageInventory = (stage: string) => stageObjectInventory(stage, fixture.stack, fixture.worker)
 

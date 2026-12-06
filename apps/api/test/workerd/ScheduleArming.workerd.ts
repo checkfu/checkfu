@@ -5,11 +5,14 @@ const fixture = {
 	config: "apps/api/test/workerd/ScheduleArmingFixture.stack.ts",
 	stack: "ScheduleArmingFixture",
 	worker: "ScheduleArmingFixture",
-	waitForApply: true,
 }
 
 const start = (signal: AbortSignal, stage?: string) =>
-	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, { fixture, signal })
+	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		fixture,
+		signal,
+		waitForApply: true,
+	})
 
 const rejectAlarm = async (baseUrl: string, signal: AbortSignal) => {
 	const response = await fetch(`${baseUrl}/invalid`, { method: "POST", signal })

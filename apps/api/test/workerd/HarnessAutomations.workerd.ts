@@ -50,6 +50,8 @@ const startRuntime = (stage?: string) => {
 		deepSeekBaseUrl: provider.baseUrl,
 		openRouterBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
+		// A replacement can accept requests before its bindings are fully applied.
+		waitForApply: stage !== undefined,
 		useProductionMachineIdle: true,
 	})
 }
