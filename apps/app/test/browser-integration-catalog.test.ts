@@ -5,6 +5,11 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+const endpointStamps = {
+	metadata: {},
+	created_at: "2026-01-01T00:00:00.000Z",
+	updated_at: "2026-01-01T00:00:00.000Z",
+}
 
 it.skipIf(!required && !chrome)(
 	"browses the integration catalog and opens the selected setup in Chrome",
@@ -83,7 +88,13 @@ it.skipIf(!required && !chrome)(
 				expect(body).toEqual(discord)
 				const id = "inb_000000000000000000000001"
 				return Response.json(
-					{ id, path: `/v1/incoming/${id}`, type: discord.type, automation_id: automation.id },
+					{
+						id,
+						path: `/v1/incoming/${id}`,
+						type: discord.type,
+						automation_id: automation.id,
+						...endpointStamps,
+					},
 					{ status: 201 },
 				)
 			}
@@ -108,6 +119,7 @@ it.skipIf(!required && !chrome)(
 											path: `/v1/incoming/${otherEndpointId}`,
 											type: "webhook",
 											automation_id: duplicate.id,
+											...endpointStamps,
 										},
 									]
 								: [],
@@ -125,6 +137,7 @@ it.skipIf(!required && !chrome)(
 										path: `/v1/incoming/${savedId}`,
 										type: "webhook",
 										automation_id: automation.id,
+										...endpointStamps,
 									},
 								],
 								next_page: null,
@@ -548,7 +561,13 @@ it.skipIf(!required && !chrome)(
 		}
 		const binding = (sequence: number) => {
 			const id = `inb_${String(sequence).padStart(24, "0")}`
-			return { id, path: `/v1/incoming/${id}`, type: "github", automation_id: automation.id }
+			return {
+				id,
+				path: `/v1/incoming/${id}`,
+				type: "github",
+				automation_id: automation.id,
+				...endpointStamps,
+			}
 		}
 		const lost = binding(1)
 		const incomplete = binding(2)
@@ -594,7 +613,7 @@ it.skipIf(!required && !chrome)(
 				const id = pathname.slice("/v1/inbound_bindings/".length)
 				revoked.push(id)
 				inventory.delete(id)
-				return new Response(null, { status: 204 })
+				return Response.json({ id, type: "inbound_binding_deleted" })
 			}
 			if (pathname === "/v1/inbound_bindings") {
 				reads++

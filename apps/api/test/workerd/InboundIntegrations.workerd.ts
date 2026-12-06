@@ -261,9 +261,9 @@ it(
 				const deliver = nativeWebhookSender(baseUrl + binding.path, definition, signal)
 				expect((await deliver(firstSecret)).status).toBe(401)
 				expect((await install(binding.id, "invalid_secret_value")).status).toBe(400)
-				expect((await install(binding.id, firstSecret)).status).toBe(204)
+				expect((await install(binding.id, firstSecret)).status).toBe(200)
 				expect(await (await deliver(firstSecret, ignored)).json()).toEqual({ status: "ignored" })
-				expect((await install(binding.id, replacement)).status).toBe(204)
+				expect((await install(binding.id, replacement)).status).toBe(200)
 				expect((await deliver(firstSecret)).status).toBe(401)
 				const id = "evt_" + randomBytes(12).toString("hex")
 				const original = await deliver(replacement, event, id)
@@ -371,9 +371,9 @@ it(
 				const deliver = nativeWebhookSender(worker.baseUrl + binding.path, definition, signal)
 				expect((await deliver(firstSecret)).status).toBe(401)
 				expect((await install(binding.id, "invalid_secret_value")).status).toBe(400)
-				expect((await install(binding.id, firstSecret)).status).toBe(204)
+				expect((await install(binding.id, firstSecret)).status).toBe(200)
 				expect(await (await deliver(firstSecret, ignored)).json()).toEqual({ status: "ignored" })
-				expect((await install(binding.id, replacement)).status).toBe(204)
+				expect((await install(binding.id, replacement)).status).toBe(200)
 				expect((await deliver(firstSecret)).status).toBe(401)
 				const id = "evt_" + randomBytes(12).toString("hex")
 				const original = await deliver(replacement, event, id)
@@ -567,7 +567,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				fetch(baseUrl + path, { method: "POST", body, headers, signal })
 			const { publicKey, signedInteraction } = signedDiscord(post)
 			const revoke = async (id: string) => {
-				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
+				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(200)
 			}
 
 			const inventory: Array<string> = []
@@ -612,7 +612,11 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				needs_signing_secret: true,
 				automation_id: automation.id,
 				event: "Issue.create",
+				metadata: {},
+				created_at: first.data[0]?.created_at,
+				updated_at: first.data[0]?.created_at,
 			})
+			expect(typeof first.data[0]?.created_at).toBe("string")
 			await revoke(firstId)
 			const second = await listInventory(cursor)
 			expect(second.data.map(({ id }) => id)).toEqual(live.slice(25))
@@ -700,7 +704,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect((await api.apiFetch(`/v1/sessions/${skipped.session_id}`)).status).toBe(404)
 			expect(provider.requests).toHaveLength(1)
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
-				204,
+				200,
 			)
 			const revokedWebhook = await post(webhook.path, input, signed)
 			expect(revokedWebhook.status).toBe(404)
@@ -921,7 +925,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(
 				(await api.apiFetch(linearSecretPath, { method: "PUT", body: { signing_secret: token } }))
 					.status,
-			).toBe(204)
+			).toBe(200)
 			expect((await linearPost(Date.now() - 61_000)).status).toBe(401)
 
 			const notion = await endpoint({
@@ -963,8 +967,13 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(
 				(await api.apiFetch(confirmPath, { method: "POST", body: { verification_token: token } }))
 					.status,
-			).toBe(204)
+			).toBe(200)
 			expect((await api.apiJson(setupPath)).body).toEqual({ status: "ready" })
+			expect((await api.apiJson(`${bindings}/${notion.id}`)).body).toMatchObject({
+				id: notion.id,
+				type: "notion",
+				metadata: {},
+			})
 			expect(
 				await (await notionPost({ ...notionEvent, workspace_id: anotherAccount })).json(),
 			).toEqual({ status: "ignored" })
@@ -1007,7 +1016,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(
 				(await api.apiFetch(linearSecretPath, { method: "PUT", body: { signing_secret: rotated } }))
 					.status,
-			).toBe(204)
+			).toBe(200)
 			expect((await linearPost(Date.now())).status).toBe(401)
 			expect((await linearPost(Date.now(), rotated)).status).toBe(200)
 			const otherOrganization = await linearPost(
@@ -1030,7 +1039,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(safeEvents).not.toContain(malformed)
 			expect(safeEvents).not.toContain("Linear issue ID")
 			expect((await api.apiFetch(`${bindings}/${notion.id}`, { method: "DELETE" })).status).toBe(
-				204,
+				200,
 			)
 			expect((await notionPost(notionEvent)).status).toBe(404)
 
@@ -1355,7 +1364,7 @@ it(
 			expect(provider.requests).toHaveLength(1)
 			expect(
 				(await api.apiFetch(`${bindings}/${reviewChannel.id}`, { method: "DELETE" })).status,
-			).toBe(204)
+			).toBe(200)
 		} finally {
 			await Promise.all([worker?.stop(), provider.close(), discord.close()])
 		}

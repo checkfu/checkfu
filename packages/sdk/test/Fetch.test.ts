@@ -56,11 +56,11 @@ it("derives the compact request table from every public operation", () => {
 	)
 })
 
-it("accepts HTTP 204 only for operations declared to have no response body", async () => {
+it("rejects HTTP 204 for operations that answer with a body", async () => {
 	const fetch = createFetchClient({ fetch: async () => new Response(null, { status: 204 }) })
 	await expect(
 		fetch("inboundBindings.revoke", { path: { binding_id: "binding_1" } }),
-	).resolves.toBeUndefined()
+	).rejects.toThrow("inboundBindings.revoke answered 204 with an empty body.")
 	await expect(fetch("artifacts.retrieve", { path: { artifact_id: "art_1" } })).rejects.toThrow(
 		"artifacts.retrieve answered 204 with an empty body.",
 	)

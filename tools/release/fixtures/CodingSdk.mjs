@@ -71,14 +71,8 @@ const operations = {
 	listAutomationRuns: () => client.automations.runs.list(input.id, { outcome: input.outcome }),
 	automationRun: () => client.automationRuns.retrieve(input.id),
 	createInboundBinding: () => client.inboundBindings.create(input),
-	setInboundSigningSecret: async () => {
-		const request = client.inboundBindings.setSigningSecret(input.id, {
-			signing_secret: secret(input.value),
-		})
-		const { response } = await request.withResponse()
-		assert.equal(response.status, 204)
-		return null
-	},
+	setInboundSigningSecret: () =>
+		client.inboundBindings.setSigningSecret(input.id, { signing_secret: secret(input.value) }),
 }
 if (operation === "stream") {
 	try {

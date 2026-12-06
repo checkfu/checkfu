@@ -345,6 +345,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "inbound-bindings", name: "list", httpMethod: "GET", path: "/v1/inbound_bindings" },
 			{
 				group: "inbound-bindings",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/inbound_bindings/{binding_id}",
+			},
+			{
+				group: "inbound-bindings",
 				name: "revoke",
 				httpMethod: "DELETE",
 				path: "/v1/inbound_bindings/{binding_id}",
@@ -360,6 +366,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "setup",
 				httpMethod: "GET",
 				path: "/v1/inbound_bindings/{binding_id}/setup",
+			},
+			{
+				group: "inbound-bindings",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/inbound_bindings/{binding_id}",
 			},
 			{
 				group: "memory-stores",

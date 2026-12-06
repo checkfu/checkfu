@@ -3,12 +3,14 @@ import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
+import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
 
@@ -16,6 +18,15 @@ const service = Effect.gen(function* () {
 	const inbound = yield* Inbound
 	return inbound === null ? yield* reject(503, "Inbound integrations are unavailable.") : inbound
 })
+
+const resource = <A extends InboundBindingRecord>(record: A) => ({
+	...record,
+	created_at: DateTime.makeUnsafe(record.created_at),
+	updated_at: DateTime.makeUnsafe(record.updated_at),
+})
+
+const found = <A extends InboundBindingRecord>(record: A | null) =>
+	record === null ? reject(404, "Incoming endpoint not found.") : Effect.succeed(resource(record))
 
 export const InboundBindingsLive = HttpApiBuilder.group(
 	CheckfuApi,
@@ -25,7 +36,27 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 			const random = yield* SecureRandom.SecureRandom
 			return handlers
 				.handle("list", ({ query }) =>
-					Effect.flatMap(service, (inbound) => inbound.list(query.page)),
+					Effect.gen(function* () {
+						const inbound = yield* service
+						const page = yield* inbound.list(query.page)
+						return { data: page.data.map(resource), next_page: page.next_page }
+					}),
+				)
+				.handle("get", ({ params }) =>
+					Effect.gen(function* () {
+						const inbound = yield* service
+						return yield* found(yield* inbound.get(params.binding_id))
+					}),
+				)
+				.handle("update", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const inbound = yield* service
+						const updated = yield* inbound.update(params.binding_id, payload.metadata)
+						if (updated === "invalid") {
+							return yield* reject(400, "Metadata may contain up to 16 key/value pairs.")
+						}
+						return yield* found(updated)
+					}),
 				)
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
@@ -40,7 +71,9 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 							}
 						}
 						const binding = yield* inbound.create(yield* randomId(random, "inb"), payload)
-						return binding === null ? yield* reject(404, "Active deployment not found.") : binding
+						return binding === null
+							? yield* reject(404, "Active deployment not found.")
+							: resource(binding)
 					}),
 				)
 				.handle("setup", ({ params }) =>
@@ -53,14 +86,14 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 				.handle("confirm", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const inbound = yield* service
-						if (
-							!(yield* inbound.confirm(
-								params.binding_id,
-								Redacted.value(payload.verification_token),
-							))
-						) {
+						const confirmed = yield* inbound.confirm(
+							params.binding_id,
+							Redacted.value(payload.verification_token),
+						)
+						if (confirmed === null) {
 							return yield* reject(409, "The verification token is unavailable or does not match.")
 						}
+						return resource(confirmed)
 					}),
 				)
 				.handle("set_signing_secret", ({ params, payload }) =>
@@ -76,13 +109,17 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 								"Use the signing secret from the settings of the selected webhook endpoint.",
 							)
 						}
-						if (!saved) {
-							return yield* reject(404, "Incoming endpoint not found.")
-						}
+						return yield* found(saved)
 					}),
 				)
 				.handle("revoke", ({ params }) =>
-					Effect.flatMap(service, (inbound) => inbound.revoke(params.binding_id)),
+					Effect.gen(function* () {
+						const inbound = yield* service
+						if (!(yield* inbound.revoke(params.binding_id))) {
+							return yield* reject(404, "Incoming endpoint not found.")
+						}
+						return { id: params.binding_id, type: "inbound_binding_deleted" as const }
+					}),
 				)
 		}),
 )

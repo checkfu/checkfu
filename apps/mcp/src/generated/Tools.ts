@@ -12291,6 +12291,39 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "inbound_bindings_getBinding",
+		title: "Retrieve an incoming endpoint",
+		description: "Retrieve an incoming endpoint by ID, without credential material.",
+		method: "GET",
+		path: "/v1/inbound_bindings/{binding_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						binding_id: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							allOf: [
+								{
+									pattern: "^inb_[0-9a-f]{24}$",
+								},
+							],
+						},
+					},
+					required: ["binding_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "inbound_bindings_listBindings",
 		title: "List incoming endpoints without credential material",
 		description: "List incoming endpoints without credential material",

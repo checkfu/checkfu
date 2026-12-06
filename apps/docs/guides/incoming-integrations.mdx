@@ -120,6 +120,8 @@ Checkfu edits the deferred response when a workflow requests approval and again 
 
 Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
 
+Read one endpoint with `GET /v1/inbound_bindings/{binding_id}`. Each endpoint carries `metadata`, `created_at`, and `updated_at`, and never its signing secret. Pass `metadata` at create, or patch it with `POST /v1/inbound_bindings/{binding_id}`; a `null` value removes a key. Confirming a Notion endpoint and setting a signing secret return the updated endpoint.
+
 ## Revoke a binding
 
-Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path. Runs already started remain in Checkfu.
+Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path and returns `{"id": "<binding_id>", "type": "inbound_binding_deleted"}`. Runs already started remain in Checkfu.

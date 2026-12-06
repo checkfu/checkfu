@@ -559,6 +559,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "list">,
 		EndpointJsonBody<"inbound_bindings", "list">
 	>
+	readonly "inboundBindings.retrieve": OperationShape<
+		EndpointParams<"inbound_bindings", "get">,
+		EndpointQuery<"inbound_bindings", "get">,
+		RequestBody<"inbound_bindings", "get">,
+		EndpointSuccess<"inbound_bindings", "get">,
+		EndpointJsonSuccess<"inbound_bindings", "get">,
+		EndpointJsonBody<"inbound_bindings", "get">
+	>
 	readonly "inboundBindings.revoke": OperationShape<
 		EndpointParams<"inbound_bindings", "revoke">,
 		EndpointQuery<"inbound_bindings", "revoke">,
@@ -582,6 +590,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"inbound_bindings", "setup">,
 		EndpointJsonSuccess<"inbound_bindings", "setup">,
 		EndpointJsonBody<"inbound_bindings", "setup">
+	>
+	readonly "inboundBindings.update": OperationShape<
+		EndpointParams<"inbound_bindings", "update">,
+		EndpointQuery<"inbound_bindings", "update">,
+		RequestBody<"inbound_bindings", "update">,
+		EndpointSuccess<"inbound_bindings", "update">,
+		EndpointJsonSuccess<"inbound_bindings", "update">,
+		EndpointJsonBody<"inbound_bindings", "update">
 	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
@@ -4020,6 +4036,46 @@ export class EffectInboundBindingsResource {
 		})
 	}
 
+	/** Retrieve an incoming endpoint by ID, without credential material. */
+	retrieve(
+		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "get">>, CheckfuSdkError>
+	retrieve(
+		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "get">, CheckfuSdkError>
+	retrieve(
+		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "get">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "get", { binding_id: bindingId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Revoke a signed endpoint */
 	revoke(
 		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
@@ -4147,6 +4203,51 @@ export class EffectInboundBindingsResource {
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Change an incoming endpoint's metadata. */
+	update(
+		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
+		params: RequestBody<"inbound_bindings", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "update">>, CheckfuSdkError>
+	update(
+		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
+		params: RequestBody<"inbound_bindings", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "update">, CheckfuSdkError>
+	update(
+		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
+		params: RequestBody<"inbound_bindings", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "update">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "update", { binding_id: bindingId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.update({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"inbound_bindings", "update">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "update" }),
 						),
 					),
 			),
@@ -8289,6 +8390,19 @@ export class InboundBindingsResource {
 		)
 	}
 
+	/** Retrieve an incoming endpoint by ID, without credential material. */
+	retrieve(
+		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).retrieve(bindingId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Revoke a signed endpoint */
 	revoke(
 		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
@@ -8323,6 +8437,20 @@ export class InboundBindingsResource {
 	): APIPromise<EndpointJsonResult<"inbound_bindings", "setup">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).setup(bindingId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Change an incoming endpoint's metadata. */
+	update(
+		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
+		params: RequestBody<"inbound_bindings", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).update(bindingId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

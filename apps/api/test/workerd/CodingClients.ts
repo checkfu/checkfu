@@ -369,15 +369,15 @@ export const installCodingClients = async () => {
 							? cli<InboundBinding>(["inbound-bindings", "create"], body)
 							: sdk<InboundBinding>("createInboundBinding", body),
 					setInboundSigningSecret: async (surface: "cli" | "sdk", id: string, value: string) => {
-						if (surface === "cli") {
-							expect(
-								await runCli(["inbound-bindings", "set-signing-secret", "--binding-id", id], {
-									signing_secret: value,
-								}),
-							).toBe("")
-							return
-						}
-						await sdk("setInboundSigningSecret", { id, value })
+						const saved =
+							surface === "cli"
+								? await cli<InboundBinding>(
+										["inbound-bindings", "set-signing-secret", "--binding-id", id],
+										{ signing_secret: value },
+									)
+								: await sdk<InboundBinding>("setInboundSigningSecret", { id, value })
+						expect(saved.id).toBe(id)
+						expect(saved).not.toHaveProperty("signing_secret")
 					},
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
@@ -657,7 +657,10 @@ export const codingMcpClient = async (
 			const tools = (await client.listTools()).tools.filter(({ name }) =>
 				name.startsWith("inbound_bindings_"),
 			)
-			expect(tools.map(({ name }) => name)).toEqual(["inbound_bindings_listBindings"])
+			expect(tools.map(({ name }) => name)).toEqual([
+				"inbound_bindings_getBinding",
+				"inbound_bindings_listBindings",
+			])
 			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
 		},
 		driver,

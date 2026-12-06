@@ -309,7 +309,7 @@ export const verifyAutomationTriggers = async (
 		} finally {
 			expect(
 				(await apiFetch(`/v1/inbound_bindings/${webhook.id}`, { method: "DELETE" })).status,
-			).toBe(204)
+			).toBe(200)
 		}
 	} finally {
 		const latest = await pollResourceReady<Automation>(path)

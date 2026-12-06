@@ -14,7 +14,15 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 	const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 	const signingSecret = "fixture_webhook_signing_secret"
 	const token = "fixture_notion_verification_token"
-	const endpoint = { id, path, automation_id: automation }
+	const at = "2026-01-01T00:00:00.000Z"
+	const endpoint = {
+		id,
+		path,
+		automation_id: automation,
+		metadata: {},
+		created_at: at,
+		updated_at: at,
+	}
 	let created = false
 	const sent = stubApi((request) => {
 		switch (request.path) {
@@ -55,8 +63,13 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 			case `${base}/${notion}/setup`:
 				return { body: { status: "awaiting_confirmation", verification_token: token } }
 			case `${base}/${notion}/confirm`:
+				return {
+					body: { ...endpoint, id: notion, path: "/v1/incoming/" + notion, type: "notion" },
+				}
 			case `${base}/${linear}/signing_secret`:
-				return { status: 204, body: undefined }
+				return {
+					body: { ...endpoint, id: linear, path: "/v1/incoming/" + linear, type: "linear" },
+				}
 			default:
 				return { body: { data: [], next_page: null } }
 		}

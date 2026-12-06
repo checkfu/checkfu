@@ -2434,25 +2434,31 @@ export const AutomationGraph = Schema.Struct({
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 
-const inboundBindingFields = {
+export const InboundBinding = Schema.Struct({
 	id: InboundBindingId,
 	type: InboundBindingType,
 	automation_id: AutomationId,
 	path: Schema.String,
-}
-export const InboundBinding = Schema.Struct({
-	...inboundBindingFields,
-	signing_secret: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
-})
-export type InboundBinding = typeof InboundBinding.Type
-export const InboundBindingSummary = Schema.Struct({
-	...inboundBindingFields,
 	event: Schema.optionalKey(Schema.String),
 	source_account: Schema.optionalKey(Schema.String),
 	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
+	metadata: ResourceMetadata,
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
 })
+export type InboundBinding = typeof InboundBinding.Type
+export const InboundBindingCreated = Schema.Struct({
+	...InboundBinding.fields,
+	signing_secret: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
+})
+export type InboundBindingCreated = typeof InboundBindingCreated.Type
+export const InboundBindingDeleted = Schema.Struct({
+	id: InboundBindingId,
+	type: Schema.Literal("inbound_binding_deleted"),
+})
+export type InboundBindingDeleted = typeof InboundBindingDeleted.Type
 export const InboundBindingPage = Schema.Struct({
-	data: Schema.Array(InboundBindingSummary),
+	data: Schema.Array(InboundBinding),
 	next_page: Schema.NullOr(InboundBindingId),
 })
 export type InboundBindingPage = typeof InboundBindingPage.Type
