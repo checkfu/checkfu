@@ -24,10 +24,10 @@
 			"@earendil-works/pi-durable": "1.8.0",
 			"@earendil-works/pi-schema": "1.8.0",
 			"@platformatic/vfs": "0.4.1",
-			"@effect/platform-bun": "4.2.0",
-			"@effect/platform-node": "4.2.0",
-			"@effect/sql-pg": "4.2.0",
-			"@effect/vitest": "4.2.0",
+			"@effect/platform-bun": "4.2.1",
+			"@effect/platform-node": "4.2.1",
+			"@effect/sql-pg": "4.2.1",
+			"@effect/vitest": "4.2.1",
 			"@emulators/core": "0.15.0",
 			"@emulators/github": "0.15.0",
 			"@emulators/linear": "0.15.0",
@@ -37,7 +37,7 @@
 			"@types/node": "26.6.6",
 			"agents": "0.35.0",
 			"alchemy": "2.0.0-beta.88",
-			"effect": "4.2.0",
+			"effect": "4.2.1",
 			"fast-check": "4.9.0",
 			"modern-tar": "0.8.6",
 			"typescript": "7.0.2",
@@ -100,7 +100,7 @@
 			"glob": "14.0.6",
 			"minimatch": "11.0.9"
 		},
-		"effect": "4.2.0"
+		"effect": "catalog:"
 	},
 	"engines": {
 		"bun": ">=1.4.0",

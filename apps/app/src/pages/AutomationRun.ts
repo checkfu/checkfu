@@ -11,12 +11,12 @@ import { AsyncResult } from "effect/reactivity"
 import { firingLabel } from "../automation-firing-label.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
-import { readAutomationRunNumber } from "../automation-run-number.ts"
 import {
 	automationPath,
 	automationRunHistoryAnchor,
 	automationRunPath,
 	automationRunStepAnchor,
+	readAutomationRunNumber,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"

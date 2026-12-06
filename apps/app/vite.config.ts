@@ -20,9 +20,10 @@ const styleCompiler: Plugin = { ...compiler, name: compiler.name }
 const browserRuntime = (id: string) => {
 	const path = id.replaceAll("\\", "/")
 	return (
+		path === "\0vite/preload-helper.js" ||
 		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
 			!/node_modules\/effect\/dist\/(?:http-api\/|ui\/html\/HtmlSubscription\.js$)/u.test(path)) ||
-		/\/src\/(?:agent-create-draft|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|query-result|routes|Logo))\.[tj]s$/u.test(
+		/\/src\/(?:agent-create-draft|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
 		/\/(?:src\/(?:Boundary|ErrorCodes|Fetch|IdempotencyKey|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
@@ -58,6 +59,16 @@ export default defineConfig({
 								{
 									name: "automation-reads",
 									test: /[/\\](?:AutomationReads|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
+									name: "session-reads",
+									test: /[/\\]src[/\\](?:effect-ui[/\\]SessionData|event-stream|event-tail|session-details-api|session-live)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
+									name: "workspace-form",
+									test: /[/\\](?:WorkspaceCredentials|WorkspaceSelections|resource-mount-errors|workspace-mount-status|session-resources|session-machine-choices|workspace-machine|attachment-recovery)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

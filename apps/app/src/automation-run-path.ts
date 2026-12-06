@@ -1,6 +1,11 @@
+import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { RunHistoryStatus } from "./automation-run-filter.ts"
-import { readAutomationRunNumber } from "./automation-run-number.ts"
 import { hrefWith } from "./effect-ui/Navigation.ts"
+
+export const readAutomationRunNumber = (raw: string): number | undefined => {
+	const run = Number(raw)
+	return /^[1-9][0-9]*$/u.test(raw) && run <= MAX_QUERY_INTEGER ? run : undefined
+}
 
 const historySearch = (filter: RunHistoryStatus, page?: string) => ({
 	runs: filter === "all" ? undefined : filter,
