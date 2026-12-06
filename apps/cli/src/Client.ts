@@ -21,6 +21,8 @@ import {
 	makeAuthorizedHttpClient,
 	normalizeApiUrl as sdkNormalizeApiUrl,
 	readBoundedResponseText,
+	resolveWorkspaceId,
+	withWorkspaceHeader,
 } from "@checkfu/sdk/Transport"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -260,6 +262,9 @@ export const makeCheckfuClient = <R = never>(
 		const loadSavedOnce = yield* Effect.cached(loadSaved)
 		const baseUrl = yield* resolveBaseUrl(baseUrlFlag, loadSavedOnce)
 		const apiKey = yield* resolveApiKey(baseUrl, loadSavedOnce)
+		const workspace = yield* resolveWorkspaceId(undefined).pipe(
+			Effect.mapError((error) => configError(error.message)),
+		)
 		const rawHttpClient = yield* HttpClient.HttpClient
 		const existingRequestInit = Context.getOrUndefined(
 			yield* Effect.context(),
@@ -268,6 +273,7 @@ export const makeCheckfuClient = <R = never>(
 		const random = yield* SecureRandom.SecureRandom
 
 		const authedHttpClient = makeAuthorizedHttpClient(rawHttpClient, apiKey, {
+			defaultHeaders: withWorkspaceHeader(undefined, workspace),
 			existingRequestInit,
 			redirectErrorMessage: (status) =>
 				`Unexpected HTTP ${status} redirect (redirects are not followed). Check --base-url.`,

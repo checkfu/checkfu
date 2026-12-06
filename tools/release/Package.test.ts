@@ -36,6 +36,7 @@ import {
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
+import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
 import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 
 const decodeResourceId = Schema.decodeSync(
@@ -908,6 +909,71 @@ it(
 				expect(approvals).toBe("refuse")
 				legacyReads++
 				return Response.json(previous, { status: response.status })
+			},
+		)
+	},
+)
+
+it(
+	"honors the selected workspace's lifecycle through the installed CLI",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		const delivered: Array<string | null> = []
+		await withTestApi(
+			async (url) => {
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+				let reader: Checkfu | undefined
+				const createEnvironment = (workspace: string) => {
+					const child = execute(
+						consumerNode,
+						[cli, "--format", "json", "environments", "create", "--name", "Report workspace"],
+						{
+							cwd: consumer,
+							env: env({
+								CHECKFU_BASE_URL: url,
+								CHECKFU_API_KEY: TEST_API_KEY,
+								CHECKFU_WORKSPACE: workspace,
+							}),
+							timeout: 15_000,
+						},
+					)
+					child.child.stdin?.end()
+					return child
+				}
+				try {
+					const workspace = await owner.workspaces.create({ name: "Editorial" })
+					reader = owner.withOptions({ workspace: workspace.id })
+					await owner.workspaces.archive(workspace.id)
+					const archived = await createEnvironment(` ${workspace.id} `).catch(
+						(error: unknown) => error,
+					)
+					expect(delivered).toEqual([workspace.id])
+					expect(archived).toMatchObject({
+						code: CONFLICT_EXIT_CODE,
+						stderr: expect.stringContaining(`Workspace ${workspace.id} is archived`),
+					})
+					expect((await reader.environments.list()).data).toEqual([])
+					await expect(createEnvironment("editorial/another")).rejects.toMatchObject({
+						code: USAGE_EXIT_CODE,
+						stderr: expect.stringContaining("Invalid workspace ID"),
+					})
+					await owner.workspaces.restore(workspace.id)
+					const { stdout } = await createEnvironment(workspace.id)
+					const { id } = decodeResourceId(stdout)
+					expect(await reader.environments.retrieve(id)).toMatchObject({
+						id,
+						name: "Report workspace",
+					})
+					expect(delivered).toEqual([workspace.id, workspace.id])
+				} finally {
+					await Promise.all([reader?.close(), owner.close()])
+				}
+			},
+			(request, apiFetch) => {
+				if (request.method === "POST" && new URL(request.url).pathname === "/v1/environments") {
+					delivered.push(request.headers.get("x-checkfu-workspace"))
+				}
+				return apiFetch(request)
 			},
 		)
 	},
