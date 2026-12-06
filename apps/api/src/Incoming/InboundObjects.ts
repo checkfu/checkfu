@@ -249,10 +249,15 @@ const inboundObject = Effect.gen(function* () {
 		received?: AutomationDelivery,
 	) {
 		const run = yield* start(automation, id, delivery, incoming, received).pipe(
-			Effect.catchTag("AutomationFiringLimitReached", () => Effect.succeed("limited" as const)),
+			Effect.catchTag("AutomationFiringLimitReached", ({ retry_at }) =>
+				Effect.succeed({ limited: true as const, retry_at }),
+			),
 		)
-		if (run === "limited") {
-			return response(429, { error: "This automation reached its firing limit." })
+		if (run !== null && "limited" in run) {
+			return {
+				...response(429, { error: "This automation reached its firing limit." }),
+				...(run.retry_at === undefined ? {} : { retry_at: run.retry_at }),
+			}
 		}
 		return run === null
 			? response(404, { error: "Automation not found." })

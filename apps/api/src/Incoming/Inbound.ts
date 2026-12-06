@@ -13,6 +13,7 @@ export const MAX_INBOUND_BYTES = 64 * 1024
 export interface InboundReply {
 	readonly status: number
 	readonly body: Schema.JsonObject
+	readonly retry_at?: number
 }
 
 interface InboundService {

@@ -128,7 +128,7 @@ it.skipIf(!required && !chrome)(
 							}
 							if (
 								request.method === "POST" &&
-								/^\/v1\/webhooks\/[^/]+\/rotate-secret$/u.test(pathname)
+								/^\/v1\/webhooks\/[^/]+\/rotate_secret$/u.test(pathname)
 							) {
 								const key = request.headers.get("idempotency-key")
 								if (rotations.length === 1) {
@@ -538,7 +538,7 @@ it.skipIf(!required && !chrome)(
 										const original = window.fetch.bind(window);
 										window.fetch = async (input, init) => {
 											const reply = await original(input, init);
-											if (input === ${JSON.stringify(`/v1${path}/rotate-secret`)}) {
+											if (input === ${JSON.stringify(`/v1${path}/rotate_secret`)}) {
 												window.refusedOriginalRotation = reply.status === 401 &&
 													new Headers(init.headers).get("idempotency-key") === ${JSON.stringify(operation.key)};
 												window.fetch = original;

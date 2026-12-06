@@ -57,7 +57,7 @@ const later = {
 
 const endpointPath = `/v1/webhooks/${webhook.id}`
 const listPath = `${endpointPath}/deliveries`
-const rotatePath = `${endpointPath}/rotate-secret`
+const rotatePath = `${endpointPath}/rotate_secret`
 const expired = { status: 401, body: { error: { message: "Sign in again." } } }
 const signedIn = { status: 204, body: null }
 const sameOwner = { [DASHBOARD_SCOPE_HEADER]: "fixture-owner" }
@@ -621,10 +621,10 @@ it("drops a held rotation on endpoint navigation and requires a separate confirm
 		if (path === `/v1${otherPath}`) {
 			return { body: other, headers: sameOwner }
 		}
-		if (method === "HEAD" && path.endsWith("/rotate-secret")) {
+		if (method === "HEAD" && path.endsWith("/rotate_secret")) {
 			return signedIn
 		}
-		if (method === "POST" && path.endsWith("/rotate-secret")) {
+		if (method === "POST" && path.endsWith("/rotate_secret")) {
 			if (path === rotatePath) {
 				rotated = true
 				return { status: 503, body: { error: { message: "Rotation reply lost." } } }
@@ -646,7 +646,7 @@ it("drops a held rotation on endpoint navigation and requires a separate confirm
 	expect(posts().map(({ path }) => path)).toEqual([rotatePath])
 	fireEvent.click(confirm)
 	await page.findByText(/Signing secret rotated/u)
-	expect(posts().map(({ path }) => path)).toEqual([rotatePath, `/v1${otherPath}/rotate-secret`])
+	expect(posts().map(({ path }) => path)).toEqual([rotatePath, `/v1${otherPath}/rotate_secret`])
 	expect(new Set(posts().map(({ headers }) => headers.get("idempotency-key"))).size).toBe(2)
 	await page.navigate(`/webhooks/${webhook.id}`)
 	await page.findByText(/The previous secret works until/u)

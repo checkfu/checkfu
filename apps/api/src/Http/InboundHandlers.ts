@@ -1,6 +1,7 @@
 import { webhooks } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
+import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
@@ -9,7 +10,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import { CheckfuApi } from "./Api.ts"
-import { randomId, reject } from "./HttpHelpers.ts"
+import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
 
 const service = Effect.gen(function* () {
 	const inbound = yield* Inbound
@@ -121,6 +122,10 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 					}
 				}
 				const reply = yield* inbound.receive(params.binding_id, headers, new Uint8Array(buffer))
+				if (reply.retry_at !== undefined) {
+					const hint = yield* RetryHint
+					hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)
+				}
 				return HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
 			}),
 		),

@@ -2715,6 +2715,10 @@ const AgentVersionFromString = positiveIntegerFromString(
 	"Agent version. Omit to retrieve the latest version.",
 )
 
+const SessionAgentVersionFromString = positiveIntegerFromString(
+	"Only sessions on this agent version when agent_id is set.",
+)
+
 const ArchiveVersionFromString = positiveIntegerFromString(
 	"Expected version. The archive is refused if the resource changed or a live automation uses it.",
 )
@@ -2877,6 +2881,24 @@ const Models = HttpApiGroup.make("models")
 				"x-checkfu-endpoint": { group: "models", endpoint: "list" },
 				"x-checkfu-mcp": { name: "models_listModels" },
 				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100 } } },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/models/:model_id", {
+			params: { model_id: NonEmptyString.annotate({ description: "Model ID" }) },
+			success: ModelResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a model")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "models",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "models", endpoint: "get" },
+				"x-checkfu-mcp": { name: "models_getModel" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover models for agent authoring")
@@ -3534,11 +3556,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				agent_id: Schema.optionalKey(
 					ResourceId.annotate({ description: "Only sessions created with this agent" }),
 				),
-				agent_version: Schema.optionalKey(
-					ArchiveVersionFromString.annotate({
-						description: "Only sessions on this agent version when agent_id is set.",
-					}),
-				),
+				agent_version: Schema.optionalKey(SessionAgentVersionFromString),
 				title: Schema.optionalKey(
 					SessionTitle.annotate({
 						description:
@@ -5788,7 +5806,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 			}),
 	)
 	.add(
-		HttpApiEndpoint.post("rotateSecret", "/v1/webhooks/:webhook_id/rotate-secret", {
+		HttpApiEndpoint.post("rotateSecret", "/v1/webhooks/:webhook_id/rotate_secret", {
 			params: webhookParams,
 			headers: IdempotencyHeaders,
 			success: WebhookSecretRotatedResource,

@@ -12798,6 +12798,36 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "models_getModel",
+		title: "Retrieve a model",
+		description: "Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+		method: "GET",
+		path: "/v1/models/{model_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						model_id: {
+							type: "string",
+							minLength: 1,
+							description: "Model ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["model_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "models_listModels",
 		title: "List suggested models",
 		description:
@@ -13815,8 +13845,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "integer",
 							minimum: 1,
 							maximum: 999999999999999,
-							description:
-								"Expected version. The archive is refused if the resource changed or a live automation uses it.",
+							description: "Only sessions on this agent version when agent_id is set.",
 						},
 						title: {
 							type: "string",
@@ -15368,7 +15397,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		description:
 			"Generate a new signing secret for a webhook endpoint and return it once. The previous signing secret continues to be included in webhook-signature for 24 hours; overlapping rotations during an active grace period return 409 Conflict.",
 		method: "POST",
-		path: "/v1/webhooks/{webhook_id}/rotate-secret",
+		path: "/v1/webhooks/{webhook_id}/rotate_secret",
 		readOnly: false,
 		idempotent: false,
 		destructive: true,

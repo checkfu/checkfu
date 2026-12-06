@@ -50,7 +50,10 @@ import {
 	AutomationRunCompleted,
 	RouteAutomationRun,
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
-import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
+	MAX_AUTOMATION_INFLIGHT_RUNS,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
 import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
@@ -140,7 +143,7 @@ const message = (text: string) => [{ type: "user.message", content: [{ type: "te
 
 let createKeys = 0
 
-const call = <A>(
+const callWithHeaders = <A>(
 	apiFetch: ApiFetch,
 	method: string,
 	path: string,
@@ -160,9 +163,13 @@ const call = <A>(
 		})
 		return {
 			status: response.status,
+			headers: response.headers,
 			body: (yield* Effect.promise(() => response.json())) as A,
 		}
 	})
+
+const call = <A>(...args: Parameters<typeof callWithHeaders>) =>
+	Effect.map(callWithHeaders<A>(...args), ({ status, body }) => ({ status, body }))
 
 const readSettledRun = (read: ReturnType<typeof call<RunBody>>) =>
 	read.pipe(
@@ -2448,7 +2455,7 @@ it(
 					expect(saved.status).toBe(201)
 					const path = `/v1/automations/${saved.body.id}`
 					const request = (index: number) =>
-						call<RunBody>(apiFetch, "POST", `${path}/run`, undefined, {
+						callWithHeaders<RunBody>(apiFetch, "POST", `${path}/run`, undefined, {
 							"idempotency-key": `firing-limit-${index}`,
 						})
 					const original = yield* request(0)
@@ -2461,7 +2468,13 @@ it(
 					expect(others.filter(({ status }) => status === 201)).toHaveLength(
 						MAX_AUTOMATION_INFLIGHT_RUNS - 1,
 					)
-					expect(others.filter(({ status }) => status === 429)).toHaveLength(3)
+					const limited = others.filter(({ status }) => status === 429)
+					expect(limited).toHaveLength(3)
+					expect(limited.map(({ headers }) => headers.get("retry-after"))).toEqual([
+						"30",
+						"30",
+						"30",
+					])
 					const replayed = yield* request(0)
 					expect(replayed.body).toEqual(original.body)
 					yield* platform.control.drain
@@ -4564,6 +4577,60 @@ it("lists settled runs across automations and filters their committed history", 
 			expect(absent.body.data).toEqual([])
 		}),
 	))
+
+it(
+	"tells a caller over the per-minute firing limit when the window reopens",
+	{ timeout: 60_000 },
+	() => {
+		let now = Date.parse(NOW) - 15_500
+		const platform = InMemory.make({ now: () => now })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Busy minute",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Review."),
+						start: "done",
+						nodes: { done: { type: "end" } },
+					})
+					expect(created.status).toBe(201)
+					const id = AutomationId.make(created.body.id)
+					const seeded = MAX_AUTOMATION_FIRINGS_PER_MINUTE - 1
+					yield* (yield* Automation)
+						.import(
+							Automation.ref(id),
+							Array.from({ length: seeded }, (_, index) => {
+								const fired = { run: index + 1, trigger: "manual" as const, scheduled_at: null }
+								return [
+									new AutomationFired({ ...fired, session_id: sessionIdOfNextRun(id, index) }),
+									new AutomationRunCompleted({
+										...fired,
+										agent_id: agentId,
+										agent_version: 1,
+										steps: '[{"node":"done","type":"end","exit":null}]',
+									}),
+								]
+							}).flat(),
+							{ commandId: "seed-busy-minute", expectedVersion: 1 },
+						)
+						.pipe(Effect.orDie)
+					const path = `/v1/automations/${created.body.id}/run`
+					expect((yield* call(apiFetch, "POST", path)).status).toBe(201)
+					now = Date.parse(NOW)
+					const refused = yield* callWithHeaders<ErrorBody>(apiFetch, "POST", path)
+					expect(refused.status).toBe(429)
+					expect(refused.body.error.message).toBe(
+						"This automation reached its firing limit for the last minute.",
+					)
+					expect(refused.headers.get("retry-after")).toBe("45")
+				}),
+			platform,
+		)
+	},
+)
 
 it("limits workflow history reads and keeps settling runs visible", { timeout: 60_000 }, () =>
 	run((apiFetch) =>
@@ -8097,9 +8164,15 @@ describe("Automations API", () => {
 					expect(competing.map((entry) => entry.status).toSorted((a, b) => a - b)).toEqual([
 						201, 429,
 					])
-					const refused = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", body)
+					const refused = yield* callWithHeaders<ErrorBody>(
+						apiFetch,
+						"POST",
+						"/v1/automations",
+						body,
+					)
 					expect(refused.status).toBe(429)
 					expect(refused.body.error.type).toBe("rate_limit_error")
+					expect(refused.headers.get("retry-after")).toBe("30")
 
 					const first = filled[0]
 					if (first === undefined) {

@@ -241,6 +241,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"memoryStores_listMemoryStores",
 				"memoryStores_updateMemory",
 				"memoryStores_updateMemoryStore",
+				"models_getModel",
 				"models_listModels",
 				"sessions_archiveSession",
 				"sessions_createSession",
@@ -363,6 +364,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				memoryStores_listMemoryStores: "read-only, additive, repeatable",
 				memoryStores_updateMemory: "writes, destructive, not repeatable",
 				memoryStores_updateMemoryStore: "writes, destructive, not repeatable",
+				models_getModel: "read-only, additive, repeatable",
 				models_listModels: "read-only, additive, repeatable",
 				sessions_archiveSession: "writes, destructive, repeatable",
 				sessions_createSession: "writes, additive, not repeatable",
@@ -781,6 +783,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 						},
 					},
 					memoryStores_updateMemoryStore: { ...store, body: { name: "Team notes" } },
+					models_getModel: { path: { model_id: "deepseek-flash" } },
 					models_listModels: { query: { search: "model", limit: 1 } },
 					sessions_archiveSession: session,
 					sessions_createSession: {

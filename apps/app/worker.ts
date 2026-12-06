@@ -46,7 +46,7 @@ const webhookScopeRoutes = FindMyWay.make<"detail" | "rotation">({
 	maxParamLength: Number.MAX_SAFE_INTEGER,
 })
 webhookScopeRoutes.on("GET", "/v1/webhooks/:webhook_id", "detail")
-webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate-secret", "rotation")
+webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate_secret", "rotation")
 const writeScopeRoutes = FindMyWay.make<"automation-scoped" | "automation-write" | "agent">({
 	maxParamLength: Number.MAX_SAFE_INTEGER,
 })

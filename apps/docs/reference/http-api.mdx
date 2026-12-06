@@ -86,7 +86,7 @@ Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) 
 | `POST`   | `/v1/vaults`                                     | Optional |
 | `POST`   | `/v1/vaults/{vault_id}/credentials`              | Optional |
 | `POST`   | `/v1/webhooks`                                   | Optional |
-| `POST`   | `/v1/webhooks/{webhook_id}/rotate-secret`        | Optional |
+| `POST`   | `/v1/webhooks/{webhook_id}/rotate_secret`        | Optional |
 | `POST`   | `/v1/memory_stores`                              | Optional |
 
 Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.

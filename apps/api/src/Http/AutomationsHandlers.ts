@@ -189,6 +189,7 @@ import {
 	idempotentCommandId,
 	orCommitted,
 	recordedAt,
+	rateLimited,
 	reject,
 	retryAfterCommit,
 } from "./HttpHelpers.ts"
@@ -1959,12 +1960,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							reject(400, "Choose an existing node where the rerun should start.", {
 								code: ERROR_CODES.automationGraphUnusable,
 							}),
-						AutomationFiringLimitReached: ({ limit }) =>
-							reject(
-								429,
+						AutomationFiringLimitReached: ({ limit, retry_at }) =>
+							rateLimited(
 								limit === "in_flight"
 									? "This automation has too many unfinished runs."
 									: "This automation reached its firing limit for the last minute.",
+								retry_at,
 							),
 					}),
 				)

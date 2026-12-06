@@ -163,7 +163,7 @@ describe("Webhooks HTTP API", () => {
 					// Rotate secret -> returns new secret once and dual-signs test deliveries for 24h.
 					const rotateRes = yield* sendRequest(apiFetch, {
 						method: "POST",
-						path: `/v1/webhooks/${created1.id}/rotate-secret`,
+						path: `/v1/webhooks/${created1.id}/rotate_secret`,
 						headers: { ...AUTH_HEADERS, "idempotency-key": "idem-rot-1" },
 					})
 					expect(rotateRes.status).toBe(200)
@@ -784,12 +784,12 @@ describe("Webhooks HTTP API", () => {
 						[
 							sendRequest(apiFetch, {
 								method: "POST",
-								path: `/v1/webhooks/${createdBody.id}/rotate-secret`,
+								path: `/v1/webhooks/${createdBody.id}/rotate_secret`,
 								headers: AUTH_HEADERS,
 							}),
 							sendRequest(apiFetch, {
 								method: "POST",
-								path: `/v1/webhooks/${createdBody.id}/rotate-secret`,
+								path: `/v1/webhooks/${createdBody.id}/rotate_secret`,
 								headers: AUTH_HEADERS,
 							}),
 						],

@@ -679,6 +679,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"models", "list">,
 		EndpointJsonBody<"models", "list">
 	>
+	readonly "models.retrieve": OperationShape<
+		EndpointParams<"models", "get">,
+		EndpointQuery<"models", "get">,
+		RequestBody<"models", "get">,
+		EndpointSuccess<"models", "get">,
+		EndpointJsonSuccess<"models", "get">,
+		EndpointJsonBody<"models", "get">
+	>
 	readonly "sessions.archive": OperationShape<
 		EndpointParams<"sessions", "archive">,
 		EndpointQuery<"sessions", "archive">,
@@ -4848,6 +4856,38 @@ export class EffectModelsResource {
 			)
 		})
 	}
+
+	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID. */
+	retrieve(
+		modelId: PathParam<"models", "get", "model_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"models", "get">>, CheckfuSdkError>
+	retrieve(
+		modelId: PathParam<"models", "get", "model_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"models", "get">, CheckfuSdkError>
+	retrieve(
+		modelId: PathParam<"models", "get", "model_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"models", "get"> | WithResponse<EndpointSuccess<"models", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(decodeEndpointParams("models", "get", { model_id: modelId }), (pathParams) =>
+				EffectFlatMap(forbidIdempotencyKey("models.retrieve", options), () =>
+					executeWithRetries(this.#runtime, "checkfu.models.retrieve", "idempotent", options, () =>
+						this.#runtime.raw.models.get({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
+					),
+				),
+			),
+			options,
+		)
+	}
 }
 
 export class EffectSessionsEventsResource {
@@ -8560,6 +8600,19 @@ export class ModelsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID. */
+	retrieve(
+		modelId: PathParam<"models", "get", "model_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"models", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectModelsResource(effectRuntime).retrieve(modelId, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 }

@@ -16,6 +16,7 @@ import { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 export class AutomationFiringLimitReached extends Domain.Rejection("AutomationFiringLimitReached", {
 	automation_id: AutomationId,
 	limit: AutomationFiringLimit,
+	retry_at: Schema.optionalKey(PositiveInt),
 }) {}
 
 export class AutomationPlatformTriggerInactive extends Domain.Rejection(

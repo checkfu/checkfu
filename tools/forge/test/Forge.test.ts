@@ -428,6 +428,7 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 			},
 			{ group: "models", name: "list", httpMethod: "GET", path: "/v1/models" },
+			{ group: "models", name: "retrieve", httpMethod: "GET", path: "/v1/models/{model_id}" },
 			{
 				group: "sessions",
 				name: "archive",
@@ -618,7 +619,7 @@ describe("Cloudflare Forge pipeline", () => {
 				group: "webhooks",
 				name: "rotate-secret",
 				httpMethod: "POST",
-				path: "/v1/webhooks/{webhook_id}/rotate-secret",
+				path: "/v1/webhooks/{webhook_id}/rotate_secret",
 			},
 			{
 				group: "webhooks",
