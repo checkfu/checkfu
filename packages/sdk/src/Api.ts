@@ -111,6 +111,7 @@ import {
 	CredentialSnapshot,
 	MachineCredentialEnv,
 	ProviderCredential,
+	ProviderCredentialDeleted,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
 	EnvironmentConfigInput,
@@ -2919,40 +2920,136 @@ const Models = HttpApiGroup.make("models")
 	.annotate(OpenApi.Description, "Discover models for agent authoring")
 	.middleware(Authentication)
 
-const ProviderCredentialParams = Schema.Struct({ credential_id: ProviderCredentialId })
+const ProviderCredentialParams = Schema.Struct({
+	credential_id: ProviderCredentialId.annotate({ description: "Provider credential ID" }),
+})
+
+export const CreateProviderCredentialBody = Schema.Struct({
+	provider: ProviderCredentialProvider.annotate({ description: "Model provider the key is for" }),
+	display_name: CredentialDisplayName.annotate({ description: "Human-readable credential name" }),
+	key: CredentialSecret.annotate({ description: "Provider API key. Never returned." }),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+	),
+})
+export type CreateProviderCredentialBody = typeof CreateProviderCredentialBody.Type
+
+export const UpdateProviderCredentialBody = Schema.Struct({
+	display_name: Schema.optionalKey(
+		CredentialDisplayName.annotate({ description: "Updated credential name" }),
+	),
+	key: Schema.optionalKey(
+		CredentialSecret.annotate({ description: "Replacement provider API key. Never returned." }),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+})
+export type UpdateProviderCredentialBody = typeof UpdateProviderCredentialBody.Type
+
+export const ListProviderCredentialsResponse = listResponse(ProviderCredential)
+export type ListProviderCredentialsResponse = typeof ListProviderCredentialsResponse.Type
 
 const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	.add(
-		HttpApiEndpoint.get("list", "/v1/provider_credentials", {
-			success: Schema.Struct({ data: Schema.Array(ProviderCredential) }),
-			error: HandlerErrors,
+		HttpApiEndpoint.post("create", "/v1/provider_credentials", {
+			headers: IdempotencyHeaders,
+			payload: CreateProviderCredentialBody,
+			success: ProviderCredential.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "List model provider credentials")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Summary, "Create a provider credential")
+			.annotate(
+				OpenApi.Description,
+				"Store a model provider API key that agents can select. The key is never returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "provider_credentials", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.add(
-		HttpApiEndpoint.put("create", "/v1/provider_credentials/:credential_id", {
-			params: ProviderCredentialParams,
-			payload: Schema.Struct({
-				provider: ProviderCredentialProvider,
-				display_name: CredentialDisplayName,
-				key: CredentialSecret,
+		HttpApiEndpoint.get("list", "/v1/provider_credentials", {
+			query: {
+				page: Schema.optionalKey(ResourceListCursor),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListProviderCredentialsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List provider credentials")
+			.annotate(
+				OpenApi.Description,
+				"List model provider credentials, newest first. Deleted credentials are left out.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "provider_credentials", endpoint: "list" },
+				"x-checkfu-mcp": { name: "providerCredentials_listProviderCredentials" },
+				"x-checkfu-cli": resourceListCli,
 			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/provider_credentials/:credential_id", {
+			params: ProviderCredentialParams,
+			success: ProviderCredential,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a provider credential")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve a provider credential by ID. Its key is never returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "provider_credentials", endpoint: "get" },
+				"x-checkfu-mcp": { name: "providerCredentials_getProviderCredential" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/provider_credentials/:credential_id", {
+			params: ProviderCredentialParams,
+			payload: UpdateProviderCredentialBody,
 			success: ProviderCredential,
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Add a model provider credential")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Summary, "Update a provider credential")
+			.annotate(
+				OpenApi.Description,
+				"Rename a provider credential, patch its metadata, or replace its key",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "provider_credentials", endpoint: "update" },
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.add(
-		HttpApiEndpoint.delete("revoke", "/v1/provider_credentials/:credential_id", {
+		HttpApiEndpoint.delete("delete", "/v1/provider_credentials/:credential_id", {
 			params: ProviderCredentialParams,
-			success: HttpApiSchema.NoContent,
+			success: ProviderCredentialDeleted,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Revoke a model provider credential")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Summary, "Delete a provider credential")
+			.annotate(
+				OpenApi.Description,
+				"Delete a provider credential and erase its key. Every Agent version that selects it loses access before its next provider request. The ID is never reused. Sending the delete again is safe.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "providerCredentials",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "provider_credentials", endpoint: "delete" },
+				"x-checkfu-mcp": { name: "providerCredentials_deleteProviderCredential" },
+			}),
 	)
+	.annotate(OpenApi.Description, "Manage model provider API keys that agents can select")
 	.middleware(Authentication)
 
 const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))

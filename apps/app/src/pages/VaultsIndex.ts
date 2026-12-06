@@ -15,7 +15,7 @@ import {
 	listProviderCredentials,
 	Provider,
 	providerNames,
-	revokeProviderCredential,
+	deleteProviderCredential,
 } from "../model-provider-credentials.ts"
 import { Catalog } from "./Catalog.ts"
 import { ProviderCredentialForm } from "./ProviderCredentialForm.ts"
@@ -80,7 +80,7 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeProviderCredenti
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => revokeProviderCredential(id, signal),
+			try: (signal) => deleteProviderCredential(id, signal),
 			catch: () => undefined,
 		}).pipe(
 			Effect.match({

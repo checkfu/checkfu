@@ -46,11 +46,14 @@ function isCredentialChoice(entry: unknown): entry is CredentialChoice {
 	)
 }
 const providerCredentialsPath = "/v1/provider_credentials"
+const PAGE_LIMIT = 100
 
-export async function listProviderCredentials(
-	signal: AbortSignal,
-): Promise<ReadonlyArray<CredentialChoice>> {
-	const response = await fetch(providerCredentialsPath, {
+const readPage = async (page: string | null, signal: AbortSignal) => {
+	const query = new URLSearchParams({ limit: String(PAGE_LIMIT) })
+	if (page !== null) {
+		query.set("page", page)
+	}
+	const response = await fetch(`${providerCredentialsPath}?${query}`, {
 		signal,
 		mode: "same-origin",
 		redirect: "error",
@@ -65,32 +68,57 @@ export async function listProviderCredentials(
 		body === null ||
 		!("data" in body) ||
 		!Array.isArray(body.data) ||
-		!body.data.every(isCredentialChoice)
+		!body.data.every(isCredentialChoice) ||
+		!("next_page" in body) ||
+		(body.next_page !== null && typeof body.next_page !== "string")
 	) {
 		throw new Error("The provider credential list is invalid.")
 	}
-	return body.data.map(({ id, provider, display_name }) => ({ id, provider, display_name }))
+	return { data: body.data, next_page: body.next_page }
 }
 
-export const writeProviderCredential = (
-	id: ProviderCredentialId,
+export async function listProviderCredentials(
+	signal: AbortSignal,
+): Promise<ReadonlyArray<CredentialChoice>> {
+	const credentials: Array<CredentialChoice> = []
+	let page: string | null = null
+	do {
+		const next = await readPage(page, signal)
+		credentials.push(
+			...next.data.map(({ id, provider, display_name }) => ({ id, provider, display_name })),
+		)
+		page = next.next_page
+	} while (page !== null)
+	return credentials
+}
+
+export async function createProviderCredential(
 	body: {
 		readonly provider: ProviderCredentialProvider
 		readonly display_name: string
 		readonly key: string
 	},
+	idempotencyKey: string,
 	signal: AbortSignal,
-) =>
-	fetch(`${providerCredentialsPath}/${id}`, {
+): Promise<{ readonly status: number; readonly credential: CredentialChoice | null }> {
+	const response = await fetch(providerCredentialsPath, {
 		signal,
-		method: "PUT",
+		method: "POST",
 		mode: "same-origin",
 		redirect: "error",
-		headers: { "content-type": "application/json" },
+		headers: { "content-type": "application/json", "idempotency-key": idempotencyKey },
 		body: JSON.stringify(body),
 	})
+	const created: unknown = response.ok ? await response.json().catch(() => null) : null
+	return {
+		status: response.status,
+		credential: isCredentialChoice(created)
+			? { id: created.id, provider: created.provider, display_name: created.display_name }
+			: null,
+	}
+}
 
-export const revokeProviderCredential = (id: ProviderCredentialId, signal: AbortSignal) =>
+export const deleteProviderCredential = (id: ProviderCredentialId, signal: AbortSignal) =>
 	fetch(`${providerCredentialsPath}/${id}`, {
 		signal,
 		method: "DELETE",

@@ -8,6 +8,7 @@ import {
 	PROVIDER_CREDENTIAL_REGISTRY,
 } from "./ProviderCredentialRegistry.ts"
 import { makeProviderCredentials } from "./ProviderCredentials.ts"
+import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schema from "effect/Schema"
@@ -36,7 +37,7 @@ export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/C
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
-import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import type { CredentialAuth, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
 
 export const runAttemptExpiryAlarm = (
@@ -173,16 +174,24 @@ const makeConnection = connectionInit.pipe(
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			runAttemptExpiryAlarm(attempts(), storage)
 		return Effect.succeed({
-			listProviderCredentials: () => Effect.sync(() => providers().list()),
+			listProviderCredentials: (cursor: string | null, limit: number) =>
+				Effect.sync(() => providers().list(cursor, limit)),
 			getProviderCredential: (id: ProviderCredentialId) => Effect.sync(() => providers().get(id)),
 			createProviderCredential: (
 				id: ProviderCredentialId,
 				provider: ProviderCredentialProvider,
 				name: string,
+				metadata: ResourceMetadata,
 				secret: string,
-			) => Effect.sync(() => providers().create(id, provider, name, Redacted.make(secret))),
-			revokeProviderCredential: (id: ProviderCredentialId) =>
-				Effect.sync(() => providers().revoke(id)),
+				fingerprint: string | null,
+			) =>
+				Effect.sync(() =>
+					providers().create(id, provider, name, metadata, Redacted.make(secret), fingerprint),
+				),
+			updateProviderCredential: (id: ProviderCredentialId, change: ProviderCredentialChange) =>
+				Effect.sync(() => providers().update(id, change)),
+			deleteProviderCredential: (id: ProviderCredentialId) =>
+				Effect.sync(() => providers().remove(id)),
 			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
 				Effect.promise(async () => {
 					const response = await providers().dispatchJudgment(id, body)

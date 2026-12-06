@@ -2033,9 +2033,17 @@ export const ProviderCredential = Schema.Struct({
 	type: Schema.Literal("provider_credential"),
 	provider: ProviderCredentialProvider,
 	display_name: CredentialDisplayName,
+	metadata: ResourceMetadata,
 	created_at: Schema.String.annotate({ format: "date-time" }),
-})
+	updated_at: Schema.String.annotate({ format: "date-time" }),
+}).annotate({ identifier: "ProviderCredential" })
 export type ProviderCredential = typeof ProviderCredential.Type
+
+export const ProviderCredentialDeleted = Schema.Struct({
+	id: ProviderCredentialId,
+	type: Schema.Literal("provider_credential_deleted"),
+})
+export type ProviderCredentialDeleted = typeof ProviderCredentialDeleted.Type
 
 export const CredentialCustody = Schema.Literals(["storing", "held", "erasing", "erased"]).annotate(
 	{

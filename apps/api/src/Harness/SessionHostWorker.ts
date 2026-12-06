@@ -40,12 +40,15 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const modelAcceptsImages = yield* makePiModelImageSupport
 		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
-			listProviderCredentials: () => Effect.orDie(providerCredentials().listProviderCredentials()),
+			listProviderCredentials: (...args) =>
+				Effect.orDie(providerCredentials().listProviderCredentials(...args)),
 			getProviderCredential: (id) => Effect.orDie(providerCredentials().getProviderCredential(id)),
 			createProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().createProviderCredential(...args)),
-			revokeProviderCredential: (id) =>
-				Effect.orDie(providerCredentials().revokeProviderCredential(id)),
+			updateProviderCredential: (...args) =>
+				Effect.orDie(providerCredentials().updateProviderCredential(...args)),
+			deleteProviderCredential: (id) =>
+				Effect.orDie(providerCredentials().deleteProviderCredential(id)),
 			dispatchJudgment: (id, body) =>
 				Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		}

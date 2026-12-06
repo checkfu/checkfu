@@ -169,6 +169,22 @@ const credentialHarnesses = {
 	}
 >
 
+const saveProviderCredential = async (
+	api: ReturnType<typeof piSessionHelpers>,
+	body: {
+		readonly provider: ProviderCredentialProvider
+		readonly display_name: string
+		readonly key: string
+	},
+) => {
+	const saved = await api.apiFetch("/v1/provider_credentials", { method: "POST", body })
+	const text = await saved.text()
+	expect(saved.status, text).toBe(201)
+	expect(text).not.toContain(body.key)
+	const { id } = JSON.parse(text) as { readonly id: string }
+	return { id: ProviderCredentialId.make(id), path: `/v1/provider_credentials/${id}` }
+}
+
 const credentialReply = "The saved credential was used."
 const customModelTool = "checkfu_generate_text"
 const customModelCall = "saved-key"
@@ -220,22 +236,21 @@ it(
 			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Provider key test",
 			})
-			const one = "pcrd_00000000000000000000000000000001"
-			const two = "pcrd_00000000000000000000000000000002"
 			const tokenOne = "provider-fixture-one"
 			const tokenTwo = "provider-fixture-two"
+			const { id: one } = await saveProviderCredential(api, {
+				provider: "openai",
+				display_name: "Letters",
+				key: tokenOne,
+			})
+			const { id: two } = await saveProviderCredential(api, {
+				provider: "openai",
+				display_name: "Letters",
+				key: tokenTwo,
+			})
 			let lastSession = ""
 			let lastAgent = ""
-			for (const [id, key] of [
-				[one, tokenOne],
-				[two, tokenTwo],
-			] as const) {
-				const result = await api.apiFetch(`${path}/${id}`, {
-					method: "PUT",
-					body: { provider: "openai", display_name: "Letters", key },
-				})
-				expect(result.status, await result.clone().text()).toBe(200)
-				expect(await result.text()).not.toContain(key)
+			for (const id of [one, two]) {
 				const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
 					name: id,
 					model: { id: "gpt-4o-mini", provider_credential_id: id },
@@ -319,7 +334,11 @@ it(
 				status: 200,
 				body: { data: [{ turn: 1, status: "settled" }], next_page: null },
 			})
-			expect((await api.apiFetch(`${path}/${two}`, { method: "DELETE" })).status).toBe(204)
+			expect(await api.apiJson(`${path}/${two}`, { method: "DELETE" })).toEqual({
+				status: 200,
+				body: { id: two, type: "provider_credential_deleted" },
+			})
+			expect((await api.apiFetch(`${path}/${two}`)).status).toBe(404)
 			const listed = await api.apiFetch(path)
 			expect(await listed.text()).not.toContain(tokenTwo)
 			const rejected = await api.apiFetch("/v1/agents", {
@@ -547,19 +566,14 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
-			const key = rejectedCredentialPrefix + id
-			const credentialPath = `/v1/provider_credentials/${id}`
-			expect(
-				(
-					await api.apiFetch(credentialPath, {
-						method: "PUT",
-						body: { provider: "openrouter", key, display_name: "Rejected gateway credential" },
-					})
-				).status,
-			).toBe(200)
+			const key = rejectedCredentialPrefix + crypto.randomUUID()
+			const { id, path: credentialPath } = await saveProviderCredential(api, {
+				provider: "openrouter",
+				key,
+				display_name: "Rejected gateway credential",
+			})
 			onTestFinished(async () => {
-				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: harness,
@@ -711,18 +725,14 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const credentialId = ProviderCredentialId.make(
-				`pcrd_${crypto.randomUUID().replaceAll("-", "")}`,
-			)
 			const key = `session-spend-fixture-${harness}`
-			const credentialPath = `/v1/provider_credentials/${credentialId}`
-			const credential = await api.apiJson(credentialPath, {
-				method: "PUT",
-				body: { provider: providerId, display_name: "Reading list fixture", key },
+			const { id: credentialId, path: credentialPath } = await saveProviderCredential(api, {
+				provider: providerId,
+				display_name: "Reading list fixture",
+				key,
 			})
-			expect(credential.status).toBe(200)
 			onTestFinished(async () => {
-				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			})
 			const requests = () =>
 				calls.filter(
@@ -936,25 +946,14 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const credentialId = ProviderCredentialId.make(
-				`pcrd_${crypto.randomUUID().replaceAll("-", "")}`,
-			)
-			const credentialPath = `/v1/provider_credentials/${credentialId}`
 			const { provider: providerId, model, endpoint } = credentialHarnesses.deepseek
-			expect(
-				(
-					await api.apiJson(credentialPath, {
-						method: "PUT",
-						body: {
-							provider: providerId,
-							display_name: "Unpriced request fixture",
-							key: "unpriced-fixture",
-						},
-					})
-				).status,
-			).toBe(200)
+			const { id: credentialId, path: credentialPath } = await saveProviderCredential(api, {
+				provider: providerId,
+				display_name: "Unpriced request fixture",
+				key: "unpriced-fixture",
+			})
 			onTestFinished(async () => {
-				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list cost check",
@@ -1196,19 +1195,14 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
 			const key = `gateway-protocol-fixture-${harness}`
-			const path = `/v1/provider_credentials/${id}`
-			expect(
-				(
-					await api.apiJson(path, {
-						method: "PUT",
-						body: { provider: "openrouter", display_name: "Gateway key", key },
-					})
-				).status,
-			).toBe(200)
+			const { id, path } = await saveProviderCredential(api, {
+				provider: "openrouter",
+				display_name: "Gateway key",
+				key,
+			})
 			onTestFinished(async () => {
-				expect((await api.apiFetch(path, { method: "DELETE" })).status).toBe(204)
+				expect((await api.apiFetch(path, { method: "DELETE" })).status).toBe(200)
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: harness,
@@ -1274,15 +1268,12 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
 			const key = `harness-vault-test-${harness}`
-			const credentialPath = `/v1/provider_credentials/${id}`
-			const saved = await api.apiFetch(credentialPath, {
-				method: "PUT",
-				body: { provider: configuration.provider, key, display_name: "Harness credential" },
+			const { id, path: credentialPath } = await saveProviderCredential(api, {
+				provider: configuration.provider,
+				key,
+				display_name: "Harness credential",
 			})
-			expect(saved.status).toBe(200)
-			expect(await saved.text()).not.toContain(key)
 			const model = { id: configuration.model, provider_credential_id: id }
 			const agent = await api.createResource("/v1/agents", { name: harness, harness, model })
 			const session = await api.createResource("/v1/sessions", {
@@ -1392,7 +1383,7 @@ describe("Agent model credentials through public clients", () => {
 				expect(steps).toHaveLength(2)
 				expect(JSON.stringify(steps)).not.toContain(key)
 			}
-			expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+			expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			await send("Check the note once more.", completed + 1)
 			await expect
 				.poll(async () =>
@@ -1422,15 +1413,12 @@ describe("Agent model credentials through public clients", () => {
 					agentId: () => "",
 					environmentId: () => "",
 				})
-				const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
 				const key = `reading-list-fixture-${surface}`
-				const credentialPath = `/v1/provider_credentials/${id}`
-				const saved = await api.apiFetch(credentialPath, {
-					method: "PUT",
-					body: { provider: "openai", key, display_name: "Reading list credential" },
+				const { id, path: credentialPath } = await saveProviderCredential(api, {
+					provider: "openai",
+					key,
+					display_name: "Reading list credential",
 				})
-				expect(saved.status).toBe(200)
-				expect(await saved.text()).not.toContain(key)
 
 				const input = {
 					name: "Reading list helper",
@@ -1502,7 +1490,7 @@ describe("Agent model credentials through public clients", () => {
 						body: { data: [{ turn: 1, status: "settled" }] },
 					})
 
-					expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+					expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 					await driver.send(session.id, "Check the original reading list again.")
 					await api.waitForSession(
 						session.id,

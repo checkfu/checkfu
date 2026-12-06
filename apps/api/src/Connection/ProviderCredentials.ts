@@ -4,7 +4,12 @@ import {
 	DEFAULT_OPENROUTER_BASE_URL,
 } from "@checkfu/harnesses/providers"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
-import { isDecisionCredentialProvider, ProviderCredential } from "@checkfu/sdk/Schemas"
+import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
+import {
+	isDecisionCredentialProvider,
+	ProviderCredential,
+	ResourceMetadata,
+} from "@checkfu/sdk/Schemas"
 import type {
 	CredentialSecret,
 	ProviderCredentialId,
@@ -53,28 +58,69 @@ const inferenceHeaders = [
 	"openai-beta",
 ] as const
 
-const decodeMetadata = Schema.decodeUnknownOption(ProviderCredential)
+const decodeMetadata = Schema.decodeUnknownOption(
+	Schema.Struct({
+		...ProviderCredential.fields,
+		metadata: Schema.fromJsonString(ResourceMetadata),
+	}),
+)
 const decodeSecret = Schema.decodeUnknownOption(
 	Schema.Struct({ provider: ProviderCredential.fields.provider, secret: Schema.String }),
 )
 const decodeSecretIdRow = Schema.decodeUnknownOption(
 	Schema.Struct({ id: Schema.String, secret: Schema.String }),
 )
+const isResourceMetadata = Schema.is(ResourceMetadata)
+const decodeRow = (row: unknown) => Option.getOrNull(decodeMetadata(row))
 
-const metadataColumns = "id, 'provider_credential' AS type, provider, display_name, created_at"
+const metadataColumns =
+	"id, 'provider_credential' AS type, provider, display_name, metadata, created_at, updated_at"
 
 export const PROVIDER_CREDENTIALS_TABLE = `
 	CREATE TABLE IF NOT EXISTS provider_credentials (
 		id TEXT PRIMARY KEY,
 		provider TEXT NOT NULL,
 		display_name TEXT NOT NULL,
+		metadata TEXT NOT NULL,
 		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL,
+		request_fingerprint TEXT,
 		secret TEXT
 	)
 `
 
 export const PROVIDER_CREDENTIALS_ACTIVE_INDEX =
 	"CREATE INDEX IF NOT EXISTS provider_credentials_active ON provider_credentials (created_at DESC, id) WHERE secret IS NOT NULL"
+
+export interface ProviderCredentialChange {
+	readonly display_name?: string
+	readonly metadata?: Readonly<Record<string, string | null>> | null
+	readonly secret?: string
+}
+
+export type ProviderCredentialUpdate =
+	| { readonly status: "updated"; readonly credential: ProviderCredential }
+	| { readonly status: "missing" }
+	| { readonly status: "metadata_limit" }
+
+const pageCursor = (credential: ProviderCredential) =>
+	`${Date.parse(credential.created_at)}:${credential.id}`
+
+const patchMetadata = (
+	current: ProviderCredential["metadata"],
+	patch: Readonly<Record<string, string | null>> | null,
+) => {
+	const next = new Map(Object.entries(patch === null ? {} : current))
+	for (const [key, value] of Object.entries(patch ?? {})) {
+		if (value === null) {
+			next.delete(key)
+		} else {
+			next.set(key, value)
+		}
+	}
+	const metadata = Object.fromEntries(next)
+	return isResourceMetadata(metadata) ? encodeResourceMetadata(metadata) : null
+}
 
 export const makeProviderCredentials = (
 	sql: CustodySql,
@@ -87,15 +133,14 @@ export const makeProviderCredentials = (
 	const { cipher, scope } = encryption
 	const aad = (id: string) => `provider_credential:${scope}:${id}`
 
-	const first = (query: string, id: ProviderCredentialId) => Array.from(sql.exec(query, id))[0]
+	const first = (query: string, ...bindings: ReadonlyArray<string | number | null>) =>
+		Array.from(sql.exec(query, ...bindings))[0]
 
 	const get = (id: ProviderCredentialId): ProviderCredential | null =>
-		Option.getOrNull(
-			decodeMetadata(
-				first(
-					`SELECT ${metadataColumns} FROM provider_credentials WHERE id = ? AND secret IS NOT NULL`,
-					id,
-				),
+		decodeRow(
+			first(
+				`SELECT ${metadataColumns} FROM provider_credentials WHERE id = ? AND secret IS NOT NULL`,
+				id,
 			),
 		)
 
@@ -143,36 +188,125 @@ export const makeProviderCredentials = (
 
 	return {
 		get,
-		list: (): ReadonlyArray<ProviderCredential> =>
-			Array.from(
-				sql.exec(
-					`SELECT ${metadataColumns} FROM provider_credentials
-					 WHERE secret IS NOT NULL ORDER BY created_at DESC, id`,
-				),
-				(row) => Option.getOrNull(decodeMetadata(row)),
-			).filter((row) => row !== null),
+		list: (cursor: string | null, limit: number) => {
+			const split = cursor === null ? -1 : cursor.indexOf(":")
+			const after =
+				cursor === null || split < 0
+					? null
+					: {
+							created_at: new Date(Number(cursor.slice(0, split))).toISOString(),
+							id: cursor.slice(split + 1),
+						}
+			const rows = Array.from(
+				after === null
+					? sql.exec(
+							`SELECT ${metadataColumns} FROM provider_credentials
+							 WHERE secret IS NOT NULL ORDER BY created_at DESC, id LIMIT ?`,
+							limit + 1,
+						)
+					: sql.exec(
+							`SELECT ${metadataColumns} FROM provider_credentials
+							 WHERE secret IS NOT NULL AND (created_at < ? OR (created_at = ? AND id > ?))
+							 ORDER BY created_at DESC, id LIMIT ?`,
+							after.created_at,
+							after.created_at,
+							after.id,
+							limit + 1,
+						),
+				decodeRow,
+			).filter((row) => row !== null)
+			const data = rows.slice(0, limit)
+			const last = data.at(-1)
+			return {
+				data,
+				next_page: rows.length > limit && last !== undefined ? pageCursor(last) : null,
+			}
+		},
 		create: (
 			id: ProviderCredentialId,
 			provider: ProviderCredentialProvider,
 			displayName: string,
+			metadata: ProviderCredential["metadata"],
 			secret: CredentialSecret,
+			fingerprint: string | null,
 		): ProviderCredential | null =>
 			sql.transaction(() => {
-				const rows = sql.exec(
-					`INSERT INTO provider_credentials (id, provider, display_name, created_at, secret)
-					 VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
-					id,
-					provider,
-					displayName,
-					new Date(now()).toISOString(),
-					cipher.seal(Redacted.value(secret), aad(id)),
+				const at = new Date(now()).toISOString()
+				const created = decodeRow(
+					Array.from(
+						sql.exec(
+							`INSERT INTO provider_credentials
+							 (id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret)
+							 VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
+							id,
+							provider,
+							displayName,
+							encodeResourceMetadata(metadata),
+							at,
+							at,
+							fingerprint,
+							cipher.seal(Redacted.value(secret), aad(id)),
+						),
+					)[0],
 				)
-				return Option.getOrNull(decodeMetadata(Array.from(rows)[0]))
+				return created !== null || fingerprint === null
+					? created
+					: decodeRow(
+							first(
+								`SELECT ${metadataColumns} FROM provider_credentials
+								 WHERE id = ? AND request_fingerprint = ? AND secret IS NOT NULL`,
+								id,
+								fingerprint,
+							),
+						)
 			}),
-		revoke: (id: ProviderCredentialId): void => {
-			// Keep the id so a saved agent version can never acquire a different key at this id.
-			sql.exec("UPDATE provider_credentials SET secret = NULL, display_name = '' WHERE id = ?", id)
-		},
+		update: (
+			id: ProviderCredentialId,
+			change: ProviderCredentialChange,
+		): ProviderCredentialUpdate =>
+			sql.transaction(() => {
+				const current = get(id)
+				if (current === null) {
+					return { status: "missing" }
+				}
+				const metadata =
+					change.metadata === undefined
+						? encodeResourceMetadata(current.metadata)
+						: patchMetadata(current.metadata, change.metadata)
+				if (metadata === null) {
+					return { status: "metadata_limit" }
+				}
+				if (change.secret !== undefined) {
+					sql.exec(
+						"UPDATE provider_credentials SET secret = ? WHERE id = ?",
+						cipher.seal(change.secret, aad(id)),
+						id,
+					)
+				}
+				sql.exec(
+					"UPDATE provider_credentials SET display_name = ?, metadata = ?, updated_at = ? WHERE id = ?",
+					change.display_name ?? current.display_name,
+					metadata,
+					new Date(now()).toISOString(),
+					id,
+				)
+				const credential = get(id)
+				return credential === null ? { status: "missing" } : { status: "updated", credential }
+			}),
+		remove: (id: ProviderCredentialId): boolean =>
+			sql.transaction(() => {
+				if (first("SELECT id FROM provider_credentials WHERE id = ?", id) === undefined) {
+					return false
+				}
+				// Keep the id so a saved agent version can never acquire a different key at this id.
+				sql.exec(
+					`UPDATE provider_credentials SET secret = NULL, display_name = '', metadata = '{}',
+					 updated_at = ? WHERE id = ? AND secret IS NOT NULL`,
+					new Date(now()).toISOString(),
+					id,
+				)
+				return true
+			}),
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
 			sql.transaction(() => {
 				let updated = 0

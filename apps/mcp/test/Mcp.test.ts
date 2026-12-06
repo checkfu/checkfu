@@ -244,6 +244,9 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"memoryStores_updateMemoryStore",
 				"models_getModel",
 				"models_listModels",
+				"providerCredentials_deleteProviderCredential",
+				"providerCredentials_getProviderCredential",
+				"providerCredentials_listProviderCredentials",
 				"sessions_archiveSession",
 				"sessions_createSession",
 				"sessions_deleteSession",
@@ -368,6 +371,9 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				memoryStores_updateMemoryStore: "writes, destructive, not repeatable",
 				models_getModel: "read-only, additive, repeatable",
 				models_listModels: "read-only, additive, repeatable",
+				providerCredentials_deleteProviderCredential: "writes, destructive, repeatable",
+				providerCredentials_getProviderCredential: "read-only, additive, repeatable",
+				providerCredentials_listProviderCredentials: "read-only, additive, repeatable",
 				sessions_archiveSession: "writes, destructive, repeatable",
 				sessions_createSession: "writes, additive, not repeatable",
 				sessions_deleteSession: "writes, destructive, repeatable",
@@ -680,6 +686,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				const files = [{ path: "index.html", content: "<h1>Hello</h1>", encoding: "utf8" }]
 				const vault = { path: { vault_id: "vault_1" } }
 				const credential = { path: { vault_id: "vault_1", credential_id: "cred_1" } }
+				const providerCredential = { path: { credential_id: `pcrd_${"0".repeat(32)}` } }
 				const store = { path: { memory_store_id: "memstore_1" } }
 				const memory = { path: { memory_store_id: "memstore_1", memory_id: "mem_1" } }
 				const calls = {
@@ -788,6 +795,9 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					memoryStores_updateMemoryStore: { ...store, body: { name: "Team notes" } },
 					models_getModel: { path: { model_id: "deepseek-flash" } },
 					models_listModels: { query: { search: "model", limit: 1 } },
+					providerCredentials_deleteProviderCredential: providerCredential,
+					providerCredentials_getProviderCredential: providerCredential,
+					providerCredentials_listProviderCredentials: { query: { limit: 5 } },
 					sessions_archiveSession: session,
 					sessions_createSession: {
 						body: {

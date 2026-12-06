@@ -276,6 +276,24 @@ await listed(["vaults:credentials", "list", ...vaultId], credential.id)
 await run(["vaults:credentials", "archive", ...credentialId])
 await run(["vaults:credentials", "delete", ...credentialId])
 
+const providerKey = await run(["provider-credentials", "create"], {
+	provider: "openai",
+	display_name: "CLI model key",
+	key: "private_provider_key_123",
+})
+const providerKeyId = ["--credential-id", providerKey.id]
+assert.equal(JSON.stringify(providerKey).includes("private_provider_key_123"), false)
+await run(["provider-credentials", "update", ...providerKeyId, "--display-name", "Renamed key"])
+assert.equal(
+	(await run(["provider-credentials", "retrieve", ...providerKeyId])).display_name,
+	"Renamed key",
+)
+await listed(["provider-credentials", "list", "--limit", "100"], providerKey.id)
+assert.deepEqual(await run(["provider-credentials", "delete", ...providerKeyId]), {
+	id: providerKey.id,
+	type: "provider_credential_deleted",
+})
+
 // The Agent and Environment IDs come from flags while the repository token stays on stdin.
 const session = await run(
 	[
