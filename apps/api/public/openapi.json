@@ -41351,7 +41351,6 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
-										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -43172,7 +43171,6 @@
 													"mcp_server_credentials",
 													"machine_credentials",
 													"custom_tools",
-													"approvals",
 													"run_count",
 													"upcoming_runs_at"
 												],
@@ -44315,7 +44313,6 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
-										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -45431,7 +45428,6 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
-										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -47209,7 +47205,6 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
-										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -48327,7 +48322,6 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
-										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -49455,7 +49449,6 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
-										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
