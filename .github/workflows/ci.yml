@@ -303,6 +303,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: ${{ matrix.group == 'browser' }}
+      # A new link-local address reads to Chrome as a network change (ERR_NETWORK_CHANGED).
+      - if: matrix.group == 'browser'
+        name: Keep container interfaces from changing host addresses
+        run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 net.ipv6.conf.docker0.disable_ipv6=1
       - if: matrix.group == 'browser'
         name: Locate Chrome
         run: |
