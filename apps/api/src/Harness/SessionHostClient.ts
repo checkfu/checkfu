@@ -12,6 +12,7 @@ import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 import { putSecretArguments } from "./SessionHostCalls.ts"
@@ -33,10 +34,10 @@ export const SessionWorkspacesLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
+			prepareWorkspace: (sessionId, token, repositories, hosts, config, environmentId) =>
 				harnessCall(
 					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
+						harness.prepareWorkspace(sessionId, token, repositories, hosts, config, environmentId),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
@@ -169,5 +170,22 @@ export const PreviewSourceLive = Layer.effect(
 		const pi = yield* Workers.bindWorker(SessionHostWorker)
 		const alternate = yield* Workers.bindWorker(Workers.Worker.ref(AlternateHarnessWorker))
 		return (id, harness) => (harness === DEFAULT_AGENT_HARNESS ? pi : alternate).watchPreviews(id)
+	}),
+)
+
+export const RunnerWorkLive = Layer.effect(
+	RunnerWork,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			lease: (environmentId, runner, capacity, waitMs) =>
+				harnessCall(
+					Effect.suspend(() => harness.leaseWork(environmentId, runner, capacity, waitMs)),
+				),
+			heartbeat: (environmentId, runner, leased) =>
+				harnessCall(Effect.suspend(() => harness.heartbeatWork(environmentId, runner, leased))),
+			report: (environmentId, runner, item, result) =>
+				harnessCall(Effect.suspend(() => harness.reportWork(environmentId, runner, item, result))),
+		}
 	}),
 )

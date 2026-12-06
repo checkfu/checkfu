@@ -16,6 +16,7 @@ import { CustodyCipher, rewrapCustodyValue } from "../Connection/CustodyCipher.t
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
+import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
 import type { MachineCredentialBinding } from "./MachineCredentials.ts"
 import { createMachineEgress, isAllowedHost, pinnedAllowedHosts } from "./MachineEgress.ts"
@@ -184,6 +185,7 @@ export interface SessionWorkspaceShape {
 		repositories: ReadonlyArray<RepositoryMount>,
 		hosts: ReadonlyArray<string> | null,
 		config?: EnvironmentConfig | null,
+		environmentId?: string,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -205,7 +207,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 	Effect.map(
 		Effect.all({
 			state: Cloudflare.DurableObjectState,
-			sandboxes: Sandboxes,
+			cloud: Sandboxes,
+			selfHosted: SelfHostedSandboxes,
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
@@ -214,7 +217,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			where: Effect.orDie(placement),
 			services: Effect.context<never>(),
 		}),
-		({ state, sandboxes, idleAfter, baseUrl, api, connections, cipher, where, services }) =>
+		({ state, cloud, selfHosted, idleAfter, baseUrl, api, connections, cipher, where, services }) =>
 			Effect.gen(function* () {
 				const { storage } = state.raw
 				const tokens = yield* repositoryTokenGate(
@@ -259,6 +262,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
 				const environmentConfig = () => preparedEnvironment()?.config ?? null
+				const machines = Effect.suspend(() => {
+					const pinned = preparedEnvironment()
+					return pinned?.config?.type === "self_hosted" && pinned.environment_id !== undefined
+						? selfHosted(pinned.environment_id)
+						: Effect.succeed(cloud)
+				})
+				const sandboxes: Sandboxes["Service"] = {
+					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key)),
+					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
+				}
 				const allowedHosts = (): ReadonlyArray<string> | null =>
 					pinnedAllowedHosts(
 						preparedEnvironment(),
@@ -792,6 +805,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						repositories: ReadonlyArray<RepositoryMount>,
 						hosts: ReadonlyArray<string> | null,
 						config?: EnvironmentConfig | null,
+						environmentId?: string,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
@@ -804,7 +818,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										return INTERRUPTED
 									}
 									const previous = preparedEnvironment()
-									const pinned = pinWorkspaceEnvironment(previous, token, hosts, config)
+									const pinned = pinWorkspaceEnvironment(
+										previous,
+										token,
+										hosts,
+										config,
+										environmentId,
+									)
 									if (previous !== pinned) {
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
 										storage.kv.put(ALLOWED_HOSTS, pinned.hosts)

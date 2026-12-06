@@ -1,3 +1,4 @@
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
@@ -10,6 +11,7 @@ import * as OpenApi from "effect/http-api/OpenApi"
 import type * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import type { JsonSchema } from "effect/JsonSchema"
+import type * as Redacted from "effect/Redacted"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
@@ -119,6 +121,8 @@ import {
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
+	RunnerWorkItem,
+	RunnerWorkResult,
 	MAX_ARTIFACT_BODY_BYTES,
 	MAX_INLINE_FILE_BYTES,
 	MAX_INLINE_TOTAL_BYTES,
@@ -500,6 +504,24 @@ export class Authentication extends HttpApiMiddleware.Service<Authentication>()(
 		},
 		error: [ERRORS[401], ERRORS[503]],
 	},
+) {}
+
+export class RunnerCredential extends Context.Service<
+	RunnerCredential,
+	Redacted.Redacted<string>
+>()("@checkfu/api/RunnerCredential") {}
+
+export class RunnerAuthentication extends HttpApiMiddleware.Service<
+	RunnerAuthentication,
+	{ provides: RunnerCredential }
+>()("@checkfu/api/RunnerAuthentication", {
+	security: { runnerKey: HttpApiSecurity.bearer },
+	error: ERRORS[401],
+}) {}
+
+export class WorkBodyLimit extends HttpApiMiddleware.Service<WorkBodyLimit>()(
+	"@checkfu/api/WorkBodyLimit",
+	{ error: ERRORS[413] },
 ) {}
 
 export class RequestValidation extends HttpApiMiddleware.Service<RequestValidation>()(
@@ -3710,6 +3732,128 @@ const Environments = HttpApiGroup.make("environments")
 	.annotate(OpenApi.Description, "Create and manage environments where agents run")
 	.middleware(Authentication)
 
+const RunnerId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+	description:
+		"ID the runner picks for itself and keeps across restarts. A session's work goes to the runner that started its machine.",
+})
+
+const workItemParams = {
+	...environmentParams,
+	item_id: Schema.String.annotate({ description: "Work item ID" }),
+}
+
+const RunnerErrors = [...HandlerErrors, ERRORS[401], ERRORS[413]]
+
+export const LeaseWorkBody = Schema.Struct({
+	runner_id: RunnerId,
+	capacity: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 })).annotate({
+			description: "Most items to take at once (default 1)",
+		}),
+	),
+	wait_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 25 })).annotate({
+			description: "Seconds to wait for work before answering with no items (default 25)",
+		}),
+	),
+})
+
+export const WorkLease = Schema.Struct({
+	type: Schema.Literal("work_lease"),
+	items: Schema.Array(RunnerWorkItem),
+})
+
+export const WorkHeartbeatBody = Schema.Struct({
+	runner_id: RunnerId,
+	leased: Schema.Array(Schema.String).check(Schema.isMaxLength(256)).annotate({
+		description: "IDs of the items this runner is still working on",
+	}),
+})
+
+export const WorkHeartbeat = Schema.Struct({
+	type: Schema.Literal("work_heartbeat"),
+	cancel: Schema.Array(Schema.String).annotate({
+		description: "Items Checkfu no longer waits for: stop them",
+	}),
+	expired: Schema.Array(Schema.String).annotate({
+		description: "Items this runner no longer holds: their results will be refused",
+	}),
+})
+
+export const WorkResultBody = Schema.Union([
+	Schema.Struct({
+		runner_id: RunnerId,
+		exit_code: Schema.Int,
+		stdout: Schema.String,
+		stderr: Schema.String,
+	}),
+	Schema.Struct({
+		runner_id: RunnerId,
+		error: Schema.String.annotate({ description: "Why the runner could not do the work" }),
+	}),
+])
+
+export const WorkResultReceipt = Schema.Struct({
+	type: Schema.Literal("work_result"),
+	item_id: Schema.String,
+	result: RunnerWorkResult,
+})
+
+const runnerEndpoint = (name: string) => ({
+	"x-forge-skip": true,
+	"x-checkfu-endpoint": { group: "runner", endpoint: name },
+})
+
+const Runner = HttpApiGroup.make("runner")
+	.add(
+		HttpApiEndpoint.post("leaseWork", "/v1/environments/:environment_id/work/lease", {
+			params: environmentParams,
+			payload: LeaseWorkBody,
+			success: WorkLease,
+			error: RunnerErrors,
+		})
+			.annotate(OpenApi.Summary, "Lease work")
+			.annotate(
+				OpenApi.Description,
+				"Wait up to wait_seconds for machine work of a self_hosted environment and lease it. Authenticate with the environment's runner key. Each item is delivered at most once; heartbeat it until its result is sent.",
+			)
+			.annotate(OpenApi.Override, runnerEndpoint("leaseWork")),
+	)
+	.add(
+		HttpApiEndpoint.post("heartbeatWork", "/v1/environments/:environment_id/work/heartbeat", {
+			params: environmentParams,
+			payload: WorkHeartbeatBody,
+			success: WorkHeartbeat,
+			error: RunnerErrors,
+		})
+			.annotate(OpenApi.Summary, "Heartbeat leased work")
+			.annotate(
+				OpenApi.Description,
+				"Keep this runner's leases alive. Send every 10 seconds; a lease without a heartbeat for 30 seconds is lost and its work fails.",
+			)
+			.annotate(OpenApi.Override, runnerEndpoint("heartbeatWork")),
+	)
+	.add(
+		HttpApiEndpoint.post("reportWork", "/v1/environments/:environment_id/work/:item_id/result", {
+			params: workItemParams,
+			payload: WorkResultBody,
+			success: WorkResultReceipt,
+			error: RunnerErrors,
+		})
+			.annotate(OpenApi.Summary, "Report a work result")
+			.annotate(
+				OpenApi.Description,
+				"Send the result of a leased item. The first result wins and a repeat returns it; a result after the lease was lost is refused with 409. Output over 1 MiB is not accepted yet.",
+			)
+			.annotate(OpenApi.Override, runnerEndpoint("reportWork")),
+	)
+	.annotate(
+		OpenApi.Description,
+		"Endpoints a self_hosted environment's runner polls for machine work, authenticated by that environment's runner key",
+	)
+	.middleware(WorkBodyLimit)
+	.middleware(RunnerAuthentication)
+
 const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/sessions", {
@@ -6159,6 +6303,7 @@ type CheckfuApiGroup =
 	| typeof Vaults
 	| typeof Webhooks
 	| typeof MemoryStores
+	| typeof Runner
 
 export const CheckfuApi: HttpApi.HttpApi<
 	"checkfu",
@@ -6181,6 +6326,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Vaults,
 		Webhooks,
 		MemoryStores,
+		Runner,
 	)
 	.annotate(OpenApi.Title, "Checkfu API")
 	.annotate(OpenApi.Version, "0.0.1")

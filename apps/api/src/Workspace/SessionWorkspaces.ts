@@ -12,6 +12,7 @@ export interface SessionWorkspacesService {
 		repositories: ReadonlyArray<RepositoryMount>,
 		hosts: ReadonlyArray<string> | null,
 		config?: EnvironmentConfig | null,
+		environmentId?: string,
 	) => Effect.Effect<WorkspacePreparation, HarnessCallFailed>
 	readonly storeRepositoryToken: (
 		sessionId: string,

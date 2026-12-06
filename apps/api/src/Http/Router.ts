@@ -29,6 +29,7 @@ import { FilesLive } from "./FilesHandlers.ts"
 import { InboundBindingsLive, InboundDeliveriesLive } from "./InboundHandlers.ts"
 import { ArtifactDataLive } from "./ArtifactDataHandlers.ts"
 import { EnvironmentsLive } from "./EnvironmentsHandlers.ts"
+import { RunnerAuthenticationLive, RunnerLive, WorkBodyLimitLive } from "./RunnerHandlers.ts"
 import {
 	AgentBodyLimitLive,
 	FileBodyLimitLive,
@@ -111,9 +112,12 @@ const ApiLive = Layer.mergeAll(HttpApiBuilder.layer(CheckfuApi)).pipe(
 		VaultsLive,
 		WebhooksLive,
 		MemoryStoresLive,
+		RunnerLive,
 	]),
 	Layer.provide([
 		AuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+		RunnerAuthenticationLive,
+		WorkBodyLimitLive,
 		RequestValidationLive,
 		AgentBodyLimitLive,
 		FileBodyLimitLive,
