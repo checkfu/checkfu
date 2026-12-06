@@ -198,6 +198,42 @@
 	},
 	"redirects": [
 		{
+			"source": "/concepts/action-approvals",
+			"destination": "/concepts/tools"
+		},
+		{
+			"source": "/concepts/agent-source-validation",
+			"destination": "/guides/agents-as-code"
+		},
+		{
+			"source": "/concepts/channels",
+			"destination": "/guides/incoming-integrations"
+		},
+		{
+			"source": "/concepts/deployment",
+			"destination": "/self-hosting/deploy"
+		},
+		{
+			"source": "/concepts/sandbox-defaults",
+			"destination": "/concepts/environments"
+		},
+		{
+			"source": "/concepts/sandbox-providers",
+			"destination": "/concepts/environments"
+		},
+		{
+			"source": "/getting-started/choose-a-path",
+			"destination": "/quickstart"
+		},
+		{
+			"source": "/guides/use-checkfu-with-your-coding-agent",
+			"destination": "/reference/mcp"
+		},
+		{
+			"source": "/api-reference/memorystores/create-a-memory",
+			"destination": "/api-reference/memory_stores/create-a-memory"
+		},
+		{
 			"source": "/concepts/billing-and-platform-supply",
 			"destination": "/self-hosting/deploy"
 		},
