@@ -1333,7 +1333,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		{
 			tags: ["acceptance"],
 		},
-		() => {
+		async () => {
 			const api = boundNames(stage, "ApiWorker")
 			const apiEnvSerialized = JSON.stringify(boundEnv(stage, "ApiWorker"))
 			const harness = boundNames(stage, "PiHarnessWorker")
@@ -1349,6 +1349,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			).toEqual([])
 			expect(api).toContain("CHECKFU_API_KEY")
 			expect(api).toContain("CHECKFU_PROVIDER_CATALOG")
+			expect(api).toContain("CHECKFU_CONFIGURED_PROVIDERS")
 			expect(api).not.toContain("CHECKFU_PROVIDERS")
 			expect(apiEnvSerialized).toContain(TEST_CUSTOM_PROVIDER_ID)
 			expect(apiEnvSerialized).not.toContain("x-tenant")
@@ -1371,6 +1372,12 @@ describe("PiSession real Durable Object under workerd", () => {
 			expect(harness).toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
 			expect(harness).toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET")
 			expect(harness).not.toContain("CHECKFU_API_KEY")
+
+			const model = `${TEST_CUSTOM_PROVIDER_ID}/custom-model-v1`
+			expect(await apiJson(`/v1/models/${encodeURIComponent(model)}`)).toEqual({
+				status: 200,
+				body: { type: "model", id: model },
+			})
 		},
 	)
 

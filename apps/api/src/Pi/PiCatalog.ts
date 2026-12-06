@@ -223,6 +223,10 @@ const decodeProviderIds = Schema.decodeUnknownEffect(
 )
 
 export const configuredProviderIds = Effect.gen(function* () {
+	if (Option.isSome(yield* Effect.serviceOption(AlchemyContext))) {
+		// Alchemy captures configuration read during Worker initialization as bindings.
+		return [] as ReadonlyArray<string>
+	}
 	const listed = yield* optionalConfigString(CONFIGURED_PROVIDERS_ENV)
 	if (listed !== null) {
 		return yield* decodeProviderIds(listed)
