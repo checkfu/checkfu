@@ -5,7 +5,6 @@ import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
 import {
-	MessageText,
 	ModelUsage,
 	NonEmptyString,
 	NonNegativeInt,
@@ -50,8 +49,7 @@ export class CommitModelReply extends Domain.Command("CommitModelReply", {
 		model_request_start_id: NonEmptyString,
 		thinking: Schema.NullOr(ThinkingText),
 		response_started_at: Schema.optionalKey(NonNegativeInt),
-		text: MessageText,
-		content: Schema.optionalKey(TextBlocks),
+		content: TextBlocks,
 		truncated: Schema.optional(Schema.Literal(true)),
 		model_usage: ModelUsage,
 		stop_reason: StopReason,

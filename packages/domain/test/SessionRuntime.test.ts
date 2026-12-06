@@ -61,7 +61,7 @@ it.live("keeps turn ownership immutable and imports the published turn at an idl
 			new CommitModelReply({
 				...request,
 				thinking: null,
-				text: "Published response.",
+				content: [{ type: "text", text: "Published response." }],
 				model_usage: { input_tokens: 5, output_tokens: 3 },
 				stop_reason: { type: "end_turn" },
 			}),

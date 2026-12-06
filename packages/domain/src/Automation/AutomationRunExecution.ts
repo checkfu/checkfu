@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
-import { incomingEventText } from "./IncomingAutomationEvent.ts"
+import { messageContent } from "../Session/SendUserMessage.command.ts"
+import { incomingEventContent } from "./IncomingAutomationEvent.ts"
 import { automationRunId } from "./Automation.id.ts"
 import type { AutomationId } from "./Automation.id.ts"
 import type { AutomationNode, AutomationRunStep, WorkflowSessionLink } from "@checkfu/sdk/Schemas"
@@ -200,13 +201,13 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 							agent_version,
 							environment_id: BoundedEnvironmentId.make(environment_id),
 							title: state.name,
-							text: prompt.text,
+							content: messageContent(prompt.text),
 							resources: [],
 							vault_ids: [],
 							metadata: EMPTY_RESOURCE_METADATA,
 							...(incomingEvent === undefined
 								? {}
-								: { incoming_text: incomingEventText(incomingEvent) }),
+								: { incoming_message: incomingEventContent(incomingEvent) }),
 						}),
 						{ commandId: session_id },
 					)

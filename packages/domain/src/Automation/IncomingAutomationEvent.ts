@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema"
 import { MAX_MESSAGE_TEXT_LENGTH } from "../Session/SessionTypes.ts"
 import { messageContent, UserMessage } from "../Session/SendUserMessage.command.ts"
+import type { UserMessageContent } from "../Session/SendUserMessage.command.ts"
 
 export const LinearIssueId = Schema.String.check(Schema.isMaxLength(36))
 
@@ -53,8 +54,8 @@ const eventText = (event: IncomingAutomationEvent) => {
 	}
 }
 
-export const incomingEventText = (event: IncomingAutomationEvent): string =>
-	eventText(event).slice(0, MAX_MESSAGE_TEXT_LENGTH)
+export const incomingEventContent = (event: IncomingAutomationEvent): UserMessageContent =>
+	messageContent(eventText(event).slice(0, MAX_MESSAGE_TEXT_LENGTH))
 
 export const incomingEventMessage = (event: IncomingAutomationEvent): UserMessage =>
-	new UserMessage({ content: messageContent(incomingEventText(event)) })
+	new UserMessage({ content: incomingEventContent(event) })
