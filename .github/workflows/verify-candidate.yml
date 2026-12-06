@@ -115,7 +115,7 @@ jobs:
     needs: packages
     runs-on: ubuntu-latest
     # Keep time for cold dependency setup outside the journey limit.
-    timeout-minutes: ${{ matrix.group == 'harnesses' && 55 || 40 }}
+    timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || matrix.group == 'harnesses' && 55 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -129,6 +129,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          turbo-cache: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 'domain-checkfu' || '' }}
           machine-images: ${{ contains(fromJSON('["browser","project","machines","self-hosted","harnesses","harness-automations","harness-connections","provider-turns","coding-sdk-mcp","coding-cli-yaml"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -158,6 +159,14 @@ jobs:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
           CHECKFU_JOURNEY_REPORT_DIR: ${{ runner.temp }}/verification
+      - name: Prove the locked Checkfu domain
+        if: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
+        timeout-minutes: 70
+        run: |
+          bun x turbo run test --filter=@checkfu/domain -- test/Checkfu.verify.test.ts test/Checkfu.story.test.ts test/EnsureTurnStarted.test.ts
+          git diff --exit-code
+        env:
+          CHECKFU_PROVE: "1"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
