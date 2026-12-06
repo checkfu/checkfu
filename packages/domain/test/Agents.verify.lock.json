@@ -78,6 +78,10 @@
 				"kind": "invariant",
 				"source": "(s) => s.harness.length > 0"
 			},
+			"Agent.StoredSkillsFitInSession": {
+				"kind": "invariant",
+				"source": "(s) => s.skills.length <= MAX_AGENT_SKILLS_TEXT_LENGTH"
+			},
 			"Agent.VersionChangesUseAnAvailableHarness": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"

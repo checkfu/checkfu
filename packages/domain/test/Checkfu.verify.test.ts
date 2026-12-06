@@ -197,6 +197,7 @@ const STANDING = {
 	"SettleModelUsage.UnknownTokenUsageRemainsVisible": "proved",
 	"Agent.StatusIsKnown": "proved",
 	"Agent.HarnessIsNamed": "proved",
+	"Agent.StoredSkillsFitInSession": "proved",
 	"Agent.VersionChangesUseAnAvailableHarness": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.ConfigurationIsStableWithinAVersion": "proved",

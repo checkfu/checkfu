@@ -110,6 +110,7 @@ const STANDING = {
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.StatusIsKnown": "proved",
 	"Agent.HarnessIsNamed": "proved",
+	"Agent.StoredSkillsFitInSession": "proved",
 	"Agent.VersionChangesUseAnAvailableHarness": "proved",
 	"Agent.VersionGrowsByOneOrNotAtAll": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
