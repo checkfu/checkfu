@@ -1,8 +1,187 @@
+import * as Workers from "@alchemy.run/cloudflare/Workers"
 import * as Alchemy from "alchemy"
+import * as Stage from "alchemy/Stage"
+import { State, isActionState } from "alchemy/State"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 export const PRODUCTION_STAGE = "production"
 
 export const protectInProduction = Alchemy.RemovalPolicy.protect(
 	Effect.map(Effect.service(Alchemy.Stage), (stage) => stage === PRODUCTION_STAGE),
 )
+
+/**
+ * Runs an effect only when planning or deploying the production stage (never during `alchemy dev`).
+ */
+export const inProduction = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+): Effect.Effect<void, E, R | Stage.Stage> =>
+	Effect.gen(function* () {
+		const stage = yield* Stage.Stage
+		const isDev = yield* Alchemy.ALCHEMY_DEV.pipe(Effect.orElseSucceed(() => false))
+		if (stage === PRODUCTION_STAGE && !isDev) {
+			yield* effect
+		}
+	})
+
+/**
+ * Durable Object classes a retained deploy may delete with every object stored in them,
+ * keyed `Worker/Class`, each with the reason.
+ */
+export const RETIRED_DURABLE_OBJECTS: Readonly<Record<string, string>> = {}
+
+export class DurableObjectDeletionRefused extends Schema.TaggedError<
+	DurableObjectDeletionRefused,
+	{ readonly brand: unique symbol }
+>()("DurableObjectDeletionRefused", {
+	deleted: Schema.Array(Schema.String),
+	message: Schema.String,
+}) {}
+
+export class MissingStackStateError extends Schema.TaggedError<
+	MissingStackStateError,
+	{ readonly brand: unique symbol }
+>()("MissingStackStateError", {
+	message: Schema.String,
+}) {}
+
+const BindingEnvelope = Schema.Struct({
+	data: Schema.Struct({
+		bindings: Schema.Array(Schema.Unknown),
+	}),
+})
+
+const DurableObjectBinding = Schema.Struct({
+	type: Schema.Literal("durable_object_namespace"),
+	className: Schema.String,
+	scriptName: Schema.optional(Schema.String),
+	renamedFrom: Schema.optional(Schema.String),
+})
+
+const WorkerAttr = Schema.Struct({
+	workerName: Schema.optional(Schema.String),
+	durableObjectNamespaces: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+})
+
+const isBindingEnvelope = Schema.is(BindingEnvelope)
+const isDurableObjectBinding = Schema.is(DurableObjectBinding)
+const isWorkerAttr = Schema.is(WorkerAttr)
+
+const durableObjectBindings = (bindings: ReadonlyArray<unknown> | undefined) =>
+	(bindings ?? []).flatMap((binding) =>
+		isBindingEnvelope(binding) ? binding.data.bindings.filter(isDurableObjectBinding) : [],
+	)
+
+interface WorkerVersion {
+	readonly bindings?: ReadonlyArray<unknown>
+	readonly attr?: unknown
+}
+
+const workerAttr = (version: WorkerVersion) => (isWorkerAttr(version.attr) ? version.attr : {})
+
+/**
+ * The classes a Worker's state row may host on Cloudflare. A deploy that stopped part way
+ * leaves the row with the bindings it was applying and the attributes from before, and either
+ * may be live, so both versions count. A binding to another Worker's class hosts nothing here.
+ */
+const hostedBy = (row: WorkerVersion & { readonly old?: WorkerVersion }) => {
+	const versions = [row, row.old].filter((version) => version !== undefined)
+	const names = new Set(versions.flatMap((version) => workerAttr(version).workerName ?? []))
+	const hosted = new Set<string>()
+	const elsewhere = new Set<string>()
+	for (const binding of versions.flatMap((version) => durableObjectBindings(version.bindings))) {
+		;(binding.scriptName === undefined || names.has(binding.scriptName) ? hosted : elsewhere).add(
+			binding.className,
+		)
+	}
+	for (const className of versions.flatMap((version) =>
+		Object.keys(workerAttr(version).durableObjectNamespaces ?? {}),
+	)) {
+		if (!elsewhere.has(className) || hosted.has(className)) {
+			hosted.add(className)
+		}
+	}
+	return { names, hosted }
+}
+
+export interface KeepDurableObjectsOptions {
+	readonly retiredRegistry?: string
+}
+
+/**
+ * Fails the deploy when a Durable Object class that a Worker in the stage's state may host would
+ * not be hosted after it. Alchemy deletes such a class, and its data, in the Worker's update.
+ * Every Worker row in the stage is checked against the planned Worker that will update it: the
+ * one that claims the row with `renamedFrom`, otherwise the one with its id. A row no planned
+ * Worker updates keeps nothing. A class renamed with `renamedFrom` keeps its objects; one listed
+ * in `retired` may go.
+ */
+export const keepDurableObjects = (
+	retired: Readonly<Record<string, string>>,
+	options?: KeepDurableObjectsOptions,
+): Effect.Effect<void, never, Alchemy.Stack> =>
+	Effect.gen(function* () {
+		const stack = yield* Alchemy.Stack
+		const store = yield* Effect.serviceOption(State)
+		if (Option.isNone(store)) {
+			return yield* Effect.die(
+				new MissingStackStateError({
+					message: "keepDurableObjects runs inside a stack, with its state.",
+				}),
+			)
+		}
+		const state = yield* store.value
+		const planned = Object.values(stack.resources).filter((resource) => Workers.isWorker(resource))
+		const updaterOf = (fqn: string) =>
+			planned.find((worker) => worker.FormerFqns?.includes(fqn)) ??
+			planned.find(
+				(worker) =>
+					worker.FQN === fqn &&
+					!planned.some((other) => other !== worker && other.FormerFqns?.includes(fqn)),
+			)
+		const deleted: Array<string> = []
+		for (const fqn of yield* state.list({ stack: stack.name, stage: stack.stage })) {
+			const row = yield* state.get({ stack: stack.name, stage: stack.stage, fqn })
+			if (
+				row === undefined ||
+				isActionState(row) ||
+				!Workers.isWorker({ Type: row.resourceType })
+			) {
+				continue
+			}
+			const { names, hosted } = hostedBy(row)
+			const updater = updaterOf(fqn)
+			const kept = new Set(
+				(updater === undefined ? [] : durableObjectBindings(stack.bindings[updater.FQN]))
+					.filter((binding) => binding.scriptName === undefined || names.has(binding.scriptName))
+					.flatMap(({ className, renamedFrom }) =>
+						renamedFrom !== undefined && !hosted.has(className)
+							? [className, renamedFrom]
+							: [className],
+					),
+			)
+			for (const className of hosted) {
+				const id = `${fqn}/${className}`
+				if (!kept.has(className) && !(id in retired)) {
+					deleted.push(id)
+				}
+			}
+		}
+		if (deleted.length > 0) {
+			const registry =
+				options?.retiredRegistry ?? "RETIRED_DURABLE_OBJECTS in apps/api/src/Protection.ts"
+			return yield* Effect.die(
+				new DurableObjectDeletionRefused({
+					deleted,
+					message:
+						`Deploy refused: it would delete these Durable Object classes and every object in them:\n${deleted
+							.map((id) => `  - ${id}`)
+							.join("\n")}\n` +
+						"Keep each class: rename it with `renamedFrom`, or move it with `transferredFrom` on the new Worker and a binding to it here. " +
+						`To delete it on purpose, list it in ${registry} with the reason.`,
+				}),
+			)
+		}
+	}).pipe(Effect.orDie)
