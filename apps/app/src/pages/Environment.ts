@@ -5,7 +5,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Query, UiSchema } from "effect/ui"
+import { Command, Component, Head, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -18,13 +18,20 @@ import {
 	archiveFailureNotice,
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import {
+	DraftDiscard,
+	hrefWith,
+	Navigate,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import {
 	changesOf,
 	draftOf,
 	hostValues,
 	MANAGERS,
 	rebaseDraft,
+	sameEnvironmentDraft,
 	sameHosts,
 	setupConflictsOf,
 	setupNetworkingProblem,
@@ -115,6 +122,7 @@ const Environment = Schema.Struct({
 type Environment = typeof Environment.Type
 const EnvironmentKey = Schema.Struct({ id: Schema.String })
 const ArchiveTrigger = Html.ref("Environment.archiveTrigger", "button")
+const EditTrigger = Html.ref("Environment.editTrigger", "button")
 const EditorForm = Html.ref("Environment.editor", "form")
 const archiveConfirmationId = "environment-archive-confirmation"
 const Mode = Schema.Literals(["unrestricted", "limited"])
@@ -173,7 +181,10 @@ const Message = UiSchema.TaggedEnum({
 	QueryChanged: { version: Schema.NullOr(Schema.Finite), status: ReadStatus },
 	Authenticated: {},
 	Edit: {},
-	Cancel: {},
+	Cancel: { confirmed: Schema.Boolean },
+	ReviewNavigation: { attempt: Router.Attempt },
+	KeepEditing: {},
+	RetryBlocked: {},
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
@@ -294,6 +305,8 @@ export const EnvironmentPage = Html.component({
 		archiveReview: Schema.NullOr(Environment),
 		error: Schema.NullOr(ArchiveFailure),
 		recovery: Recovery,
+		discard: DraftDiscard,
+		leaving: Schema.Boolean,
 	}),
 	message: Message,
 	events: Events,
@@ -336,9 +349,22 @@ export const EnvironmentPage = Html.component({
 			error: null,
 			writing: false,
 			recovery: null,
+			discard: null,
+			leaving: false,
 		}),
+		subscriptions: ({ model: { edit, writing, leaving } }) => [
+			edit !== null &&
+				!leaving &&
+				(writing || !sameEnvironmentDraft(edit.draft, draftOf(edit.base))) &&
+				Router.blocked("environment-edit-draft", (attempt) =>
+					Message.ReviewNavigation({ attempt }),
+				),
+		],
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
+			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
+			KeepEditing: ($) => $.evolve({ discard: null }),
+			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			Refetch: ($) =>
 				$.evolve({ recovery: $.model.recovery === "retry" ? "checking" : $.model.recovery }).run(
 					RefreshEnvironment.make($.props),
@@ -374,12 +400,31 @@ export const EnvironmentPage = Html.component({
 					current.archived_at !== null ||
 					$.model.archiveReview !== null
 					? $.model
-					: $.evolve({ edit: newEdit(current), error: null }).emit(
-							Events.ChangedEdit({ pending: true }),
-						)
+					: $.evolve({ edit: newEdit(current), error: null })
+							.emit(Events.ChangedEdit({ pending: true }))
+							.run(HtmlCommand.focus(EditorForm, () => Component.noop))
 			},
-			Cancel: ($) =>
-				$.evolve({ edit: null, error: null }).emit(Events.ChangedEdit({ pending: false })),
+			Cancel: ($, { confirmed }) => {
+				const { edit, writing, discard } = $.model
+				if (edit === null || writing) {
+					return $.model
+				}
+				if (!confirmed && !sameEnvironmentDraft(edit.draft, draftOf(edit.base))) {
+					return $.evolve({ discard: "close" })
+				}
+				if (discard !== null && discard !== "close") {
+					return $.evolve({ discard: null, leaving: true }).run(
+						RetryDiscardedNavigation.make({ attempt: discard }).pipe(
+							Command.map((outcome) =>
+								outcome === "navigated" ? Component.noop : Message.RetryBlocked(),
+							),
+						),
+					)
+				}
+				return $.evolve({ edit: null, error: null, discard: null })
+					.emit(Events.ChangedEdit({ pending: false }))
+					.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
+			},
 			ChangeDraft: ($, { draft }) =>
 				$.model.edit === null ? $.model : $.evolve({ edit: { ...$.model.edit, draft } }),
 			ChooseHosts: ($, { choice }) => {
@@ -469,8 +514,13 @@ export const EnvironmentPage = Html.component({
 					error: null,
 					writing: false,
 					recovery: null,
+					discard: null,
 				}).run(RefreshEnvironment.make($.props))
-				return $.model.edit === null ? saved : saved.emit(Events.ChangedEdit({ pending: false }))
+				return $.model.edit === null
+					? saved
+					: saved
+							.emit(Events.ChangedEdit({ pending: false }))
+							.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
 			},
 			Failed: ($, { error, conflicted, signedOut }) => {
 				const edit = $.model.edit
@@ -499,45 +549,69 @@ export const EnvironmentPage = Html.component({
 		view: (h, model) => {
 			const current = valueOf(h.queries.environment)
 			const error = errorOf(h.queries.environment)
-			const { archiveReview, edit, recovery } = model
+			const { archiveReview, edit, recovery, discard } = model
+			const frame = h.div.attrs(sx(styles.root))
+			const draftReview =
+				discard === null
+					? null
+					: draftDiscardDialog(h, {
+							resource: "environment",
+							closing: discard === "close",
+							pending: model.writing,
+							keepEditing: Message.KeepEditing(),
+							confirm: Message.Cancel({ confirmed: true }),
+						})
 			if (recovery === "sign-in") {
-				return SignIn(h, {
-					props: {
-						embedded: true,
-						idPrefix: "environment-sign-in",
-						description: "Your Environment draft is still here. Sign in to continue.",
-					},
-					onEmit: () => Message.Authenticated(),
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
-				})
+				return frame.children(
+					draftReview,
+					SignIn(h, {
+						props: {
+							embedded: true,
+							idPrefix: "environment-sign-in",
+							description: "Your Environment draft is still here. Sign in to continue.",
+						},
+						onEmit: () => Message.Authenticated(),
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+				)
 			}
 			if (recovery === "checking") {
-				return h.p.attr("role", "status").children("Checking the latest Environment…")
+				return frame.children(
+					draftReview,
+					h.p.attr("role", "status").children("Checking the latest Environment…"),
+				)
 			}
 			if (recovery === "retry") {
-				return Callout(h, "error", [
-					"Could not check the latest Environment. Your draft is still here. ",
-					Button(h, { size: "sm", variant: "outline" })
-						.on("click", Message.Refetch())
-						.children("Try again"),
-				])
+				return frame.children(
+					draftReview,
+					Callout(h, "error", [
+						"Could not check the latest Environment. Your draft is still here. ",
+						Button(h, { size: "sm", variant: "outline" })
+							.on("click", Message.Refetch())
+							.children("Try again"),
+					]),
+				)
 			}
 			const blocked = model.writing
 			const archiveOpen = archiveReview !== null && current?.archived_at === null
 			if (current === undefined || error?.unavailable === true) {
-				return error === undefined
-					? h.p.attr("role", "status").children("Loading environment…")
-					: Callout(h, "error", [
-							error.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Refetch())
-								.children("Try again"),
-						])
+				return frame.children(
+					draftReview,
+					error === undefined
+						? h.p.attr("role", "status").children("Loading environment…")
+						: Callout(h, "error", [
+								error.message,
+								" ",
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.Refetch())
+									.children("Try again"),
+							]),
+				)
 			}
 			const start = hrefWith("/sessions/new", { environment: current.id })
 			const automation = hrefWith("/automations/new", { environment: current.id })
-			return h.div.attrs(sx(styles.root)).children(
+			return frame.children(
+				draftReview,
 				PageHeader(h, {
 					title: current.name,
 					id: current.id,
@@ -573,6 +647,7 @@ export const EnvironmentPage = Html.component({
 												"outline",
 											).children("Use in new automation"),
 									Button(h, { size: "sm", variant: "outline" })
+										.ref(EditTrigger)
 										.disabled(blocked || archiveOpen)
 										.on("click", Message.Edit())
 										.children("Edit"),
@@ -616,7 +691,14 @@ export const EnvironmentPage = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([GetEnvironment.layer, RefreshEnvironment.layer, WriteEnvironment.layer]))
+	.pipe(
+		Component.provide([
+			GetEnvironment.layer,
+			RefreshEnvironment.layer,
+			WriteEnvironment.layer,
+			RetryDiscardedNavigation.layer,
+		]),
+	)
 
 function networkFacts(h: Html.H<Message>, current: Environment) {
 	const network = current.config.networking
@@ -684,7 +766,7 @@ function editor(
 					.children("Save changes"),
 				Button(h, { variant: "outline" })
 					.disabled(blocked)
-					.on("click", Message.Cancel())
+					.on("click", Message.Cancel({ confirmed: false }))
 					.children("Cancel"),
 			),
 		)

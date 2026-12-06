@@ -3,14 +3,14 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps an Environment edit through sign-in, reviews the latest revision, and saves it once",
+	"protects an Environment edit through navigation, sign-in, and revision review",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -95,6 +95,17 @@ it.skipIf(!required && !chrome)(
 								}
 								const draftName = "Reading workspace for reviews"
 								const script = "printf '%s\\n' ready\n"
+								const openSetup = () =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const panel = document.querySelector('#environment-edit-panel');
+												if (!panel) return false;
+												if (!panel.open) panel.querySelector('summary').click();
+												return panel.open;
+											})()`),
+										"the open machine setup panel",
+									)
 								await send("Emulation.setDeviceMetricsOverride", {
 									width: 390,
 									height: 844,
@@ -105,8 +116,35 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await click("Edit")
+								await openSetup()
+								await fill("environment-edit-script", script)
+								await openDashboardLink(evaluate, "/environments")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+										),
+									"the navigation warning for an edited Environment",
+									5000,
+								)
+								expect(await evaluate<string>("location.pathname")).toBe(path)
+								await click("Keep editing")
+								expect(
+									await evaluate<string>(
+										`document.querySelector('#environment-edit-script').value`,
+									),
+								).toBe(script)
+								await click("Cancel")
+								await click("Discard changes")
+								await until(
+									() => evaluate<boolean>(`document.activeElement?.textContent?.trim() === 'Edit'`),
+									"focus on Edit after discarding changes",
+								)
+								expect(writes).toEqual([])
+								expect(await owner.environments.retrieve(environment.id)).toEqual(environment)
+								await click("Edit")
 								await fill("environment-edit-name", draftName)
-								await click("Machine setup")
+								await openSetup()
 								await fill("environment-edit-script", script)
 								const documentTime = await evaluate<number>("performance.timeOrigin")
 								await signOut()

@@ -112,6 +112,16 @@ export const setupNetworkingProblem = ({
 }
 
 const SETUP_FIELDS = [...MANAGERS, { key: "script", label: "Setup script" }] as const
+
+export const sameEnvironmentDraft = (left: EnvironmentDraft, right: EnvironmentDraft): boolean =>
+	left.name === right.name &&
+	left.description === right.description &&
+	left.network.type === right.network.type &&
+	left.network.mcp === right.network.mcp &&
+	left.network.packageManagers === right.network.packageManagers &&
+	sameHosts(hostValues(left.network.hosts), hostValues(right.network.hosts)) &&
+	SETUP_FIELDS.every(({ key }) => left.setup[key] === right.setup[key])
+
 export type SetupField = keyof SetupDraft
 export interface SetupConflict {
 	readonly key: SetupField
