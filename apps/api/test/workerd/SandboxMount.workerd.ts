@@ -216,6 +216,7 @@ describe("a session's machine, in a container of its image", () => {
 	}, 60_000)
 
 	it("stops setup at the deadline and returns the last output from the Linux machine", async () => {
+		await sh("rm -rf /run/lock")
 		const started = Date.now()
 		const result = await Effect.runPromise(
 			runSetup(

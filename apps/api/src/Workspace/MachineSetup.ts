@@ -7,8 +7,9 @@ import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "./MachineCommand.ts"
 
 export const SETUP_TIMEOUT_SECONDS = 300
-export const SETUP_LOCK = "/var/lock/checkfu-setup"
 export const SETUP_STATE = "/var/lib/checkfu-setup"
+export const SETUP_LOCK = `${SETUP_STATE}.lock`
+const LOCKED = 'mkdir -p -- "${1%/*}" && exec flock -o "$@"'
 const TAIL_CHARACTERS = 2000
 const TAIL_BYTES = TAIL_CHARACTERS * 4
 const KILLED = 137
@@ -104,8 +105,10 @@ export const setupCommand = (
 		return [String(names.length), ...names]
 	}
 	return [
-		"flock",
-		"-o",
+		"bash",
+		"-c",
+		LOCKED,
+		"bash",
 		lock,
 		"bash",
 		"-c",

@@ -154,9 +154,11 @@ describe("the setup command", () => {
 				"/tmp/s.sh",
 			),
 		).toEqual([
-			"flock",
-			"-o",
-			SETUP_LOCK,
+			"bash",
+			"-c",
+			'mkdir -p -- "${1%/*}" && exec flock -o "$@"',
+			"bash",
+			"/var/lib/checkfu-setup.lock",
 			"bash",
 			"-c",
 			SETUP_DRIVER,
@@ -283,7 +285,14 @@ describe("the setup command", () => {
 		const [only, cleanup] = ran
 		const scriptPath = only?.argv.at(-1) ?? ""
 		expect(only?.argv.slice(4, 6)).toEqual(["/", "300"])
-		expect(only?.argv.slice(10, 14)).toEqual(["KILL", "flock", "-o", SETUP_LOCK])
+		expect(only?.argv.slice(10, 15)).toEqual([
+			"KILL",
+			"bash",
+			"-c",
+			'mkdir -p -- "${1%/*}" && exec flock -o "$@"',
+			"bash",
+		])
+		expect(only?.argv[15]).toBe(SETUP_LOCK)
 		expect(written.get(scriptPath)).toBe("cd /workspace/app")
 		expect(only?.options).toEqual({
 			env: { DEBIAN_FRONTEND: "noninteractive" },
@@ -391,7 +400,7 @@ describe("the setup driver, run by bash", () => {
 		const command = (
 			setup: Parameters<typeof setupCommand>[0],
 			script: string | undefined,
-			options: { readonly state?: string } = {},
+			options: { readonly state?: string; readonly lock?: string } = {},
 		) => {
 			const scriptPath = join(directory, `setup-${Math.random().toString(36).slice(2)}.sh`)
 			if (script !== undefined) {
@@ -401,7 +410,7 @@ describe("the setup driver, run by bash", () => {
 				setup,
 				scriptPath,
 				options.state ?? join(directory, "state"),
-				join(directory, "lock"),
+				options.lock ?? join(directory, "lock"),
 			)
 		}
 		const exec = (argv: ReadonlyArray<string>) => {
@@ -423,8 +432,15 @@ describe("the setup driver, run by bash", () => {
 				calls: existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : [],
 			}
 		}
-		const driverOnly = (argv: ReadonlyArray<string>) => argv.slice(argv.indexOf("bash"))
-		return { command, exec, driverOnly }
+		const driverOnly = (argv: ReadonlyArray<string>) => argv.slice(argv.indexOf(SETUP_DRIVER) - 2)
+		const lockOnly = () => {
+			if (!hasWrapper) {
+				const path = join(directory, "flock")
+				writeFileSync(path, '#!/bin/sh\n: >> "$2" || exit 1\nshift 2\nexec "$@"\n')
+				chmodSync(path, 0o755)
+			}
+		}
+		return { command, exec, driverOnly, lockOnly }
 	}
 
 	it("installs apt, then npm, then pip, then runs the script, passing each name literally", () => {
@@ -453,6 +469,32 @@ describe("the setup driver, run by bash", () => {
 		])
 		expect(existsSync(join(directory, "pwned"))).toBe(false)
 		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+	})
+
+	it("creates the lock's missing directory before taking the lock", () => {
+		const { command, exec, lockOnly } = stubbed()
+		lockOnly()
+		const lock = join(directory, "run", "lock", "checkfu-setup.lock")
+		const result = exec(command({ script: "x" }, 'echo "script" >> "$LOG"', { lock }))
+		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+		expect(result.calls).toEqual(["script"])
+		expect(existsSync(lock)).toBe(true)
+	})
+
+	it("reaches apt-get for a packages-only setup under the lock", () => {
+		const { command, exec, lockOnly } = stubbed()
+		lockOnly()
+		const result = exec(
+			command({ packages: { apt: ["ripgrep"] } }, undefined, {
+				lock: join(directory, "missing", "checkfu-setup.lock"),
+			}),
+		)
+		expect(readSetupResult(result, 0)).toEqual({ ok: true, seconds: 0 })
+		expect(result.calls).toEqual([
+			"dpkg|--configure|-a",
+			"apt-get|update|-qq",
+			"apt-get|install|-y|-qq|--no-install-recommends|--|ripgrep",
+		])
 	})
 
 	it("stops at the first failing step and names it", () => {
