@@ -392,6 +392,60 @@ const ANSWER_RUNS = Number(
 	process.env["PI_PROPERTY_RUNS"] ?? (process.env["CI"] === undefined ? 20 : 5),
 )
 
+it("records an unreachable MCP server as a retrying session.error before each turn that tried it settles", async () => {
+	await world((call) =>
+		Effect.gen(function* () {
+			const agent = yield* call("POST", "/v1/agents", {
+				name: "Operator",
+				model: "gpt-4o-mini",
+				mcp_servers: [
+					DOCS,
+					{ type: "url", name: "offline", url: "https://offline.mcp.example/mcp" },
+				],
+			})
+			expect(agent.status).toBe(201)
+			const env = yield* call("POST", "/v1/environments", { name: "Env" })
+			const created = yield* call("POST", "/v1/sessions", {
+				agent: agent.body.id,
+				environment_id: env.body.id,
+			})
+			expect(created.status).toBe(201)
+			const id = created.body.id as string
+			const errors = (all: ReadonlyArray<Ev>) => all.filter((e) => e.type === "session.error")
+			expect((yield* send(call, id, [message("first")])).status).toBe(200)
+			const first = yield* until(call, id, ended, "first turn did not end")
+			expect(errors(first)).toEqual([
+				expect.objectContaining({
+					error: {
+						type: "mcp_connection_failed_error",
+						message: expect.any(String),
+						retry_status: { type: "retrying" },
+						mcp_server_name: "offline",
+					},
+				}),
+			])
+			const reported = first.findIndex((e) => e.type === "session.error")
+			expect(reported).toBeLessThan(first.findIndex((e) => e.type === "agent.message"))
+			expect(lastMessage(first)).toBe("echo first")
+
+			expect((yield* send(call, id, [message("second")])).status).toBe(200)
+			const second = yield* until(
+				call,
+				id,
+				(all) => idles(all).filter((e) => e.stop_reason.type === "end_turn").length >= 2,
+				"second turn did not end",
+			)
+			const retried = errors(second)
+			expect(retried).toHaveLength(2)
+			expect(retried[1]).toMatchObject({ error: { mcp_server_name: "offline" } })
+			expect(second.indexOf(retried[1]!)).toBeLessThan(
+				second.findLastIndex((e) => e.type === "agent.message"),
+			)
+			expect(lastMessage(second)).toBe("echo second")
+		}),
+	)
+})
+
 it("preserves user message blocks on send, history, and retries", async () => {
 	await world((call, _harness, apiFetch) =>
 		Effect.gen(function* () {

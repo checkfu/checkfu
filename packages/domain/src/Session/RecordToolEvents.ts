@@ -1,7 +1,10 @@
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import type * as SchemaIssue from "effect/SchemaIssue"
 import type { TurnFailed } from "./Harness.external.ts"
+import type { McpServerError } from "@checkfu/harnesses/session-protocol"
 import { RecordToolCall, RecordToolResult } from "./RecordToolCall.command.ts"
+import { ReportMcpServerError } from "./ReportMcpServerError.command.ts"
 import { segmentKey } from "./RunTurn.saga.ts"
 import { Session } from "./Session.aggregate.ts"
 import type { SessionId } from "./Session.id.ts"
@@ -154,4 +157,40 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 			() => Effect.void,
 		),
 	)
+})
+
+export const mcpServerErrorCommandId = (
+	session_id: SessionId,
+	turn: number,
+	error: McpServerError,
+): string => `mcp-error:${session_id}:${turn}:${error.mcp_server_name}:${error.attempt}`
+
+export const recordMcpServerErrors = Effect.fn("Session.recordMcpServerErrors")(function* (args: {
+	readonly session_id: SessionId
+	readonly turn: number
+	readonly errors: ReadonlyArray<McpServerError>
+}) {
+	const sessions = yield* Session
+	yield* Effect.forEach(
+		args.errors,
+		(error) =>
+			Effect.gen(function* () {
+				const command = yield* Effect.option(
+					ReportMcpServerError.makeEffect({
+						session_id: args.session_id,
+						turn: args.turn,
+						mcp_server_name: error.mcp_server_name,
+						error_type: error.type,
+						message: error.message,
+					}),
+				)
+				if (Option.isNone(command)) {
+					return yield* Effect.logError("MCP server error failed validation", error.mcp_server_name)
+				}
+				yield* sessions.send(command.value, {
+					commandId: mcpServerErrorCommandId(args.session_id, args.turn, error),
+				})
+			}).pipe(Effect.catchTag("CommandIdReused", () => Effect.void)),
+		{ discard: true },
+	).pipe(Effect.catchTag(["SessionNotFound", "SessionNotRunning", "StaleTurn"], () => Effect.void))
 })

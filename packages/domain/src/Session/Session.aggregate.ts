@@ -52,6 +52,7 @@ import {
 } from "./RecordToolCall.command.ts"
 import { InitialMessagesPending } from "./InitialMessagesPending.rejection.ts"
 import { RecordInitialMessage } from "./RecordInitialMessage.command.ts"
+import { ReportMcpServerError } from "./ReportMcpServerError.command.ts"
 import { SystemMessage } from "./SendSystemMessage.command.ts"
 import { SendUserInterrupt, UserInterrupt } from "./SendUserInterrupt.command.ts"
 import {
@@ -288,6 +289,7 @@ export class Session extends Domain.Aggregate("Session", {
 		FailModelRequest,
 		InterruptModelRequest,
 		AbandonTurn,
+		ReportMcpServerError,
 		ArchiveSession,
 		FenceSessionAdmission,
 		ClaimIdempotencyKey,
@@ -983,6 +985,23 @@ export class Session extends Domain.Aggregate("Session", {
 				is_error: true,
 			})
 			return [end, ...endTurn(running, { type: "interrupted" })]
+		},
+
+		ReportMcpServerError: (state, cmd, ctx) => {
+			const running = requireRunningTurn(state, ctx.id, cmd.turn)
+			if (running._tag !== "Running") {
+				return running
+			}
+			return [
+				new SessionErrorEvent({
+					error: {
+						type: cmd.error_type,
+						message: cmd.message,
+						retry_status: { type: "retrying" },
+						mcp_server_name: cmd.mcp_server_name,
+					},
+				}),
+			]
 		},
 
 		AbandonTurn: (state, cmd) => {

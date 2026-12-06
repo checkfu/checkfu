@@ -306,7 +306,7 @@ export const applySessionEvent = (
 		}
 		case "session.error": {
 			const baseState = seen
-			if (!baseState.trackPipedTurns) {
+			if (!baseState.trackPipedTurns || event.error.retry_status.type === "retrying") {
 				return { state: baseState, duplicate: false, shouldWakeWaiter: false }
 			}
 			return {

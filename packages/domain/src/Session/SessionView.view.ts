@@ -266,9 +266,9 @@ export class SessionView extends Domain.View("SessionView", {
 						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
-		"session.error": (state, _e, ctx) =>
-			state === null
-				? null
+		"session.error": (state, e, ctx) =>
+			state === null || e.error.retry_status.type === "retrying"
+				? state
 				: { ...state, preview: closePreview(state.preview), updated_at: ctx.at },
 		"session.archived": (state, _e, ctx) =>
 			state === null

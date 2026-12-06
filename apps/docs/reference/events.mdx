@@ -89,15 +89,15 @@ MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result sti
 
 ## Session and span events
 
-| Type                        | Fields                                       | Meaning                                |
-| :-------------------------- | :------------------------------------------- | :------------------------------------- |
-| `session.status_running`    | `turn`                                       | A turn started or resumed.             |
-| `session.status_idle`       | `stop_reason`, `turn`, `cancelled_event_ids` | A turn stopped.                        |
-| `session.error`             | `error`                                      | A turn failed.                         |
-| `session.status_terminated` | `cancelled_event_ids`                        | The Session ended.                     |
-| `session.archived`          |                                              | The Session was archived. Always last. |
-| `span.model_request_start`  | `model_request_start_id`                     | A model request started.               |
-| `span.model_request_end`    | `start_event_id`, `model_usage`, `is_error`  | It finished, with token usage.         |
+| Type                        | Fields                                       | Meaning                                          |
+| :-------------------------- | :------------------------------------------- | :----------------------------------------------- |
+| `session.status_running`    | `turn`                                       | A turn started or resumed.                       |
+| `session.status_idle`       | `stop_reason`, `turn`, `cancelled_event_ids` | A turn stopped.                                  |
+| `session.error`             | `error`                                      | A turn failed, or went on without an MCP server. |
+| `session.status_terminated` | `cancelled_event_ids`                        | The Session ended.                               |
+| `session.archived`          |                                              | The Session was archived. Always last.           |
+| `span.model_request_start`  | `model_request_start_id`                     | A model request started.                         |
+| `span.model_request_end`    | `start_event_id`, `model_usage`, `is_error`  | It finished, with token usage.                   |
 
 `span.model_request_end.start_event_id` points to the corresponding start event's `id`, including when the start predates the page or stream cursor. The `model_request_start_id` field still carries the request key on both events for clients that join on it.
 
@@ -133,24 +133,39 @@ A pending model request receipt can defer another managed request without produc
 }
 ```
 
-| `retry_status.type` | Meaning                                                     |
-| :------------------ | :---------------------------------------------------------- |
-| `exhausted`         | The turn ended. The Session still accepts new messages.     |
-| `terminal`          | The Session ends. `session.status_terminated` follows.      |
-| `retrying`          | Present in the schema for retried failures (informational). |
+When a turn cannot use an MCP server, Checkfu records a `session.error` with `retry_status.type: "retrying"` and `mcp_server_name` before the turn's tool events, once per attempt:
 
-| `error.type`                 | Meaning                                                                       |
-| :--------------------------- | :---------------------------------------------------------------------------- |
-| `model_request_failed_error` | The model provider returned an error, or the request failed before an answer. |
-| `model_rate_limited_error`   | The provider limited the request rate (`429`).                                |
-| `model_overloaded_error`     | The provider was overloaded.                                                  |
-| `model_authentication_error` | The provider rejected the key (`401` or `403`).                               |
-| `billing_error`              | The provider refused for billing or quota reasons.                            |
-| `missing_api_key_error`      | No key is configured for the model's provider.                                |
-| `model_request_timeout`      | The turn passed its deadline.                                                 |
-| `prompt_too_long`            | The conversation no longer fits the model's context window.                   |
-| `repository_unavailable`     | A mounted repository could not be cloned.                                     |
-| `tool_events_not_recorded`   | Checkfu could not record the turn's tool calls.                               |
+```json
+{
+	"error": {
+		"type": "mcp_connection_failed_error",
+		"message": "The MCP server did not answer within 10 seconds.",
+		"retry_status": { "type": "retrying" },
+		"mcp_server_name": "docs"
+	}
+}
+```
+
+| `retry_status.type` | Meaning                                                                                                |
+| :------------------ | :----------------------------------------------------------------------------------------------------- |
+| `exhausted`         | The turn ended. The Session still accepts new messages.                                                |
+| `terminal`          | The Session ends. `session.status_terminated` follows.                                                 |
+| `retrying`          | The turn continues without that server's tools; Checkfu retries it on a later turn. Not a failed turn. |
+
+| `error.type`                      | Meaning                                                                               |
+| :-------------------------------- | :------------------------------------------------------------------------------------ |
+| `model_request_failed_error`      | The model provider returned an error, or the request failed before an answer.         |
+| `model_rate_limited_error`        | The provider limited the request rate (`429`).                                        |
+| `model_overloaded_error`          | The provider was overloaded.                                                          |
+| `model_authentication_error`      | The provider rejected the key (`401` or `403`).                                       |
+| `billing_error`                   | The provider refused for billing or quota reasons.                                    |
+| `missing_api_key_error`           | No key is configured for the model's provider.                                        |
+| `model_request_timeout`           | The turn passed its deadline.                                                         |
+| `prompt_too_long`                 | The conversation no longer fits the model's context window.                           |
+| `repository_unavailable`          | A mounted repository could not be cloned.                                             |
+| `mcp_connection_failed_error`     | An MCP server could not be reached or did not answer. Carries `mcp_server_name`.      |
+| `mcp_authentication_failed_error` | An MCP server's credential was refused, missing or locked. Carries `mcp_server_name`. |
+| `tool_events_not_recorded`        | Checkfu could not record the turn's tool calls.                                       |
 
 A provider error's `message` names the provider and the status it returned, such as `OpenAI returned 429: Rate limit reached`, with keys and URL query strings removed. It is at most 500 characters after the status.
 

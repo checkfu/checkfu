@@ -96032,6 +96032,13 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false
+									},
+									"mcp_server_name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 32,
+										"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+										"description": "The MCP server a turn could not use. The turn continues without that server's tools."
 									}
 								},
 								"required": ["type", "message", "retry_status"],

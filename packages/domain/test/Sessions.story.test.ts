@@ -63,8 +63,10 @@ import {
 	RecordToolCall,
 	RecordToolResult,
 } from "../src/Session/RecordToolCall.command.ts"
+import { ReportMcpServerError } from "../src/Session/ReportMcpServerError.command.ts"
 import {
 	boundToolEvents,
+	mcpServerErrorCommandId,
 	recordToolEvents,
 	toolResultCommandId,
 	toolUseId,
@@ -2111,6 +2113,52 @@ describe("Sessions", () => {
 				Story.then(session),
 				Story.saga(RunTurn, turn1Key, { _tag: "Completed", result: { status: "aborted" } }),
 				Story.state(session, { _tag: "Idle", turn: 1 }),
+			)
+		},
+	)
+
+	it.effect(
+		"records an MCP server failure as a retrying session.error and leaves the turn running",
+		() => {
+			const session = Session.ref("sess_mcp_error")
+			const report = (turn: number) =>
+				new ReportMcpServerError({
+					session_id: session.id,
+					turn,
+					mcp_server_name: "docs",
+					error_type: "mcp_connection_failed_error",
+					message: "The MCP server did not answer within 10 seconds.",
+				})
+			const commandId = mcpServerErrorCommandId(session.id, 1, {
+				mcp_server_name: "docs",
+				type: "mcp_connection_failed_error",
+				message: "The MCP server did not answer within 10 seconds.",
+				attempt: 1,
+			})
+			return story(
+				Story.given(
+					session,
+					createdEvent,
+					new UserMessage({ content: [{ type: "text", text: "Go" }] }),
+					new SessionStatusRunning({ turn: 1 }),
+				),
+				Story.when(report(1), { commandId }),
+				Story.then(
+					session,
+					new SessionErrorEvent({
+						error: {
+							type: "mcp_connection_failed_error",
+							message: "The MCP server did not answer within 10 seconds.",
+							retry_status: { type: "retrying" },
+							mcp_server_name: "docs",
+						},
+					}),
+				),
+				Story.state(session, { _tag: "Running", turn: 1, paused: false }),
+				Story.when(report(1), { commandId }),
+				Story.then(session),
+				Story.when(report(2)),
+				Story.rejected(new StaleTurn({ session_id: session.id, active_turn: 1, received_turn: 2 })),
 			)
 		},
 	)

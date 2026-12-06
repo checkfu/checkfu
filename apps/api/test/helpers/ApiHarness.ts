@@ -356,6 +356,7 @@ export const makePiDurableTestLayer = (
 		return {
 			registry,
 			mcpToolOf: toolOf,
+			mcpErrors: (turn: number) => mcp.mcpErrors(turn),
 			publishMcp: async (request: HarnessTurnRequest) => {
 				state.turn = request.turn
 				state.tools ??= request.tools
@@ -401,6 +402,7 @@ export const makePiDurableTestLayer = (
 				...(executionEnv === undefined ? {} : { env: executionEnv }),
 				...(tools.publishMcp === undefined ? {} : { publishMcp: tools.publishMcp }),
 				...(tools.mcpToolOf === undefined ? {} : { mcpToolOf: tools.mcpToolOf }),
+				...(tools.mcpErrors === undefined ? {} : { mcpErrors: tools.mcpErrors }),
 				reset: Effect.andThen(
 					Effect.promise(async () => {
 						const serving = await objects.get(sessionId)
