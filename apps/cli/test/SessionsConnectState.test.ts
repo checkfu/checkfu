@@ -571,6 +571,52 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		expect(resolveFinalPipedError(cancelled)).toBeUndefined()
 	})
 
+	it("does not treat an MCP server's retrying error as the turn's failure", () => {
+		const mcpError = {
+			_tag: "event",
+			event: {
+				seq: 2,
+				type: "session.error",
+				error: {
+					type: "mcp_connection_failed_error",
+					message: "The MCP server did not answer within 10 seconds.",
+					retry_status: { type: "retrying" },
+					mcp_server_name: "docs",
+				},
+			},
+		} as const
+		const { state: completed } = runSequence(pipedIdleInitial(), [
+			{ _tag: "begin_send", label: "m1" },
+			{ _tag: "receipt", label: "m1", receipt: { turn: 1, queued: false } },
+			{ _tag: "event", event: { seq: 1, type: "session.status_running", turn: 1 } },
+			mcpError,
+			{
+				_tag: "event",
+				event: { seq: 3, type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+			},
+		])
+		expect(completed.latestTurnError).toBeUndefined()
+		expect(evaluatePipedSettlement(completed)).toBe("settled")
+		expect(resolveFinalPipedError(completed)).toBeUndefined()
+
+		const { state: failed } = runSequence(pipedIdleInitial(), [
+			{ _tag: "begin_send", label: "m1" },
+			{ _tag: "receipt", label: "m1", receipt: { turn: 1, queued: false } },
+			{ _tag: "event", event: { seq: 1, type: "session.status_running", turn: 1 } },
+			mcpError,
+			{
+				_tag: "event",
+				event: {
+					seq: 3,
+					type: "session.status_idle",
+					turn: 1,
+					stop_reason: { type: "retries_exhausted" },
+				},
+			},
+		])
+		expect(resolveFinalPipedError(failed)).not.toContain("mcp_connection_failed_error")
+	})
+
 	it("evaluates stream-ended errors from fresh settlement state instead of stale snapshots", () => {
 		const { state: completedAndArchived } = runSequence(pipedIdleInitial(), [
 			{ _tag: "begin_send", label: "m1" },

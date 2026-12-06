@@ -36,7 +36,11 @@ import type {
 	TurnPaused,
 } from "@checkfu/domain/Session/Harness.external"
 import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
-import { recordToolEvents, validCommand } from "@checkfu/domain/Session/RecordToolEvents"
+import {
+	recordMcpServerErrors,
+	recordToolEvents,
+	validCommand,
+} from "@checkfu/domain/Session/RecordToolEvents"
 import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
 import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
@@ -83,6 +87,7 @@ import type {
 	HarnessParkedCall,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
+	McpServerError,
 } from "@checkfu/harnesses/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { FileStore } from "../Files/FileStore.ts"
@@ -400,15 +405,31 @@ export const SessionHarnessLive = boundedHarness(
 			readonly segment: number
 		}
 
-		const record = (args: TurnArgs, events: ReadonlyArray<ToolEvent>) =>
-			recordSettledToolEvents(
-				{
+		const record = (
+			args: TurnArgs,
+			outcome: {
+				readonly tool_events?: ReadonlyArray<ToolEvent>
+				readonly mcp_errors?: ReadonlyArray<McpServerError>
+			},
+		) =>
+			retryRecording(
+				recordMcpServerErrors({
 					session_id: args.session_id,
 					turn: args.turn,
-					segment: args.segment,
-				},
-				events,
+					errors: outcome.mcp_errors ?? [],
+				}),
+				args.session_id,
 			).pipe(
+				Effect.andThen(
+					recordSettledToolEvents(
+						{
+							session_id: args.session_id,
+							turn: args.turn,
+							segment: args.segment,
+						},
+						outcome.tool_events ?? [],
+					),
+				),
 				Effect.provideService(Session, sessions),
 				Effect.provideService(ToolConfirmation, confirmations),
 				Effect.provideService(PublishMcpToolResultDecision, publishMcpResult),
@@ -496,11 +517,11 @@ export const SessionHarnessLive = boundedHarness(
 		): Effect.Effect<HarnessReply, TurnOutcomeError | HarnessUnavailable | TurnPaused> =>
 			Effect.gen(function* () {
 				if (outcome.ok === true) {
-					yield* record(args, outcome.tool_events ?? [])
+					yield* record(args, outcome)
 					return outcome.reply
 				}
 				if (outcome.ok === false) {
-					yield* record(args, outcome.tool_events ?? [])
+					yield* record(args, outcome)
 					return yield* Effect.fail(outcome.error)
 				}
 				if (outcome.pause_usage !== undefined) {
@@ -513,7 +534,7 @@ export const SessionHarnessLive = boundedHarness(
 				if (route === null) {
 					return yield* Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" })
 				}
-				yield* record(args, outcome.tool_events ?? [])
+				yield* record(args, outcome)
 				const answers = yield* waitOn(args, outcome.calls)
 				if (answers.length > 0) {
 					const undelivered = yield* Effect.forEach(answers, ({ tool_use_id, answer }) =>
@@ -526,7 +547,7 @@ export const SessionHarnessLive = boundedHarness(
 						next.ok === "paused" &&
 						next.calls.some(({ tool_use_id }) => undelivered.includes(tool_use_id))
 					) {
-						yield* record(args, next.tool_events ?? [])
+						yield* record(args, next)
 						yield* Effect.logError(
 							"Harness rejected a tool action it still requires",
 							args.conversation,
@@ -881,7 +902,7 @@ export const SessionHarnessLive = boundedHarness(
 					if (!timedOut || outcome.ok === true || outcome.ok === "paused") {
 						return yield* settled(turnArgs, outcome, again)
 					}
-					yield* record(turnArgs, outcome.tool_events ?? [])
+					yield* record(turnArgs, outcome)
 					if (outcome.error._tag === "TurnFailed" && outcome.error.terminal) {
 						return yield* Effect.fail(outcome.error)
 					}

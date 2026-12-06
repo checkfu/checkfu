@@ -194,6 +194,13 @@ function entry<M>(
 		case "user.interrupt":
 			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
 		case "session.error":
+			if (event.error.mcp_server_name !== undefined) {
+				return h.p
+					.attrs(sx(ui.controlHint))
+					.children(
+						`The turn continued without ${event.error.mcp_server_name}: ${event.error.message}`,
+					)
+			}
 			return h.div
 				.attrs(sx(styles.stack, styles.errorPanel))
 				.children(

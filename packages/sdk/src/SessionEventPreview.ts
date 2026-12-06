@@ -25,8 +25,11 @@ export const accumulateSessionEvent = (
 			return { id: event.id, type: event.type, content: event.content, settled: true }
 		case "span.model_request_end":
 			return event.is_error !== true || preview?.settled === true ? preview : undefined
-		case "user.interrupt":
 		case "session.error":
+			return event.error.retry_status.type === "retrying" || preview?.settled === true
+				? preview
+				: undefined
+		case "user.interrupt":
 		case "session.status_idle":
 		case "session.status_terminated":
 		case "session.archived":

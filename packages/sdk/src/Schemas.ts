@@ -909,6 +909,10 @@ export const SessionErrorBody = Schema.Struct({
 	type: Schema.String,
 	message: Schema.String,
 	retry_status: RetryStatus,
+	mcp_server_name: Schema.optionalKey(McpServerName).annotate({
+		description:
+			"The MCP server a turn could not use. The turn continues without that server's tools.",
+	}),
 })
 export type SessionErrorBody = typeof SessionErrorBody.Type
 
