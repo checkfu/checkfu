@@ -110,7 +110,9 @@ it("lists active credential metadata in index order after many revocations", () 
 		db.sql.exec(PROVIDER_CREDENTIALS_TABLE)
 		db.sql.exec(`WITH RECURSIVE rows(i) AS (
 			SELECT 1 UNION ALL SELECT i + 1 FROM rows WHERE i < 10000
-		) INSERT INTO provider_credentials
+		) INSERT INTO provider_credentials (
+			id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret
+		)
 			SELECT 'pcrd_' || printf('%032x', i), 'openai', '', '{}', '1970-01-01T00:00:00.000Z',
 				'1970-01-01T00:00:00.000Z', NULL, NULL FROM rows`)
 		const sample = (n: string) => ProviderCredentialId.make(`pcrd_${n.padStart(32, "a")}`)
@@ -149,7 +151,7 @@ it("lists active credential metadata in index order after many revocations", () 
 		})
 		expect(Array.from(db.sql.exec("EXPLAIN QUERY PLAN " + listQuery))).toEqual([
 			expect.objectContaining({
-				detail: expect.stringContaining("USING INDEX provider_credentials_active"),
+				detail: expect.stringContaining("USING INDEX provider_credentials_workspace"),
 			}),
 		])
 		const indexKeys = Array.from(db.sql.exec("PRAGMA index_info(provider_credentials_active)"))

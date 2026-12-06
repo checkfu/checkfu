@@ -762,6 +762,28 @@ assert.equal(updatedAutomation.name, "Read in the evening")
 assert.equal(updatedAutomation.revision, savedAutomation.revision + 1)
 assert.deepEqual(updatedAutomation.resources, savedAutomation.resources)
 
+await run(["workspaces", "list"])
+const workspace = await run(["workspaces", "create", "--name", "CLI workspace"])
+const workspaceId = ["--workspace-id", workspace.id]
+assert.equal((await run(["workspaces", "retrieve", ...workspaceId])).name, "CLI workspace")
+await run([
+	"workspaces",
+	"update",
+	...workspaceId,
+	"--name",
+	"Renamed workspace",
+	"--description",
+	"Managed via CLI",
+])
+assert.equal((await run(["workspaces", "retrieve", ...workspaceId])).name, "Renamed workspace")
+await listed(["workspaces", "list"], workspace.id)
+assert.equal((await run(["workspaces", "archive", ...workspaceId])).status, "archived")
+assert.equal((await run(["workspaces", "restore", ...workspaceId])).status, "active")
+assert.deepEqual(await run(["workspaces", "delete", ...workspaceId]), {
+	id: workspace.id,
+	type: "workspace_deleted",
+})
+
 process.stdout.write(
 	JSON.stringify({
 		commands: [...covered].sort((a, b) => a.localeCompare(b)),
