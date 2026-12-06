@@ -15,7 +15,7 @@ import { Connection } from "../Connection/Connection.do.ts"
 import { CustodyCipher, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
-import { Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
+import { SandboxError, Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
@@ -216,7 +216,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 		Effect.all({
 			state: Cloudflare.DurableObjectState,
 			cloud: Sandboxes,
-			selfHosted: SelfHostedSandboxes,
+			selfHosted: Effect.serviceOption(SelfHostedSandboxes),
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
@@ -272,13 +272,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const environmentConfig = () => preparedEnvironment()?.config ?? null
 				const machines = Effect.suspend(() => {
 					const pinned = preparedEnvironment()
-					return pinned?.config?.type === "self_hosted" && pinned.environment_id !== undefined
-						? selfHosted(pinned.environment_id, {
-								store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes))),
-								take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
-								drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
-							})
-						: Effect.succeed(cloud)
+					if (pinned?.config?.type !== "self_hosted") {
+						return Effect.succeed(cloud)
+					}
+					if (pinned.environment_id === undefined || Option.isNone(selfHosted)) {
+						return Effect.fail(
+							new SandboxError({ message: "This host cannot run the self-hosted environment." }),
+						)
+					}
+					return selfHosted.value(pinned.environment_id, {
+						store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes))),
+						take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
+						drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
+					})
 				})
 				const sandboxes: Sandboxes["Service"] = {
 					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key)),
