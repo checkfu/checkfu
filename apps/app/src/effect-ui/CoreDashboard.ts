@@ -48,6 +48,9 @@ const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
 const Webhooks = Component.lazy("Webhooks", () =>
 	import("../pages/Webhooks.ts").then(({ Webhooks }) => Webhooks),
 )
+const ApiKeys = Component.lazy("ApiKeys", () =>
+	import("../pages/ApiKeys.ts").then(({ ApiKeys }) => ApiKeys),
+)
 const CreateResource = Component.lazy("CreateResource", () =>
 	import("../pages/CreateResource.ts").then(({ CreateResource }) => CreateResource),
 )
@@ -111,6 +114,7 @@ const sidebar: ReadonlyArray<SidebarEntry> = [
 		destination: hrefWith("/integrations", { view: "catalog" }),
 		title: "Integrations",
 	},
+	{ href: "/api-keys", title: "API keys" },
 	{ href: "/webhooks", title: "Webhooks" },
 ]
 
@@ -181,6 +185,8 @@ export const renderCoreRoute = <M>(
 						fallback,
 					})
 		}
+		case "ApiKeys":
+			return ApiKeys(h, { props: route.search, fallback })
 		case "Webhooks":
 			return Webhooks(h, {
 				key: "directory",

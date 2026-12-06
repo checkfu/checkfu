@@ -69,6 +69,20 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/agents/{agent_id}/versions",
 			},
+			{
+				group: "api-keys",
+				name: "archive",
+				httpMethod: "POST",
+				path: "/v1/api_keys/{api_key_id}/archive",
+			},
+			{ group: "api-keys", name: "create", httpMethod: "POST", path: "/v1/api_keys" },
+			{ group: "api-keys", name: "list", httpMethod: "GET", path: "/v1/api_keys" },
+			{
+				group: "api-keys",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/api_keys/{api_key_id}",
+			},
 			{ group: "artifacts", name: "create", httpMethod: "POST", path: "/v1/artifacts" },
 			{
 				group: "artifacts",

@@ -228,7 +228,11 @@ import {
 	AutomationCustomTools,
 	AutomationApprovals,
 	AutomationSessionInputs,
+	ApiKey,
+	ApiKeyId,
+	ApiKeyName,
 	DeletedWorkspace,
+	ListApiKeysResponse,
 	ListWorkspacesResponse,
 	Workspace,
 	WorkspaceDescription,
@@ -259,6 +263,7 @@ export const ERROR_TYPES = {
 	...HANDLER_ERROR_TYPES,
 	406: "not_acceptable",
 	401: "authentication_error",
+	403: "permission_error",
 	413: "payload_too_large",
 	415: "unsupported_media_type",
 } as const
@@ -302,6 +307,7 @@ const errorEnvelope = <const S extends ErrorStatus, const Details extends Schema
 export const ERRORS = {
 	400: errorEnvelope(400, {}),
 	401: errorEnvelope(401, {}),
+	403: errorEnvelope(403, {}),
 	404: errorEnvelope(404, {}),
 	406: errorEnvelope(406, {}),
 	409: errorEnvelope(409, {}),
@@ -352,6 +358,7 @@ type ErrorFactories = {
 const ERROR_FACTORIES = {
 	400: makeError(400),
 	401: makeError(401),
+	403: makeError(403),
 	404: makeError(404),
 	406: makeError(406),
 	409: makeError(409),
@@ -382,6 +389,7 @@ const HANDLER_ERROR_STATUS_ENTRIES: ReadonlyArray<readonly [HandlerErrorType, Ha
 const ALL_ERROR_STATUS_ENTRIES: ReadonlyArray<readonly [ApiErrorType, ErrorStatus]> = [
 	...HANDLER_ERROR_STATUS_ENTRIES,
 	[ERROR_TYPES[401], 401],
+	[ERROR_TYPES[403], 403],
 	[ERROR_TYPES[413], 413],
 	[ERROR_TYPES[415], 415],
 ]
@@ -397,6 +405,7 @@ export const STATUS_OF_ERROR_TYPE: ReadonlyMap<string, ErrorStatus> = new Map(
 export const API_ERROR_TYPE_LITERALS = [
 	ERROR_TYPES[400],
 	ERROR_TYPES[401],
+	ERROR_TYPES[403],
 	ERROR_TYPES[404],
 	ERROR_TYPES[406],
 	ERROR_TYPES[409],
@@ -505,16 +514,20 @@ const GuardedArchiveErrors = handlerErrors(
 )
 const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
 
-export class Authentication extends HttpApiMiddleware.Service<Authentication>()(
-	"@checkfu/api/Authentication",
-	{
-		security: {
-			bearer: HttpApiSecurity.bearer,
-			apiKey: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
-		},
-		error: [ERRORS[401], ERRORS[503]],
-	},
+export class ApiCaller extends Context.Service<ApiCaller, "root" | "named">()(
+	"@checkfu/api/ApiCaller",
 ) {}
+
+export class Authentication extends HttpApiMiddleware.Service<
+	Authentication,
+	{ provides: ApiCaller }
+>()("@checkfu/api/Authentication", {
+	security: {
+		bearer: HttpApiSecurity.bearer,
+		apiKey: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
+	},
+	error: [ERRORS[401], ERRORS[503]],
+}) {}
 
 export class WorkspaceScope extends HttpApiMiddleware.Service<WorkspaceScope>()(
 	"@checkfu/api/WorkspaceScope",
@@ -6572,10 +6585,101 @@ const Workspaces = HttpApiGroup.make("workspaces")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+export const CreateApiKeyBody = Schema.Struct({
+	name: ApiKeyName.annotate({ description: "A name that says where the key is used." }),
+})
+export type CreateApiKeyBody = typeof CreateApiKeyBody.Type
+
+const apiKeyParams = {
+	api_key_id: ApiKeyId.annotate({ description: "API key ID" }),
+}
+
+const ApiKeys = HttpApiGroup.make("api_keys")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/api_keys", {
+			payload: CreateApiKeyBody,
+			success: ApiKey.pipe(HttpApiSchema.status(201)),
+			error: [...BodyErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Create an API key")
+			.annotate(
+				OpenApi.Description,
+				"Create a named API key. The response holds the key in `secret`, the only time it is returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "apiKeys",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "api_keys", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/api_keys", {
+			query: resourceListQuery,
+			success: ListApiKeysResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List API keys")
+			.annotate(
+				OpenApi.Description,
+				"List named API keys in creation order, newest first by default. Archived keys are excluded unless include_archived is true.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "apiKeys",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "api_keys", endpoint: "list" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/api_keys/:api_key_id", {
+			params: apiKeyParams,
+			success: ApiKey,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Retrieve an API key")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve a named API key by ID. The key itself is not returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "apiKeys",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "api_keys", endpoint: "get" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("archive", "/v1/api_keys/:api_key_id/archive", {
+			params: apiKeyParams,
+			success: ApiKey,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Archive an API key")
+			.annotate(
+				OpenApi.Description,
+				"Archive a named API key. It stops authenticating at once and cannot be restored.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "apiKeys",
+				"x-forge-method-name": "archive",
+				"x-checkfu-endpoint": { group: "api_keys", endpoint: "archive" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.annotate(
+		OpenApi.Description,
+		"Manage named API keys. Only the deployment's root key may call these routes.",
+	)
+	.middleware(Authentication)
+
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof Auth
 	| typeof Workspaces
+	| typeof ApiKeys
 	| typeof Agents
 	| typeof Models
 	| typeof ProviderCredentials
@@ -6600,6 +6704,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Health,
 		Auth,
 		Workspaces,
+		ApiKeys,
 		Agents,
 		Models,
 		ProviderCredentials,

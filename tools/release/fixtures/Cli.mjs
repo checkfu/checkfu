@@ -126,6 +126,21 @@ assert.deepEqual(await run(["workspaces", "delete", ...workspaceId]), removedWor
 assert.deepEqual(await run(["workspaces", "delete", ...workspaceId]), removedWorkspace)
 assert.equal((await fetchResource(workspacePath)).status, 404)
 
+const namedKey = await run(["api-keys", "create", "--name", "Release journey"])
+const namedKeyId = ["--api-key-id", namedKey.id]
+const namedKeyPath = `api_keys/${namedKey.id}`
+assert.equal(namedKey.status, "active")
+assert.match(namedKey.secret, /^cfk_/)
+const { secret: _secret, ...storedKey } = namedKey
+assert.deepEqual(await run(["api-keys", "retrieve", ...namedKeyId]), storedKey)
+assert.deepEqual(await get(namedKeyPath), storedKey)
+await listed(["api-keys", "list"], namedKey.id)
+const namedVerify = () =>
+	fetch(`${baseUrl}/v1/auth/verify`, { headers: { Authorization: `Bearer ${namedKey.secret}` } })
+assert.equal((await namedVerify()).status, 200)
+assert.equal((await run(["api-keys", "archive", ...namedKeyId])).status, "archived")
+assert.equal((await namedVerify()).status, 401)
+
 const agent = await run([
 	"agents",
 	"create",

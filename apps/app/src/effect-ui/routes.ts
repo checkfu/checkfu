@@ -145,6 +145,7 @@ export const DashboardRoute = Route.union({
 			...IntegrationCatalogFilters.fields,
 		},
 	}),
+	ApiKeys: Route.make("/api-keys", { search: { include_archived: optionalTextKey } }),
 	Webhooks: Route.make("/webhooks"),
 	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
 	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {

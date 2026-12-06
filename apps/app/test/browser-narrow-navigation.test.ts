@@ -19,6 +19,7 @@ const sections = [
 	["/memory-stores", "Memory", "Memory"],
 	["/vaults", "Vaults", "Vaults"],
 	["/integrations?view=catalog", "Integrations", "Integration catalog"],
+	["/api-keys", "API keys", "API keys"],
 	["/webhooks", "Webhooks", "Webhooks"],
 ] as const
 

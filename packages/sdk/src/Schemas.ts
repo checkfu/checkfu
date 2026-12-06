@@ -2632,3 +2632,46 @@ export const DeletedWorkspace = Schema.Struct({
 	type: Schema.Literal("workspace_deleted"),
 })
 export type DeletedWorkspace = typeof DeletedWorkspace.Type
+
+export const MAX_API_KEY_ID_LENGTH = 128
+export const MAX_API_KEY_NAME_LENGTH = 256
+
+export const ApiKeyId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_API_KEY_ID_LENGTH),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("ApiKeyId"))
+export type ApiKeyId = typeof ApiKeyId.Type
+
+export const ApiKeyName = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxCodePoints(MAX_API_KEY_NAME_LENGTH),
+)
+
+export const ApiKeyStatus = Schema.Literals(["active", "archived"])
+export type ApiKeyStatus = typeof ApiKeyStatus.Type
+
+export const ApiKey = Schema.Struct({
+	id: ApiKeyId,
+	type: Schema.Literal("api_key"),
+	name: ApiKeyName,
+	hint: Schema.String.annotate({
+		description: "The key's first characters, safe to show, to tell keys apart",
+	}),
+	status: ApiKeyStatus,
+	created_at: Schema.DateTimeUtc,
+	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+	secret: Schema.optionalKey(
+		Schema.String.annotate({
+			format: "password",
+			description: "The key itself. Returned only by the create call; store it now",
+		}),
+	),
+})
+export type ApiKey = typeof ApiKey.Type
+
+export const ListApiKeysResponse = Schema.Struct({
+	data: Schema.Array(ApiKey),
+	next_page: Schema.NullOr(Schema.String),
+})
+export type ListApiKeysResponse = typeof ListApiKeysResponse.Type

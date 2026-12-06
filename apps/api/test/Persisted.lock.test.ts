@@ -75,7 +75,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
-				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(22)
+				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(23)
 				expect(persistedShapes.map((shape) => shape.id)).toEqual(
 					expect.arrayContaining([
 						"saga-input:Checkfu.RunTurn",
@@ -103,6 +103,9 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"state:Workspaces.Workspace",
 						"event:Workspaces.Workspace/workspace.created",
 						"event:Workspaces.Workspace/workspace.erased",
+						"state:ApiKeys.ApiKey",
+						"event:ApiKeys.ApiKey/api_key.created",
+						"event:ApiKeys.ApiKey/api_key.archived",
 						"webhook-record:delivery",
 						"state:Vaults.Vault",
 						"state:Vaults.Credential",

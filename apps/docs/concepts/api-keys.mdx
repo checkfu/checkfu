@@ -1,0 +1,73 @@
+---
+title: "API keys"
+description: "Give each app its own key, and rotate or revoke it without touching the others."
+---
+
+Every deployment has one root key, `CHECKFU_API_KEY`. Named API keys are extra keys you create for each app, script or CI job that calls Checkfu. A named key can call every route the root key can, except the `/v1/api_keys` routes: only the root key can create, list or archive keys. A named key that calls them gets `403 permission_error`.
+
+Send a named key the same way as the root key, as `Authorization: Bearer <key>` or `x-api-key: <key>`.
+
+## Create a key
+
+In the Dashboard, open **API keys**, enter a name such as `billing-service`, and choose **Create key**. Copy the key when it appears: Checkfu stores only a hash of it and never shows it again.
+
+<CodeGroup>
+
+```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+
+const key = await client.apiKeys.create({ name: "billing-service" })
+console.log(key.id, key.secret)
+```
+
+```sh CLI
+checkfu api-keys create --name billing-service
+```
+
+```sh curl
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "billing-service"}'
+```
+
+</CodeGroup>
+
+The response holds the key in `secret`. Later reads of the key (`GET /v1/api_keys/{api_key_id}` and `GET /v1/api_keys`) return its `name`, `status`, `created_at` and a short `hint`, the key's first characters, so you can tell keys apart without exposing them.
+
+## Archive a key
+
+Archiving a key stops it from authenticating on the next request. Archiving is permanent: an archived key cannot be restored. Create a new key instead.
+
+<CodeGroup>
+
+```ts TypeScript
+await client.apiKeys.archive(key.id)
+```
+
+```sh CLI
+checkfu api-keys archive --api-key-id "$API_KEY_ID"
+```
+
+```sh curl
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys/$API_KEY_ID/archive" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+```
+
+</CodeGroup>
+
+Archived keys are left out of `GET /v1/api_keys` unless you pass `include_archived=true`.
+
+## Rotate a key
+
+Rotate a named key without downtime by running both keys side by side:
+
+1. Create a new named key for the same app.
+2. Deploy the app with the new key and confirm its requests succeed.
+3. Archive the old key.
+
+To rotate the root key itself, see [Rotate the API key](/self-hosting/configuration#rotate-the-api-key).
+
+MCP has no tools for API keys. Manage them with the Dashboard, CLI, SDK or HTTP API.

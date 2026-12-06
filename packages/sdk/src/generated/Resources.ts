@@ -126,6 +126,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"agents", "listVersions">,
 		EndpointJsonBody<"agents", "listVersions">
 	>
+	readonly "apiKeys.archive": OperationShape<
+		EndpointParams<"api_keys", "archive">,
+		EndpointQuery<"api_keys", "archive">,
+		RequestBody<"api_keys", "archive">,
+		EndpointSuccess<"api_keys", "archive">,
+		EndpointJsonSuccess<"api_keys", "archive">,
+		EndpointJsonBody<"api_keys", "archive">
+	>
+	readonly "apiKeys.create": OperationShape<
+		EndpointParams<"api_keys", "create">,
+		EndpointQuery<"api_keys", "create">,
+		RequestBody<"api_keys", "create">,
+		EndpointSuccess<"api_keys", "create">,
+		EndpointJsonSuccess<"api_keys", "create">,
+		EndpointJsonBody<"api_keys", "create">
+	>
+	readonly "apiKeys.list": OperationShape<
+		EndpointParams<"api_keys", "list">,
+		RelaxOptionalProps<EndpointQuery<"api_keys", "list">>,
+		RequestBody<"api_keys", "list">,
+		EndpointSuccess<"api_keys", "list">,
+		EndpointJsonSuccess<"api_keys", "list">,
+		EndpointJsonBody<"api_keys", "list">
+	>
+	readonly "apiKeys.retrieve": OperationShape<
+		EndpointParams<"api_keys", "get">,
+		EndpointQuery<"api_keys", "get">,
+		RequestBody<"api_keys", "get">,
+		EndpointSuccess<"api_keys", "get">,
+		EndpointJsonSuccess<"api_keys", "get">,
+		EndpointJsonBody<"api_keys", "get">
+	>
 	readonly "artifacts.create": OperationShape<
 		EndpointParams<"artifacts", "create">,
 		EndpointQuery<"artifacts", "create">,
@@ -1483,6 +1515,195 @@ export class EffectAgentsResource {
 						decodeResponse(CheckfuApi, { group: "agents", endpoint: "update" }),
 					),
 				),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectApiKeysResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a named API key. It stops authenticating at once and cannot be restored. */
+	archive(
+		apiKeyId: PathParam<"api_keys", "archive", "api_key_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"api_keys", "archive">>, CheckfuSdkError>
+	archive(
+		apiKeyId: PathParam<"api_keys", "archive", "api_key_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"api_keys", "archive">, CheckfuSdkError>
+	archive(
+		apiKeyId: PathParam<"api_keys", "archive", "api_key_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"api_keys", "archive"> | WithResponse<EndpointSuccess<"api_keys", "archive">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("api_keys", "archive", { api_key_id: apiKeyId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("apiKeys.archive", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.apiKeys.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.api_keys.archive({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Create a named API key. The response holds the key in `secret`, the only time it is returned. */
+	create(
+		params: RequestBody<"api_keys", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"api_keys", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"api_keys", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"api_keys", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"api_keys", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"api_keys", "create"> | WithResponse<EndpointSuccess<"api_keys", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("apiKeys.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.apiKeys.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.api_keys.create({
+							payload: requestPayload("api_keys", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "api_keys", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List named API keys in creation order, newest first by default. Archived keys are excluded unless include_archived is true. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"api_keys", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"api_keys", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"api_keys", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"api_keys", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"api_keys", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"api_keys", "list"> | WithResponse<EndpointSuccess<"api_keys", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("apiKeys.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.apiKeys.list", "idempotent", options, () =>
+					this.#runtime.raw.api_keys.list({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["include_archived"] === undefined
+								? {}
+								: { include_archived: params["include_archived"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List named API keys in creation order, newest first by default. Archived keys are excluded unless include_archived is true. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"api_keys", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"api_keys", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List named API keys in creation order, newest first by default. Archived keys are excluded unless include_archived is true. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"api_keys", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"api_keys", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve a named API key by ID. The key itself is not returned. */
+	retrieve(
+		apiKeyId: PathParam<"api_keys", "get", "api_key_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"api_keys", "get">>, CheckfuSdkError>
+	retrieve(
+		apiKeyId: PathParam<"api_keys", "get", "api_key_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"api_keys", "get">, CheckfuSdkError>
+	retrieve(
+		apiKeyId: PathParam<"api_keys", "get", "api_key_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"api_keys", "get"> | WithResponse<EndpointSuccess<"api_keys", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("api_keys", "get", { api_key_id: apiKeyId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("apiKeys.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.apiKeys.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.api_keys.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
 			),
 			options,
 		)
@@ -8172,6 +8393,7 @@ export class EffectWorkspacesResource {
 
 export class EffectResources {
 	readonly agents: EffectAgentsResource
+	readonly apiKeys: EffectApiKeysResource
 	readonly artifacts: EffectArtifactsResource
 	readonly automationRuns: EffectAutomationRunsResource
 	readonly automations: EffectAutomationsResource
@@ -8188,6 +8410,7 @@ export class EffectResources {
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.agents = new EffectAgentsResource(runtime)
+		this.apiKeys = new EffectApiKeysResource(runtime)
 		this.artifacts = new EffectArtifactsResource(runtime)
 		this.automationRuns = new EffectAutomationRunsResource(runtime)
 		this.automations = new EffectAutomationsResource(runtime)
@@ -8317,6 +8540,77 @@ export class AgentsResource {
 	): APIPromise<EndpointJsonResult<"agents", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).update(agentId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class ApiKeysResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a named API key. It stops authenticating at once and cannot be restored. */
+	archive(
+		apiKeyId: PathParam<"api_keys", "archive", "api_key_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"api_keys", "archive">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectApiKeysResource(effectRuntime).archive(apiKeyId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Create a named API key. The response holds the key in `secret`, the only time it is returned. */
+	create(
+		params: RequestBody<"api_keys", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"api_keys", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectApiKeysResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List named API keys in creation order, newest first by default. Archived keys are excluded unless include_archived is true. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"api_keys", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"api_keys", "list">>>,
+		ItemOf<EndpointJsonSuccess<"api_keys", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectApiKeysResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve a named API key by ID. The key itself is not returned. */
+	retrieve(
+		apiKeyId: PathParam<"api_keys", "get", "api_key_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"api_keys", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectApiKeysResource(effectRuntime).retrieve(apiKeyId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10730,6 +11024,7 @@ export class WorkspacesResource {
 
 export class PromiseResources {
 	readonly agents: AgentsResource
+	readonly apiKeys: ApiKeysResource
 	readonly artifacts: ArtifactsResource
 	readonly automationRuns: AutomationRunsResource
 	readonly automations: AutomationsResource
@@ -10746,6 +11041,7 @@ export class PromiseResources {
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.agents = new AgentsResource(runtime)
+		this.apiKeys = new ApiKeysResource(runtime)
 		this.artifacts = new ArtifactsResource(runtime)
 		this.automationRuns = new AutomationRunsResource(runtime)
 		this.automations = new AutomationsResource(runtime)
