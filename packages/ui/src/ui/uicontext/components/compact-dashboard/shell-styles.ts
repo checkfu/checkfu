@@ -9,7 +9,7 @@ export const shellStyles = stylex.create({
 	},
 	sidebar: {
 		display: { default: "grid", [screen.md]: "flex" },
-		gridTemplateColumns: "minmax(0, 1fr) auto",
+		gridTemplateColumns: "auto minmax(0, 1fr) auto",
 		alignItems: { default: "center", [screen.md]: "stretch" },
 		flexDirection: { default: "row", [screen.md]: "column" },
 		columnGap: space.lg,
@@ -82,7 +82,7 @@ export const shellStyles = stylex.create({
 		display: { default: "grid", [screen.md]: "flex" },
 	},
 	footer: {
-		gridColumn: "2",
+		gridColumn: "3",
 		gridRow: "1",
 		display: "flex",
 		flexShrink: 0,

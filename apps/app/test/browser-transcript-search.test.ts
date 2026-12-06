@@ -250,7 +250,36 @@ it.skipIf(!required && !chrome)(
 									})()`),
 								"the full turn is usable without loading the preceding turn",
 							)
-							await click("Hide turn 2")
+							const hide = await until(
+								() =>
+									evaluate<{ x: number; y: number } | false>(`(() => {
+										const button = document.querySelector('button[aria-label="Hide turn 2"]')
+										if (!button) return false
+										button.scrollIntoView({ block: "center" })
+										const rect = button.getBoundingClientRect()
+										const x = rect.left + rect.width / 2
+										const y = rect.top + rect.height / 2
+										return button.contains(document.elementFromPoint(x, y)) && { x, y }
+									})()`),
+								"the reachable Hide turn action after inspecting a long transcript",
+							)
+							await send("Input.dispatchMouseEvent", {
+								type: "mousePressed",
+								button: "left",
+								clickCount: 1,
+								...hide,
+							})
+							await send("Input.dispatchMouseEvent", {
+								type: "mouseReleased",
+								button: "left",
+								clickCount: 1,
+								...hide,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`!document.querySelector('[aria-label="Turn 2 activity"]')`),
+								"the inspected turn to close",
+							)
 							await visible()
 							expect(
 								await evaluate<boolean>(

@@ -508,13 +508,14 @@ export const SessionDetail = Html.component({
 						: $.run(RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
-				case "InspectTurn":
-					return $.evolve({
-						inspectedTurn:
-							(model.inspectedTurn === undefined ? turn : model.inspectedTurn) === message.turn
-								? null
-								: message.turn,
-					})
+				case "InspectTurn": {
+					const inspected = model.inspectedTurn === undefined ? turn : model.inspectedTurn
+					const closing = inspected === message.turn
+					const next = $.evolve({ inspectedTurn: closing ? null : message.turn })
+					return closing && model.selectedMatch !== null
+						? next.run(scrollToMatch(model.selectedMatch))
+						: next
+				}
 				case "ReviewRepositories":
 					return $.evolve({ resourcesOpen: true }).run(
 						HtmlCommand.focus(ResourcesPanel, () => Component.noop),
