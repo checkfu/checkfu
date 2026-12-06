@@ -664,6 +664,13 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.automations.retrieve(automation.id)).resources).toEqual([
 									expect.objectContaining({ type: "file", file_id: target.id }),
 								])
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/automations/" + automation.id)}`,
+										),
+									"the saved Automation in the dashboard",
+								)
 								const follow = (label: string) =>
 									until(
 										() =>
