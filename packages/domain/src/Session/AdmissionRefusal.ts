@@ -6,7 +6,7 @@ import type { EnvironmentState } from "../Environment/Environment.aggregate.ts"
 import type { EnvironmentId } from "../Environment/Environment.id.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
-import { SelfHostedRunnersUnavailable } from "../Environment/SelfHostedRunnersUnavailable.rejection.ts"
+import { SelfHostedSecretsUnavailable } from "../Environment/SelfHostedSecretsUnavailable.rejection.ts"
 import { AgentVersionNotFound } from "./AdmitSession.command.ts"
 
 export const agentRefusal = (
@@ -42,9 +42,18 @@ export const admissionRefusal = (
 	agent: { readonly id: AgentId; readonly state: AgentState },
 	environment: { readonly id: EnvironmentId; readonly state: EnvironmentState },
 	pinned: number,
+	inputs: {
+		readonly machine_credentials?: string | undefined
+		readonly resources: ReadonlyArray<{ readonly type: string; readonly requires_token?: true }>
+	},
 ) =>
 	agentRefusal(agent, pinned) ??
 	environmentRefusal(environment) ??
-	(environment.state.config !== null && environment.state.config.type === "self_hosted"
-		? new SelfHostedRunnersUnavailable({ environment_id: environment.id })
+	(environment.state.config !== null &&
+	environment.state.config.type === "self_hosted" &&
+	(inputs.machine_credentials !== undefined ||
+		inputs.resources.some(
+			(resource) => resource.type === "github_repository" && resource.requires_token === true,
+		))
+		? new SelfHostedSecretsUnavailable({ environment_id: environment.id })
 		: undefined)

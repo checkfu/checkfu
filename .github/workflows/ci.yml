@@ -216,6 +216,11 @@ jobs:
               test/workerd/Sandboxes.workerd.ts
               test/workerd/PlatformSandboxes.workerd.ts
               test/workerd/SandboxMount.workerd.ts
+          - name: self-hosted
+            group: ""
+            args: test/workerd/SelfHostedRunner.workerd.ts
+            timeout: 20
+            jobTimeout: 40
           - name: rest
             group: ""
             args: >-
@@ -246,6 +251,7 @@ jobs:
               --exclude test/workerd/Sandboxes.workerd.ts
               --exclude test/workerd/PlatformSandboxes.workerd.ts
               --exclude test/workerd/SandboxMount.workerd.ts
+              --exclude test/workerd/SelfHostedRunner.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

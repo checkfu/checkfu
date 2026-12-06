@@ -19,7 +19,7 @@ export class AdmitSessionWithMessagesDecision extends Domain.Decision(AdmitSessi
 			return new SessionAlreadyExists({ session_id: session.id })
 		}
 		const pinnedVersion = cmd.agent_version ?? agent.state.version
-		const refused = admissionRefusal(agent, environment, pinnedVersion)
+		const refused = admissionRefusal(agent, environment, pinnedVersion, cmd)
 		if (refused !== undefined) {
 			return refused
 		}

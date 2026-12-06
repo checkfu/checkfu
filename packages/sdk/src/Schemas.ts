@@ -713,7 +713,7 @@ export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
 export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotate({
 	description:
-		"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet.",
+		"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created.",
 })
 export type EnvironmentType = typeof EnvironmentType.Type
 

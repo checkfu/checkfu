@@ -11753,7 +11753,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "string",
 									enum: ["cloud", "self_hosted"],
 									description:
-										"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet.",
+										"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created.",
 								},
 								networking: {
 									anyOf: [
@@ -12129,7 +12129,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "string",
 									enum: ["cloud", "self_hosted"],
 									description:
-										"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet.",
+										"Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created.",
 								},
 								networking: {
 									anyOf: [

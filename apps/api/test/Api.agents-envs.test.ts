@@ -472,7 +472,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("keeps a self_hosted environment's type fixed and refuses its sessions until runners exist", async () => {
+	it("keeps a self_hosted environment's type fixed and refuses sessions that carry secrets", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -535,9 +535,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					})
 					expect(agent.status).toBe(201)
 					const target = { agent: agent.body.id, environment_id: created.body.id }
-					const refused = yield* post("/v1/sessions", target)
-					expect(refused.status).toBe(400)
-					expect(refused.body.error.message).toContain("Self-hosted runners are not available yet")
+					const admitted = yield* post("/v1/sessions", target)
+					expect(admitted.status).toBe(201)
 					const machine = yield* post("/v1/sessions", {
 						...target,
 						machine_credentials: [{ credential_id: "cred_missing", env: "GH_TOKEN" }],

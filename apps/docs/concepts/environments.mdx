@@ -34,7 +34,7 @@ checkfu environments create --name default
 
 On create, omitting `config` or passing `config: { type: "cloud" }` selects the existing unrestricted networking default. On update, omitting `networking` keeps the current policy. Responses always include the effective networking policy.
 
-`type` is fixed when the environment is created. `self_hosted` is for machines on a runner you operate. Self-hosted runners are not available yet: such an environment can be created, with `unrestricted` networking only, but creating a Session on it returns `400`. `POST /v1/environments/{id}/runner_key` creates its runner key and returns it once; posting again replaces it at once, and `DELETE` revokes it. The environment shows only `runner_key.created_at`.
+`type` is fixed when the environment is created. `cloud` runs each Session's machine on Checkfu; `self_hosted` runs it on a runner you operate. See [Self-hosted environments](#self-hosted-environments).
 
 ## Networking
 
@@ -49,6 +49,37 @@ Each Session gets its own Linux container. It boots on the first `bash` call, or
 Preinstalled tools include `git`, `node`, `npm`, `python3`, `pip`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. Only HTTP and HTTPS leave the container, so clone repositories over `https`.
 
 Set `config.packages.apt`, `config.packages.npm`, or `config.packages.pip` to install packages whenever a machine starts. Set `config.setup.script` to run Bash after the packages install. Setup runs after repository mounts are ready, uses the same networking rules as the turn, and has a five-minute limit. With `limited` networking, enable `allow_package_managers` or include the package registries you use in `allowed_hosts`.
+
+## Self-hosted environments
+
+A `self_hosted` environment runs its Sessions' machines in Docker on a host you operate. The host needs Docker and outbound HTTPS to your deployment; Checkfu never connects to it.
+
+1. Create the environment. It must use `unrestricted` networking.
+
+   ```sh
+   checkfu environments create --name on-prem --config '{"type":"self_hosted"}'
+   ```
+
+2. Create its runner key. The key is shown once and authenticates only this environment's runner. Creating a key again replaces the old one at once; `checkfu environments delete-runner-key` revokes it. The environment shows only `runner_key.created_at`.
+
+   ```sh
+   checkfu environments create-runner-key --environment-id "$ENVIRONMENT_ID"
+   ```
+
+3. Run the runner on the host, with the key in `CHECKFU_RUNNER_KEY`. It never accepts the key as a flag and never prints it.
+
+   ```sh
+   export CHECKFU_RUNNER_KEY=ckr_...
+   checkfu --base-url https://checkfu.example.workers.dev runner --environment "$ENVIRONMENT_ID"
+   ```
+
+The runner long-polls for work, starts one container per Session from the Checkfu sandbox image (`--image` picks another; it needs `bash`, GNU coreutils and findutils, `tar`, `zstd`, `python3`, `node` and `timeout`), and runs every command, file tool and workspace save in it. `--capacity` caps how many commands run at once (default 16). A Session's work stays with the runner that started its machine. Ctrl-C stops leasing, fails work still running, and removes the runner's containers; the next command then starts a fresh machine restored from the last save, as when a cloud machine is replaced. If no runner is polling, a command fails after 30 seconds and a machine start after 60.
+
+`/workspace` and `/mnt/session/outputs` are saved to Checkfu as on `cloud`, and memory stores, skills, artifacts and files mount the same way. These are not available on a `self_hosted` environment yet, and creating a Session that uses them returns `400`:
+
+- Machine credentials, including those a vault adds to the machine. Their secret values stay inside Checkfu.
+- GitHub repository resources with an `authorization_token`. Public repositories clone from the runner's network.
+- `limited` networking. The host's own network policy applies.
 
 ## Updates
 

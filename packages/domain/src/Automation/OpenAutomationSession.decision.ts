@@ -31,7 +31,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			...creation
 		} = cmd
 		const pinnedVersion = agent_version ?? agent.state.version
-		const refused = admissionRefusal(agent, environment, pinnedVersion)
+		const refused = admissionRefusal(agent, environment, pinnedVersion, cmd)
 		if (refused !== undefined) {
 			return refused
 		}

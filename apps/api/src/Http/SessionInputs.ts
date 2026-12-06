@@ -96,12 +96,15 @@ const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
 export const repositoryName = (url: string): string => url.slice(url.lastIndexOf("/") + 1)
 
+const SELF_HOSTED_MACHINE_CREDENTIALS =
+	"Machine credentials are not available on self_hosted environments yet: their secret values stay inside Checkfu."
+
 const selfHostedProblem = (payload: {
 	readonly machine_credentials?: ReadonlyArray<unknown>
 	readonly resources?: ReadonlyArray<{ readonly type: string }>
 }) => {
 	if ((payload.machine_credentials ?? []).length > 0) {
-		return "Machine credentials are not available on self_hosted environments yet: their secret values stay inside Checkfu."
+		return SELF_HOSTED_MACHINE_CREDENTIALS
 	}
 	if (
 		(payload.resources ?? []).some(
@@ -211,11 +214,15 @@ export const makeSessionInputs = Effect.gen(function* () {
 				{ id: agentId, state: head },
 				{ id: environmentId, state: environment },
 				pinned,
+				{ resources: [] },
 			)
 			if (refusal !== undefined) {
-				const problem =
-					refusal._tag === "SelfHostedRunnersUnavailable" ? selfHostedProblem(payload) : undefined
-				return yield* problem === undefined ? refusal : reject(400, problem)
+				return yield* refusal
+			}
+			const selfHosted = environment.config?.type === "self_hosted"
+			const problem = selfHosted ? selfHostedProblem(payload) : undefined
+			if (problem !== undefined) {
+				return yield* reject(400, problem)
 			}
 			const version =
 				pinned === head.version
@@ -290,6 +297,9 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const implied = (yield* Effect.forEach(new Set(payload.vault_ids), variablesIn)).flat()
 			if (requested.length === 0 && implied.length === 0) {
 				return { agent_version: pinned, text, machine: undefined, skills: version.skills }
+			}
+			if (selfHosted) {
+				return yield* reject(400, SELF_HOSTED_MACHINE_CREDENTIALS)
 			}
 			const places = [
 				...(yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))),
@@ -541,7 +551,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 						refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE),
 					),
 					Effect.catchTag(
-						["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedRunnersUnavailable"],
+						["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedSecretsUnavailable"],
 						() => refusal(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE),
 					),
 					Effect.catchTag(

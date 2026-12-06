@@ -218,7 +218,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 							Effect.succeed(refused(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, true)),
 						),
 						Effect.catchTag(
-							["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedRunnersUnavailable"],
+							["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedSecretsUnavailable"],
 							() =>
 								Effect.succeed(
 									refused(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE, true),
