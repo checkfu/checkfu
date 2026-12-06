@@ -50,7 +50,6 @@ export class AutomationFired extends Domain.Event("automation.fired", {
 	trigger: AutomationTrigger,
 	scheduled_at: Schema.NullOr(NonNegativeInt),
 	delivery_erased: Schema.optionalKey(Schema.Literal(true)),
-	delivery_replay_fenced: Schema.optionalKey(Schema.Literal(true)),
 	...triggerInput,
 	replay: Schema.optionalKey(AutomationRunReplay),
 	parent: Schema.optionalKey(AutomationRunParent),

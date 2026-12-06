@@ -859,8 +859,8 @@ describe("interrupted turns and turn recovery", () => {
 				abortTurn: () => Deferred.succeed(aborted, undefined).pipe(Effect.asVoid),
 			},
 			{
-				prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
-					Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
+				prepareWorkspace: (_sessionId, _token, _repositories, config) =>
+					Effect.succeed({ ok: true, environment_config: config, machine_credentials: [] }),
 				storeRepositoryToken: () => Effect.void,
 				interruptWorkspace: () =>
 					Effect.sync(() => {

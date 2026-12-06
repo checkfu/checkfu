@@ -18,32 +18,25 @@ export type RepositoryMount = typeof RepositoryMount.Type
 
 export interface WorkspaceEnvironment {
 	readonly turn: number
-	readonly hosts: ReadonlyArray<string> | null
-	readonly config?: EnvironmentConfig | null
-	readonly environment_id?: string
+	readonly config: EnvironmentConfig | null
+	readonly environment_id: string
 }
 
 export const pinWorkspaceEnvironment = (
 	previous: WorkspaceEnvironment | undefined,
 	token: TurnToken,
-	hosts: ReadonlyArray<string> | null,
-	config: EnvironmentConfig | null | undefined,
-	environmentId?: string,
+	config: EnvironmentConfig | null,
+	environmentId: string,
 ): WorkspaceEnvironment =>
 	previous?.turn === token.turn
 		? previous
-		: {
-				turn: token.turn,
-				hosts,
-				...(config === undefined ? {} : { config }),
-				...(environmentId === undefined ? {} : { environment_id: environmentId }),
-			}
+		: { turn: token.turn, config, environment_id: environmentId }
 
 export const WorkspacePreparation = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
-		environment_config: Schema.optionalKey(Schema.NullOr(EnvironmentConfig)),
-		machine_credentials: Schema.optionalKey(Schema.Array(MachineCredentialBinding)),
+		environment_config: Schema.NullOr(EnvironmentConfig),
+		machine_credentials: Schema.Array(MachineCredentialBinding),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),

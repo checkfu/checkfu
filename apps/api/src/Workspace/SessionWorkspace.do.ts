@@ -93,7 +93,6 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
 const ENVIRONMENT_CONFIG = "environment-config"
-const ALLOWED_HOSTS = "allowed-hosts"
 const MACHINE_CREDENTIALS = "machine-credentials"
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
@@ -185,9 +184,8 @@ export interface SessionWorkspaceShape {
 	readonly prepare: (
 		token: TurnToken,
 		repositories: ReadonlyArray<RepositoryMount>,
-		hosts: ReadonlyArray<string> | null,
-		config?: EnvironmentConfig | null,
-		environmentId?: string,
+		config: EnvironmentConfig | null,
+		environmentId: string,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -291,10 +289,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
 				}
 				const allowedHosts = (): ReadonlyArray<string> | null =>
-					pinnedAllowedHosts(
-						preparedEnvironment(),
-						storage.kv.get<ReadonlyArray<string> | null>(ALLOWED_HOSTS),
-					)
+					pinnedAllowedHosts(preparedEnvironment())
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
 				const refreshMachineCredentials = async (
@@ -484,7 +479,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 
 				const prepare = async (
 					repositories: ReadonlyArray<RepositoryMount>,
-					config: EnvironmentConfig | null | undefined,
+					config: EnvironmentConfig | null,
 					signal: AbortSignal,
 				): Promise<WorkspacePreparation> => {
 					const binding = await refreshMachineCredentials(signal)
@@ -549,7 +544,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						: {
 								ok: true,
 								machine_credentials: binding,
-								...(config === undefined ? {} : { environment_config: config }),
+								environment_config: config,
 							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
@@ -833,9 +828,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					prepare: (
 						token: TurnToken,
 						repositories: ReadonlyArray<RepositoryMount>,
-						hosts: ReadonlyArray<string> | null,
-						config?: EnvironmentConfig | null,
-						environmentId?: string,
+						config: EnvironmentConfig | null,
+						environmentId: string,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
@@ -848,16 +842,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										return INTERRUPTED
 									}
 									const previous = preparedEnvironment()
-									const pinned = pinWorkspaceEnvironment(
-										previous,
-										token,
-										hosts,
-										config,
-										environmentId,
-									)
+									const pinned = pinWorkspaceEnvironment(previous, token, config, environmentId)
 									if (previous !== pinned) {
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
-										storage.kv.put(ALLOWED_HOSTS, pinned.hosts)
 									}
 									return prepare(repositories, pinned.config, signal)
 								}),

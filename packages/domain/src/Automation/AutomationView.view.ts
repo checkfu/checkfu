@@ -61,7 +61,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 19,
+	version: 20,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -187,7 +187,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 				: {
 						...state,
 						runs: e.run,
-						...(e.delivery_replay_fenced === true
+						...(e.delivery_erased === true
 							? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
 							: {}),
 						upcoming:

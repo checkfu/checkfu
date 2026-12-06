@@ -3,7 +3,6 @@ import { conversationName, turnOperationId } from "@checkfu/harnesses/session-pr
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
-import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/harnesses/providers"
 import {
@@ -98,7 +97,6 @@ import { readTurnImages, storedImages } from "./TurnImages.ts"
 import { subagentAgentOf } from "./Subagents.ts"
 import { turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
-import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
 
@@ -332,7 +330,6 @@ export const SessionHarnessLive = boundedHarness(
 		const workspaces = yield* SessionWorkspaces
 		const customProviders = yield* configuredApiCustomProviders
 		const sessions = yield* Session
-		const machineCredentialsOf = yield* MachineCredentialAccess
 		const sessionViews = yield* SessionView
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
@@ -714,7 +711,6 @@ export const SessionHarnessLive = boundedHarness(
 							args.session_id,
 							token,
 							repositories,
-							allowedHostsOf(environmentConfig),
 							environmentConfig,
 							args.environment_id,
 						),
@@ -736,14 +732,7 @@ export const SessionHarnessLive = boundedHarness(
 							terminal: false,
 						})
 					}
-					// A workspace from an earlier build omits bindings from its reply.
-					const machineCredentials = prepared.ok
-						? (prepared.machine_credentials ??
-							(yield* machineCredentialsOf(args.session_id).pipe(
-								Effect.catchDefect(() => Effect.succeed(null)),
-							)))
-						: null
-					if (!prepared.ok || machineCredentials === null) {
+					if (!prepared.ok) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "machine_credentials_unavailable",
@@ -768,7 +757,9 @@ export const SessionHarnessLive = boundedHarness(
 						repliesOnly,
 						hasUnavailableMemoryStores: stores.length < attachedStores.length,
 					})
-					const machine = repliesOnly ? null : describeMachineCredentials(machineCredentials)
+					const machine = repliesOnly
+						? null
+						: describeMachineCredentials(prepared.machine_credentials)
 					const systemContext = [
 						repliesOnly ? null : WORKSPACE_PROMPT,
 						mounts,

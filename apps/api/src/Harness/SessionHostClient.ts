@@ -33,10 +33,10 @@ export const SessionWorkspacesLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, hosts, config, environmentId) =>
+			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				harnessCall(
 					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, hosts, config, environmentId),
+						harness.prepareWorkspace(sessionId, token, repositories, config, environmentId),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>

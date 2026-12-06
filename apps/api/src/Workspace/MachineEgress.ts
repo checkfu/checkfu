@@ -22,16 +22,8 @@ export const allowedHostsOf = (config: EnvironmentConfig | null): ReadonlyArray<
 			: null
 
 export const pinnedAllowedHosts = (
-	pinned:
-		| { readonly hosts: ReadonlyArray<string> | null; readonly config?: EnvironmentConfig | null }
-		| undefined,
-	legacy: ReadonlyArray<string> | null | undefined,
-): ReadonlyArray<string> | null => {
-	if (pinned === undefined) {
-		return legacy === undefined ? [] : legacy
-	}
-	return pinned.config === undefined ? pinned.hosts : allowedHostsOf(pinned.config)
-}
+	pinned: { readonly config: EnvironmentConfig | null } | undefined,
+): ReadonlyArray<string> | null => (pinned === undefined ? [] : allowedHostsOf(pinned.config))
 
 export interface MachineNetwork {
 	readonly allowedHosts: () => ReadonlyArray<string> | null
