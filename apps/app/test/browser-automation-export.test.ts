@@ -5,7 +5,8 @@ import { dirname, join } from "node:path"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { Checkfu } from "@checkfu/sdk"
 import { strFromU8, unzipSync } from "fflate"
-import { expect, it } from "vitest"
+import { beforeEach, expect, it } from "vitest"
+import "../../api/test/workerd/FailureOutput.ts"
 import { codingMcpClient, installCodingClients } from "../../api/test/workerd/CodingClients.ts"
 import { startToolPauseFixture } from "../../api/test/workerd/ToolPauseFixture.ts"
 import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
@@ -14,6 +15,13 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+let fixture: Awaited<ReturnType<typeof startToolPauseFixture>>
+
+beforeEach(async ({ signal }) => {
+	fixture = await startToolPauseFixture(signal)
+	return fixture.close
+}, 360_000)
 
 const unpackProject = async (zip: string, project: string, file: string) => {
 	const archive = unzipSync(new Uint8Array(await readFile(zip)))
@@ -37,13 +45,11 @@ it.skipIf(!required && !chrome)(
 		timeout: 180_000,
 		tags: ["acceptance"],
 	},
-	async ({ signal, task }) => {
+	async ({ signal }) => {
 		assert.ok(chrome)
 		const directory = await mkdtemp(join(tmpdir(), "automation-export-"))
 		const cleanup = [() => rm(directory, { recursive: true, force: true })]
 		try {
-			const fixture = await startToolPauseFixture(signal)
-			cleanup.unshift(fixture.close)
 			const installed = await installCodingClients()
 			cleanup.unshift(installed.close)
 			const owner = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
