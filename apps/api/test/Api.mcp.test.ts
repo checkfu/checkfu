@@ -1,10 +1,8 @@
 import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { describe, expect, it } from "@effect/vitest"
-import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
 import type * as Scope from "effect/Scope"
-import { createCommandId, idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { OpenApiDocumentFetch } from "../src/Http/OpenApiTools.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -599,38 +597,21 @@ describe("Session credentials", () => {
 		)
 	})
 
-	it("keeps the fingerprint of a create keyed before sessions and agents took MCP fields", async () => {
+	it("reuses keyed Agent and Session creation with omitted or empty MCP fields", async () => {
 		const sent: Array<string | undefined> = []
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const digest = yield* Digest.Digest
-					const key = { "idempotency-key": "pre-upgrade-1" }
+					const key = { "idempotency-key": "empty-mcp-fields" }
 					const named = { name: "Researcher", model: "gpt-4o-mini" }
 					const created = yield* call("POST", "/v1/agents", named, key)
 					expect(created.status).toBe(201)
 					const again = yield* call("POST", "/v1/agents", { ...named, mcp_servers: [] }, key)
 					expect([again.status, again.body]).toEqual([created.status, created.body])
-					expect(
-						yield* createCommandId(digest, "agent", "pre-upgrade-1", {
-							name: "Researcher",
-							model: { id: "gpt-4o-mini" },
-							system: null,
-							description: null,
-							mcp_servers: [],
-						}),
-					).toBe(
-						yield* idempotentCommandId(digest, "create-agent", [
-							"create",
-							"agent",
-							"pre-upgrade-1",
-							'{"description":null,"model":{"id":"gpt-4o-mini"},"name":"Researcher","system":null}',
-						]),
-					)
-
 					const env = yield* environment(call)
 					const body = { agent: created.body.id, environment_id: env.id }
 					const first = yield* call("POST", "/v1/sessions", body, key)
+					expect(first.status).toBe(201)
 					const empty = yield* call(
 						"POST",
 						"/v1/sessions",
@@ -638,13 +619,9 @@ describe("Session credentials", () => {
 						key,
 					)
 					expect([empty.status, empty.body]).toEqual([first.status, first.body])
-					const before = yield* idempotentCommandId(digest, "create-session", [
-						"create",
-						"session",
-						"pre-upgrade-1",
-						`{"agent_id":"${created.body.id}","agent_version":null,"environment_id":"${env.id}","title":null}`,
-					])
-					expect(sent).toEqual([before, before])
+					expect(sent).toHaveLength(2)
+					expect(sent[0]).toEqual(expect.any(String))
+					expect(sent[1]).toEqual(sent[0])
 				}),
 			(realAdmit) =>
 				Effect.succeed({

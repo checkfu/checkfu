@@ -312,16 +312,16 @@ export const verifyIdempotencyClaim = (
 		? Effect.void
 		: conflict
 
-export const createCommandId = (
+const createCommandId = (
 	digest: Digest.Digest["Service"],
 	resource: WriteResourceType,
-	idempotencyKey: string,
+	resourceId: string,
 	payload: unknown,
 ) =>
 	idempotentCommandId(digest, `create-${resource}`, [
 		"create",
 		resource,
-		idempotencyKey,
+		resourceId,
 		canonicalJson(
 			payload !== null && typeof payload === "object" && !Array.isArray(payload)
 				? Object.fromEntries(
@@ -361,7 +361,7 @@ export const createIdentity = (
 		return {
 			id,
 			options: {
-				commandId: yield* createCommandId(digest, create.resource, create.key, create.body),
+				commandId: yield* createCommandId(digest, create.resource, id, create.body),
 			},
 		}
 	})

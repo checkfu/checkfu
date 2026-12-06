@@ -1,6 +1,8 @@
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import { ModelUsageHistory } from "@checkfu/domain/Usage/ModelUsageHistory.view"
+import { SessionUsage } from "@checkfu/domain/Usage/SessionUsage.aggregate"
 import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
 	BeginModelUsageDecision,
@@ -13,6 +15,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { ApiCalls } from "../src/Api.ts"
+import { commitForStream } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -112,8 +115,9 @@ it(
 							image_output_per_million_tokens: null,
 							long_cache_write_input_multiplier: 2,
 						})
-						for (const request_id of ["priced", "unpriced", "unfinished"]) {
-							yield* begin.send(
+						const history = yield* ModelUsageHistory
+						const recordRequest = Effect.fnUntraced(function* (request_id: string) {
+							const receipt = yield* begin.send(
 								new BeginModelUsage({
 									session_id,
 									request_id,
@@ -123,6 +127,16 @@ it(
 									pricing_json: price,
 								}),
 							)
+							const atLeast = commitForStream(receipt.commits, `SessionUsage/${session_id}`)
+							if (atLeast === undefined) {
+								return yield* Effect.die(
+									new Error("The request receipt has no usage stream commit"),
+								)
+							}
+							yield* history.get(SessionUsage.ref(session_id), { atLeast })
+						})
+						for (const request_id of ["priced", "unpriced", "unfinished"]) {
+							yield* recordRequest(request_id)
 						}
 						const priced = new SettleModelUsage({
 							session_id,
@@ -203,16 +217,7 @@ it(
 							).toBe(404)
 						}
 						for (let index = 0; index < 12; index++) {
-							yield* begin.send(
-								new BeginModelUsage({
-									session_id,
-									request_id: `extra-${index}`,
-									turn: 1,
-									provider: "openai",
-									model: "gpt-4o-mini",
-									pricing_json: price,
-								}),
-							)
+							yield* recordRequest(`extra-${index}`)
 						}
 						const firstPage = yield* Effect.promise(() =>
 							sdk.sessions.usage.requests.list(session_id),

@@ -121,6 +121,41 @@ const makeWorld = () => {
 }
 
 describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredentials, InboundBindings)", () => {
+	it(
+		"creates independent Agents for the same idempotency key in two workspaces",
+		{ timeout: 20_000 },
+		async () => {
+			await makeWorld().run(({ call }) =>
+				Effect.gen(function* () {
+					const alpha = yield* call("POST", "/v1/workspaces", { name: "Alpha" })
+					const beta = yield* call("POST", "/v1/workspaces", { name: "Beta" })
+					expect(alpha.status).toBe(201)
+					expect(beta.status).toBe(201)
+					const createIn = (workspace: string) =>
+						call(
+							"POST",
+							"/v1/agents",
+							{ name: "Shared name", model: "gpt-4o-mini" },
+							{
+								...AUTH_HEADERS,
+								[WORKSPACE_HEADER]: workspace,
+								"idempotency-key": "same-client-key",
+							},
+						)
+					const left = yield* createIn(decodeId(alpha.body).id)
+					const right = yield* createIn(decodeId(beta.body).id)
+					expect(left.status).toBe(201)
+					expect(right.status).toBe(201)
+					expect(decodeId(left.body).id).not.toBe(decodeId(right.body).id)
+					const leftReplay = yield* createIn(decodeId(alpha.body).id)
+					const rightReplay = yield* createIn(decodeId(beta.body).id)
+					expect(leftReplay).toEqual(left)
+					expect(rightReplay).toEqual(right)
+				}),
+			)
+		},
+	)
+
 	it("ListingStore isolates workspace_id and merges out-of-order updates commutatively", async () => {
 		const store = makeListingStoreMemory()
 		const wsAlpha = WorkspaceId.make("ws_alpha")
