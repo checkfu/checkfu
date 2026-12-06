@@ -1,4 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
@@ -24,7 +26,9 @@ import { MAX_CREDENTIAL_AUTH_TEXT_LENGTH } from "./VaultTypes.ts"
 
 export const CredentialState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
-	workspace_id: Schema.String,
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	vault_id: Schema.String,
 	url_claim: Schema.String,
 	auth: Schema.String.check(Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH)),

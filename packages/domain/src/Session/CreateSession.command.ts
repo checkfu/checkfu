@@ -19,9 +19,12 @@ import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionType
 export const SessionVaultIds = Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS))
 
 export const sessionTagFields = {
-	vault_ids: SessionVaultIds.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
-	metadata: Schema.String.pipe(
-		Schema.withConstructorDefault(Effect.succeed(EMPTY_RESOURCE_METADATA)),
+	vault_ids: SessionVaultIds.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed([])),
+		Schema.withConstructorDefault(Effect.succeed([])),
+	),
+	metadata: StoredResourceMetadata.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(EMPTY_RESOURCE_METADATA)),
 	),
 }
 
@@ -46,7 +49,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	initial_messages: Schema.optionalKey(InitialMessages),
 	overrides: Schema.optionalKey(SessionOverridesText),
 	vault_ids: sessionTagFields.vault_ids,
-	metadata: StoredResourceMetadata,
+	metadata: sessionTagFields.metadata,
 	...sessionModelSpendLimitFields,
 }) {}
 

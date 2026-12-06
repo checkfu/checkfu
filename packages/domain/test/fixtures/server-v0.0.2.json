@@ -1,0 +1,176 @@
+{
+	"revision": "7cfa22a709cd65408728f7040856305cbab8bf9d",
+	"agent": {
+		"event": {
+			"_tag": "agent.created",
+			"version": 1,
+			"version_id": "agentv_reading_list",
+			"name": "Reading list",
+			"harness": "pi",
+			"model": {
+				"id": "openai/gpt-5",
+				"provider_credential_id": ""
+			},
+			"system": null,
+			"description": "Arrange the reading list.",
+			"mcp_servers": "[]",
+			"tools": "[]",
+			"metadata": "{\"team\":\"library\"}"
+		},
+		"snapshot": {
+			"schema_version": 4,
+			"state": {
+				"status": "active",
+				"version": 1,
+				"current_version_id": "agentv_reading_list",
+				"name": "Reading list",
+				"harness": "pi",
+				"model_id": "openai/gpt-5",
+				"provider_credential_id": "",
+				"has_system": false,
+				"system": "",
+				"has_description": true,
+				"description": "Arrange the reading list.",
+				"mcp_servers": "[]",
+				"tools": "[]",
+				"metadata": "{\"team\":\"library\"}",
+				"created_at": 1767268800000,
+				"updated_at": 1767268800000,
+				"archived_at": null
+			}
+		}
+	},
+	"environment": {
+		"event": {
+			"_tag": "environment.created",
+			"version": 1,
+			"name": "Library",
+			"description": null,
+			"config": {
+				"type": "cloud",
+				"networking": {
+					"type": "unrestricted"
+				}
+			},
+			"metadata": "{\"team\":\"library\"}"
+		},
+		"snapshot": {
+			"schema_version": 1,
+			"state": {
+				"status": "active",
+				"version": 1,
+				"name": "Library",
+				"description": null,
+				"config": {
+					"type": "cloud",
+					"networking": {
+						"type": "unrestricted"
+					}
+				},
+				"metadata": "{\"team\":\"library\"}",
+				"created_at": 1767268800000,
+				"updated_at": 1767268800000,
+				"archived_at": null
+			}
+		}
+	},
+	"file": {
+		"event": {
+			"_tag": "file.created",
+			"filename": "reading-list.txt",
+			"content_type": "text/plain",
+			"size": 12,
+			"sha256": "0ace318e9ea4292271f75260546c282320b4da8b2cb6389c047646e2d4028131",
+			"origin_session_id": "",
+			"origin_turn": 0,
+			"origin_path": ""
+		},
+		"snapshot": {
+			"schema_version": 1,
+			"state": {
+				"status": "ready",
+				"filename": "reading-list.txt",
+				"content_type": "text/plain",
+				"size": 12,
+				"sha256": "0ace318e9ea4292271f75260546c282320b4da8b2cb6389c047646e2d4028131",
+				"origin_session_id": "",
+				"origin_turn": 0,
+				"origin_path": "",
+				"reservations": 0,
+				"open_reservation": 0,
+				"created_at": 1767268800000
+			}
+		}
+	},
+	"vault": {
+		"schema_version": 1,
+		"state": {
+			"status": "active",
+			"display_name": "Library vault",
+			"metadata": "{\"team\":\"library\"}",
+			"configuration_version": 0,
+			"storing": 0,
+			"held": 0,
+			"erasing": 0,
+			"last_attached": "",
+			"releasing": "",
+			"sealed": false,
+			"created_at": 1767268800000,
+			"updated_at": 1767268800000,
+			"archived_at": null
+		}
+	},
+	"credential": {
+		"schema_version": 1,
+		"state": {
+			"status": "active",
+			"vault_id": "vault_library",
+			"url_claim": "vault_library/c973e1f543d5dc3f4d378e6e6fbccfd1f3fffae6f723236396dec54a1902321f",
+			"auth": "{\"type\":\"static_secret\",\"scope\":{\"match\":\"exact\",\"targets\":[\"https://tools.example.test/mcp\"]},\"send\":{\"type\":\"header\",\"name\":\"Authorization\",\"value\":\"Bearer {token}\"}}",
+			"previous": "",
+			"custody": "storing",
+			"metadata": "{\"team\":\"library\"}",
+			"created_at": 1767268800000,
+			"updated_at": 1767268800000,
+			"archived_at": null
+		}
+	},
+	"webhook": {
+		"schema_version": 1,
+		"state": {
+			"status": "active",
+			"url": "https://hooks.example.test/reading-list",
+			"description": "Reading list updates",
+			"event_types": "[\"session.created\"]",
+			"definition_revision": 1,
+			"secret_revision": 1,
+			"secret_salt": "fixture-salt",
+			"previous_secret_revision": 0,
+			"previous_secret_salt": "",
+			"previous_secret_expires_at": 0,
+			"failure_window_started_at": 0,
+			"last_failure_at": 0,
+			"consecutive_failures": 0,
+			"created_at": 1767268800000,
+			"updated_at": 1767268800000
+		}
+	},
+	"session": {
+		"_tag": "session.created",
+		"agent_id": "agent_reading_list",
+		"agent_version": 1,
+		"environment_id": "env_library",
+		"title": "Reading list draft",
+		"resources": [
+			{
+				"id": "res_reading_list",
+				"type": "file",
+				"file_id": "file_reading_list",
+				"size": 12,
+				"sha256": "0ace318e9ea4292271f75260546c282320b4da8b2cb6389c047646e2d4028131",
+				"mount_path": "/mnt/session/uploads/reading-list.txt"
+			}
+		]
+	},
+	"automationInputs": "{\"resources\":[],\"vault_ids\":[],\"mcp_server_credentials\":[],\"machine_credentials\":[],\"custom_tools\":\"refuse\"}"
+}

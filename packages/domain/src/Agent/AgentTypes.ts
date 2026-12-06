@@ -10,7 +10,10 @@ export const AgentMetadata = Schema.String.pipe(
 export const AgentModel = Schema.Struct({
 	id: NonEmptyString,
 	provider_credential_id: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
-	effort: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
+	effort: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("")),
+		Schema.withConstructorDefault(Effect.succeed("")),
+	),
 })
 export type AgentModel = typeof AgentModel.Type
 

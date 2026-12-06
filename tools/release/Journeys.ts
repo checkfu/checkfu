@@ -101,6 +101,7 @@ export const groups = {
 			"Files.verify",
 			"MountedSession.verify",
 			"MountedSession",
+			"ReleasedStorage",
 		].map((name) => `test/${name}.test.ts`),
 	},
 } as const
