@@ -141,6 +141,41 @@ assert.equal((await namedVerify()).status, 200)
 assert.equal((await run(["api-keys", "archive", ...namedKeyId])).status, "archived")
 assert.equal((await namedVerify()).status, 401)
 
+const budget = await run([
+	"budgets",
+	"create",
+	"--name",
+	"CLI monthly cap",
+	"--hard-limit",
+	"500000",
+	"--action",
+	"alert",
+])
+const budgetId = ["--budget-id", budget.id]
+const budgetPath = `budgets/${budget.id}`
+assert.equal(budget.status, "active")
+assert.deepEqual(await run(["budgets", "retrieve", ...budgetId]), await get(budgetPath))
+await run(["budgets", "update", ...budgetId, "--name", "CLI updated cap", "--soft-limit", "300000"])
+assert.equal((await get(budgetPath)).name, "CLI updated cap")
+await listed(["budgets", "list"], budget.id)
+assert.equal((await run(["budgets", "pause", ...budgetId])).status, "paused")
+assert.equal((await run(["budgets", "resume", ...budgetId])).status, "active")
+assert.equal((await run(["budgets", "archive", ...budgetId])).status, "archived")
+
+const usageList = await run(["usage", "list"])
+assert.ok(Array.isArray(usageList.data))
+const usageSeries = await run(["usage", "series", "--granularity", "day"])
+assert.ok(Array.isArray(usageSeries.buckets))
+
+const auditPage = await run(["audit", "list"])
+assert.ok(Array.isArray(auditPage.data))
+assert.ok(auditPage.data.length > 0)
+const auditVerification = await run(["audit", "verify"])
+assert.equal(auditVerification.valid, true)
+const auditExport = await run(["audit", "export"])
+assert.ok(Array.isArray(auditExport.records))
+assert.ok(auditExport.records.length > 0)
+
 const agent = await run([
 	"agents",
 	"create",
@@ -201,6 +236,31 @@ assert.equal(
 	null,
 )
 await run(["environments", "delete", ...runnerEnvironmentId])
+
+const erasableSession = await run([
+	"sessions",
+	"create",
+	"--agent",
+	agent.id,
+	"--environment-id",
+	environment.id,
+])
+const erasureJob = await run([
+	"erasure-jobs",
+	"create",
+	"--scope-kind",
+	"session",
+	"--session-id",
+	erasableSession.id,
+])
+const erasureJobId = ["--erasure-job-id", erasureJob.id]
+assert.equal(erasureJob.status, "completed")
+assert.deepEqual(
+	await run(["erasure-jobs", "retrieve", ...erasureJobId]),
+	await get(`erasure_jobs/${erasureJob.id}`),
+)
+await listed(["erasure-jobs", "list"], erasureJob.id)
+await fails(["erasure-jobs", "retry", ...erasureJobId], 5, /blocked/i)
 
 const store = await run(["memory-stores", "create", "--name", "CLI memory"])
 const storeId = ["--memory-store-id", store.id]

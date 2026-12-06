@@ -6,7 +6,7 @@ import { ListCatalog } from "../pages/Catalog.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 export const ArtifactAccessLevel = Schema.Literals(["view", "read", "write"])
-export const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
+const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
 const ArtifactDataGrant = Schema.Record(Schema.String, Schema.Literals(["read", "add", "write"]))
 const ArtifactCapabilities = Schema.Struct({
 	database: Schema.optionalKey(
