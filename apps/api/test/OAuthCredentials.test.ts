@@ -817,7 +817,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 				expect(cancels).toBe(1)
 				expect(body.locked).toBe(false)
 				expect(f.grants.read(credential)).toMatchObject({
-					grant: { lifecycle: { phase: "reauthorize" } },
+					grant: { lifecycle: { phase: "ready" }, refresh_token: original.refresh_token },
 				})
 				expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 				expect(f.sent).toHaveLength(1)
@@ -834,38 +834,100 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		},
 	)
 
+	const tokenError = (status: number, body: unknown, headers?: HeadersInit) => () =>
+		Response.json(body, { status, ...(headers === undefined ? {} : { headers }) })
 	it.each([
-		["permission escalation", () => Response.json({ ...reply, scope: "admin" })],
-		["invalid token type", () => Response.json({ ...reply, token_type: "Other" })],
-		["expired response", () => Response.json({ ...reply, expires_in: 0 })],
+		["permission escalation", "ended", () => Response.json({ ...reply, scope: "admin" })],
+		["invalid token type", "ended", () => Response.json({ ...reply, token_type: "Other" })],
+		["expired response", "ended", () => Response.json({ ...reply, expires_in: 0 })],
+		[
+			"reflected private error",
+			"ended",
+			tokenError(400, { error: "invalid_grant", error_description: original.refresh_token }),
+		],
+		["200 dead-token error", "ended", tokenError(200, { error: "bad_refresh_token" })],
+		["401 revoked token", "ended", tokenError(401, { error: "token_revoked" })],
+		["503 invalid_grant", "retry", tokenError(503, { error: "invalid_grant" })],
+		[
+			"429 with Retry-After",
+			"retry",
+			tokenError(429, { error: "invalid_grant" }, { "retry-after": "5" }),
+		],
+		["408", "retry", () => new Response(null, { status: 408 })],
+		["401 invalid_client", "retry", tokenError(401, { error: "invalid_client" })],
+		["400 temporarily_unavailable", "retry", tokenError(400, { error: "temporarily_unavailable" })],
+		["400 without a body", "retry", () => new Response(null, { status: 400 })],
+		["200 without an access token", "retry", () => Response.json({ token_type: "Bearer" })],
 		[
 			"redirect",
+			"retry",
 			() =>
 				new Response(null, { status: 307, headers: { location: "https://other.example/token" } }),
 		],
-		["oversized response", () => new Response("x".repeat(128 * 1024 + 1))],
-		[
-			"reflected private error",
-			() =>
-				Response.json(
-					{ error: "invalid_grant", error_description: original.refresh_token },
-					{ status: 400 },
-				),
-		],
+		["oversized response", "retry", () => new Response("x".repeat(128 * 1024 + 1))],
+		["network failure", "retry", () => Promise.reject(new TypeError("fetch failed"))],
 	] as const)(
-		"fails closed on %s, without replaying or exposing provider errors",
-		async (_, response) => {
-			const f = fixture({ fetch: async () => response() })
-			const result = await f.credentials.resolve(credential, server)
-			expect(result).toHaveProperty("refused")
-			expect(JSON.stringify(result)).not.toContain(original.refresh_token)
-			expect(JSON.stringify(result)).not.toContain(profile.client_secret)
-			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+		"%s %s the grant without replaying or exposing provider errors",
+		async (_, outcome, response) => {
+			let now = 2000
+			const f = fixture({ fetch: async () => response(), now: () => now })
+			const first = await f.credentials.resolve(credential, server)
+			expect(first).toHaveProperty("refused")
+			now += 999
+			const second = await f.credentials.resolve(credential, server)
+			expect(second).toHaveProperty("refused")
+			for (const result of [first, second]) {
+				expect(JSON.stringify(result)).not.toContain(original.refresh_token)
+				expect(JSON.stringify(result)).not.toContain(original.access_token)
+				expect(JSON.stringify(result)).not.toContain(profile.client_secret)
+			}
 			expect(f.sent).toHaveLength(1)
-			expect(f.grants.read(credential)).toMatchObject({
-				type: "held",
-				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
-			})
+			expect(f.grants.read(credential)).toMatchObject(
+				outcome === "ended"
+					? {
+							type: "held",
+							grant: {
+								lifecycle: { phase: "reauthorize" },
+								access_token: null,
+								refresh_token: null,
+							},
+						}
+					: {
+							type: "held",
+							grant: {
+								lifecycle: { phase: "ready" },
+								access_token: original.access_token,
+								refresh_token: original.refresh_token,
+							},
+						},
+			)
 		},
 	)
+
+	it("waits for Retry-After, then refreshes once and clears the wait", async () => {
+		let now = 2000
+		let status = 429
+		const f = fixture({
+			now: () => now,
+			fetch: async () =>
+				status === 429
+					? Response.json({ error: "slow_down" }, { status, headers: { "retry-after": "30" } })
+					: Response.json(reply),
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			refused: "The connection could not be refreshed. Try again.",
+		})
+		expect(f.grants.read(credential)).toMatchObject({ grant: { refresh_retry_at: 32_000 } })
+		now = 31_999
+		expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+		expect(f.sent).toHaveLength(1)
+		now = 32_000
+		status = 200
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(f.sent).toHaveLength(2)
+		const stored = f.grants.read(credential)
+		expect(stored.type === "held" && "refresh_retry_at" in stored.grant).toBe(false)
+	})
 })

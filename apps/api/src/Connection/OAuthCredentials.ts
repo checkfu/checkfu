@@ -7,7 +7,8 @@ import {
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { grantAuthorization } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
-import { REFRESH_MARGIN_MS, refreshOAuthTokens } from "./OAuthHttp.ts"
+import { isRefreshRefused, REFRESH_MARGIN_MS, refreshOAuthTokens } from "./OAuthHttp.ts"
+import { classifyRefreshFailure } from "./OAuthRefreshOutcome.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import type { OAuthStatus } from "./OAuthCalls.ts"
 
@@ -83,20 +84,20 @@ export const makeOAuthCredentials = (
 		const abort = new AbortController()
 		const refused = reauthorize(grant)
 		const promise = Promise.resolve().then(async () => {
-			let retryable = true
+			let unsent = false
+			let dispatched = false
+			let received = false
 			try {
 				const tokens = await refreshOAuthTokens(grant, {
 					fetch: async (input, init) => {
 						// The authority check awaited RPC. Recheck custody at the network boundary.
 						if (!ownsRefresh(credentialId, epoch)) {
-							retryable = false
+							unsent = true
 							throw new Error(CHANGED)
 						}
 						init?.signal?.throwIfAborted()
-						const response = await options.fetch(input, init)
-						// Only a server error leaves the refresh token known to be unused.
-						retryable = response.status >= 500
-						return response
+						dispatched = true
+						return options.fetch(input, init)
 					},
 					now: options.now,
 					signal: abort.signal,
@@ -104,17 +105,35 @@ export const makeOAuthCredentials = (
 						if (await options.live(credentialId)) {
 							return true
 						}
-						retryable = false
+						unsent = true
 						return false
 					},
 				})
+				received = true
 				if (!(await options.live(credentialId))) {
 					grants.lose(credentialId, epoch)
 					return refused
 				}
 				return grants.commitRefresh(credentialId, epoch, tokens) ? null : refused
-			} catch {
-				if (retryable && !abort.signal.aborted && grants.deferRefresh(credentialId, epoch)) {
+			} catch (error) {
+				const refusal = isRefreshRefused(error) ? error : null
+				const outcome = classifyRefreshFailure({
+					status: refusal?.status ?? null,
+					error: refusal?.error ?? null,
+					retryAfter: refusal?.retryAfter ?? null,
+					now: options.now(),
+				})
+				if (
+					!unsent &&
+					!received &&
+					!abort.signal.aborted &&
+					outcome.kind === "retry" &&
+					grants.deferRefresh(
+						credentialId,
+						epoch,
+						dispatched ? options.now() + outcome.retryAfterMs : null,
+					)
+				) {
 					return RETRY_REFRESH
 				}
 				grants.lose(credentialId, epoch)
@@ -239,6 +258,9 @@ export const makeOAuthCredentials = (
 				}
 				if (refreshed) {
 					return credentialRefused(reauthorize(grant))
+				}
+				if (phase === "ready" && (grant.refresh_retry_at ?? 0) > options.now()) {
+					return credentialRefused(RETRY_REFRESH)
 				}
 				const inFlight = flights.get(credentialId)
 				const promise =

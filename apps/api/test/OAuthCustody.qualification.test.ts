@@ -24,6 +24,7 @@ const renewed = {
 
 const fixture = (
 	reply: (request: Request) => Promise<Response> = async () => Response.json(rotation),
+	now?: () => number,
 ) => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
@@ -42,7 +43,11 @@ const fixture = (
 		return reply(request)
 	}
 	const reopen = (live?: () => Promise<boolean>) =>
-		openOAuthCustodyFixture(db.sql, { fetch, ...(live === undefined ? {} : { live }) })
+		openOAuthCustodyFixture(db.sql, {
+			fetch,
+			...(live === undefined ? {} : { live }),
+			...(now === undefined ? {} : { now }),
+		})
 	const owner = reopen()
 	expect(owner.authorize(credential)).toBe(true)
 	return { db, owner, reopen, sent, dispatched: dispatched.promise }
@@ -181,14 +186,18 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 	})
 
 	it.each(["timed-out reply", "server error"] as const)(
-		"keeps the grant after a %s so the next request refreshes again",
+		"keeps the grant after a %s so a request after the wait refreshes again",
 		async (failure) => {
-			const f = fixture(async () => {
-				if (failure === "timed-out reply") {
-					throw new DOMException("The rotating reply was lost", "TimeoutError")
-				}
-				return new Response("unavailable", { status: 503 })
-			})
+			let now = 2000
+			const f = fixture(
+				async () => {
+					if (failure === "timed-out reply") {
+						throw new DOMException("The rotating reply was lost", "TimeoutError")
+					}
+					return new Response("unavailable", { status: 503 })
+				},
+				() => now,
+			)
 			expect(await f.owner.credentials.resolve(credential, target)).toEqual({
 				refused: "The connection could not be refreshed. Try again.",
 				kind: "authentication",
@@ -201,6 +210,9 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 					refresh_token: initialTokens.refresh_token,
 				},
 			})
+			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(f.sent).toHaveLength(1)
+			now += 5000
 			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
 			expect(f.sent).toHaveLength(2)
 		},

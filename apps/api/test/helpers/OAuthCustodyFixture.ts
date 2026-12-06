@@ -38,6 +38,7 @@ export const openOAuthCustodyFixture = (
 		readonly fetch: typeof fetch
 		readonly live?: () => Promise<boolean>
 		readonly retain?: (promise: Promise<void>) => void
+		readonly now?: () => number
 	},
 ) => {
 	const custody = makeSecretCustody(sql, {
@@ -48,7 +49,7 @@ export const openOAuthCustodyFixture = (
 	const grants = makeOAuthGrantStore(sql, custody)
 	const credentials = makeOAuthCredentials(custody, grants, {
 		fetch: options.fetch,
-		now: () => 2000,
+		now: options.now ?? (() => 2000),
 		live: options.live ?? (async () => true),
 		retain: options.retain ?? (() => {}),
 	})
