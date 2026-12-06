@@ -108,6 +108,7 @@ import {
 } from "./WorkflowMcpEditor.ts"
 import {
 	ActionGuardDraft,
+	GuardConfidence,
 	GuardQuestion,
 	actionGuardDraftOf,
 	actionGuardFields,
@@ -282,6 +283,8 @@ const Message = UiSchema.TaggedEnum({
 	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
 	StepTimeout: { id: Schema.String, value: Schema.String },
 	FocusStepTimeout: { id: Schema.String },
+	FocusStepConfiguration: { id: Schema.String },
+	FocusActionGuard: { id: Schema.String },
 	ScriptSource: { id: Schema.String, value: Schema.String },
 	FocusScriptSource: { id: Schema.String },
 	HttpHeaders: { id: Schema.String, text: Schema.String },
@@ -1769,6 +1772,24 @@ const AutomationWorkflow = Html.component({
 				$.evolve({ selected: id }).run(
 					HtmlCommand.focus(StepTimeoutInput.at(id), () => Component.noop),
 				),
+			FocusStepConfiguration: ($, { id }) =>
+				$.evolve({ selected: id, removalReview: null }).run(
+					revealWorkflowCard(id),
+					HtmlCommand.focus(StepHeading.at(id), () => Component.noop),
+				),
+			FocusActionGuard: ($, { id }) => {
+				const draft = $.model.guardDrafts[id]
+				if (draft === undefined) {
+					return $.model
+				}
+				const focus =
+					draft.ask.trim() === ""
+						? HtmlCommand.focus(GuardQuestion.at(id), () => Component.noop)
+						: decisionConfidence("choose", draft.confidence) === undefined
+							? HtmlCommand.focus(GuardConfidence.at(id), () => Component.noop)
+							: HtmlCommand.focus(StepHeading.at(id), () => Component.noop)
+				return $.evolve({ selected: id, removalReview: null }).run(revealWorkflowCard(id), focus)
+			},
 			StepTimeout: ($, { id, value }) => {
 				const node = $.model.graph.nodes[id]
 				if (
@@ -2689,13 +2710,19 @@ const AutomationWorkflow = Html.component({
 						? null
 						: Callout(h, "error", [
 								"Complete the step configuration before saving or testing. ",
-								button(`Open ${incompleteStep}`, Message.SelectNode({ node: incompleteStep })),
+								button(
+									`Open ${incompleteStep} settings`,
+									Message.FocusStepConfiguration({ id: incompleteStep }),
+								),
 							]),
 					invalidGuard === undefined || invalidGuard === selected
 						? null
 						: Callout(h, "error", [
 								"Complete the decision guard before saving or testing. ",
-								button(`Open ${invalidGuard}`, Message.SelectNode({ node: invalidGuard })),
+								button(
+									`Open ${invalidGuard} guard`,
+									Message.FocusActionGuard({ id: invalidGuard }),
+								),
 							]),
 					invalidConfidence === undefined || !showMap || invalidConfidence === selected
 						? null
