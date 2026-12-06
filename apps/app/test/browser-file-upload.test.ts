@@ -902,14 +902,20 @@ it.skipIf(!required && !chrome)(
 								apiKey: TEST_API_KEY,
 								fetch: apiFetch,
 							})
-							const uploads: Array<{ key: string | null; status: number }> = []
+							const uploads: Array<{
+								key: string | null
+								status: number
+								lifetime: string | null
+							}> = []
 							const firstReply = Promise.withResolvers<void>()
+							const oneDay = 86_400
 							let refusedListRead = false
 							let recoveredListRead = false
 							const loseFirstReply: typeof fetch = async (input, init) => {
 								const request = new Request(input, init)
 								const response = await apiFetch(request)
-								if (new URL(request.url).pathname !== "/v1/files") {
+								const url = new URL(request.url)
+								if (url.pathname !== "/v1/files") {
 									return response
 								}
 								if (request.method !== "POST") {
@@ -920,6 +926,7 @@ it.skipIf(!required && !chrome)(
 								uploads.push({
 									key: request.headers.get("idempotency-key"),
 									status: response.status,
+									lifetime: url.searchParams.get("expires_in_seconds"),
 								})
 								if (uploads.length !== 1) {
 									return response
@@ -956,6 +963,21 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + "/files" })
 										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
+										const retention = `document.querySelector(
+											'[aria-label="Upload file"] select[id="workspace-upload-retention"]'
+										)`
+										await until(
+											() =>
+												evaluate<boolean>(
+													`${retention}?.selectedOptions[0].textContent === "Until deleted"`,
+												),
+											"the default file retention",
+										)
+										await evaluate(`(() => {
+											const select = ${retention};
+											select.value = ${JSON.stringify(String(oneDay))};
+											select.dispatchEvent(new Event("change", { bubbles: true }));
+										})()`)
 										const dropFiles = async (files: ReadonlyArray<string>) => {
 											const point = await until(
 												() =>
@@ -1004,6 +1026,7 @@ it.skipIf(!required && !chrome)(
 												() => uploads.length === 1,
 												"the committed upload with its reply held",
 											)
+											expect(await evaluate<boolean>(`${retention}.disabled`)).toBe(true)
 											await dropFiles([otherPath])
 											expect(await uploadState()).toEqual({
 												status: `Uploading ${filename}…`,
@@ -1031,6 +1054,10 @@ it.skipIf(!required && !chrome)(
 											async () => (await owner.files.list({ filename })).data[0],
 											"the File committed before the reply was lost",
 										)
+										assert.ok(saved.expires_at)
+										expect(Date.parse(saved.expires_at) - Date.parse(saved.created_at)).toBe(
+											oneDay * 1000,
+										)
 										const documentStartedAt = await evaluate<number>("performance.timeOrigin")
 										await send("Network.clearBrowserCookies")
 										const authStatus = () =>
@@ -1056,7 +1083,11 @@ it.skipIf(!required && !chrome)(
 												),
 											"keyboard focus on the upload sign-in field",
 										)
-										expect(uploads[1]).toEqual({ key: uploads[0]?.key, status: 401 })
+										expect(uploads[1]).toEqual({
+											key: uploads[0]?.key,
+											status: 401,
+											lifetime: String(oneDay),
+										})
 										await until(async () => refusedListRead, "the signed-out file list read")
 										await evaluate<void>(`(() => {
 											for (const value of ["hidden", "visible"]) {
@@ -1091,6 +1122,10 @@ it.skipIf(!required && !chrome)(
 											"keyboard focus back on the upload retry",
 										)
 										expect((await uploadState()).status).toBe(filename)
+										expect(
+											await evaluate<boolean>(`${retention}.disabled &&
+											${retention}.selectedOptions[0].textContent === "1 day"`),
+										).toBe(true)
 										expect(await evaluate<string>("location.pathname")).toBe("/files")
 										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
 										expect(uploads).toHaveLength(2)
@@ -1105,16 +1140,27 @@ it.skipIf(!required && !chrome)(
 											() =>
 												evaluate<boolean>(`new URLSearchParams(location.search).get("file") ===
 										${JSON.stringify(saved.id)} &&
-										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())}`),
-											"the originally saved File and its exact preview",
+										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())} &&
+										document.querySelector('[aria-label="File details"] time')?.dateTime === ${JSON.stringify(saved.expires_at)}`),
+											"the originally saved File with its exact preview and expiration",
 										)
 										expect(uploads).toHaveLength(3)
 										expect(uploads[0]?.key).toBeTruthy()
 										expect(uploads[2]?.key).toBe(uploads[0]?.key)
+										expect(uploads.map(({ lifetime }) => lifetime)).toEqual([
+											String(oneDay),
+											String(oneDay),
+											String(oneDay),
+										])
+										expect(
+											await evaluate<boolean>(`!${retention}.disabled &&
+											${retention}.selectedOptions[0].textContent === "Until deleted"`),
+										).toBe(true)
 										expect((await owner.files.list({ filename })).data.map(({ id }) => id)).toEqual(
 											[saved.id],
 										)
 										expect(Buffer.from(await owner.files.bytes(saved.id))).toEqual(bytes)
+										expect((await owner.files.retrieve(saved.id)).expires_at).toBe(saved.expires_at)
 										expect(
 											(await owner.files.list({ filename: "additional-notes.txt" })).data,
 										).toEqual([])

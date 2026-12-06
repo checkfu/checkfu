@@ -18,6 +18,7 @@ export async function uploadFile(
 	file: File,
 	idempotencyKey: string,
 	signal: AbortSignal,
+	expiresInSeconds?: number,
 ): Promise<UploadedFile> {
 	if (file.size > MAX_FILE_BYTES) {
 		throw new Error(`A file may be at most ${MAX_FILE_BYTES / 1024 / 1024} MiB.`)
@@ -26,6 +27,9 @@ export async function uploadFile(
 		filename: file.name,
 		content_type: file.type || "application/octet-stream",
 	})
+	if (expiresInSeconds !== undefined) {
+		query.set("expires_in_seconds", String(expiresInSeconds))
+	}
 	const response = await fetch(`/v1/files?${query}`, {
 		method: "POST",
 		headers: { "content-type": "application/octet-stream", "idempotency-key": idempotencyKey },

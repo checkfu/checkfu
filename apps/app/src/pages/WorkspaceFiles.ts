@@ -1,5 +1,9 @@
-import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
-import { Button, Callout, Field } from "@checkfu/ui/controls"
+import {
+	MAX_FILE_BYTES,
+	MAX_FILE_LIFETIME_SECONDS,
+	MIN_FILE_LIFETIME_SECONDS,
+} from "@checkfu/sdk/Limits"
+import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -28,6 +32,7 @@ const styles = stylex.create({
 	dropTarget: { borderStyle: "dashed" },
 	dragging: { borderStyle: "solid", borderColor: color.primary, backgroundColor: color.accent },
 	row: { display: "flex", flexWrap: "wrap", gap: space.md },
+	retention: { maxWidth: "12rem" },
 	picker: {
 		width: "min(100%, 10rem)",
 		minHeight: 36,
@@ -65,7 +70,18 @@ const styles = stylex.create({
 		overflowWrap: "anywhere",
 	},
 })
-const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String })
+const Lifetime = Schema.NullOr(Schema.Int)
+const oneDay = 24 * MIN_FILE_LIFETIME_SECONDS
+const fileLifetimes = [
+	{ seconds: null, label: "Until deleted" },
+	{ seconds: MIN_FILE_LIFETIME_SECONDS, label: "1 hour" },
+	{ seconds: oneDay, label: "1 day" },
+	{ seconds: 7 * oneDay, label: "7 days" },
+	{ seconds: 30 * oneDay, label: "30 days" },
+	{ seconds: 90 * oneDay, label: "90 days" },
+	{ seconds: MAX_FILE_LIFETIME_SECONDS, label: "365 days" },
+]
+const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String, lifetime: Lifetime })
 const UploadProps = Schema.Struct({
 	mode: Schema.Literals(["attachment", "upload", "library"]),
 	attachmentRecovery: Schema.optionalKey(AttachmentRecovery),
@@ -76,6 +92,7 @@ const UploadError = Schema.Struct({ message: Schema.String, signedOut: Schema.Bo
 const FileRef = Schema.instanceOf(File)
 const idle = {
 	attempt: null,
+	lifetime: null,
 	pending: false,
 	error: null,
 	dragging: false,
@@ -85,6 +102,7 @@ const chooseHelp = `Drag a file here. Up to ${MAX_FILE_BYTES / 1024 / 1024} MiB.
 const RetryUpload = Html.ref("WorkspaceFileUpload.retry", "button")
 const Message = UiSchema.TaggedEnum({
 	Picked: { file: FileRef },
+	ChangedLifetime: { value: Schema.String },
 	Dragging: { over: Schema.Boolean },
 	MultipleDropped: {},
 	Retry: {},
@@ -131,7 +149,7 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 				}
 				attempts.set(attempt.key, chosen)
 				const { uploadFile } = await import("../file-upload-api.ts")
-				const saved = await uploadFile(chosen, attempt.key, signal)
+				const saved = await uploadFile(chosen, attempt.key, signal, attempt.lifetime ?? undefined)
 				attempts.delete(attempt.key)
 				return Message.Uploaded({ key: attempt.key, id: saved.id })
 			} catch (error) {
@@ -149,6 +167,7 @@ export const WorkspaceFileUpload = Html.component({
 	props: UploadProps,
 	model: Schema.Struct({
 		attempt: Schema.NullOr(Attempt),
+		lifetime: Lifetime,
 		pending: Schema.Boolean,
 		error: Schema.NullOr(UploadError),
 		dragging: Schema.Boolean,
@@ -185,10 +204,17 @@ export const WorkspaceFileUpload = Html.component({
 				if ($.model.pending) {
 					return $.model
 				}
-				const attempt = { key: newIdempotencyKey(), name: file.name }
-				return $.evolve({ ...idle, attempt, pending: true })
+				const lifetime = $.model.lifetime
+				const attempt = { key: newIdempotencyKey(), name: file.name, lifetime }
+				return $.evolve({ ...idle, attempt, lifetime, pending: true })
 					.emit(UploadEvents.Blocked({ blocked: true }))
 					.run(Upload.make({ attempt, file }))
+			},
+			ChangedLifetime: ($, { value }) => {
+				const choice = fileLifetimes.find(({ seconds }) => String(seconds ?? "") === value)
+				return $.model.attempt === null && choice !== undefined
+					? $.evolve({ lifetime: choice.seconds })
+					: $.model
 			},
 			Dragging: ($, { over }) => $.evolve({ dragging: over && !$.model.pending }),
 			MultipleDropped: ($) => $.evolve({ dragging: false, multipleDropped: true }),
@@ -227,7 +253,7 @@ export const WorkspaceFileUpload = Html.component({
 					: failed
 			},
 		},
-		view: (h, { attempt, pending, error, dragging, multipleDropped }) => {
+		view: (h, { attempt, lifetime, pending, error, dragging, multipleDropped }) => {
 			const attachment = h.props.mode === "attachment"
 			if (!attachment && error?.signedOut === true) {
 				return h.div.attrs(sx(styles.stack)).children(
@@ -270,6 +296,31 @@ export const WorkspaceFileUpload = Html.component({
 					return files.length === 1 ? Message.Picked({ file: files[0] }) : Message.MultipleDropped()
 				})
 				.children(
+					h.props.mode === "library"
+						? Field(
+								h,
+								{
+									id: "workspace-upload-retention",
+									label: "File retention",
+									style: styles.retention,
+								},
+								(attrs) => [
+									Select(h)
+										.attrs(attrs)
+										.value(String(lifetime ?? ""))
+										.disabled(attempt !== null)
+										.on("change", ({ value }) => Message.ChangedLifetime({ value }))
+										.children(
+											fileLifetimes.map(({ seconds, label }) =>
+												h.option
+													.key(label)
+													.attr("value", String(seconds ?? ""))
+													.children(label),
+											),
+										),
+								],
+							)
+						: null,
 					Field(
 						h,
 						{
