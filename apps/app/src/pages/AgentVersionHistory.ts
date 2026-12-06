@@ -1,10 +1,11 @@
+import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { radius, space, color } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -36,6 +37,7 @@ const styles = stylex.create({
 	list: { listStyle: "none", margin: 0, padding: 0, maxWidth: "29rem" },
 	viewing: { fontWeight: 600 },
 	compare: { maxWidth: "18rem" },
+	compareControls: { display: "flex", flexWrap: "wrap", alignItems: "end", gap: space.md },
 	row: {
 		display: "flex",
 		alignItems: "center",
@@ -89,7 +91,10 @@ class RefreshVersions extends Command.Service<RefreshVersions>()("dashboard/Refr
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const Pair = Schema.Struct({ before: Schema.Finite, after: Schema.Finite })
+const revisionHref = (id: string, version: number, compare?: number) =>
+	hrefWith(`/agents/${encodeURIComponent(id)}`, { version, compare })
+const CompareSelect = Html.ref("AgentVersionHistory.compare", "select")
+
 const Message = UiSchema.TaggedEnum({
 	Open: { href: Schema.String },
 	Compare: { value: Schema.String },
@@ -100,23 +105,34 @@ type Message = typeof Message.Type
 
 export const AgentVersionHistory = Html.component({
 	name: "AgentVersionHistory",
-	props: Schema.Struct({ ...AgentId.fields, version: Schema.Finite, current: Schema.Boolean }),
-	model: Schema.NullOr(Pair),
+	props: Schema.Struct({
+		...AgentId.fields,
+		version: Schema.Finite,
+		current: Schema.Boolean,
+		compare: Schema.optionalKey(Schema.Finite),
+	}),
+	model: Schema.Null,
 	message: Message,
 	restore: false,
 	queries: { versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) } },
 })
 	.make({
-		init: () => null,
+		init: ($) =>
+			$.props.compare === undefined || $.props.compare === $.props.version
+				? null
+				: $.set(null).run(HtmlCommand.focus(CompareSelect, () => Component.noop)),
 		update: {
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			Compare: ($, { value }) => {
 				const target = Number(value)
-				const { version } = $.props
-				return target === version ||
-					!valueOf($.queries.versions)?.items.some((item) => item.version === target)
-					? null
-					: { before: Math.min(version, target), after: Math.max(version, target) }
+				const { id, version } = $.props
+				if (value === "") {
+					return $.run(Navigate.make({ href: revisionHref(id, version) }))
+				}
+				return target !== version &&
+					valueOf($.queries.versions)?.items.some((item) => item.version === target) === true
+					? $.run(Navigate.make({ href: revisionHref(id, version, target) }))
+					: $.model
 			},
 			Older: ($) => $.loadMore("versions"),
 			Retry: ($) =>
@@ -124,16 +140,19 @@ export const AgentVersionHistory = Html.component({
 					? $.loadMore("versions")
 					: $.run(RefreshVersions.make({ id: $.props.id })),
 		},
-		view: (h, pair) => {
-			const { id, version: selected, current } = h.props
+		view: (h) => {
+			const { id, version: selected, current, compare } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
 				errorOf(h.queries.versions) ?? (more?._tag === "Failed" ? more.error : undefined)
 			const head = page?.items[0]?.version
-			const choices = page?.items.filter(({ version }) => version !== selected) ?? []
-			const target =
-				pair?.before === selected ? pair.after : pair?.after === selected ? pair.before : undefined
+			const target = compare === selected ? undefined : compare
+			const choices =
+				page?.items.map(({ version }) => version).filter((version) => version !== selected) ?? []
+			if (target !== undefined && !choices.includes(target)) {
+				choices.push(target)
+			}
 			return h.section
 				.attrs({
 					"aria-label": "Agent version history",
@@ -142,31 +161,54 @@ export const AgentVersionHistory = Html.component({
 				.children(
 					choices.length === 0
 						? null
-						: h.div.attrs(sx(styles.compare)).children(
-								Field(
-									h,
-									{ id: "compare-agent-version", label: `Compare version ${selected} with` },
-									(attrs) => [
-										Select(h)
-											.attrs(attrs)
-											.value(target === undefined ? "" : String(target))
-											.on("change", ({ value }) => Message.Compare({ value }))
-											.children(
-												h.option.attr("value", "").children("Choose a version"),
-												choices.map(({ version }) =>
+						: h.div.attrs(sx(styles.compareControls)).children(
+								h.div.attrs(sx(styles.compare)).children(
+									Field(
+										h,
+										{ id: "compare-agent-version", label: `Compare version ${selected} with` },
+										(attrs) => [
+											Select(h)
+												.ref(CompareSelect)
+												.attrs(attrs)
+												.value(target === undefined ? "" : String(target))
+												.on("change", ({ value }) => Message.Compare({ value }))
+												.children(
 													h.option
-														.key(String(version))
-														.attr("value", String(version))
-														.children(`Version ${version}${version === head ? " (current)" : ""}`),
+														.attr("value", "")
+														.children(
+															target === undefined ? "Choose a version" : "Clear comparison",
+														),
+													choices.map((version) =>
+														h.option
+															.key(String(version))
+															.attr("value", String(version))
+															.children(
+																`Version ${version}${version === head ? " (current)" : ""}`,
+															),
+													),
 												),
-											),
-									],
+										],
+									),
 								),
+								target === undefined
+									? null
+									: CopyButton(h, {
+											key: String(target),
+											props: {
+												label: "Copy comparison link",
+												link: true,
+												value: revisionHref(id, selected, target),
+											},
+										}),
 							),
-					pair === null || target === undefined
+					target === undefined
 						? null
 						: Comparison(h, {
-								props: { id, ...pair },
+								props: {
+									id,
+									before: Math.min(selected, target),
+									after: Math.max(selected, target),
+								},
 								fallback: (result) =>
 									h.p
 										.attrs({ role: "status", ...sx(ui.caption) })
@@ -192,7 +234,7 @@ export const AgentVersionHistory = Html.component({
 						: h.ul.attrs(sx(styles.list)).children(
 								page.items.map(({ version, updated_at }) => {
 									const latest = version === head
-									const href = hrefWith(`/agents/${encodeURIComponent(id)}`, { version })
+									const href = revisionHref(id, version)
 									const viewing = version === selected
 									return h.li
 										.key(String(version))

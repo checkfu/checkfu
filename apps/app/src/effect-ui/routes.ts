@@ -25,6 +25,7 @@ export const SessionHistorySearch = Schema.Struct({
 })
 export const AgentDetailSearch = Schema.Struct({
 	version: optionalText,
+	compare: optionalTextKey,
 	view: optionalTextKey,
 	connection: optionalTextKey,
 	...SessionHistorySearch.fields,
