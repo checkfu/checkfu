@@ -996,7 +996,7 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
-	it("refuses a built-in tool configuration the agent cannot use", async () => {
+	it("validates built-in tool configurations and retains them across harness changes", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const toolset = { type: "agent_toolset", default_config: { enabled: false } }
@@ -1043,14 +1043,12 @@ describe("tool calls that wait on an answer", () => {
 					{ mcp_servers: [{ ...DOCS, name: "builtin" }] },
 					"is reserved for built-in tools",
 				)
-				yield* expectRefused(
-					{
-						harness: "opencode",
-						model: "anthropic/claude-sonnet-5-5",
-						tools: [toolset],
-					},
-					"needs the pi harness",
-				)
+				const managed = yield* create({
+					harness: "opencode",
+					model: "anthropic/claude-sonnet-5-5",
+					tools: [toolset],
+				})
+				expect(managed).toMatchObject({ status: 201, body: { tools: [toolset] } })
 
 				const agent = yield* create({ tools: [toolset] })
 				expect(agent.status).toBe(201)
@@ -1060,8 +1058,7 @@ describe("tool calls that wait on an answer", () => {
 					harness: "opencode",
 					model: "anthropic/claude-sonnet-5-5",
 				})
-				expect(moved.status).toBe(400)
-				expect(JSON.stringify(moved.body)).toContain("needs the pi harness")
+				expect(moved).toMatchObject({ status: 200, body: { tools: [toolset] } })
 				expect((yield* call("POST", path, { replies_only: true })).status).toBe(400)
 
 				const env = yield* call("POST", "/v1/environments", { name: "Env" })
@@ -1071,11 +1068,13 @@ describe("tool calls that wait on an answer", () => {
 				})
 				expect(created.status).toBe(201)
 				const runtime = yield* call("POST", `/v1/sessions/${created.body.id}/runtime`, {
-					harness: "opencode",
-					model: "anthropic/claude-sonnet-5-5",
+					harness: "pi",
+					model: "gpt-4o-mini",
 				})
-				expect(runtime.status).toBe(400)
-				expect(JSON.stringify(runtime.body)).toContain("need the pi harness")
+				expect(runtime).toMatchObject({
+					status: 200,
+					body: { agent: { tools: [toolset] }, runtime: { harness: "pi" } },
+				})
 			}),
 		)
 	}, 30_000)

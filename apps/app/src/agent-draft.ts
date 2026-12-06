@@ -86,14 +86,10 @@ export const emptyDraft: AgentDraft = {
 	toolOrder: [],
 }
 
-export const workspaceToolIssue = ({ builtins, harness, repliesOnly }: AgentDraft) =>
-	builtins === undefined
-		? null
-		: repliesOnly
-			? "Reset workspace tools or turn off Replies only before saving."
-			: harness === DEFAULT_AGENT_HARNESS
-				? null
-				: "Workspace tool policies require Pi. Reset them or switch back to Pi before saving."
+export const workspaceToolIssue = ({ builtins, repliesOnly }: AgentDraft) =>
+	builtins !== undefined && repliesOnly
+		? "Reset workspace tools or turn off Replies only before saving."
+		: null
 
 export const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b)
 

@@ -18,6 +18,7 @@ export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
+export const approvedBuiltinPrompt = "Write the approved built-in workspace report."
 export const workflowChildPrompt = "Confirm the delegated handoff."
 export const workflowChildReply = "The delegated handoff is confirmed."
 export const pausedWorkspacePrompt = "Save the report before asking for the application receipt."
@@ -70,12 +71,12 @@ export const productJourneyEnvironment = {
 const echoText = "Report check passed."
 const customText = "Application receipt APP-15."
 const artifactName = "Handoff report"
-const artifactPath = "report.txt"
+export const artifactPath = "report.txt"
 const artifactReusePrompt = "Verify the original version of the saved handoff report."
 const artifactReuseReply = "The original handoff report is intact and read-only."
 const revisedArtifactText = "Replacement report for version 2. ✓\n"
 const artifactData = { status: "handoff-complete", checks: 8 }
-const artifactText =
+export const artifactText =
 	[
 		productJourneyRepoText,
 		skillText,
@@ -300,6 +301,10 @@ const productJourneys = new Map<
 	{ readonly steps: ReadonlyArray<Step>; readonly reply: string }
 >([
 	[productJourneyPrompt, handoff],
+	[
+		approvedBuiltinPrompt,
+		{ steps: [writeHandoffOutput, ...publishHandoff.slice(0, 1)], reply: "Saved approved report." },
+	],
 	[pausedWorkspacePrompt, checkpointHandoff],
 	[artifactReusePrompt, { steps: artifactReuseSteps, reply: artifactReuseReply }],
 	[automationTriggerPrompt, { steps: scheduleSteps, reply: automationTriggerReply }],
@@ -371,6 +376,9 @@ export const productJourneyStep = (
 ):
 	| { readonly text: string }
 	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
+	if (prompt === approvedBuiltinPrompt && offers("bash")) {
+		return { text: "The disabled bash tool was offered." }
+	}
 	const { steps, reply } = productJourneys.get(prompt) ?? handoff
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {

@@ -16,7 +16,6 @@ import {
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import {
-	DEFAULT_AGENT_HARNESS,
 	isAgentHarness,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
@@ -178,26 +177,15 @@ const validateManagedModelTool = (
 }
 
 const validateBuiltinToolset = (
-	harness: AgentHarness,
 	repliesOnly: boolean | undefined,
 	tools: ReadonlyArray<AgentTool>,
-) => {
-	if (!tools.some((tool) => tool.type === "agent_toolset")) {
-		return Effect.void
-	}
-	if (repliesOnly === true) {
-		return reject(
-			400,
-			"A replies_only agent has no built-in tools. Remove the agent_toolset entry or replies_only.",
-		)
-	}
-	return harness === DEFAULT_AGENT_HARNESS
-		? Effect.void
-		: reject(
+) =>
+	repliesOnly === true && tools.some((tool) => tool.type === "agent_toolset")
+		? reject(
 				400,
-				`Harness "${harness}" cannot configure built-in tools. agent_toolset needs the ${DEFAULT_AGENT_HARNESS} harness.`,
+				"A replies_only agent has no built-in tools. Remove the agent_toolset entry or replies_only.",
 			)
-}
+		: Effect.void
 
 const isAgentEffort = Schema.is(AgentEffort)
 
@@ -576,7 +564,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							serverNames,
 						)
 						yield* validateManagedModelTool(harness, model, declared.tools)
-						yield* validateBuiltinToolset(harness, repliesOnly, declared.tools)
+						yield* validateBuiltinToolset(repliesOnly, declared.tools)
 						toolsText = declared.text
 						skillsText = yield* declaredSkills(skills ?? [])
 					}
@@ -720,7 +708,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									serverNames,
 								)
 					yield* validateManagedModelTool(harness, model, tools?.tools ?? savedTools)
-					yield* validateBuiltinToolset(harness, repliesOnly, tools?.tools ?? savedTools)
+					yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
 					const configuration = {
 						name: named.name ?? head.name,
 						harness,

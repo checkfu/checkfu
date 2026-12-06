@@ -46,6 +46,9 @@ import {
 	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
+	approvedBuiltinPrompt,
+	artifactPath,
+	artifactText,
 	productPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
@@ -4363,6 +4366,52 @@ const parkRestartApproval = async (
 }
 
 type ParkedRestartApproval = Awaited<ReturnType<typeof parkRestartApproval>>
+
+it.for(AGENT_HARNESSES)(
+	"parks a built-in workspace write before saving an Artifact using %s",
+	{ tags: ["acceptance"], timeout: 180_000 },
+	async (harness) => {
+		const { createResource, apiFetch, apiJson, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Approved workspace write",
+			harness,
+			model: productModels[harness],
+			tools: [
+				{
+					type: "agent_toolset",
+					configs: [
+						{ name: "bash", enabled: false },
+						{ name: "write", permission_policy: { type: "always_ask" } },
+					],
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Approved write" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const approval = await parkRestartApproval(harness, session.id, {
+			server: "builtin",
+			name: "write",
+			prompt: approvedBuiltinPrompt,
+		})
+		const before = await apiJson<{ data: ReadonlyArray<unknown> }>(
+			`/v1/files?session_id=${session.id}`,
+		)
+		expect(before).toMatchObject({ status: 200, body: { data: [] } })
+		expect(await replayRestartApproval(approval)).toMatchObject([
+			{ tool_use_id: approval.action, is_error: false },
+		])
+		const events = await listAllEvents(session.id)
+		const reply = events.findLast(({ type }) => type === "agent.message")
+		const artifact = /art_[0-9a-f]{32}/u.exec(JSON.stringify(reply))?.[0]
+		expect(artifact).toBeDefined()
+		const file = await apiFetch(`/v1/artifacts/${artifact}/versions/1/content?file=${artifactPath}`)
+		expect(file.status).toBe(200)
+		expect(await file.text()).toBe(artifactText)
+	},
+)
 
 const settledRestartApproval = async ({ harness, sessionId, parkedAt }: ParkedRestartApproval) => {
 	const { listAllEvents } = helpers()

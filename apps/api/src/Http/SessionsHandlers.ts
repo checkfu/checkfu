@@ -750,12 +750,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (conflict !== null) {
 					return yield* reject(400, conflict)
 				}
-				if (harness !== "pi" && agent.tools.some((tool) => tool.type === "agent_toolset")) {
-					return yield* reject(
-						400,
-						`Harness "${harness}" cannot run this Agent: its agent_toolset configures built-in tools, which need the pi harness.`,
-					)
-				}
 				const credentialId = agent.model.provider_credential_id
 				if (credentialId !== "") {
 					const registry = yield* ProviderCredentialRegistry

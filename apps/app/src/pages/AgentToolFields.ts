@@ -57,7 +57,7 @@ export function AgentToolFields<M>(
 				result._tag === "Failure" ? "Could not load the tool editor." : "Loading tool editor…",
 			)
 	return [
-		draft.builtins === undefined && (draft.harness !== "pi" || draft.repliesOnly)
+		draft.builtins === undefined && draft.repliesOnly
 			? null
 			: AgentWorkspaceTools(h, {
 					props: { toolset: draft.builtins ?? null, issue: workspaceToolIssue(draft) },
