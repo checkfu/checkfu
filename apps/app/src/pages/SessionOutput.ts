@@ -18,6 +18,11 @@ import {
 	SessionKey,
 	SessionOutputsChanged,
 } from "../effect-ui/SessionData.ts"
+import {
+	downloadProblem,
+	DownloadResult,
+	DownloadSavedFile,
+} from "../effect-ui/SavedFileDownload.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 import { previewKind } from "../file-preview-kind.ts"
 
@@ -149,23 +154,6 @@ class RefreshPreview extends Command.Service<RefreshPreview>()("dashboard/Refres
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const DownloadResult = Schema.Struct({ error: Schema.NullOr(Schema.String), stale: Schema.Boolean })
-
-class DownloadFile extends Command.Service<DownloadFile>()("dashboard/DownloadSessionFile", {
-	args: { id: Schema.String, filename: Schema.String },
-	success: DownloadResult,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(({ id, filename }) =>
-		Effect.promise(async (signal) => {
-			const module = await import("../session-file-download.ts").catch(() => null)
-			return module === null
-				? { error: "Could not start the download. Try again.", stale: false }
-				: module.downloadSessionFile(id, filename, signal)
-		}),
-	)
-}
-
 const Message = UiSchema.TaggedEnum({
 	ToggleHistory: {},
 	Refresh: {},
@@ -200,7 +188,7 @@ export const SessionOutput = Html.component({
 		file: Schema.NullOr(File),
 		fileGroup: Schema.NullOr(Schema.String),
 		downloading: Schema.Boolean,
-		error: Schema.NullOr(Schema.String),
+		downloadIssue: DownloadResult,
 		exhausted: Schema.NullOr(Schema.String),
 	}),
 	message: Message,
@@ -225,7 +213,7 @@ export const SessionOutput = Html.component({
 			file: null,
 			fileGroup: null,
 			downloading: false,
-			error: null,
+			downloadIssue: null,
 			exhausted: null,
 		}),
 		subscriptions: ({ props: { turn, recovery, output, problem } }) => {
@@ -261,14 +249,15 @@ export const SessionOutput = Html.component({
 			Download: ($, { file }) =>
 				$.model.downloading
 					? $.model
-					: $.evolve({ downloading: true, error: null }).run(
-							Command.map(DownloadFile.make({ id: file.id, filename: file.filename }), (result) =>
-								Message.Downloaded({ result }),
+					: $.evolve({ downloading: true, downloadIssue: null }).run(
+							Command.map(
+								DownloadSavedFile.make({ id: file.id, filename: file.filename }),
+								(result) => Message.Downloaded({ result }),
 							),
 						),
-			Downloaded: ($, { result: { error, stale } }) => {
-				const next = $.evolve({ downloading: false, error })
-				return stale ? next.run(RefreshSessionOutputs.make()) : next
+			Downloaded: ($, { result }) => {
+				const next = $.evolve({ downloading: false, downloadIssue: result })
+				return result?.stale === true ? next.run(RefreshSessionOutputs.make()) : next
 			},
 		},
 		view: (h, model) => {
@@ -490,7 +479,7 @@ export const SessionOutput = Html.component({
 										.on("click", Message.More())
 										.children("Older captures"),
 						),
-				model.error === null ? null : Callout(h, "error", [model.error]),
+				model.downloadIssue === null ? null : downloadProblem(h, model.downloadIssue),
 			)
 		},
 	})
@@ -499,7 +488,7 @@ export const SessionOutput = Html.component({
 			ReadOutputHistory.layer,
 			GetPreview.layer,
 			RefreshPreview.layer,
-			DownloadFile.layer,
+			DownloadSavedFile.layer,
 			RefreshSessionOutputs.layer,
 		]),
 	)
