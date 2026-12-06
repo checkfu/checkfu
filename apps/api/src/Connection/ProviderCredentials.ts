@@ -6,6 +6,7 @@ import {
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import {
+	DEFAULT_WORKSPACE_ID,
 	isDecisionCredentialProvider,
 	ProviderCredential,
 	ResourceMetadata,
@@ -14,6 +15,7 @@ import type {
 	CredentialSecret,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
@@ -79,6 +81,7 @@ const metadataColumns =
 export const PROVIDER_CREDENTIALS_TABLE = `
 	CREATE TABLE IF NOT EXISTS provider_credentials (
 		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL DEFAULT 'ws_default',
 		provider TEXT NOT NULL,
 		display_name TEXT NOT NULL,
 		metadata TEXT NOT NULL,
@@ -91,6 +94,9 @@ export const PROVIDER_CREDENTIALS_TABLE = `
 
 export const PROVIDER_CREDENTIALS_ACTIVE_INDEX =
 	"CREATE INDEX IF NOT EXISTS provider_credentials_active ON provider_credentials (created_at DESC, id) WHERE secret IS NOT NULL"
+
+export const PROVIDER_CREDENTIALS_WORKSPACE_INDEX =
+	"CREATE INDEX IF NOT EXISTS provider_credentials_workspace ON provider_credentials (workspace_id, created_at DESC, id) WHERE secret IS NOT NULL"
 
 export interface ProviderCredentialChange {
 	readonly display_name?: string
@@ -130,18 +136,36 @@ export const makeProviderCredentials = (
 ) => {
 	sql.exec(PROVIDER_CREDENTIALS_TABLE)
 	sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
+	const existingColumns = Array.from(sql.exec("PRAGMA table_info(provider_credentials)"))
+	if (
+		!existingColumns.some(
+			(col) =>
+				typeof col === "object" && col !== null && "name" in col && col.name === "workspace_id",
+		)
+	) {
+		sql.exec(
+			"ALTER TABLE provider_credentials ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'ws_default'",
+		)
+	}
+	sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
 	const { cipher, scope } = encryption
 	const aad = (id: string) => `provider_credential:${scope}:${id}`
 
 	const first = (query: string, ...bindings: ReadonlyArray<string | number | null>) =>
 		Array.from(sql.exec(query, ...bindings))[0]
 
-	const get = (id: ProviderCredentialId): ProviderCredential | null =>
+	const get = (id: ProviderCredentialId, workspaceId?: WorkspaceId): ProviderCredential | null =>
 		decodeRow(
-			first(
-				`SELECT ${metadataColumns} FROM provider_credentials WHERE id = ? AND secret IS NOT NULL`,
-				id,
-			),
+			workspaceId === undefined
+				? first(
+						`SELECT ${metadataColumns} FROM provider_credentials WHERE id = ? AND secret IS NOT NULL`,
+						id,
+					)
+				: first(
+						`SELECT ${metadataColumns} FROM provider_credentials WHERE id = ? AND workspace_id = ? AND secret IS NOT NULL`,
+						id,
+						workspaceId,
+					),
 		)
 
 	const forwardWithCredential = async (
@@ -188,7 +212,11 @@ export const makeProviderCredentials = (
 
 	return {
 		get,
-		list: (cursor: string | null, limit: number) => {
+		list: (
+			cursor: string | null,
+			limit: number,
+			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+		) => {
 			const split = cursor === null ? -1 : cursor.indexOf(":")
 			const after =
 				cursor === null || split < 0
@@ -201,13 +229,15 @@ export const makeProviderCredentials = (
 				after === null
 					? sql.exec(
 							`SELECT ${metadataColumns} FROM provider_credentials
-							 WHERE secret IS NOT NULL ORDER BY created_at DESC, id LIMIT ?`,
+							 WHERE workspace_id = ? AND secret IS NOT NULL ORDER BY created_at DESC, id LIMIT ?`,
+							workspaceId,
 							limit + 1,
 						)
 					: sql.exec(
 							`SELECT ${metadataColumns} FROM provider_credentials
-							 WHERE secret IS NOT NULL AND (created_at < ? OR (created_at = ? AND id > ?))
+							 WHERE workspace_id = ? AND secret IS NOT NULL AND (created_at < ? OR (created_at = ? AND id > ?))
 							 ORDER BY created_at DESC, id LIMIT ?`,
+							workspaceId,
 							after.created_at,
 							after.created_at,
 							after.id,
@@ -229,6 +259,7 @@ export const makeProviderCredentials = (
 			metadata: ProviderCredential["metadata"],
 			secret: CredentialSecret,
 			fingerprint: string | null,
+			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 		): ProviderCredential | null =>
 			sql.transaction(() => {
 				const at = new Date(now()).toISOString()
@@ -236,9 +267,10 @@ export const makeProviderCredentials = (
 					Array.from(
 						sql.exec(
 							`INSERT INTO provider_credentials
-							 (id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret)
-							 VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
+							 (id, workspace_id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret)
+							 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
 							id,
+							workspaceId,
 							provider,
 							displayName,
 							encodeResourceMetadata(metadata),
@@ -254,8 +286,9 @@ export const makeProviderCredentials = (
 					: decodeRow(
 							first(
 								`SELECT ${metadataColumns} FROM provider_credentials
-								 WHERE id = ? AND request_fingerprint = ? AND secret IS NOT NULL`,
+								 WHERE id = ? AND workspace_id = ? AND request_fingerprint = ? AND secret IS NOT NULL`,
 								id,
+								workspaceId,
 								fingerprint,
 							),
 						)
@@ -263,9 +296,10 @@ export const makeProviderCredentials = (
 		update: (
 			id: ProviderCredentialId,
 			change: ProviderCredentialChange,
+			workspaceId?: WorkspaceId,
 		): ProviderCredentialUpdate =>
 			sql.transaction(() => {
-				const current = get(id)
+				const current = get(id, workspaceId)
 				if (current === null) {
 					return { status: "missing" }
 				}
@@ -290,12 +324,20 @@ export const makeProviderCredentials = (
 					new Date(now()).toISOString(),
 					id,
 				)
-				const credential = get(id)
+				const credential = get(id, workspaceId)
 				return credential === null ? { status: "missing" } : { status: "updated", credential }
 			}),
-		remove: (id: ProviderCredentialId): boolean =>
+		remove: (id: ProviderCredentialId, workspaceId?: WorkspaceId): boolean =>
 			sql.transaction(() => {
-				if (first("SELECT id FROM provider_credentials WHERE id = ?", id) === undefined) {
+				const exists =
+					workspaceId === undefined
+						? first("SELECT id FROM provider_credentials WHERE id = ?", id)
+						: first(
+								"SELECT id FROM provider_credentials WHERE id = ? AND workspace_id = ?",
+								id,
+								workspaceId,
+							)
+				if (exists === undefined) {
 					return false
 				}
 				// Keep the id so a saved agent version can never acquire a different key at this id.

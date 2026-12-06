@@ -13,6 +13,7 @@ import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const service = Effect.gen(function* () {
 	const inbound = yield* Inbound
@@ -37,21 +38,24 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 			return handlers
 				.handle("list", ({ query }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						const page = yield* inbound.list(query.page)
+						const page = yield* inbound.list(query.page, workspaceId)
 						return { data: page.data.map(resource), next_page: page.next_page }
 					}),
 				)
 				.handle("get", ({ params }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						return yield* found(yield* inbound.get(params.binding_id))
+						return yield* found(yield* inbound.get(params.binding_id, workspaceId))
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						const updated = yield* inbound.update(params.binding_id, payload.metadata)
+						const updated = yield* inbound.update(params.binding_id, payload.metadata, workspaceId)
 						if (updated === "invalid") {
 							return yield* reject(400, "Metadata may contain up to 16 key/value pairs.")
 						}
@@ -60,6 +64,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 				)
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
 							const events: ReadonlyArray<string> = webhooks[payload.type].events
@@ -70,7 +75,11 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 								)
 							}
 						}
-						const binding = yield* inbound.create(yield* randomId(random, "inb"), payload)
+						const binding = yield* inbound.create(
+							yield* randomId(random, "inb"),
+							payload,
+							workspaceId,
+						)
 						return binding === null
 							? yield* reject(404, "Active deployment not found.")
 							: resource(binding)
@@ -78,17 +87,20 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 				)
 				.handle("setup", ({ params }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						const setup = yield* inbound.setup(params.binding_id)
+						const setup = yield* inbound.setup(params.binding_id, workspaceId)
 						return setup === null ? yield* reject(404, "Setup not found.") : setup
 					}),
 				)
 				.handle("confirm", ({ params, payload }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						const confirmed = yield* inbound.confirm(
 							params.binding_id,
 							Redacted.value(payload.verification_token),
+							workspaceId,
 						)
 						if (confirmed === null) {
 							return yield* reject(409, "The verification token is unavailable or does not match.")
@@ -98,10 +110,12 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 				)
 				.handle("set_signing_secret", ({ params, payload }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						const saved = yield* inbound.setSigningSecret(
 							params.binding_id,
 							Redacted.value(payload.signing_secret),
+							workspaceId,
 						)
 						if (saved === "invalid") {
 							return yield* reject(
@@ -114,8 +128,9 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 				)
 				.handle("revoke", ({ params }) =>
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						if (!(yield* inbound.revoke(params.binding_id))) {
+						if (!(yield* inbound.revoke(params.binding_id, workspaceId))) {
 							return yield* reject(404, "Incoming endpoint not found.")
 						}
 						return { id: params.binding_id, type: "inbound_binding_deleted" as const }

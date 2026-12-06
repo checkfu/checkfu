@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
@@ -44,6 +45,7 @@ export const WebhookEndpointState = Schema.Struct({
 		"disabled_sustained_failure",
 		"deleted",
 	]),
+	workspace_id: Schema.String,
 	url: Schema.String,
 	description: Schema.String,
 	event_types: Schema.String,
@@ -79,6 +81,7 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 	state: WebhookEndpointStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		url: "",
 		description: "",
 		event_types: "",
@@ -118,12 +121,20 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 			].some((ok) => ok),
 		CreatedExactlyWhenRevised: (s) =>
 			[
-				[s.status === "", s.definition_revision === 0, s.secret_revision === 0, s.url === ""].every(
-					(ok) => ok,
-				),
-				[s.status !== "", s.definition_revision >= 1, s.secret_revision >= 1, s.url !== ""].every(
-					(ok) => ok,
-				),
+				[
+					s.status === "",
+					s.workspace_id === "",
+					s.definition_revision === 0,
+					s.secret_revision === 0,
+					s.url === "",
+				].every((ok) => ok),
+				[
+					s.status !== "",
+					s.workspace_id !== "",
+					s.definition_revision >= 1,
+					s.secret_revision >= 1,
+					s.url !== "",
+				].every((ok) => ok),
 			].some((ok) => ok),
 		LiveEndpointHoldsSecretSalt: (s) =>
 			[s.status === "", s.status === "deleted", s.secret_salt !== ""].some((ok) => ok),
@@ -387,6 +398,8 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 				].every((ok) => ok),
 			].some((ok) => ok)
 		},
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 	},
 	decide: {
 		CreateWebhookEndpoint: (state, cmd, ctx) => {
@@ -398,6 +411,7 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 			}
 			return [
 				new WebhookEndpointCreated({
+					workspace_id: cmd.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					url: cmd.url,
 					description: cmd.description,
 					event_types: cmd.event_types,
@@ -591,6 +605,7 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 				? {
 						...state,
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						url: e.url,
 						description: e.description,
 						event_types: e.event_types,

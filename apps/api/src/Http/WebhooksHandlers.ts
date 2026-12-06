@@ -12,10 +12,12 @@ import {
 	encodeWebhookEventTypes,
 } from "@checkfu/domain/Webhook/WebhookTypes"
 import {
+	DEFAULT_WORKSPACE_ID,
 	WebhookDeliveryId,
 	WebhookEndpointStatus,
 	WebhookEventId,
 	WebhookId,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -52,10 +54,22 @@ import {
 	sha256Json,
 } from "./HttpHelpers.ts"
 import { WebhookListingQuery, hydrateListingPage } from "./Listing.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-export const keyedWebhookId = (digest: Digest.Digest["Service"], idempotencyKey: string) =>
-	Effect.map(idempotentId(digest, "whe", ["create", "webhook", "id", idempotencyKey]), (id) =>
-		WebhookId.make(id.slice(0, "whe_".length + 24)),
+export const keyedWebhookId = (
+	digest: Digest.Digest["Service"],
+	idempotencyKey: string,
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+) =>
+	Effect.map(
+		idempotentId(
+			digest,
+			"whe",
+			workspaceId === DEFAULT_WORKSPACE_ID
+				? ["create", "webhook", "id", idempotencyKey]
+				: ["create", "webhook", "id", workspaceId, idempotencyKey],
+		),
+		(id) => WebhookId.make(id.slice(0, "whe_".length + 24)),
 	)
 
 const dedupeEventTypes = (eventTypes: ReadonlyArray<string>): ReadonlyArray<string> => [
@@ -147,12 +161,18 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 		const random = yield* SecureRandom.SecureRandom
 
 		const requireLive = (id: WebhookId) =>
-			webhooks.get(id).pipe(
-				Effect.filterOrElse(
-					(state) => state.status !== "" && state.status !== "deleted",
-					() => reject(404, `Webhook ${id} not found.`),
-				),
-			)
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const state = yield* webhooks.get(id)
+				if (
+					state.status === "" ||
+					state.status === "deleted" ||
+					state.workspace_id !== workspaceId
+				) {
+					return yield* reject(404, `Webhook ${id} not found.`)
+				}
+				return state
+			})
 
 		const deriveCurrentSecret = (id: WebhookId, state: WebhookEndpointState) =>
 			Effect.flatMap(masterKeyService.key, (masterKey) =>
@@ -172,6 +192,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 			.handle("create", ({ headers, payload }) =>
 				handled(
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const canonicalUrl = yield* publicWebhookUrl(payload.url)
 						const description = payload.description ?? ""
 						const eventTypes = dedupeEventTypes(payload.event_types)
@@ -180,7 +201,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						const webhookId =
 							idempotencyKey === undefined
 								? WebhookId.make(yield* randomId(random, "whe"))
-								: yield* keyedWebhookId(digest, idempotencyKey)
+								: yield* keyedWebhookId(digest, idempotencyKey, workspaceId)
 						const commandId =
 							idempotencyKey === undefined
 								? `create-webhook:${webhookId}`
@@ -205,6 +226,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							.send(
 								new CreateWebhookEndpoint({
 									webhook_id: webhookId,
+									workspace_id: workspaceId,
 									url: canonicalUrl,
 									description,
 									event_types: encodedEventTypes,
@@ -244,13 +266,18 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 			.handle("list", ({ query }) =>
 				handled(
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const page = yield* (
 							query.id !== undefined
-								? webhookListing.lookup(query.id)
-								: webhookListing.page(query.order ?? "desc", {
-										take: query.limit ?? 50,
-										...(query.page === undefined ? {} : { after: query.page }),
-									})
+								? webhookListing.lookup(query.id, workspaceId)
+								: webhookListing.page(
+										query.order ?? "desc",
+										{
+											take: query.limit ?? 50,
+											...(query.page === undefined ? {} : { after: query.page }),
+										},
+										workspaceId,
+									)
 						).pipe(
 							Effect.catchTag("WebhookListingTimeout", () =>
 								reject(503, "Webhook listing is temporarily unavailable. Retry the request."),
@@ -264,6 +291,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 			.handle("update", ({ params, payload }) =>
 				handled(
 					Effect.gen(function* () {
+						yield* requireLive(params.webhook_id)
 						let nextUrl: string | null = null
 						if (payload.url !== undefined) {
 							nextUrl = yield* publicWebhookUrl(payload.url)
@@ -439,6 +467,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							resource_type: "webhook",
 							resource_id: params.webhook_id,
 							occurred_at: nowMillis,
+							workspace_id: WorkspaceId.make(state.workspace_id),
 						})
 						const record = yield* storedDelivery(
 							deliveries.enqueue(params.webhook_id, {
@@ -456,8 +485,9 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 			.handle("delete", ({ params }) =>
 				handled(
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						const state = yield* webhooks.get(params.webhook_id)
-						if (state.status === "") {
+						if (state.status === "" || state.workspace_id !== workspaceId) {
 							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
 						}
 						if (state.status !== "deleted") {

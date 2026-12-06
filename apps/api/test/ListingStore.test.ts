@@ -996,7 +996,7 @@ describe("D1 listing queries", () => {
 			// Establish the released history with the exact migration runner used by D1.
 			yield* applyListingMigrations(
 				sqlite,
-				listingMigrations.filter(({ name }) => !isRunStatusMigration(name)),
+				listingMigrations.filter(({ name }) => name < "0009_"),
 			)
 			sqlite.exec(
 				`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error, session_status, session_requires_action)

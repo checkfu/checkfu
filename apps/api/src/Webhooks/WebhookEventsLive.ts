@@ -10,7 +10,13 @@ import {
 	decodeWebhookEventTypes,
 	matchesWebhookSubscription,
 } from "@checkfu/domain/Webhook/WebhookTypes"
-import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	WebhookDeliveryId,
+	WebhookEventId,
+	WebhookId,
+} from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
@@ -80,6 +86,13 @@ export const WEBHOOK_FANOUT_LISTING_FILTER: ListingFilter = {
 	order: "asc",
 }
 
+export const webhookFanoutListingFilter = (
+	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+): ListingFilter => ({
+	...WEBHOOK_FANOUT_LISTING_FILTER,
+	workspace_id: workspaceId,
+})
+
 export const enqueueWebhookSubscriber = (
 	event: WebhookEventPublication,
 	webhookId: WebhookId,
@@ -88,8 +101,10 @@ export const enqueueWebhookSubscriber = (
 ): Effect.Effect<void, WebhookDeliveryStoreError> =>
 	Effect.gen(function* () {
 		const endpoint = yield* deps.webhooks.get(webhookId)
+		const eventWorkspace = event.workspace_id ?? DEFAULT_WORKSPACE_ID
 		if (
 			endpoint.status !== "active" ||
+			endpoint.workspace_id !== eventWorkspace ||
 			endpoint.created_at > event.occurred_at ||
 			!matchesWebhookSubscription(endpoint.event_types, event.event_type)
 		) {
@@ -199,7 +214,7 @@ export const makeInlineWebhookFanoutContinuation = (
 						let after: string | null = work.afterCursor
 						while (after !== null) {
 							const page: Query.Page<ListingEntry> = yield* readPage(
-								WEBHOOK_FANOUT_LISTING_FILTER,
+								webhookFanoutListingFilter(event.workspace_id),
 								{
 									take: pageSize,
 									after,
@@ -253,7 +268,7 @@ export const makeWebhookEventsLive = (
 			return {
 				publish: (event) =>
 					Effect.gen(function* () {
-						const firstPage = yield* readPage(WEBHOOK_FANOUT_LISTING_FILTER, {
+						const firstPage = yield* readPage(webhookFanoutListingFilter(event.workspace_id), {
 							take: pageSize,
 							after: undefined,
 						})

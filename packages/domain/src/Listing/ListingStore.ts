@@ -1,5 +1,11 @@
 import type * as Query from "@alchemy.run/domain/Query"
-import type { AutomationRunStatus, AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type {
+	AutomationRunStatus,
+	AutomationTrigger,
+	SessionStatus,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -33,6 +39,7 @@ export type ListingStatus = typeof LISTED | typeof ARCHIVED | typeof DELETED
 export interface ListingChange {
 	readonly kind: ListingKind
 	readonly id: string
+	readonly workspace_id?: WorkspaceId
 	readonly created_at: number
 	readonly agent_id: string | null
 	readonly status: ListingStatus
@@ -59,6 +66,7 @@ export interface ListingChange {
 
 export interface ListingFilter {
 	readonly kind: ListingKind
+	readonly workspace_id?: WorkspaceId
 	readonly include_archived: boolean
 	readonly agent_id: string | null
 	readonly order: ListingOrder
@@ -126,27 +134,35 @@ export const compareListingPositions = (a: ListingPosition, b: ListingPosition):
 const isPendingRun = (status: AutomationRunStatus | undefined) =>
 	status === "queued" || status === "running" || status === "waiting"
 
-export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => ({
-	...row,
-	...change,
-	created_at:
-		change.resource_created_at ??
-		(change.session_agent_version === undefined ? row.created_at : change.created_at),
-	agent_id: change.agent_id ?? row.agent_id,
-	status: change.status > row.status ? change.status : row.status,
-	...(row.run_status !== undefined &&
-	isPendingRun(change.run_status) &&
-	(change.run_status === "queued" || !isPendingRun(row.run_status))
-		? { run_status: row.run_status }
-		: {}),
-	...(row.resource_name !== undefined &&
-	row.resource_name.version >= (change.resource_name?.version ?? 0)
-		? { resource_name: row.resource_name }
-		: {}),
-	...(row.session_status !== undefined && row.session_status.seq > (change.session_status?.seq ?? 0)
-		? { session_status: row.session_status }
-		: {}),
-})
+export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => {
+	const workspaceId =
+		change.workspace_id !== undefined && change.workspace_id !== DEFAULT_WORKSPACE_ID
+			? change.workspace_id
+			: (row.workspace_id ?? change.workspace_id)
+	return {
+		...row,
+		...change,
+		...(workspaceId === undefined ? {} : { workspace_id: workspaceId }),
+		created_at:
+			change.resource_created_at ??
+			(change.session_agent_version === undefined ? row.created_at : change.created_at),
+		agent_id: change.agent_id ?? row.agent_id,
+		status: change.status > row.status ? change.status : row.status,
+		...(row.run_status !== undefined &&
+		isPendingRun(change.run_status) &&
+		(change.run_status === "queued" || !isPendingRun(row.run_status))
+			? { run_status: row.run_status }
+			: {}),
+		...(row.resource_name !== undefined &&
+		row.resource_name.version >= (change.resource_name?.version ?? 0)
+			? { resource_name: row.resource_name }
+			: {}),
+		...(row.session_status !== undefined &&
+		row.session_status.seq > (change.session_status?.seq ?? 0)
+			? { session_status: row.session_status }
+			: {}),
+	}
+}
 
 export const mergeListingChanges = (
 	changes: ReadonlyArray<ListingChange>,
@@ -181,6 +197,8 @@ export const makeListingStoreMemory = () => {
 				.filter(
 					(row) =>
 						row.kind === filter.kind &&
+						(filter.workspace_id === undefined ||
+							(row.workspace_id ?? DEFAULT_WORKSPACE_ID) === filter.workspace_id) &&
 						row.status <= (filter.include_archived ? ARCHIVED : LISTED) &&
 						(filter.agent_id === null || row.agent_id === filter.agent_id) &&
 						(filter.agent_version === undefined ||
@@ -214,10 +232,16 @@ export const makeListingStoreMemory = () => {
 				cursor: matching.length > take && last !== undefined ? listingCursor(last) : null,
 			}
 		})
-	const get = (kind: ListingKind, id: string): Effect.Effect<ListingEntry | null> =>
+	const get = (
+		kind: ListingKind,
+		id: string,
+		workspaceId?: WorkspaceId,
+	): Effect.Effect<ListingEntry | null> =>
 		Effect.sync(() => {
 			const row = rows.get(`${kind}/${id}`)
-			return row !== undefined && row.status === LISTED
+			return row !== undefined &&
+				row.status === LISTED &&
+				(workspaceId === undefined || (row.workspace_id ?? DEFAULT_WORKSPACE_ID) === workspaceId)
 				? { id: row.id, created_at: row.created_at }
 				: null
 		})
@@ -243,6 +267,7 @@ export class ListingStore extends Context.Service<
 		readonly get: (
 			kind: ListingKind,
 			id: string,
+			workspaceId?: WorkspaceId,
 		) => Effect.Effect<ListingEntry | null, never, RuntimeContext>
 	}
 >()("Checkfu/ListingStore") {

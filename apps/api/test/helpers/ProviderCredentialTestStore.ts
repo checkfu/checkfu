@@ -9,14 +9,16 @@ export const makeProviderCredentialTestStore = () => {
 	let now = Date.parse("2026-12-01T00:00:00.000Z")
 	const store = makeProviderCredentials(db.sql, fetch, () => now++)
 	const registry: ProviderCredentialAdminCalls = {
-		listProviderCredentials: (cursor, limit) => Effect.sync(() => store.list(cursor, limit)),
-		getProviderCredential: (id) => Effect.sync(() => store.get(id)),
-		createProviderCredential: (id, provider, name, metadata, secret, fingerprint) =>
+		listProviderCredentials: (cursor, limit, workspaceId) =>
+			Effect.sync(() => store.list(cursor, limit, workspaceId)),
+		getProviderCredential: (id, workspaceId) => Effect.sync(() => store.get(id, workspaceId)),
+		createProviderCredential: (id, provider, name, metadata, secret, fingerprint, workspaceId) =>
 			Effect.sync(() =>
-				store.create(id, provider, name, metadata, Redacted.make(secret), fingerprint),
+				store.create(id, provider, name, metadata, Redacted.make(secret), fingerprint, workspaceId),
 			),
-		updateProviderCredential: (id, change) => Effect.sync(() => store.update(id, change)),
-		deleteProviderCredential: (id) => Effect.sync(() => store.remove(id)),
+		updateProviderCredential: (id, change, workspaceId) =>
+			Effect.sync(() => store.update(id, change, workspaceId)),
+		deleteProviderCredential: (id, workspaceId) => Effect.sync(() => store.remove(id, workspaceId)),
 		dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 	}
 	return { registry, close: () => db.close() }

@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
 import {
@@ -29,6 +30,7 @@ import { MAX_VAULT_CREDENTIALS } from "./VaultTypes.ts"
 
 export const VaultState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
+	workspace_id: Schema.String,
 	display_name: Schema.String,
 	metadata: StoredResourceMetadata,
 	configuration_version: ResourceConfigurationVersion,
@@ -54,6 +56,7 @@ export class Vault extends Domain.Aggregate("Vault", {
 	state: VaultStateSnapshot,
 	initial: {
 		status: "",
+		workspace_id: "",
 		display_name: "",
 		metadata: EMPTY_RESOURCE_METADATA,
 		configuration_version: 0,
@@ -91,8 +94,8 @@ export class Vault extends Domain.Aggregate("Vault", {
 			].some((ok) => ok),
 		NamedExactlyWhenCreated: (s) =>
 			[
-				[s.status === "", s.display_name === ""].every((ok) => ok),
-				[s.status !== "", s.display_name !== ""].every((ok) => ok),
+				[s.status === "", s.workspace_id === "", s.display_name === ""].every((ok) => ok),
+				[s.status !== "", s.workspace_id !== "", s.display_name !== ""].every((ok) => ok),
 			].some((ok) => ok),
 		OnlyAnActiveVaultHoldsCredentials: (s) =>
 			[s.status === "active", [s.held === 0, s.storing === 0].every((none) => none)].some(
@@ -146,6 +149,8 @@ export class Vault extends Domain.Aggregate("Vault", {
 					after.releasing === before.last_attached,
 				].every((ok) => ok),
 			].some((ok) => ok),
+		WorkspaceImmutable: ({ before, after }) =>
+			[before.status === "", after.workspace_id === before.workspace_id].some((ok) => ok),
 	},
 	decide: {
 		CreateVault: (state, cmd, ctx) => {
@@ -154,6 +159,7 @@ export class Vault extends Domain.Aggregate("Vault", {
 			}
 			return [
 				new VaultCreated({
+					workspace_id: cmd.workspace_id ?? DEFAULT_WORKSPACE_ID,
 					display_name: cmd.display_name,
 					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
 				}),
@@ -231,6 +237,7 @@ export class Vault extends Domain.Aggregate("Vault", {
 			state.status === ""
 				? {
 						status: "active" as const,
+						workspace_id: e.workspace_id,
 						display_name: e.display_name,
 						metadata: e.metadata,
 						configuration_version: state.configuration_version,

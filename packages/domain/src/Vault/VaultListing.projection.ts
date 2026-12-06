@@ -34,6 +34,7 @@ const changeOf = ({
 }: Projection.InputOf<typeof VaultListing>): ListingChange => ({
 	kind: "vault",
 	id,
+	...(event._tag === "vault.created" ? { workspace_id: event.workspace_id } : {}),
 	created_at: DateTime.toEpochMillis(envelope.at),
 	agent_id: null,
 	status: STATUS[event._tag],
