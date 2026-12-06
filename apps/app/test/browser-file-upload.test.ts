@@ -11,6 +11,7 @@ import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
@@ -532,16 +533,28 @@ it.skipIf(!required && !chrome)(
 						expect(page.data.map(({ id }) => id)).not.toContain(target.id)
 						expect(page.data.every((file) => Date.parse(file.created_at) > created)).toBe(true)
 						const contentReads: Array<string> = []
+						const downloadReads: Array<string> = []
+						const downloadChecks: Array<{ path: string; status: number }> = []
 						const observe: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const path = new URL(request.url).pathname
-							if (request.method === "GET" && /^\/v1\/files\/[^/]+\/content$/u.test(path)) {
-								contentReads.push(path)
+							const response = await apiFetch(request)
+							if (/^\/v1\/files\/[^/]+\/content$/u.test(path)) {
+								if (request.method === "GET") {
+									contentReads.push(path)
+									if (!request.headers.has("range")) {
+										downloadReads.push(path)
+									}
+								}
+								if (request.method === "HEAD") {
+									downloadChecks.push({ path, status: response.status })
+								}
 							}
-							return apiFetch(request)
+							return response
 						}
 						await withDashboard(observe, (origin) =>
-							withChrome(chrome, async ({ send, evaluate, onDownloadProgress }) => {
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate, onDownloadProgress } = browser
 								const contains = (value: string) =>
 									until(
 										() =>
@@ -632,6 +645,12 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.sessions.retrieve(session.id)).resources).toEqual([
 									expect.objectContaining({ type: "file", file_id: target.id }),
 								])
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === ${JSON.stringify("/sessions/" + session.id)} &&
+										document.querySelector('[aria-label="Session transcript"]') !== null`),
+									"the opened Session after the File was attached",
+								)
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								for (const [label, value] of [
 									["Name", "Review saved report"],
@@ -744,14 +763,62 @@ it.skipIf(!required && !chrome)(
 										downloadPath: downloads,
 										eventsEnabled: true,
 									})
-									await follow("Download")
+									const download = () =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('[aria-label="File details"] button, [aria-label="File details"] a')].some(control => {
+												if (control.textContent.trim() !== 'Download' || control.disabled) return false;
+												control.click(); return true;
+											})`),
+											"the selected File’s download control",
+										)
+									const selectedUrl = await evaluate<string>("location.href")
+									const documentStart = await evaluate<number>("performance.timeOrigin")
+									expect(
+										await evaluate<number>(
+											'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
+										),
+									).toBe(204)
+									await download()
+									await contains("Sign in again to download saved files.")
+									expect(downloaded).toBe(false)
+									expect(contentReads).toEqual([contentPath])
+									expect(downloadReads).toEqual([])
+									expect(downloadChecks).toEqual([{ path: contentPath, status: 401 }])
+
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const link = [...document.querySelectorAll('[aria-label="File details"] a')].find(link => link.textContent.trim() === 'Sign in (new tab)');
+											if (!link || link.target !== '_blank') return false;
+											link.focus(); return document.activeElement === link;
+										})()`),
+										"sign-in from the File details",
+									)
+									await pressEnter(send)
+									const login = await browser.waitForTab(origin + "/sign-in")
+									await enterDashboardKey(login, TEST_API_KEY)
+									await connectionControls(login).click("Sign in")
+									await until(
+										() => login.evaluate<boolean>('location.pathname === "/sessions"'),
+										"the restored dashboard sign-in",
+									)
+									await send("Page.bringToFront")
+									expect(await evaluate<string>("location.href")).toBe(selectedUrl)
+									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+									await download()
 									await until(() => downloaded, "the File download")
 									expect(await readFile(join(downloads, "Café %_!.csv"))).toEqual(bytes)
+									expect(downloadChecks).toEqual([
+										{ path: contentPath, status: 401 },
+										{ path: contentPath, status: 200 },
+									])
 								} finally {
 									stopDownload()
 									await rm(downloads, { recursive: true, force: true })
 								}
-								expect(contentReads).toEqual([contentPath, contentPath])
+								expect(downloadReads).toEqual([contentPath])
+								expect(contentReads.every((path) => path === contentPath)).toBe(true)
 								await follow("Use in new session")
 								await contains("Café %_!.csv · read-only")
 								expect(

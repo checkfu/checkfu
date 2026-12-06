@@ -18,6 +18,11 @@ import {
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import {
+	downloadProblem,
+	DownloadResult,
+	DownloadSavedFile,
+} from "../effect-ui/SavedFileDownload.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { previewKind } from "../file-preview-kind.ts"
 import { signInSearch } from "../return-to.ts"
@@ -139,6 +144,7 @@ class RefreshPreview extends Command.Service<RefreshPreview>()(
 }
 
 const ReviewedFile = { ...FileKey, filename: Schema.String }
+const DownloadState = Schema.Struct({ ...FileKey, pending: Schema.Boolean, issue: DownloadResult })
 const DeleteIssue = Schema.Struct({ ...CollectionError.fields, uncertain: Schema.Boolean })
 const Deletion = Schema.Struct({
 	...ReviewedFile,
@@ -185,6 +191,8 @@ const Message = UiSchema.TaggedEnum({
 	RetryList: {},
 	RetryFile: { id: Schema.String },
 	RetryPreview: FilePreviewInput.fields,
+	Download: ReviewedFile,
+	Downloaded: { ...FileKey, result: DownloadResult },
 	AskDelete: ReviewedFile,
 	CancelDelete: FileKey,
 	Delete: FileKey,
@@ -229,6 +237,7 @@ export const FileLibrary = Html.component({
 	model: Schema.Struct({
 		draft: Schema.NullOr(Schema.String),
 		uploadBlocked: Schema.Boolean,
+		download: Schema.NullOr(DownloadState),
 		deletion: Schema.NullOr(Deletion),
 		deleted: Schema.NullOr(Schema.Struct(ReviewedFile)),
 	}),
@@ -276,7 +285,13 @@ export const FileLibrary = Html.component({
 			}
 			return props.session_id ? [Head.title("Session files · Checkfu")] : []
 		},
-		init: () => ({ draft: null, uploadBlocked: false, deletion: null, deleted: null }),
+		init: () => ({
+			draft: null,
+			uploadBlocked: false,
+			download: null,
+			deletion: null,
+			deleted: null,
+		}),
 		update: {
 			Go: ($, { href }) =>
 				$.evolve({
@@ -323,6 +338,25 @@ export const FileLibrary = Html.component({
 				$.run(
 					RefreshPreview.make({ id: args.id, size: args.size, content_type: args.content_type }),
 				),
+			Download: ($, { id, filename }) =>
+				id !== $.props.file || ($.model.download?.id === id && $.model.download.pending)
+					? $.model
+					: $.evolve({ download: { id, pending: true, issue: null } }).run(
+							Command.map(DownloadSavedFile.make({ id, filename }), (result) =>
+								Message.Downloaded({ id, result }),
+							),
+						),
+			Downloaded: ($, { id, result }) => {
+				if ($.model.download?.id !== id) {
+					return $.model
+				}
+				const next = $.evolve({
+					download: result === null ? null : { id, pending: false, issue: result },
+				})
+				return result?.stale === true
+					? next.run(RefreshFile.make({ id }), ReloadSavedFiles.make(searchArgs($.props)))
+					: next
+			},
 			AskDelete: ($, { id, filename }) =>
 				id === $.props.file && $.model.deletion?.pending !== true
 					? $.evolve({ deletion: { id, filename, pending: false, issue: null }, deleted: null })
@@ -380,9 +414,10 @@ export const FileLibrary = Html.component({
 						})
 					: $.model,
 		},
-		view: (h, { draft, uploadBlocked, deletion, deleted }) => {
+		view: (h, { draft, uploadBlocked, download, deletion, deleted }) => {
 			const { filename, session_id: session } = searchArgs(h.props)
 			const id = h.props.file || undefined
+			const currentDownload = download?.id === id ? download : null
 			const listError = errorOf(h.queries.files)
 			const files = listError?.signedOut === true ? undefined : valueOf(h.queries.files)
 			const readFile = valueOf(h.queries.file)
@@ -557,14 +592,16 @@ export const FileLibrary = Html.component({
 																Message.Go({ href: createArtifact }),
 																"outline",
 															).children("Create artifact"),
-															h.a
-																.attrs({
-																	...sx(ui.link),
-																	href: `/v1/files/${encodeURIComponent(id)}/content`,
-																	download: file.filename,
-																})
-																.children("Download"),
+															Button(h, { size: "sm", variant: "outline" })
+																.disabled(currentDownload?.pending === true)
+																.on("click", Message.Download({ id, filename: file.filename }))
+																.children(
+																	currentDownload?.pending === true
+																		? "Checking download…"
+																		: "Download",
+																),
 														),
+												currentDownload?.issue ? downloadProblem(h, currentDownload.issue) : null,
 												DescriptionList(h, [
 													...Description(h, "Size", [`${file.size.toLocaleString()} bytes`]),
 													...Description(
@@ -679,6 +716,7 @@ export const FileLibrary = Html.component({
 			RefreshFile.layer,
 			RefreshPreview.layer,
 			DeleteSavedFile.layer,
+			DownloadSavedFile.layer,
 			Navigate.browser,
 		]),
 	)
