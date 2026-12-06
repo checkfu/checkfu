@@ -18,6 +18,7 @@ const ReusedWorkspace = Schema.Struct({
 	workspace: Workspace,
 	repositoryAccess: Schema.Boolean,
 	credentialReview: Schema.Boolean,
+	customizedTools: Schema.Boolean,
 	switchedRuntime: Schema.Boolean,
 	customizedAgent: Schema.Boolean,
 })

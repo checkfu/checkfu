@@ -249,6 +249,7 @@ export const SessionWorkspaceNotice = Html.component({
 				title: Schema.String,
 				repositoryAccess: Schema.Boolean,
 				credentialReview: Schema.Boolean,
+				customizedTools: Schema.Boolean,
 				switchedRuntime: Schema.Boolean,
 				customizedAgent: Schema.Boolean,
 			}),
@@ -277,6 +278,9 @@ export const SessionWorkspaceNotice = Html.component({
 					: null,
 				workspace.credentialReview
 					? h.p.children("Review connections and choose Vaults for machine access.")
+					: null,
+				workspace.customizedTools
+					? h.p.children("The saved Agent’s tools and connections apply to this draft.")
 					: null,
 				workspace.switchedRuntime
 					? h.p.children(

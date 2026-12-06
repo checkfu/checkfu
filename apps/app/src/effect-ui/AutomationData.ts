@@ -100,4 +100,5 @@ export const ScheduleSeed = Schema.Struct({
 		customizedAgent: Schema.optionalKey(Schema.Boolean),
 	}),
 	hasRepositories: Schema.Boolean,
+	customizedTools: Schema.Boolean,
 })

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { CredentialId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Effect } from "effect"
+import { Effect, Redacted } from "effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../../api/src/Http/Router.ts"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import {
+	makeTestServer,
+	TEST_API_KEY as MCP_TEST_API_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -190,5 +196,122 @@ it.skipIf(!required && !chrome)(
 		} finally {
 			await world.closeAll()
 		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"reuses only connections matching the pinned Agent when creating a Session or Automation",
+	{ tags: ["acceptance"], timeout: 90_000 },
+	async () => {
+		assert.ok(chrome)
+		const model = "reading-room-fixture"
+		const server = (name: string, url: string) => ({ type: "url" as const, name, url })
+		const catalog = server("catalog", "https://catalog.example.test/mcp")
+		const sessionCatalog = server("catalog", "https://reading.example.test/mcp")
+		const notes = server("notes", "https://notes.example.test/mcp")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: MCP_TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.agents.create({
+							name: "Reading room assistant",
+							model,
+							mcp_servers: [catalog, notes],
+						})
+						const env = await owner.environments.create({ name: "Reading room" })
+						const vault = await owner.vaults.create({ display_name: "Reading room access" })
+						const bind = async ({ name, url }: typeof catalog) => {
+							const saved = await owner.vaults.credentials.create(vault.id, {
+								display_name: name,
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [url] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("test-reading-account-" + name),
+								},
+							})
+							return { mcp_server_name: name, credential_id: CredentialId.make(saved.id) }
+						}
+						const scoped = await bind(sessionCatalog)
+						const shared = await bind(notes)
+						const prompt = "List the unread titles."
+						const source = await owner.sessions.create({
+							title: "Reading room review",
+							agent: {
+								type: "agent",
+								id: agent.id,
+								version: 1,
+								overrides: { mcp_servers: [sessionCatalog, notes] },
+							},
+							environment_id: env.id,
+							initial_events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
+							mcp_server_credentials: [scoped, shared],
+						})
+						expect(source.mcp_server_credentials).toMatchObject([
+							{ ...scoped, vault_id: vault.id },
+							{ ...shared, vault_id: vault.id },
+						])
+						await owner.agents.update(agent.id, { version: 1, mcp_servers: [catalog] })
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { send, evaluate } = browser
+									const { click, text } = connectionControls(browser)
+									const url = origin + "/sessions/" + source.id
+									await send("Page.navigate", { url })
+									await enterDashboardKey(browser, MCP_TEST_API_KEY)
+									await click("Sign in")
+									await click("Reuse workspace", "a")
+									await click("Start session")
+									const reused = await until(
+										() =>
+											evaluate<string | null>(
+												'location.pathname.startsWith("/sessions/sess_") ? location.pathname.split("/").at(-1) : null',
+											),
+										"the Session created from the source workspace",
+									)
+									expect(reused).not.toBe(source.id)
+									expect(await owner.sessions.retrieve(reused)).toMatchObject({
+										agent: { id: agent.id, version: 1 },
+										mcp_server_credentials: [{ ...shared, vault_id: vault.id }],
+									})
+
+									await send("Page.navigate", { url })
+									await click("Schedule this session", "a")
+									await text("The saved Agent’s tools and connections apply to this draft.")
+									await click("Create automation")
+									const scheduled = await until(
+										() =>
+											evaluate<string | null>(
+												'location.pathname.startsWith("/automations/auto_") ? location.pathname.split("/").at(-1) : null',
+											),
+										"the Automation saved from the source Session",
+									)
+									expect(await owner.automations.retrieve(scheduled)).toMatchObject({
+										agent: { id: agent.id, version: 1 },
+										mcp_server_credentials: [shared],
+										initial_events: [{ content: [{ text: prompt }] }],
+									})
+									expect((await owner.sessions.retrieve(source.id)).mcp_server_credentials).toEqual(
+										source.mcp_server_credentials,
+									)
+								}),
+							MCP_TEST_API_KEY,
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
 	},
 )

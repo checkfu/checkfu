@@ -5,7 +5,7 @@ import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 import { sessionResourceInput } from "./session-resources.ts"
-import { sessionModelId, sessionTitle } from "./session-summary.ts"
+import { hasSessionToolOverrides, sessionModelId, sessionTitle } from "./session-summary.ts"
 
 type StartingEvents = CreateAutomationBody["initial_events"]
 type ScheduleRuntime = {
@@ -21,16 +21,23 @@ export interface SessionScheduleSeed {
 	readonly startingEvents: StartingEvents
 	readonly runtime: ScheduleRuntime
 	readonly hasRepositories: boolean
+	readonly customizedTools: boolean
 }
 
-const scheduleSeed = (
+const scheduleSeed = async (
 	session: JsonSession,
 	startingEvents: StartingEvents,
-): SessionScheduleSeed => {
+	signal?: AbortSignal,
+): Promise<SessionScheduleSeed> => {
 	const title = sessionTitle(session) ?? "Scheduled session"
 	const { agent, machine_credentials, resources } = session
 	const runtime = session.runtime ?? agent
 	const draft = emptyDraft(localTimezone())
+	const customizedTools = hasSessionToolOverrides(session.overrides)
+	const bindings =
+		customizedTools && session.mcp_server_credentials.length > 0
+			? await (await import("./session-connection-copy.ts")).savedAgentBindings(session, signal)
+			: session.mcp_server_credentials
 	return {
 		sessionId: session.id,
 		title,
@@ -41,6 +48,7 @@ const scheduleSeed = (
 			customizedAgent:
 				session.overrides?.effort !== undefined || session.overrides?.system !== undefined,
 		},
+		customizedTools,
 		hasRepositories: resources.some((resource) => resource.type === "github_repository"),
 		draft: {
 			...draft,
@@ -52,7 +60,7 @@ const scheduleSeed = (
 			context: {
 				...draft.context,
 				resources: resourceDraftsOf(resources.map(sessionResourceInput)),
-				bindings: session.mcp_server_credentials,
+				bindings,
 				forMachine: machine_credentials.length > 0,
 				machine: Object.fromEntries(
 					machine_credentials.map(({ credential_id, env }) => [credential_id, env ?? ""]),
@@ -101,5 +109,5 @@ export const loadSessionSchedule = async (id: string, signal?: AbortSignal) => {
 		checkfu.sessions.retrieve(id, signal),
 		readStartingEvents(id, signal),
 	])
-	return scheduleSeed(session, events)
+	return scheduleSeed(session, events, signal)
 }
