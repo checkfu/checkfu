@@ -457,9 +457,21 @@ export const VaultDetail = Html.component({
 										key: "name",
 										heading: "Name",
 										cell: (row) =>
-											h.span
-												.attr("id", `vault-credential-${row.id}`)
-												.children(row.display_name ?? shortId(row.id)),
+											h.div
+												.attrs(sx(styles.stack))
+												.children(
+													h.span
+														.attr("id", `vault-credential-${row.id}`)
+														.children(row.display_name ?? shortId(row.id)),
+													row.environmentVariable === undefined
+														? null
+														: h.span
+																.attrs(sx(ui.hint))
+																.children(
+																	"Environment variable ",
+																	h.code.attrs(sx(ui.code)).children(row.environmentVariable.name),
+																),
+												),
 									},
 									{
 										key: "server",
@@ -467,7 +479,9 @@ export const VaultDetail = Html.component({
 										style: ui.codeSmall,
 										cell: (row) =>
 											h.div.attrs(sx(styles.stack)).children(
-												row.auth.scope.targets.map((target) => h.div.key(target).children(target)),
+												(row.environmentVariable?.hosts ?? row.auth.scope.targets).map((target) =>
+													h.div.key(target).children(target),
+												),
 												h.div.attrs(sx(ui.muted)).children(sendRule(row)),
 											),
 									},

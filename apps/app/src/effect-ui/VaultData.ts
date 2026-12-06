@@ -35,6 +35,9 @@ export const Credential = Schema.Struct({
 	display_name: Schema.NullOr(Schema.String),
 	custody: Custody,
 	oauth: Schema.Boolean,
+	environmentVariable: Schema.optionalKey(
+		Schema.Struct({ name: Schema.String, hosts: Schema.Array(Schema.String) }),
+	),
 	auth: Schema.Struct({
 		scope: Schema.Struct({
 			match: Schema.Literals(["exact", "prefix"]),
@@ -54,6 +57,9 @@ const credentialView = (entry: JsonVaultCredential): Credential => {
 		display_name: entry.display_name,
 		custody: entry.custody,
 		oauth: entry.auth.type === "mcp_oauth",
+		...(entry.auth.type === "environment_variable"
+			? { environmentVariable: { name: entry.auth.name, hosts: entry.auth.allowed_hosts } }
+			: {}),
 		auth: { scope, send },
 		updated_at: entry.updated_at,
 		archived_at: entry.archived_at,
@@ -123,12 +129,19 @@ export class RefreshVault extends Command.Service<RefreshVault>()("dashboard/Ref
 export const CredentialDraft = UiSchema.TaggedEnum({
 	Exact: { server: Schema.String, name: Schema.NullOr(Schema.String) },
 	Prefix: { targets: Schema.Array(Schema.String), send: Send, name: Schema.NullOr(Schema.String) },
+	EnvironmentVariable: {
+		variable: Schema.String,
+		hosts: Schema.Array(Schema.String),
+		send: Send,
+		name: Schema.NullOr(Schema.String),
+	},
 })
 export type CredentialDraft = typeof CredentialDraft.Type
-export const draftTarget = (draft: CredentialDraft) =>
-	draft._tag === "Exact"
-		? (canonicalServerUrl(draft.server) ?? draft.server)
-		: draft.targets.join(" ")
+export const draftTarget = CredentialDraft.match({
+	Exact: ({ server }) => canonicalServerUrl(server) ?? server,
+	Prefix: ({ targets }) => targets.join(" "),
+	EnvironmentVariable: ({ variable, hosts }) => `env:${variable}:${hosts.join(" ")}`,
+})
 
 const Action = UiSchema.TaggedEnum({
 	ArchiveVault: {},
@@ -174,20 +187,27 @@ const complete = (action: Operation, custody: typeof Custody.Type | null = null)
 
 const credentialBody = (draft: CredentialDraft, token: string) => ({
 	display_name: draft.name,
-	auth:
-		draft._tag === "Exact"
-			? {
-					type: "static_secret" as const,
-					token,
-					scope: { match: "exact" as const, targets: [draft.server] as const },
-					send: BEARER_SEND,
-				}
-			: {
-					type: "static_secret" as const,
-					token,
-					scope: { match: "prefix" as const, targets: draft.targets },
-					send: draft.send,
-				},
+	auth: CredentialDraft.match(draft, {
+		Exact: ({ server }) => ({
+			type: "static_secret" as const,
+			token,
+			scope: { match: "exact" as const, targets: [server] as const },
+			send: BEARER_SEND,
+		}),
+		Prefix: ({ targets, send }) => ({
+			type: "static_secret" as const,
+			token,
+			scope: { match: "prefix" as const, targets },
+			send,
+		}),
+		EnvironmentVariable: ({ variable, hosts, send }) => ({
+			type: "environment_variable" as const,
+			name: variable,
+			allowed_hosts: hosts,
+			token,
+			send,
+		}),
+	}),
 })
 
 const execute = async (vaultId: string, action: Action): Promise<typeof Outcome.Type> => {
