@@ -33,6 +33,7 @@ import { addModelUsage } from "./SessionTypes.ts"
 import { SessionOverridesText } from "./SessionRuntime.ts"
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { withAddedResource, withoutResource } from "./SessionFiles.command.ts"
 
 const SessionPreviewState = Schema.Struct({
 	request_id: Schema.NullOr(Schema.String),
@@ -47,6 +48,7 @@ export const SessionViewSnapshot = Schema.Struct({
 	overrides: Schema.optionalKey(SessionOverridesText),
 	metadata: StoredResourceMetadata,
 	preview: SessionPreviewState,
+	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.DateTimeUtc)),
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
 
@@ -78,7 +80,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 18,
+	version: 19,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -169,6 +171,32 @@ export class SessionView extends Domain.View("SessionView", {
 						metadata: e.metadata ?? state.metadata,
 						updated_at: ctx.at,
 					},
+		"session.resource_added": (state, { resource }, ctx) => {
+			if (state === null) {
+				return null
+			}
+			const resources = withAddedResource(state.resources, resource)
+			return resources === state.resources
+				? state
+				: {
+						...state,
+						resources,
+						resources_added_at: { ...state.resources_added_at, [resource.id]: ctx.at },
+						updated_at: ctx.at,
+					}
+		},
+		"session.resource_removed": (state, { resource_id }, ctx) => {
+			if (state === null || !state.resources.some(({ id }) => id === resource_id)) {
+				return state
+			}
+			const { [resource_id]: _removed, ...added } = state.resources_added_at ?? {}
+			return {
+				...state,
+				resources: withoutResource(state.resources, resource_id),
+				resources_added_at: added,
+				updated_at: ctx.at,
+			}
+		},
 		"session.runtime_selected": (state, event, ctx) =>
 			state === null
 				? null

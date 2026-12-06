@@ -437,6 +437,28 @@ const replaced = await run(["sessions:resources", "update", ...resourceId], {
 	authorization_token: "replacement_repository_secret",
 })
 assert.equal(JSON.stringify(replaced).includes("replacement_repository_secret"), false)
+const addedPath = join(project, "added.txt")
+await writeFile(addedPath, "Added after the session started\n")
+const addedFile = await run(["files", "upload", addedPath, "--filename", "notes.txt"])
+const added = await run([
+	"sessions:resources",
+	"add",
+	...sessionId,
+	"--type",
+	"file",
+	"--file-id",
+	addedFile.id,
+	"--mount-path",
+	"later/notes.txt",
+])
+assert.equal(added.mount_path, "/mnt/session/uploads/later/notes.txt")
+assert.equal((await run(["sessions:resources", "list", ...sessionId])).data.length, 4)
+assert.deepEqual(
+	await run(["sessions:resources", "delete", ...sessionId, "--resource-id", added.id]),
+	{ id: added.id, type: "session_resource_deleted" },
+)
+assert.equal((await run(["sessions:resources", "list", ...sessionId])).data.length, 3)
+await run(["files", "delete", "--file-id", addedFile.id])
 await run(["sessions:events", "send", ...sessionId], {
 	events: [
 		{ type: "user.message", content: [{ type: "text", text: "A full installed CLI turn" }] },

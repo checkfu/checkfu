@@ -6602,6 +6602,118 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	]),
 )
 
+const sessionsResourcesAddCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:resources add",
+	apiGroup: "sessions",
+	apiEndpoint: "addResource",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "type",
+			flagName: "type",
+			wireName: "type",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "fileId",
+			flagName: "file-id",
+			wireName: "file_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mountPath",
+			flagName: "mount-path",
+			wireName: "mount_path",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsResourcesAddCommand = CommandMake(
+	"add",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		type: FlagLiterals("type", ["file"]).pipe(FlagWithDescription("Body field type"), FlagOptional),
+		fileId: FlagString("file-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("File to place in the session's uploads directory, read-only"),
+			FlagOptional,
+		),
+		mountPath: FlagString("mount-path").pipe(
+			FlagWithDescription(
+				"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsResourcesAddCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Mount a file under /mnt/session/uploads in a session that has not ended. It is readable from the agent's next tool call, and the agent is told about it from its next turn. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsResourcesDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:resources delete",
+	apiGroup: "sessions",
+	apiEndpoint: "deleteResource",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "resourceId",
+			flagName: "resource-id",
+			wireName: "resource_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsResourcesDeleteCommand = CommandMake(
+	"delete",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		resourceId: FlagString("resource-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session resource ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsResourcesDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Unmount a file resource from a session that has not ended. The agent's next tool call no longer sees it. The file itself is kept.",
+	),
+)
+
 const sessionsResourcesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:resources list",
 	apiGroup: "sessions",
@@ -8707,8 +8819,10 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:resources").pipe(
-			CommandWithDescription("List session resources and rotate their credentials"),
+			CommandWithDescription("List, add and remove session resources and rotate repository tokens"),
 			CommandWithSubcommands([
+				sessionsResourcesAddCommand,
+				sessionsResourcesDeleteCommand,
 				sessionsResourcesListCommand,
 				sessionsResourcesRetrieveCommand,
 				sessionsResourcesUpdateCommand,

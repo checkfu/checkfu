@@ -457,4 +457,101 @@ describe("Files in a session", () => {
 				expect(saved.resources).toEqual(session.resources)
 			}),
 		))
+
+	it("adds a file to a session that already exists and removes it again", () =>
+		withSessions((apiFetch, { uploadedFiles, systems, onTurn, createSession, upload }) =>
+			Effect.gen(function* () {
+				const session = yield* json<SessionBody>(yield* createSession([]))
+				const seen: Array<ReadonlyArray<string>> = []
+				onTurn(async () => {
+					seen.push(await uploadedFiles(session.id).list())
+				})
+				yield* sendAndSettle(apiFetch, session.id, ["Anything there?"], 1)
+				const file = yield* upload("later.txt", "added later")
+				const added = yield* request(apiFetch, "POST", `/v1/sessions/${session.id}/resources`, {
+					type: "file",
+					file_id: file.id,
+					mount_path: "inbox/later.txt",
+				})
+				expect(added.status).toBe(201)
+				const resource = yield* json<ResourceBody & { created_at: string }>(added)
+				expect(resource).toMatchObject({
+					id: expect.stringMatching(/^sesrsc_/),
+					type: "file",
+					file_id: file.id,
+					size: 11,
+					mount_path: `${UPLOADS}/inbox/later.txt`,
+				})
+				const listed = yield* json<{ data: ReadonlyArray<ResourceBody> }>(
+					yield* request(apiFetch, "GET", `/v1/sessions/${session.id}/resources`),
+				)
+				expect(listed.data).toEqual([resource])
+				yield* sendAndSettle(apiFetch, session.id, ["Read it."], 2)
+				expect(
+					yield* Effect.promise(() => uploadedFiles(session.id).read(`${UPLOADS}/inbox/later.txt`)),
+				).toBe("added later")
+
+				const removed = yield* request(
+					apiFetch,
+					"DELETE",
+					`/v1/sessions/${session.id}/resources/${resource.id}`,
+				)
+				expect(removed.status).toBe(200)
+				expect(yield* json(removed)).toEqual({ id: resource.id, type: "session_resource_deleted" })
+				yield* sendAndSettle(apiFetch, session.id, ["Is it gone?"], 3)
+				expect(seen).toEqual([[], [`${UPLOADS}/inbox/later.txt`], []])
+				expect(systems[0] ?? "").not.toContain("Files the user gave you")
+				expect(systems[1]).toContain(`- ${UPLOADS}/inbox/later.txt (11 bytes)`)
+				expect(systems[2] ?? "").not.toContain("Files the user gave you")
+				const saved = yield* json<SessionBody>(
+					yield* request(apiFetch, "GET", `/v1/sessions/${session.id}`),
+				)
+				expect(saved.resources).toEqual([])
+				expect((yield* request(apiFetch, "GET", `/v1/files/${file.id}`)).status).toBe(200)
+			}),
+		))
+
+	it("refuses an added file that is missing, a taken path, a resource that is not a file, and an ended session", () =>
+		withSessions((apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const file = yield* upload("a.txt", "a")
+				const store = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Notes" }),
+				)
+				const session = yield* json<SessionBody>(
+					yield* createSession([
+						{ type: "file", file_id: file.id },
+						{ type: "memory_store", memory_store_id: store.id },
+					]),
+				)
+				const resources = `/v1/sessions/${session.id}/resources`
+				const add = (body: unknown) =>
+					Effect.flatMap(request(apiFetch, "POST", resources, body), (res) =>
+						Effect.map(json<{ error: { message: string } }>(res), ({ error }) => [
+							res.status,
+							error.message,
+						]),
+					)
+				expect(yield* add({ type: "file", file_id: "file_nope" })).toEqual([
+					404,
+					"File file_nope not found.",
+				])
+				expect((yield* add({ type: "file", file_id: file.id }))[0]).toBe(400)
+				expect((yield* add({ type: "file", file_id: file.id, mount_path: "a.txt/b.txt" }))[0]).toBe(
+					400,
+				)
+				expect((yield* add({ type: "memory_store", memory_store_id: store.id }))[0]).toBe(400)
+				const memory = session.resources.find(({ type }) => type === "memory_store")
+				expect((yield* request(apiFetch, "DELETE", `${resources}/${memory?.id}`)).status).toBe(400)
+				expect((yield* request(apiFetch, "DELETE", `${resources}/sesrsc_nope`)).status).toBe(404)
+
+				expect(
+					(yield* request(apiFetch, "POST", `/v1/sessions/${session.id}/archive`)).status,
+				).toBe(200)
+				expect((yield* add({ type: "file", file_id: file.id, mount_path: "b.txt" }))[0]).toBe(409)
+				expect(
+					(yield* request(apiFetch, "DELETE", `${resources}/${session.resources[0]?.id}`)).status,
+				).toBe(409)
+			}),
+		))
 })

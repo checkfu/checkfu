@@ -11,6 +11,7 @@ import { PublishedTurn, retainPublishedTurn } from "./PublishedTurn.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
 import { Session } from "./Session.aggregate.ts"
 import { SessionResources } from "./SessionResource.ts"
+import { withAddedResource, withoutResource } from "./SessionFiles.command.ts"
 import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MessageText,
@@ -79,6 +80,12 @@ export class TurnInput extends Domain.View("TurnInput", {
 						segment: 1,
 						published: [],
 					},
+		"session.resource_added": (state, { resource }) =>
+			state === null ? null : { ...state, resources: withAddedResource(state.resources, resource) },
+		"session.resource_removed": (state, { resource_id }) =>
+			state === null
+				? null
+				: { ...state, resources: withoutResource(state.resources, resource_id) },
 		"system.message": (state, event) => {
 			if (state === null) {
 				return null

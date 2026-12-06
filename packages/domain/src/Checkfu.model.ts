@@ -109,6 +109,7 @@ import {
 } from "./Session/RecordInitialMessages.policy.ts"
 import { AdmitSessionWithMessagesDecision } from "./Session/AdmitSessionWithMessages.decision.ts"
 import { AdmitMountedSessionDecision } from "./Session/AdmitMountedSession.decision.ts"
+import { AddSessionFileDecision } from "./Session/SessionFiles.decision.ts"
 import { AdmitSessionDecision } from "./Session/AdmitSession.decision.ts"
 import { SaveSessionOutputs, SaveSessionOutputsLive } from "./Session/SaveSessionOutputs.policy.ts"
 import { ConfirmToolDecision } from "./Session/ConfirmTool.decision.ts"
@@ -173,6 +174,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,
 		SendSystemMessageDecision,
+		AddSessionFileDecision,
 		ConfirmToolDecision,
 		ReturnCustomToolResultDecision,
 		ArchiveAgentIfCurrentDecision,

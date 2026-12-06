@@ -2,6 +2,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
 import { UpdateSession } from "@checkfu/domain/Session/UpdateSession.command"
+import { AddSessionFile, RemoveSessionResource } from "@checkfu/domain/Session/SessionFiles.command"
+import { AddSessionFileDecision } from "@checkfu/domain/Session/SessionFiles.decision"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import {
@@ -86,7 +88,7 @@ import {
 	ResourceId,
 	decodeToolUseIds,
 } from "@checkfu/domain/Session/SessionTypes"
-import { SessionResources } from "@checkfu/domain/Session/SessionResource"
+import { FileMount, SessionResources } from "@checkfu/domain/Session/SessionResource"
 import type { RepositoryToken, SessionResourceId } from "@checkfu/domain/Session/SessionResource"
 import {
 	SessionTurnCompletion,
@@ -320,15 +322,24 @@ const eventBatchFingerprint = (
 
 const serializeResources = (
 	resources: SessionResources,
-	created_at: DateTime.Utc,
-): ReadonlyArray<SessionResourceItem> =>
-	resources.map((resource) => ({
-		...(resource.type === "github_repository"
-			? Struct.omit(resource, ["requires_token"])
-			: resource),
+	{
 		created_at,
-		updated_at: created_at,
-	}))
+		resources_added_at,
+	}: {
+		readonly created_at: DateTime.Utc
+		readonly resources_added_at?: SessionViewSnapshot["resources_added_at"] | undefined
+	},
+): ReadonlyArray<SessionResourceItem> =>
+	resources.map((resource) => {
+		const added = resources_added_at?.[resource.id] ?? created_at
+		return {
+			...(resource.type === "github_repository"
+				? Struct.omit(resource, ["requires_token"])
+				: resource),
+			created_at: added,
+			updated_at: added,
+		}
+	})
 
 const sessionPageMarker = /^(\d{1,15}):~(asc|desc)-(next|prev)~([^/\\]+)$/u
 
@@ -413,6 +424,7 @@ const serializeSession = (
 		agent_id: _agentId,
 		agent_version: _agentVersion,
 		preview: _preview,
+		resources_added_at,
 		metadata,
 		overrides,
 		...snapshot
@@ -423,10 +435,11 @@ const serializeSession = (
 	...sessionOverridesOf(decodeSessionOverrides(overrides)),
 	...resourceMetadataFields(metadata),
 	agent: pinnedAgent(agent),
-	resources: serializeResources(snapshot.resources, snapshot.created_at),
+	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }),
 })
 
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
+const decodeFileMount = Schema.decodeUnknownEffect(FileMount)
 
 export type DomainSessionEvent = Domain.View.EventOf<typeof SessionView>
 
@@ -665,6 +678,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const confirmTool = yield* ConfirmToolDecision
 		const returnCustomToolResult = yield* ReturnCustomToolResultDecision
 		const sendSystem = yield* SendSystemMessageDecision
+		const addSessionFile = yield* AddSessionFileDecision
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
 		const turnInputs = yield* TurnInput
@@ -1643,7 +1657,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const end = query.limit === undefined ? resources.length : start + query.limit
-					const data = serializeResources(resources.slice(start, end), session.created_at)
+					const data = serializeResources(resources.slice(start, end), session)
 					return listPage(data, end < resources.length ? (data.at(-1)?.id ?? null) : null)
 				}).pipe(handled),
 			)
@@ -1653,8 +1667,69 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						params.session_id,
 						params.resource_id,
 					)
-					const [item] = serializeResources([resource], session.created_at)
+					const [item] = serializeResources([resource], session)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
+				}).pipe(handled),
+			)
+			.handle("addResource", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const sessionId = params.session_id
+					const session = yield* existing(sessionId)
+					if (session.status === "terminated") {
+						return yield* reject(409, `Session ${sessionId} is terminated.`)
+					}
+					const resource = yield* decodeFileMount({
+						id: yield* randomId(random, "sesrsc"),
+						...(yield* requestedResource(payload)),
+					}).pipe(Effect.orDie)
+					yield* decodeResources([...session.resources, resource]).pipe(
+						Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
+					)
+					const receipt = yield* addSessionFile
+						.send(new AddSessionFile({ session_id: sessionId, resource }))
+						.pipe(
+							Effect.catchTags({
+								SessionNotFound: () => reject(404, `Session ${sessionId} not found.`),
+								SessionTerminated: () => reject(409, `Session ${sessionId} is terminated.`),
+								FileNotFound: ({ file_id }) => reject(404, `File ${file_id} not found.`),
+							}),
+						)
+					const ref = Session.ref(sessionId)
+					const commit = receipt.commits.find(({ stream }) => stream === `Session/${sessionId}`)
+					const updated = yield* sessionViews
+						.get(ref, commit === undefined ? {} : { atLeast: commit })
+						.pipe(orCommitted(notReadable(sessionId)))
+					const snapshot = yield* present(updated, 500, "Failed to load updated session.")
+					const [item] = serializeResources(
+						snapshot.resources.filter(({ id }) => id === resource.id),
+						snapshot,
+					)
+					return yield* present(
+						Option.fromNullishOr(item),
+						409,
+						`Another change to session ${sessionId}'s resources took ${resource.mount_path}. List the resources and try again.`,
+					)
+				}).pipe(handled),
+			)
+			.handle("deleteResource", ({ params }) =>
+				Effect.gen(function* () {
+					const { session, resource } = yield* existingResource(
+						params.session_id,
+						params.resource_id,
+					)
+					if (resource.type !== "file") {
+						return yield* reject(400, `Resource ${resource.id} is not a file.`)
+					}
+					if (session.status === "terminated") {
+						return yield* reject(409, `Session ${session.id} is terminated.`)
+					}
+					const receipt = yield* sessions.send(
+						new RemoveSessionResource({ session_id: session.id, resource_id: resource.id }),
+					)
+					yield* sessionViews
+						.get(Session.ref(session.id), { atLeast: receipt })
+						.pipe(orCommitted(notReadable(session.id)))
+					return { id: resource.id, type: "session_resource_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("updateResource", ({ params, payload }) =>
@@ -1678,7 +1753,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if ((yield* sessions.get(session.id))._tag === "Terminated") {
 						return yield* reject(409, `Session ${session.id} is terminated.`)
 					}
-					const [item] = serializeResources([resource], session.created_at)
+					const [item] = serializeResources([resource], session)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
 				}).pipe(handled),
 			)
