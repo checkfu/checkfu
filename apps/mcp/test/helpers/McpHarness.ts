@@ -23,6 +23,7 @@ import { customToolFaults } from "@checkfu/harnesses/openapi"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
 import { readSkill } from "@checkfu/api/Skills/ReadSkill"
 import { makeWebhooksTestSupport } from "@checkfu/api/Webhooks/WebhookTestLayer"
+import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTestLayer"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { MemoryIndex } from "@checkfu/domain/Memory/MemoryIndex.view"
@@ -103,6 +104,7 @@ export const makeTestServer = Effect.gen(function* () {
 	)
 	const listingStore = ListingStore.memory
 	const webhooksTest = makeWebhooksTestSupport(listingStore)
+	const workspacesTest = makeWorkspacesTestSupport(listingStore)
 	const VaultsLive = Vaults.layer(
 		VaultsHandlersLive.pipe(Layer.provide(listingStore), Layer.provide(WebhookEventsNoop)),
 	).pipe(
@@ -125,6 +127,7 @@ export const makeTestServer = Effect.gen(function* () {
 		),
 		Layer.succeed(OpenApiImporter, importOpenApi),
 		webhooksTest.layer.pipe(Layer.provide(Domain.InMemory)),
+		workspacesTest.layer.pipe(Layer.provide(Domain.InMemory)),
 		VaultsLive,
 		vaultListingQueriesFrom(VaultsLive),
 		Checkfu.layer(

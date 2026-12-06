@@ -17,6 +17,7 @@ import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
+import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
 import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
@@ -374,7 +375,12 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, HarnessLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			HarnessLive,
+		).pipe(
 			Layer.provide(Domain.InMemory),
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
@@ -1699,6 +1705,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 			})
 			const unnormalizedLayer = Layer.mergeAll(
 				makeWebhooksTestSupport().layer,
+				makeWorkspacesTestSupport().layer,
 				checkfuWithHarness(unnormalizedExecutor).pipe(Layer.provide(WebhookEventsNoop)),
 			).pipe(
 				Layer.provide(Domain.InMemory),

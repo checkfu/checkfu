@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 
 export const ListingKind = Schema.Literals([
+	"workspace",
 	"agent",
 	"environment",
 	"session",

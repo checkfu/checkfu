@@ -705,6 +705,48 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/webhooks/{webhook_id}/deliveries/{delivery_id}",
 			},
+			{
+				group: "workspaces",
+				name: "archive",
+				httpMethod: "POST",
+				path: "/v1/workspaces/{workspace_id}/archive",
+			},
+			{
+				group: "workspaces",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/workspaces",
+			},
+			{
+				group: "workspaces",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/workspaces/{workspace_id}",
+			},
+			{
+				group: "workspaces",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/workspaces",
+			},
+			{
+				group: "workspaces",
+				name: "restore",
+				httpMethod: "POST",
+				path: "/v1/workspaces/{workspace_id}/restore",
+			},
+			{
+				group: "workspaces",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/workspaces/{workspace_id}",
+			},
+			{
+				group: "workspaces",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/workspaces/{workspace_id}",
+			},
 		])
 
 		for (const item of resolved) {

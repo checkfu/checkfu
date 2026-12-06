@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
+import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { TRACE_SAMPLING_RATE, TURN_WORKER_PROPS } from "./Compatibility.ts"
 import { CredentialSecretsLive, credentialAccessInVault } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
@@ -66,7 +67,11 @@ import { PublicationResolver } from "./Artifacts/ResolvePublication.ts"
 import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
 import { D1ListingStore } from "./D1ListingStore.ts"
 import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
-import { WebhookListingQueryLive, vaultListingQueriesFrom } from "./Http/Listing.ts"
+import {
+	WebhookListingQueryLive,
+	WorkspaceListingQueryLive,
+	vaultListingQueriesFrom,
+} from "./Http/Listing.ts"
 import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
@@ -103,6 +108,12 @@ const ProviderCredentialRegistryLive = Layer.effect(
 )
 
 const ListingLive = D1ListingStore.pipe(Layer.provide(Cloudflare.D1.QueryDatabaseBinding))
+
+const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(ListingLive)), {
+	legacyData: false,
+}).pipe(Layer.provide(PlacedDurableObjects))
+
+const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
 
 const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(ListingLive)), {
 	legacyData: false,
@@ -189,6 +200,8 @@ const HarnessLive = SessionHarnessLive.pipe(
 )
 
 export const ApiWorkerLive = Layer.mergeAll(
+	WorkspacesLive,
+	WorkspaceListingLive,
 	WebhooksLive,
 	WebhookListingLive,
 	WebhookDeliveriesLive,

@@ -1,0 +1,91 @@
+{
+	"version": 1,
+	"rules": {
+		"Workspaces": {
+			"Workspace.StatusIsKnown": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status === \"\",\n\t\t\t\ts.status === \"active\",\n\t\t\t\ts.status === \"archived\",\n\t\t\t\ts.status === \"erasing\",\n\t\t\t\ts.status === \"erased\",\n\t\t\t].some((ok) => ok)"
+			},
+			"Workspace.CreatedExactlyWhenRevised": {
+				"kind": "invariant",
+				"source": "(s) => (s.status === \"\") === (s.revision === 0)"
+			},
+			"Workspace.UncreatedIsEmpty": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"\",\n\t\t\t\t[\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t\ts.metadata === EMPTY_RESOURCE_METADATA,\n\t\t\t\t\t!s.is_default,\n\t\t\t\t\ts.created_at === 0,\n\t\t\t\t\ts.updated_at === 0,\n\t\t\t\t\ts.archived_at === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Workspace.LiveWorkspaceHasName": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[s.status === \"\", s.status === \"erased\", s.name !== \"\"].some((ok) => ok)"
+			},
+			"Workspace.ActiveHasNoArchivedAt": {
+				"kind": "invariant",
+				"source": "(s) => [s.status !== \"active\", s.archived_at === 0].some((ok) => ok)"
+			},
+			"Workspace.ErasedHoldsNoProfile": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\ts.status !== \"erased\",\n\t\t\t\t[s.name === \"\", s.description === \"\", s.metadata === EMPTY_RESOURCE_METADATA].every(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t),\n\t\t\t].some((ok) => ok)"
+			},
+			"Workspace.DefaultWorkspaceNeverArchived": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[!s.is_default, s.status !== \"archived\"].some((ok) => ok)"
+			},
+			"Workspace.CreatedNeverReturnsToUninitialized": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
+			},
+			"Workspace.RevisionMonotonic": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.revision === before.revision, after.revision === before.revision + 1].some((ok) => ok)"
+			},
+			"Workspace.CreatedAtImmutableOnceCreated": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.created_at === before.created_at].some((ok) => ok)"
+			},
+			"Workspace.DefaultFlagImmutableOnceCreated": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.is_default === before.is_default].some((ok) => ok)"
+			},
+			"Workspace.ErasingOnlyMovesToErased": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"erasing\", after.status === \"erasing\", after.status === \"erased\"].some(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"Workspace.ErasedStaysErased": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status !== \"erased\", after.status === \"erased\"].some((ok) => ok)"
+			},
+			"Workspace.UpdateKeepsWhatItDoesNotName": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateWorkspace\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\t[command.name !== null, after.name === before.name].some((ok) => ok),\n\t\t\t\t[command.description !== null, after.description === before.description].some((ok) => ok),\n\t\t\t\t[command.metadata !== null, after.metadata === before.metadata].some((ok) => ok),\n\t\t\t].every((ok) => ok)\n\t\t}"
+			},
+			"Workspace.CompleteErasureRequiresErasing": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"CompleteWorkspaceErasure\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [before.status === \"erasing\", after.status === before.status].some((ok) => ok)\n\t\t}"
+			},
+			"Workspaces.AWorkspaceIsCreated": {
+				"kind": "sometimes",
+				"source": "(m) => m.Workspace.some((w) => w.state.status === \"active\")"
+			},
+			"Workspaces.AWorkspaceIsUpdated": {
+				"kind": "sometimes",
+				"source": "(m) =>\n\t\t\tm.Workspace.some((w) => w.state.status === \"active\" && w.state.revision > 1)"
+			},
+			"Workspaces.AWorkspaceIsArchived": {
+				"kind": "sometimes",
+				"source": "(m) => m.Workspace.some((w) => w.state.status === \"archived\")"
+			},
+			"Workspaces.AWorkspaceIsRestored": {
+				"kind": "sometimes",
+				"source": "(m) =>\n\t\t\tm.Workspace.some((w) => w.state.status === \"active\" && w.state.revision >= 3)"
+			},
+			"Workspaces.AWorkspaceBeginsErasure": {
+				"kind": "sometimes",
+				"source": "(m) => m.Workspace.some((w) => w.state.status === \"erasing\")"
+			},
+			"Workspaces.AWorkspaceIsErased": {
+				"kind": "sometimes",
+				"source": "(m) => m.Workspace.some((w) => w.state.status === \"erased\")"
+			}
+		}
+	}
+}

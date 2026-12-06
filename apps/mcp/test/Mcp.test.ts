@@ -287,6 +287,13 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"webhooks_rotateWebhookSecret",
 				"webhooks_testWebhook",
 				"webhooks_updateWebhook",
+				"workspaces_archiveWorkspace",
+				"workspaces_createWorkspace",
+				"workspaces_deleteWorkspace",
+				"workspaces_getWorkspace",
+				"workspaces_listWorkspaces",
+				"workspaces_restoreWorkspace",
+				"workspaces_updateWorkspace",
 			])
 			expect(tools.map((tool) => tool.inputSchema)).toEqual(
 				GENERATED_TOOLS.map((tool) => tool.inputSchema),
@@ -416,6 +423,13 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				webhooks_rotateWebhookSecret: "writes, destructive, not repeatable",
 				webhooks_testWebhook: "writes, destructive, not repeatable",
 				webhooks_updateWebhook: "writes, destructive, not repeatable",
+				workspaces_archiveWorkspace: "writes, destructive, repeatable",
+				workspaces_createWorkspace: "writes, additive, not repeatable",
+				workspaces_deleteWorkspace: "writes, destructive, repeatable",
+				workspaces_getWorkspace: "read-only, additive, repeatable",
+				workspaces_listWorkspaces: "read-only, additive, repeatable",
+				workspaces_restoreWorkspace: "writes, destructive, repeatable",
+				workspaces_updateWorkspace: "writes, destructive, not repeatable",
 			})
 		}).pipe(Effect.scoped),
 	)
@@ -871,6 +885,18 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 						...webhook,
 						body: { description: "Updated", reactivate: true },
 					},
+					workspaces_archiveWorkspace: { path: { workspace_id: "ws_test" } },
+					workspaces_createWorkspace: {
+						body: { name: "Staging", description: "Staging", metadata: { env: "staging" } },
+					},
+					workspaces_deleteWorkspace: { path: { workspace_id: "ws_test" } },
+					workspaces_getWorkspace: { path: { workspace_id: "ws_test" } },
+					workspaces_listWorkspaces: { query: { limit: 5, include_archived: true } },
+					workspaces_restoreWorkspace: { path: { workspace_id: "ws_test" } },
+					workspaces_updateWorkspace: {
+						path: { workspace_id: "ws_test" },
+						body: { name: "Renamed", description: "Updated", metadata: { env: "prod" } },
+					},
 				} satisfies Record<string, Argument>
 				expect(Object.keys(calls)).toEqual(GENERATED_TOOLS.map((tool) => tool.name))
 
@@ -957,6 +983,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			"vaults_createVault",
 			"webhooks_createWebhook",
 			"webhooks_rotateWebhookSecret",
+			"workspaces_createWorkspace",
 		])
 		for (const [name, schema] of keyed) {
 			const accepts = Schema.is(

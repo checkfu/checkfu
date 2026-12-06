@@ -137,6 +137,9 @@ describe("MCP tool projection", () => {
 			"webhooks_deleteWebhook",
 			"webhooks_pauseWebhook",
 			"webhooks_resumeWebhook",
+			"workspaces_archiveWorkspace",
+			"workspaces_deleteWorkspace",
+			"workspaces_restoreWorkspace",
 		])
 		expect(
 			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
@@ -158,6 +161,7 @@ describe("MCP tool projection", () => {
 			"sessions_setModelSpendLimit",
 			"vaults_createVault",
 			"webhooks_createWebhook",
+			"workspaces_createWorkspace",
 		])
 		expect(tools.filter((tool) => tool.readOnly && tool.destructive)).toEqual([])
 	})

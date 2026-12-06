@@ -871,6 +871,10 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/webhooks/{webhook_id}/resume",
 						"/v1/webhooks/{webhook_id}/rotate_secret",
 						"/v1/webhooks/{webhook_id}/test",
+						"/v1/workspaces",
+						"/v1/workspaces/{workspace_id}",
+						"/v1/workspaces/{workspace_id}/archive",
+						"/v1/workspaces/{workspace_id}/restore",
 					])
 					const streamGet = spec.paths["/v1/sessions/{session_id}/events/stream"]?.["get"]
 					expect(Object.keys(streamGet?.responses ?? {})).toEqual(

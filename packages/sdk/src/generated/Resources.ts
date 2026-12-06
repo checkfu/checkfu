@@ -1094,6 +1094,62 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"webhooks", "getDelivery">,
 		EndpointJsonBody<"webhooks", "getDelivery">
 	>
+	readonly "workspaces.archive": OperationShape<
+		EndpointParams<"workspaces", "archive">,
+		EndpointQuery<"workspaces", "archive">,
+		RequestBody<"workspaces", "archive">,
+		EndpointSuccess<"workspaces", "archive">,
+		EndpointJsonSuccess<"workspaces", "archive">,
+		EndpointJsonBody<"workspaces", "archive">
+	>
+	readonly "workspaces.create": OperationShape<
+		EndpointParams<"workspaces", "create">,
+		EndpointQuery<"workspaces", "create">,
+		RequestBody<"workspaces", "create">,
+		EndpointSuccess<"workspaces", "create">,
+		EndpointJsonSuccess<"workspaces", "create">,
+		EndpointJsonBody<"workspaces", "create">
+	>
+	readonly "workspaces.delete": OperationShape<
+		EndpointParams<"workspaces", "delete">,
+		EndpointQuery<"workspaces", "delete">,
+		RequestBody<"workspaces", "delete">,
+		EndpointSuccess<"workspaces", "delete">,
+		EndpointJsonSuccess<"workspaces", "delete">,
+		EndpointJsonBody<"workspaces", "delete">
+	>
+	readonly "workspaces.list": OperationShape<
+		EndpointParams<"workspaces", "list">,
+		RelaxOptionalProps<EndpointQuery<"workspaces", "list">>,
+		RequestBody<"workspaces", "list">,
+		EndpointSuccess<"workspaces", "list">,
+		EndpointJsonSuccess<"workspaces", "list">,
+		EndpointJsonBody<"workspaces", "list">
+	>
+	readonly "workspaces.restore": OperationShape<
+		EndpointParams<"workspaces", "restore">,
+		EndpointQuery<"workspaces", "restore">,
+		RequestBody<"workspaces", "restore">,
+		EndpointSuccess<"workspaces", "restore">,
+		EndpointJsonSuccess<"workspaces", "restore">,
+		EndpointJsonBody<"workspaces", "restore">
+	>
+	readonly "workspaces.retrieve": OperationShape<
+		EndpointParams<"workspaces", "get">,
+		EndpointQuery<"workspaces", "get">,
+		RequestBody<"workspaces", "get">,
+		EndpointSuccess<"workspaces", "get">,
+		EndpointJsonSuccess<"workspaces", "get">,
+		EndpointJsonBody<"workspaces", "get">
+	>
+	readonly "workspaces.update": OperationShape<
+		EndpointParams<"workspaces", "update">,
+		EndpointQuery<"workspaces", "update">,
+		RequestBody<"workspaces", "update">,
+		EndpointSuccess<"workspaces", "update">,
+		EndpointJsonSuccess<"workspaces", "update">,
+		EndpointJsonBody<"workspaces", "update">
+	>
 }
 
 export type CheckfuOperationId = keyof CheckfuOperations
@@ -7703,6 +7759,320 @@ export class EffectWebhooksResource {
 	}
 }
 
+export class EffectWorkspacesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a non-default workspace. Archived workspaces cannot be mutated until restored. */
+	archive(
+		workspaceId: PathParam<"workspaces", "archive", "workspace_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "archive">>, CheckfuSdkError>
+	archive(
+		workspaceId: PathParam<"workspaces", "archive", "workspace_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspaces", "archive">, CheckfuSdkError>
+	archive(
+		workspaceId: PathParam<"workspaces", "archive", "workspace_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspaces", "archive">
+		| WithResponse<EndpointSuccess<"workspaces", "archive">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspaces", "archive", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.archive", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspaces.archive({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Create an isolated workspace for agents, sessions, and resources. */
+	create(
+		params: RequestBody<"workspaces", "create">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"workspaces", "create">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"workspaces", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"workspaces", "create">,
+		options?: AnyRequestOptions,
+	): Effect<
+		EndpointSuccess<"workspaces", "create"> | WithResponse<EndpointSuccess<"workspaces", "create">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.workspaces.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.workspaces.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("workspaces", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "workspaces", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Delete a non-default workspace permanently. Sending the delete again is safe. */
+	delete(
+		workspaceId: PathParam<"workspaces", "delete", "workspace_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "delete">>, CheckfuSdkError>
+	delete(
+		workspaceId: PathParam<"workspaces", "delete", "workspace_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspaces", "delete">, CheckfuSdkError>
+	delete(
+		workspaceId: PathParam<"workspaces", "delete", "workspace_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"workspaces", "delete"> | WithResponse<EndpointSuccess<"workspaces", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspaces", "delete", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspaces.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"workspaces", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"workspaces", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspaces", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"workspaces", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"workspaces", "list"> | WithResponse<EndpointSuccess<"workspaces", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("workspaces.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.workspaces.list", "idempotent", options, () =>
+					this.#runtime.raw.workspaces.list({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["include_archived"] === undefined
+								? {}
+								: { include_archived: params["include_archived"] }),
+							...(params?.["name"] === undefined ? {} : { name: params["name"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"workspaces", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"workspaces", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"workspaces", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"workspaces", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Restore an archived workspace to active status. */
+	restore(
+		workspaceId: PathParam<"workspaces", "restore", "workspace_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "restore">>, CheckfuSdkError>
+	restore(
+		workspaceId: PathParam<"workspaces", "restore", "workspace_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspaces", "restore">, CheckfuSdkError>
+	restore(
+		workspaceId: PathParam<"workspaces", "restore", "workspace_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"workspaces", "restore">
+		| WithResponse<EndpointSuccess<"workspaces", "restore">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspaces", "restore", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.restore", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.restore",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspaces.restore({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve a workspace by ID. */
+	retrieve(
+		workspaceId: PathParam<"workspaces", "get", "workspace_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "get">>, CheckfuSdkError>
+	retrieve(
+		workspaceId: PathParam<"workspaces", "get", "workspace_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspaces", "get">, CheckfuSdkError>
+	retrieve(
+		workspaceId: PathParam<"workspaces", "get", "workspace_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"workspaces", "get"> | WithResponse<EndpointSuccess<"workspaces", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspaces", "get", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.workspaces.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Update a workspace's name, description, or metadata. */
+	update(
+		workspaceId: PathParam<"workspaces", "update", "workspace_id">,
+		params: RequestBody<"workspaces", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"workspaces", "update">>, CheckfuSdkError>
+	update(
+		workspaceId: PathParam<"workspaces", "update", "workspace_id">,
+		params: RequestBody<"workspaces", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"workspaces", "update">, CheckfuSdkError>
+	update(
+		workspaceId: PathParam<"workspaces", "update", "workspace_id">,
+		params: RequestBody<"workspaces", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"workspaces", "update"> | WithResponse<EndpointSuccess<"workspaces", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("workspaces", "update", { workspace_id: workspaceId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("workspaces.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.workspaces.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.workspaces.update({
+									params: pathParams,
+									payload: requestPayload("workspaces", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "workspaces", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectResources {
 	readonly agents: EffectAgentsResource
 	readonly artifacts: EffectArtifactsResource
@@ -7717,6 +8087,7 @@ export class EffectResources {
 	readonly sessions: EffectSessionsResource
 	readonly vaults: EffectVaultsResource
 	readonly webhooks: EffectWebhooksResource
+	readonly workspaces: EffectWorkspacesResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.agents = new EffectAgentsResource(runtime)
@@ -7732,6 +8103,7 @@ export class EffectResources {
 		this.sessions = new EffectSessionsResource(runtime)
 		this.vaults = new EffectVaultsResource(runtime)
 		this.webhooks = new EffectWebhooksResource(runtime)
+		this.workspaces = new EffectWorkspacesResource(runtime)
 	}
 }
 
@@ -10122,6 +10494,117 @@ export class WebhooksResource {
 	}
 }
 
+export class WorkspacesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a non-default workspace. Archived workspaces cannot be mutated until restored. */
+	archive(
+		workspaceId: PathParam<"workspaces", "archive", "workspace_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"workspaces", "archive">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectWorkspacesResource(effectRuntime).archive(workspaceId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Create an isolated workspace for agents, sessions, and resources. */
+	create(
+		params: RequestBody<"workspaces", "create">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"workspaces", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectWorkspacesResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Delete a non-default workspace permanently. Sending the delete again is safe. */
+	delete(
+		workspaceId: PathParam<"workspaces", "delete", "workspace_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"workspaces", "delete">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectWorkspacesResource(effectRuntime).delete(workspaceId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"workspaces", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"workspaces", "list">>>,
+		ItemOf<EndpointJsonSuccess<"workspaces", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectWorkspacesResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Restore an archived workspace to active status. */
+	restore(
+		workspaceId: PathParam<"workspaces", "restore", "workspace_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"workspaces", "restore">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectWorkspacesResource(effectRuntime).restore(workspaceId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Retrieve a workspace by ID. */
+	retrieve(
+		workspaceId: PathParam<"workspaces", "get", "workspace_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"workspaces", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectWorkspacesResource(effectRuntime).retrieve(workspaceId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Update a workspace's name, description, or metadata. */
+	update(
+		workspaceId: PathParam<"workspaces", "update", "workspace_id">,
+		params: RequestBody<"workspaces", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"workspaces", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectWorkspacesResource(effectRuntime).update(workspaceId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class PromiseResources {
 	readonly agents: AgentsResource
 	readonly artifacts: ArtifactsResource
@@ -10136,6 +10619,7 @@ export class PromiseResources {
 	readonly sessions: SessionsResource
 	readonly vaults: VaultsResource
 	readonly webhooks: WebhooksResource
+	readonly workspaces: WorkspacesResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.agents = new AgentsResource(runtime)
@@ -10151,5 +10635,6 @@ export class PromiseResources {
 		this.sessions = new SessionsResource(runtime)
 		this.vaults = new VaultsResource(runtime)
 		this.webhooks = new WebhooksResource(runtime)
+		this.workspaces = new WorkspacesResource(runtime)
 	}
 }

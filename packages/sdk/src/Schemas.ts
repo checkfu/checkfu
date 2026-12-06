@@ -2580,3 +2580,55 @@ export const InboundSetup = Schema.Struct({
 	verification_token: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
 })
 export type InboundSetup = typeof InboundSetup.Type
+
+export const WORKSPACE_HEADER = "x-checkfu-workspace"
+export const MAX_WORKSPACE_ID_LENGTH = 128
+export const MAX_WORKSPACE_NAME_LENGTH = 256
+export const MAX_WORKSPACE_DESCRIPTION_LENGTH = 1024
+
+export const WorkspaceId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_WORKSPACE_ID_LENGTH),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("WorkspaceId"))
+export type WorkspaceId = typeof WorkspaceId.Type
+
+export const DEFAULT_WORKSPACE_ID: WorkspaceId = WorkspaceId.make("ws_default")
+
+export const WorkspaceName = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxCodePoints(MAX_WORKSPACE_NAME_LENGTH),
+)
+
+export const WorkspaceDescription = Schema.String.check(
+	Schema.isMaxCodePoints(MAX_WORKSPACE_DESCRIPTION_LENGTH),
+)
+
+export const WorkspaceStatus = Schema.Literals(["active", "archived", "erasing", "erased"])
+export type WorkspaceStatus = typeof WorkspaceStatus.Type
+
+export const Workspace = Schema.Struct({
+	id: WorkspaceId,
+	type: Schema.Literal("workspace"),
+	name: WorkspaceName,
+	description: Schema.NullOr(WorkspaceDescription),
+	status: WorkspaceStatus,
+	is_default: Schema.Boolean,
+	metadata: ResourceMetadata,
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
+	archived_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+export type Workspace = typeof Workspace.Type
+
+export const ListWorkspacesResponse = Schema.Struct({
+	data: Schema.Array(Workspace),
+	next_page: Schema.NullOr(Schema.String),
+})
+export type ListWorkspacesResponse = typeof ListWorkspacesResponse.Type
+
+export const DeletedWorkspace = Schema.Struct({
+	id: WorkspaceId,
+	type: Schema.Literal("workspace_deleted"),
+})
+export type DeletedWorkspace = typeof DeletedWorkspace.Type

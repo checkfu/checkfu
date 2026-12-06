@@ -43,6 +43,8 @@ import {
 	resolveDefaultHeaders,
 	resolveLogger,
 	resolveWebhookSecret,
+	resolveWorkspaceId,
+	withWorkspaceHeader,
 } from "./Transport.ts"
 import type { FetchRequestOptions, HeaderMap, LogLevel, Logger } from "./Transport.ts"
 
@@ -80,6 +82,8 @@ export interface CheckfuClientConfig {
 	readonly autoIdempotencyKey?: boolean | undefined
 	/** Signing secret `webhooks.unwrap` verifies with. Defaults to `CHECKFU_WEBHOOK_SECRET`. */
 	readonly webhookSecret?: string | Redacted.Redacted<string> | undefined
+	/** Target workspace ID sent as `X-Checkfu-Workspace`. Defaults to `CHECKFU_WORKSPACE` or the deployment's default workspace. */
+	readonly workspace?: string | undefined
 }
 
 export interface CheckfuClientEnvConfig {
@@ -99,6 +103,8 @@ export interface CheckfuClientEnvConfig {
 	readonly autoIdempotencyKey?: boolean | undefined
 	/** Signing secret `webhooks.unwrap` verifies with. Defaults to `CHECKFU_WEBHOOK_SECRET`. */
 	readonly webhookSecret?: string | Redacted.Redacted<string> | undefined
+	/** Target workspace ID sent as `X-Checkfu-Workspace`. Defaults to `CHECKFU_WORKSPACE` or the deployment's default workspace. */
+	readonly workspace?: string | undefined
 }
 
 export interface CheckfuClientFetchOptions {
@@ -185,12 +191,15 @@ const buildCheckfuClient = (params: {
 	readonly logger: Logger | undefined
 	readonly autoIdempotencyKey: boolean
 	readonly webhookSecret: Option.Option<Redacted.Redacted<string>>
+	readonly workspace: string | undefined
 	readonly rawHttpClient: HttpClient.HttpClient
 	readonly existingRequestInit: globalThis.RequestInit | undefined
 	readonly random: SecureRandom.SecureRandom["Service"]
 }): Effect.Effect<CheckfuClientService, CheckfuConfigError> =>
 	Effect.gen(function* () {
-		const defaultHeaders = yield* Effect.fromResult(resolveDefaultHeaders(params.defaultHeaders))
+		const defaultHeaders = yield* Effect.fromResult(
+			resolveDefaultHeaders(withWorkspaceHeader(params.defaultHeaders, params.workspace)),
+		)
 		const logger = yield* Effect.fromResult(resolveLogger(params.logLevel, params.logger))
 		const authedHttpClient = makeAuthorizedHttpClient(params.rawHttpClient, params.apiKey, {
 			defaultHeaders,
@@ -230,6 +239,7 @@ const buildCheckfuClient = (params: {
 					overrides.apiKey === undefined ? params.apiKey : yield* normalizeApiKey(overrides.apiKey)
 				const nextMaxRetries = yield* normalizeMaxRetries(overrides.maxRetries, params.maxRetries)
 				const nextTimeout = yield* resolveTimeout(overrides.timeout, params.timeout)
+				const nextWorkspace = yield* resolveWorkspaceId(overrides.workspace, params.workspace)
 				const nextHeaders = mergeHeaderMaps(defaultHeaders, overrides.defaultHeaders)
 				return yield* buildCheckfuClient({
 					...params,
@@ -239,6 +249,7 @@ const buildCheckfuClient = (params: {
 					maxRetries: nextMaxRetries,
 					timeout: nextTimeout,
 					defaultHeaders: nextHeaders,
+					workspace: nextWorkspace,
 					fetchOptions:
 						overrides.fetchOptions === undefined
 							? params.fetchOptions
@@ -289,6 +300,7 @@ const makeCheckfuSdkClientInternal = (
 			logger: config.logger,
 			autoIdempotencyKey: config.autoIdempotencyKey ?? true,
 			webhookSecret: yield* resolveWebhookSecret(config.webhookSecret),
+			workspace: yield* resolveWorkspaceId(config.workspace),
 			rawHttpClient,
 			existingRequestInit,
 			random,
