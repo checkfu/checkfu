@@ -70,17 +70,18 @@ export const appendSkillHistory = (
 				{ version, skills: storedSkills(next) },
 			])
 
+export const historicalAgentSkills = (history: string, pinned: number): string =>
+	encodeAgentSkills(
+		Option.getOrElse(readHistory(history), () => [])
+			.filter((entry) => entry.version <= pinned)
+			.at(-1)?.skills ?? [],
+	) ?? NO_AGENT_SKILLS
+
 export const pinnedAgentSkills = (
 	agent: { readonly version: number; readonly skills: string; readonly skill_history: string },
 	pinned: number,
 ): string =>
-	pinned >= agent.version
-		? agent.skills
-		: (encodeAgentSkills(
-				Option.getOrElse(readHistory(agent.skill_history), () => [])
-					.filter((entry) => entry.version <= pinned)
-					.at(-1)?.skills ?? [],
-			) ?? NO_AGENT_SKILLS)
+	pinned >= agent.version ? agent.skills : historicalAgentSkills(agent.skill_history, pinned)
 
 export const withAgentSkillMounts = (
 	sessionId: string,

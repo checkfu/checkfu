@@ -181,7 +181,6 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							idempotencyKey === undefined
 								? WebhookId.make(yield* randomId(random, "whe"))
 								: yield* keyedWebhookId(digest, idempotencyKey)
-						const secretSalt = yield* newWebhookSecretSalt(random)
 						const commandId =
 							idempotencyKey === undefined
 								? `create-webhook:${webhookId}`
@@ -197,6 +196,10 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 											event_types: eventTypes,
 										}),
 									])
+						const secretSalt =
+							idempotencyKey === undefined
+								? yield* newWebhookSecretSalt(random)
+								: (yield* sha256Json(digest, ["webhook-secret-salt", commandId])).slice(0, 32)
 
 						const receipt = yield* webhooks
 							.send(
@@ -340,7 +343,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 								params.webhook_id,
 								idempotencyKey,
 							])
-							const receipt = yield* webhooks
+							const rotatedEvent = yield* webhooks
 								.send(
 									new RotateWebhookSecret({
 										webhook_id: params.webhook_id,
@@ -350,16 +353,18 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 									{ commandId },
 								)
 								.pipe(
-									Effect.catchTag("WebhookSecretRotationInProgress", (refused) =>
-										reject(
-											409,
-											`A previous signing secret is still active until ${DateTime.formatIso(DateTime.makeUnsafe(refused.previous_secret_expires_at))}; wait until its grace period expires before rotating again.`,
-										),
+									Effect.map((receipt) =>
+										receipt.events.find((event) => event._tag === "webhook.secret_rotated"),
 									),
+									Effect.catchTags({
+										CommandIdReused: () => Effect.undefined,
+										WebhookSecretRotationInProgress: (refused) =>
+											reject(
+												409,
+												`A previous signing secret is still active until ${DateTime.formatIso(DateTime.makeUnsafe(refused.previous_secret_expires_at))}; wait until its grace period expires before rotating again.`,
+											),
+									}),
 								)
-							const rotatedEvent = receipt.events.find(
-								(event) => event._tag === "webhook.secret_rotated",
-							)
 							const state = yield* requireLive(params.webhook_id)
 							if (
 								rotatedEvent !== undefined &&

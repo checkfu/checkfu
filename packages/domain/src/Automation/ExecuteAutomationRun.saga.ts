@@ -18,7 +18,6 @@ import {
 import type { AutomationNode, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { FenceSessionAdmission } from "../Session/ArchiveSession.command.ts"
 import { SendUserInterrupt } from "../Session/SendUserInterrupt.command.ts"
-import { messageContent } from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
 import { criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
@@ -214,9 +213,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			Effect.gen(function* () {
 				// Each execution attempt owns its receipt. A later attempt must win a new claim.
 				const commandId = yield* random.uuidV4()
-				const { events } = yield* dispatches.send(new ClaimWorkflowActionDispatch({ action_id }), {
-					commandId,
-				})
+				const { events } = yield* dispatches
+					.send(new ClaimWorkflowActionDispatch({ action_id }), { commandId })
+					.pipe(Effect.catchTag("CommandIdReused", () => Effect.fail(unconfirmed)))
 				if (events.length === 0) {
 					return yield* Effect.fail(unconfirmed)
 				}
@@ -356,23 +355,36 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const duration = request.seconds * 1000
 			const token = request.kind === "signal" ? yield* random.uuidV4() : undefined
 			const occurrence = visit === 1 ? {} : { visit }
-			yield* controls.send(
-				new OpenAutomationRunWait({
-					run_id,
-					automation_id,
-					trigger,
-					duration,
-					wait: {
-						node,
-						...occurrence,
-						kind: request.kind,
-						message: request.message,
-						deadline: 0,
-						...(token === undefined ? {} : { token }),
-					},
-				}),
-				{ commandId: `wait:${nodeVisitKey(node, visit)}` },
-			)
+			yield* controls
+				.send(
+					new OpenAutomationRunWait({
+						run_id,
+						automation_id,
+						trigger,
+						duration,
+						wait: {
+							node,
+							...occurrence,
+							kind: request.kind,
+							message: request.message,
+							deadline: 0,
+							...(token === undefined ? {} : { token }),
+						},
+					}),
+					{ commandId: `wait:${nodeVisitKey(node, visit)}` },
+				)
+				.pipe(
+					Effect.catchTag("CommandIdReused", (error) =>
+						Effect.flatMap(controls.get(run_id), ({ wait }) =>
+							wait?.node === node &&
+							(wait.visit ?? 1) === visit &&
+							wait.kind === request.kind &&
+							wait.message === request.message
+								? Effect.void
+								: Effect.die(error),
+						),
+					),
+				)
 			const { wait, resolution } = yield* controls.get(run_id)
 			if (wait?.node === node && (wait.visit ?? 1) === visit && resolution === null) {
 				yield* controls.schedule(
@@ -451,12 +463,11 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const open = yield* startWorkflowAgent(
 				activity,
 				Effect.gen(function* () {
-					const { events } = yield* controls.send(
-						new RegisterWorkflowAgent({ run_id: key, position, session_id }),
-						{
+					const { events } = yield* controls
+						.send(new RegisterWorkflowAgent({ run_id: key, position, session_id }), {
 							commandId: `workflow-agent/${activity}`,
-						},
-					)
+						})
+						.pipe(Effect.catchTag("CommandIdReused", () => Effect.succeed({ events: [] })))
 					if (events.length === 0) {
 						return {
 							opened: false as const,
@@ -565,7 +576,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 								position,
 								session_id,
 								previous_turn: turn,
-								content: messageContent(message),
+								message,
 							}),
 							{
 								commandId: `workflow-revision/${key}/${activity}/${attempt}`,
@@ -643,19 +654,33 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 									started_at: startedAt,
 									finished_at: Math.max(startedAt, yield* Clock.currentTimeMillis),
 								}
-								const {
-									events: [event],
-								} = yield* controls.send(
-									new RecordAutomationRunStep({
-										run_id: key,
-										position,
-										step: encodeRecordedStep(completed),
-									}),
-									{ commandId: `workflow-step/${position}` },
-								)
-								return event?._tag === "automation_run.step_recorded"
-									? Option.getOrElse(decodeRecordedStep(event.step), () => completed)
-									: completed
+								return yield* controls
+									.send(
+										new RecordAutomationRunStep({
+											run_id: key,
+											position,
+											step: encodeRecordedStep(completed),
+										}),
+										{ commandId: `workflow-step/${position}` },
+									)
+									.pipe(
+										Effect.map(({ events: [event] }) =>
+											event?._tag === "automation_run.step_recorded"
+												? Option.getOrElse(decodeRecordedStep(event.step), () => completed)
+												: completed,
+										),
+										Effect.catchTag("CommandIdReused", (error) =>
+											readProgress(key, position).pipe(
+												Effect.orDie,
+												Effect.flatMap((steps) => {
+													const recorded = steps[position - 1]
+													return recorded === undefined
+														? Effect.die(error)
+														: Effect.succeed(recorded)
+												}),
+											),
+										),
+									)
 							}),
 						),
 					agent: (id, node, steps, visit) => runAgent(key, trigger, id, node, steps, visit),

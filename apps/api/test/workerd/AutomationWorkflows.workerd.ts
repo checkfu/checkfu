@@ -301,6 +301,17 @@ describe("automation workflows through native Workers", () => {
 								rerun_of: queued.id,
 								steps: [{ node: "done" }],
 							})
+						expect(
+							await apiJson(`/v1/automations/${id}`, {
+								method: "POST",
+								body: {
+									start: "replacement",
+									nodes: { replacement: { type: "end" } },
+								},
+								signal,
+							}),
+						).toMatchObject({ status: 200, body: { start: "replacement" } })
+						expect(await replay()).toEqual(repeated)
 						for (const [outcome, expected] of [
 							["completed", repeated.id],
 							["skipped", queued.id],

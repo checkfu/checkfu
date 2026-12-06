@@ -1,5 +1,5 @@
 import {
-	pinnedAgentSkills,
+	historicalAgentSkills,
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
@@ -755,7 +755,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					decodeAgentSkills,
 					decodeAgentSubagents,
 					appendSkillHistory,
-					pinnedAgentSkills,
+					historicalAgentSkills,
 					addToolUseId,
 					removeToolUseId,
 					decodeSystemMessage,

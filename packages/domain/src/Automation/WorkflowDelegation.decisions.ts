@@ -8,8 +8,9 @@ import { Session, startTurn } from "../Session/Session.aggregate.ts"
 import {
 	SessionStatusRunning,
 	UserMessage,
-	UserMessageContent,
+	messageContent,
 } from "../Session/SendUserMessage.command.ts"
+import { MessageText } from "../Session/SessionTypes.ts"
 import { Automation, manualAutomationFired } from "./Automation.aggregate.ts"
 import { hasAutomationFiringCapacity } from "./AutomationFiringLimits.ts"
 import { AutomationId, automationRunId } from "./Automation.id.ts"
@@ -92,7 +93,7 @@ export class StartWorkflowAgentRevision extends Domain.Command("StartWorkflowAge
 		position: AutomationStepPosition,
 		session_id: SessionId,
 		previous_turn: PositiveInt.check(Schema.isLessThan(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
-		content: UserMessageContent,
+		message: MessageText,
 	},
 	events: [UserMessage, SessionStatusRunning, AutomationRunDelegationStarted],
 }) {}
@@ -103,7 +104,7 @@ export class StartWorkflowAgentRevisionDecision extends Domain.Decision(
 		// The run stream commits the new turn before the Session can publish its completion.
 		reads: { run: AutomationRunControl, session: Session },
 		keyOf: (command) => ({ run: command.run_id, session: command.session_id }),
-		decide: ({ run, session }, { position, previous_turn, content }, ctx) => {
+		decide: ({ run, session }, { position, previous_turn, message }, ctx) => {
 			const current = run.state.delegation
 			if (
 				current?.type !== "agent" ||
@@ -118,7 +119,7 @@ export class StartWorkflowAgentRevisionDecision extends Domain.Decision(
 			}
 			const started = startTurn(session.state)
 			return [
-				session.record(new UserMessage({ content })),
+				session.record(new UserMessage({ content: messageContent(message) })),
 				session.record(started),
 				run.record(
 					new AutomationRunDelegationStarted({

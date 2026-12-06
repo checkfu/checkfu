@@ -209,6 +209,8 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 							.pipe(
 								Effect.as(undefined),
 								Effect.catchTags({
+									// This receipt coalesces distinct deliveries with the same dedupe key.
+									CommandIdReused: () => Effect.undefined,
 									AutomationPlatformTriggerInactive: () => Effect.undefined,
 									AutomationFiringLimitReached: () => Effect.undefined,
 									AutomationRevisionConflict: (error) => Effect.succeed(error),

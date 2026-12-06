@@ -5,6 +5,7 @@ import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { AgentVersionNotFound } from "../Session/AdmitSession.command.ts"
 import {
 	AdmitAutomation,
@@ -74,6 +75,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 				new AutomationCreated({
 					...(capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id }),
 					...creation,
+					metadata: creation.metadata ?? EMPTY_RESOURCE_METADATA,
 					agent_id: agent.id,
 					agent_version: creation.agent_version ?? agent.state.version,
 					environment_id: environment.id,

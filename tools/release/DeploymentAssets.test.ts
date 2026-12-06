@@ -41,7 +41,7 @@ vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
 
 const sha256 = (bytes: Uint8Array) => "sha256:" + createHash("sha256").update(bytes).digest("hex")
 
-it("writes only server assets and records the qualified client packages", async () => {
+const verifyServerAssets = async (preview: boolean) => {
 	const scratch = await mkdtemp(join(tmpdir(), "checkfu-deployment-assets-"))
 	try {
 		const root = join(scratch, "source")
@@ -89,11 +89,22 @@ if (process.argv[2] !== "--native") throw new Error("Expected --native")
 console.log(imageTag)
 `,
 		)
-		execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
-			cwd: root,
-			stdio: "pipe",
-			timeout: 15_000,
-		})
+		if (preview) {
+			const url = "https://pkg.alchemy.run/@alchemy.run/domain/-/" + "a".repeat(64) + ".tgz"
+			await writeFile(
+				join(root, "bun.lock"),
+				JSON.stringify({
+					lockfileVersion: 1,
+					packages: { "@alchemy.run/domain": [`@alchemy.run/domain@${url}`, "", {}] },
+				}),
+			)
+		} else {
+			execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
+				cwd: root,
+				stdio: "pipe",
+				timeout: 15_000,
+			})
+		}
 		git("add", "--all")
 		git(
 			"-c",
@@ -128,6 +139,13 @@ console.log(imageTag)
 			source: verifySource(root),
 			packages: [cli, sdk] as const,
 			requireOwner: () => {},
+		}
+		if (preview) {
+			await expect(writeDeploymentAssets(input)).rejects.toThrow(
+				"Server releases require published Alchemy packages.",
+			)
+			expect(await readdir(directory)).toEqual([])
+			return
 		}
 		await expect(writeDeploymentAssets({ ...input, tag: "v1.2.3-rc.1" })).rejects.toThrow(
 			"Use a stable release tag",
@@ -229,4 +247,11 @@ console.log(imageTag)
 	} finally {
 		await rm(scratch, { recursive: true, force: true })
 	}
-}, 20_000)
+}
+
+it(
+	"writes only server assets and records the qualified client packages",
+	() => verifyServerAssets(false),
+	20_000,
+)
+it("rejects expiring Alchemy tarballs in the release lock", () => verifyServerAssets(true), 20_000)

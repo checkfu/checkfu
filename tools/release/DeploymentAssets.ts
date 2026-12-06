@@ -54,6 +54,13 @@ const prepareDeploymentTree = async (root: string, commit: string) => {
 		) {
 			throw new Error("The deployment archive must contain the committed persisted schema lock.")
 		}
+		// Alchemy's preview registry sweeps tarballs after their tags expire.
+		const dependencyLock = await readFile(join(source, "bun.lock"), "utf8")
+		if (dependencyLock.includes("https://pkg.alchemy.run/")) {
+			throw new Error(
+				"Server releases require published Alchemy packages. Preview tarballs expire.",
+			)
+		}
 		const workspaceTag = await workspaceImageTag(source)
 		// The native Docker context ships in the harness package pinned by this commit.
 		await installReleaseDependencies(source)
