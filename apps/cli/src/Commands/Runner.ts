@@ -44,9 +44,7 @@ const runnerKey = Effect.gen(function* () {
 
 const defaultImage = Effect.tryPromise({
 	try: async () =>
-		typeof CHECKFU_RUNNER_IMAGE_TAG === "string"
-			? CHECKFU_RUNNER_IMAGE_TAG
-			: workspaceImageTag(),
+		typeof CHECKFU_RUNNER_IMAGE_TAG === "string" ? CHECKFU_RUNNER_IMAGE_TAG : workspaceImageTag(),
 	catch: () => configError("This build of the CLI cannot name the sandbox image; pass --image."),
 }).pipe(Effect.map((tag) => `${SANDBOX_IMAGE_REPOSITORY}:${tag}`))
 
