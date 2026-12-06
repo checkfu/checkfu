@@ -3,13 +3,9 @@ import * as Effect from "effect/Effect"
 import { NonNegativeInt } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
-const StoredTimestamp = NonNegativeInt.pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed(0)),
-	Schema.withConstructorDefault(Effect.succeed(0)),
-)
+const StoredTimestamp = NonNegativeInt.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
 
 const StoredArchivedTimestamp = Schema.NullOr(NonNegativeInt).pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	Schema.withConstructorDefault(Effect.succeed(null)),
 )
 

@@ -17,7 +17,7 @@ import {
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
-import { NO_AGENT_SUBAGENTS, encodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
+import { encodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -91,14 +91,11 @@ describe("Agents", () => {
 			const { provider_credential_id: _credential, ...model } = fact.model
 			expect(() => Schema.decodeSync(codec)({ ...fact, model })).toThrow()
 			const { effort: _effort, ...effortless } = fact.model
-			expect(Schema.decodeSync(codec)({ ...fact, model: effortless }).model.effort).toBe("")
-			const { skills: _skills, ...earlier } = fact
-			expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(earlier))).toEqual(fact)
+			expect(() => Schema.decodeSync(codec)({ ...fact, model: effortless })).toThrow()
+			const { skills: _skills, ...withoutSkills } = fact
+			expect(() => Schema.decodeSync(codec)(withoutSkills)).toThrow()
 			const { subagents: _subagents, ...withoutSubagents } = fact
-			expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(withoutSubagents))).toEqual({
-				...fact,
-				subagents: NO_AGENT_SUBAGENTS,
-			})
+			expect(() => Schema.decodeSync(codec)(withoutSubagents)).toThrow()
 		}
 	})
 
@@ -117,7 +114,7 @@ describe("Agents", () => {
 		expect(Schema.encodeSync(codec)(state)).toEqual(snapshot)
 		expect(Schema.decodeSync(codec)(snapshot)).toEqual(state)
 		const { created_at: _c, updated_at: _u, archived_at: _a, ...untimed } = state
-		expect(Schema.decodeSync(codec)({ ...snapshot, state: untimed })).toEqual(state)
+		expect(() => Schema.decodeSync(codec)({ ...snapshot, state: untimed })).toThrow()
 		expect(() => Schema.decodeSync(codec)({ ...snapshot, schema_version: 3 })).toThrow()
 	})
 

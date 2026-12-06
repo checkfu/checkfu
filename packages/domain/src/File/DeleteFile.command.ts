@@ -5,10 +5,7 @@ import { FileId } from "./File.id.ts"
 import { FileNotFound } from "./FileNotFound.rejection.ts"
 
 export class FileDeleted extends Domain.Event("file.deleted", {
-	internal: Schema.Boolean.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(false)),
-		Schema.withConstructorDefault(Effect.succeed(false)),
-	),
+	internal: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
 export class DeleteFile extends Domain.Command("DeleteFile", {

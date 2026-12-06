@@ -15,7 +15,7 @@ export type CredentialViewSnapshot = typeof CredentialViewSnapshot.Type
 export class CredentialView extends Domain.View("CredentialView", {
 	from: [Credential],
 	key: Credential,
-	version: 4,
+	version: 5,
 	state: Schema.NullOr(CredentialViewSnapshot),
 	initial: null,
 	evolve: {

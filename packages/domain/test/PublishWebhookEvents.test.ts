@@ -106,6 +106,8 @@ describe("PublishWebhookEvents policy", () => {
 						description: null,
 						mcp_servers: "[]",
 						tools: "[]",
+						skills: "[]",
+						subagents: "",
 					},
 				},
 				{
@@ -118,6 +120,7 @@ describe("PublishWebhookEvents policy", () => {
 						name: "Earlier Environment",
 						description: null,
 						config,
+						metadata: EMPTY_RESOURCE_METADATA,
 					},
 				},
 				{
@@ -128,6 +131,7 @@ describe("PublishWebhookEvents policy", () => {
 						_tag: "memory_store.created",
 						name: "Earlier Memory Store",
 						description: "Retained notes",
+						metadata: EMPTY_RESOURCE_METADATA,
 					},
 				},
 			] as const

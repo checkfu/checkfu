@@ -117,7 +117,7 @@ describe("Automation alarms", () => {
 				config: config.polling,
 				cursor: null,
 			}
-			yield* seed(retained, [{ _tag: "automation.created", ...config }, oldEvent])
+			yield* seed(retained, [{ _tag: "automation.created", ...config, metadata: "{}" }, oldEvent])
 
 			now = committed + 15_000
 			const stream = `Automation/${retained}`

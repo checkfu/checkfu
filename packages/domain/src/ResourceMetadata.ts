@@ -5,12 +5,10 @@ import * as Schema from "effect/Schema"
 export const EMPTY_RESOURCE_METADATA = "{}"
 
 export const StoredResourceMetadata = Schema.String.pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed(EMPTY_RESOURCE_METADATA)),
 	Schema.withConstructorDefault(Effect.succeed(EMPTY_RESOURCE_METADATA)),
 )
 
 export const ResourceConfigurationVersion = NonNegativeInt.pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed(0)),
 	Schema.withConstructorDefault(Effect.succeed(0)),
 )
 

@@ -1,7 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	CreateFile,
@@ -30,8 +29,8 @@ export const FileState = Schema.Struct({
 	reservations: NonNegativeInt,
 	open_reservation: NonNegativeInt,
 	created_at: NonNegativeInt,
-	expires_in_seconds: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-	internal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+	expires_in_seconds: NonNegativeInt,
+	internal: Schema.Boolean,
 })
 export type FileState = typeof FileState.Type
 

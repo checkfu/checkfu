@@ -3,7 +3,6 @@ import {
 	AutomationSessionInputs,
 	NonNegativeInt,
 } from "@checkfu/sdk/Schemas"
-import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
@@ -79,19 +78,7 @@ const fitsSessionInputsText = Schema.is(AutomationSessionInputsText)
 export const encodeSessionInputs = (inputs: AutomationSessionInputs): string | undefined =>
 	Option.getOrUndefined(Option.filter(encodeSessionInputsJson(inputs), fitsSessionInputsText))
 
-const storedSessionInputsJson = Schema.fromJsonString(
-	Schema.Struct({
-		...AutomationSessionInputs.fields,
-		machine_credentials: AutomationSessionInputs.fields.machine_credentials.pipe(
-			Schema.withDecodingDefaultKey(Effect.succeed([])),
-		),
-		approvals: AutomationSessionInputs.fields.approvals.pipe(
-			Schema.withDecodingDefaultKey(Effect.succeed("refuse" as const)),
-		),
-	}),
-)
-
-export const decodeSessionInputs = Schema.decodeOption(storedSessionInputsJson)
+export const decodeSessionInputs = Schema.decodeOption(sessionInputsJson)
 
 export const MAX_PAUSE_REASON_LENGTH = 128
 

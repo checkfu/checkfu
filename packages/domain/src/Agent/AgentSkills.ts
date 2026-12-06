@@ -32,7 +32,6 @@ export const StoredAgentSkillsText = Schema.String.check(
 )
 
 export const AgentSkillsText = StoredAgentSkillsText.pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SKILLS)),
 	Schema.withConstructorDefault(Effect.succeed(NO_AGENT_SKILLS)),
 )
 
