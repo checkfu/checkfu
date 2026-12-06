@@ -1492,7 +1492,7 @@ describe("YAML projects", () => {
 					const retrieve = (id: string) =>
 						Effect.map(
 							cli.run(["automations", "retrieve", "--automation-id", id]),
-							(result) => JSON.parse(result.stdout) as { custom_tools: string },
+							(result) => JSON.parse(result.stdout) as JsonAutomation,
 						)
 
 					const explicitDefaults = [
@@ -1500,6 +1500,7 @@ describe("YAML projects", () => {
 						"vault_ids: []",
 						"mcp_server_credentials: []",
 						"custom_tools: refuse",
+						"approvals: refuse",
 					]
 					yield* write(...explicitDefaults)
 					const created = plan(yield* apply("--yes", root))
@@ -1507,6 +1508,7 @@ describe("YAML projects", () => {
 					expect(created.at(-1)).toMatchObject({ action: "create", id: automationId })
 					expect(yield* retrieve(automationId)).toMatchObject({
 						custom_tools: "refuse",
+						approvals: "refuse",
 						resources: [],
 						vault_ids: [],
 						mcp_server_credentials: [],
@@ -1515,7 +1517,7 @@ describe("YAML projects", () => {
 					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
 					yield* write()
 					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
-					yield* write(...explicitDefaults.slice(0, -1), "custom_tools: wait")
+					yield* write("custom_tools: wait")
 					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
 						action: "update",
 						fields: ["custom_tools"],
@@ -1542,6 +1544,33 @@ describe("YAML projects", () => {
 					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
 						action: "unchanged",
 					})
+
+					yield* write(...explicitDefaults.slice(0, -1), "approvals: wait")
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						changes: { approvals: { from: "refuse", to: "wait" } },
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "refuse",
+						approvals: "refuse",
+					})
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						id: automationId,
+						fields: ["approvals"],
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "refuse",
+						approvals: "wait",
+					})
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
+					yield* write(...explicitDefaults)
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						id: automationId,
+						fields: ["approvals"],
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({ approvals: "refuse" })
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)

@@ -54,6 +54,7 @@ it.skipIf(!required && !chrome)(
 					name: "Monthly reading review",
 					agent: fixture.agentId,
 					environment_id: fixture.environmentId,
+					approvals: "wait",
 					start: "review",
 					nodes: {
 						review: {
@@ -163,6 +164,7 @@ it.skipIf(!required && !chrome)(
 				project,
 				`automations/${stem}.yaml`,
 			)
+			expect(definition).toContain("approvals: wait")
 
 			const { applyProject } = await installed.connect(
 				fixture.baseUrl,
@@ -198,6 +200,7 @@ it.skipIf(!required && !chrome)(
 				name: updatedName,
 				agent: original.agent,
 				environment_id: original.environment_id,
+				approvals: "wait",
 				initial_events: original.initial_events,
 				start: original.start,
 				nodes: { ...original.nodes, label_books: { ...loop, do: { ...loop.do, script } } },
