@@ -26,7 +26,7 @@ const SAT = 1
 
 // A Z3 answer depends only on the query text, so answers carry over between proof runs. CI
 // restores the previous run's answers into this directory and saves the ones this run used, so
-// a change re-solves only the queries it changed. An unknown answer is never kept, because a
+// a change re-solves only the queries it changed. An unknown answer is never kept, since a
 // timeout can end differently.
 const directory = fileURLToPath(new URL("../.z3-answers", import.meta.url))
 
