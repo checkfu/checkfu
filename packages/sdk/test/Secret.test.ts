@@ -90,9 +90,7 @@ describe("secret()", () => {
 				auth: { type: "mcp_oauth", access_token: "oauth_access_value" },
 			})
 			.catch(() => undefined)
-		expect(bodies).toEqual([
-			{ auth: { type: "mcp_oauth", access_token: "oauth_access_value" } },
-		])
+		expect(bodies).toEqual([{ auth: { type: "mcp_oauth", access_token: "oauth_access_value" } }])
 	})
 
 	it("names the broken rule without the value", async () => {
