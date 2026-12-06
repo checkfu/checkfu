@@ -34,7 +34,11 @@ import {
 	AdmitMountedSession,
 	AdmitMountedSessionDecision,
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
+import {
+	BoundedAgentId,
+	BoundedEnvironmentId,
+	repositoryTokensOf,
+} from "@checkfu/domain/Session/AdmitSession.command"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { decodeAgentSkills } from "@checkfu/domain/Agent/AgentSkills"
 import type { AgentSkills } from "@checkfu/domain/Agent/AgentSkills"
@@ -214,7 +218,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				{ id: agentId, state: head },
 				{ id: environmentId, state: environment },
 				pinned,
-				{ resources: [] },
+				{},
 			)
 			if (refusal !== undefined) {
 				return yield* refusal
@@ -528,6 +532,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 								? { machine_credentials: given.machine_credentials }
 								: {}),
 							resources: given.resources,
+							...repositoryTokensOf(given.resources),
 							vault_ids: [...new Set(asked.vault_ids)],
 							initial: {
 								type: "start",

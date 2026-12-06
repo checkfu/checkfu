@@ -132,6 +132,7 @@ import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
+	repositoryTokensOf,
 } from "@checkfu/domain/Session/AdmitSession.command"
 import { AdmitSessionWithMessagesDecision } from "@checkfu/domain/Session/AdmitSessionWithMessages.decision"
 import { Harness } from "@checkfu/domain/Session/Harness.external"
@@ -1146,6 +1147,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						title,
 						...sessionModelSpendLimitOf(payload),
 						resources,
+						...repositoryTokensOf(resources),
 						vault_ids: [...new Set(payload.vault_ids)],
 						...(payload.metadata === undefined
 							? {}

@@ -44,10 +44,9 @@ export type UserMessageContent = typeof UserMessageContent.Type
 
 export const MessageLineText = Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))
 
-export const UserMessageBlocks = Schema.Union([
-	Schema.Tuple([MessageBlock]),
-	MultipleMessageBlocks,
-]).check(
+export const UserMessageBlocks = Schema.Array(MessageBlock).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
 	Schema.makeFilter(
 		(blocks) =>
 			blocks.reduce((length, block) => length + block.text.length + 1, -1) <=

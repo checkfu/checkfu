@@ -421,7 +421,7 @@ it.effect.each(["failure", "late reply"] as const)(
 					: new CommitModelReply({
 							...closing,
 							thinking: "A draft from the late reply.",
-							text: "I finished the report.",
+							content: [{ type: "text", text: "I finished the report." }],
 							truncated: true,
 							stop_reason: { type: "end_turn" },
 						}),

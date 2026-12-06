@@ -44,16 +44,13 @@ export const admissionRefusal = (
 	pinned: number,
 	inputs: {
 		readonly machine_credentials?: string | undefined
-		readonly resources: ReadonlyArray<{ readonly type: string; readonly requires_token?: true }>
+		readonly repository_tokens?: true | undefined
 	},
 ) =>
 	agentRefusal(agent, pinned) ??
 	environmentRefusal(environment) ??
 	(environment.state.config !== null &&
 	environment.state.config.type === "self_hosted" &&
-	(inputs.machine_credentials !== undefined ||
-		inputs.resources.some(
-			(resource) => resource.type === "github_repository" && resource.requires_token === true,
-		))
+	(inputs.machine_credentials !== undefined || inputs.repository_tokens === true)
 		? new SelfHostedSecretsUnavailable({ environment_id: environment.id })
 		: undefined)

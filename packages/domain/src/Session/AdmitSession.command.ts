@@ -52,8 +52,18 @@ export const admissionFields = {
 	mcp_server_credentials: McpServerCredentialsText,
 	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: repositoryResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+	repository_tokens: Schema.optionalKey(Schema.Literal(true)),
 	...sessionTagFields,
 }
+
+export const repositoryTokensOf = (
+	resources: ReadonlyArray<{ readonly type: string; readonly requires_token?: true }>,
+): { readonly repository_tokens?: true } =>
+	resources.some(
+		(resource) => resource.type === "github_repository" && resource.requires_token === true,
+	)
+		? { repository_tokens: true }
+		: {}
 export const admissionRejections = [
 	AgentNotFound,
 	AgentArchivedError,

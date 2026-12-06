@@ -31,6 +31,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			agent_version,
 			text,
 			incoming_text,
+			repository_tokens: _repositoryTokens,
 			...creation
 		} = cmd
 		const pinnedVersion = agent_version ?? agent.state.version
