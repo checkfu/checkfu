@@ -102,6 +102,7 @@ await run([
 const updatedWorkspace = await get(workspacePath)
 assert.equal(updatedWorkspace.name, "Editorial queue")
 assert.equal(updatedWorkspace.description, "Managed via CLI")
+assert.deepEqual(await run(["workspaces", "retrieve", ...workspaceId]), updatedWorkspace)
 await listed(["workspaces", "list"], workspace.id)
 const activeWorkspaces = await listed(
 	["workspaces", "list", "--name", "Editorial queue"],
