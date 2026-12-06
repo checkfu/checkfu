@@ -80,6 +80,7 @@ import {
 	ArtifactMount,
 	SkillMount,
 	FileMount,
+	FILE_MOUNT_ROOT,
 	ArtifactName,
 	ArtifactPath,
 	ArtifactContentType,
@@ -1499,6 +1500,12 @@ export const SessionDeleted = Schema.Struct({
 	type: Schema.Literal("session_deleted"),
 })
 export type SessionDeleted = typeof SessionDeleted.Type
+
+export const SessionResourceDeleted = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("session_resource_deleted"),
+})
+export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
@@ -4419,8 +4426,46 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "listResources" },
 				"x-checkfu-mcp": { name: "sessions_listResources" },
 				"x-checkfu-cli": {
-					groupDescription: "List session resources and rotate their credentials",
+					groupDescription: "List, add and remove session resources and rotate repository tokens",
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("addResource", "/v1/sessions/:session_id/resources", {
+			params: sessionParams,
+			payload: FileMountParams,
+			success: SessionResourceItem.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Add a file to a session")
+			.annotate(
+				OpenApi.Description,
+				`Mount a file under ${FILE_MOUNT_ROOT} in a session that has not ended. It is readable from the agent's next tool call, and the agent is told about it from its next turn.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.resources",
+				"x-forge-method-name": "add",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "addResource" },
+				"x-checkfu-mcp": { name: "sessions_addResource", destructive: false },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteResource", "/v1/sessions/:session_id/resources/:resource_id", {
+			params: sessionResourceParams,
+			success: SessionResourceDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Remove a file from a session")
+			.annotate(
+				OpenApi.Description,
+				"Unmount a file resource from a session that has not ended. The agent's next tool call no longer sees it. The file itself is kept.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.resources",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "deleteResource" },
+				"x-checkfu-mcp": { name: "sessions_deleteResource" },
+				"x-checkfu-idempotent": false,
 			}),
 	)
 	.add(

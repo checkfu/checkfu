@@ -127,6 +127,20 @@ The agent reads it at `/mnt/session/uploads/q3/report.pdf`. A leading slash star
 
 The agent's file tools can read uploads directly. To pass an upload to `bash`, the agent first copies it into `/workspace`.
 
+To add a File to a Session that already exists, including one with a turn in progress, post the same `file` resource to the Session's resources. Remove it by its resource ID:
+
+```ts
+const resource = await client.sessions.resources.add(session.id, {
+	type: "file",
+	file_id: FileId.make(file.id),
+	mount_path: "/q3/notes.md",
+})
+
+await client.sessions.resources.delete(session.id, resource.id)
+```
+
+The agent's next tool call sees the change, and the File list in the agent's instructions follows from its next turn. A mount path taken by another resource returns 400, an unknown File returns 404, and a Session that has ended returns 409. Removing a mount keeps the File.
+
 To reuse a saved File in the dashboard, choose **Use in new session** in the source session's Files panel. Review the read-only mount and start the new session when you are ready. The new session references the same File.
 
 ## Files from Session outputs

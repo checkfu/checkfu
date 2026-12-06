@@ -77,6 +77,11 @@ import {
 	sessionModelSpendLimitOf,
 } from "./SetSessionModelSpendLimit.command.ts"
 import { SessionId } from "./Session.id.ts"
+import {
+	RemoveSessionResource,
+	SessionResourceAdded,
+	SessionResourceRemoved,
+} from "./SessionFiles.command.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
@@ -278,6 +283,7 @@ export class Session extends Domain.Aggregate("Session", {
 		SelectSessionRuntime,
 		SetSessionModelSpendLimit,
 		UpdateSession,
+		RemoveSessionResource,
 		MarkSessionModelSpendBlocked,
 		RecordInitialMessage,
 		SendUserInterrupt,
@@ -300,6 +306,7 @@ export class Session extends Domain.Aggregate("Session", {
 		UserCustomToolResult,
 		PendingToolAnswersChanged,
 		SystemMessage,
+		SessionResourceAdded,
 		SessionDeleted,
 	],
 	keyOf: (cmd) => cmd.session_id,
@@ -704,6 +711,12 @@ export class Session extends Domain.Aggregate("Session", {
 						}),
 					]
 		},
+		RemoveSessionResource: (state, { resource_id }, ctx) => {
+			const active = requireActive(state, ctx.id)
+			return active._tag === "Idle" || active._tag === "Running"
+				? [new SessionResourceRemoved({ resource_id })]
+				: active
+		},
 		SelectSessionRuntime: (state, command, ctx) => {
 			const active = requireActive(state, ctx.id)
 			if (active._tag !== "Idle" && active._tag !== "Running") {
@@ -1099,6 +1112,14 @@ export class Session extends Domain.Aggregate("Session", {
 		},
 		"session.updated": (state, _e, envelope) =>
 			state._tag === "Idle" || state._tag === "Running" || state._tag === "Terminated"
+				? { ...state, updated_at: millisOf(envelope) }
+				: state,
+		"session.resource_added": (state, _e, envelope) =>
+			state._tag === "Idle" || state._tag === "Running"
+				? { ...state, updated_at: millisOf(envelope) }
+				: state,
+		"session.resource_removed": (state, _e, envelope) =>
+			state._tag === "Idle" || state._tag === "Running"
 				? { ...state, updated_at: millisOf(envelope) }
 				: state,
 		"session.runtime_selected": (state, { harness, model, generation }, envelope) =>

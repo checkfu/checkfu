@@ -557,6 +557,18 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:resources",
+				name: "add",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/resources",
+			},
+			{
+				group: "sessions:resources",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/sessions/{session_id}/resources/{resource_id}",
+			},
+			{
+				group: "sessions:resources",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/resources",

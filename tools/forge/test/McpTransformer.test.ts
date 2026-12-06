@@ -157,6 +157,7 @@ describe("MCP tool projection", () => {
 			"environments_createEnvironment",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
+			"sessions_addResource",
 			"sessions_createSession",
 			"sessions_setModelSpendLimit",
 			"vaults_createVault",

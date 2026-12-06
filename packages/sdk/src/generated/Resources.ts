@@ -894,6 +894,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getOutputs">,
 		EndpointJsonBody<"sessions", "getOutputs">
 	>
+	readonly "sessions.resources.add": OperationShape<
+		EndpointParams<"sessions", "addResource">,
+		EndpointQuery<"sessions", "addResource">,
+		RequestBody<"sessions", "addResource">,
+		EndpointSuccess<"sessions", "addResource">,
+		EndpointJsonSuccess<"sessions", "addResource">,
+		EndpointJsonBody<"sessions", "addResource">
+	>
+	readonly "sessions.resources.delete": OperationShape<
+		EndpointParams<"sessions", "deleteResource">,
+		EndpointQuery<"sessions", "deleteResource">,
+		RequestBody<"sessions", "deleteResource">,
+		EndpointSuccess<"sessions", "deleteResource">,
+		EndpointJsonSuccess<"sessions", "deleteResource">,
+		EndpointJsonBody<"sessions", "deleteResource">
+	>
 	readonly "sessions.resources.list": OperationShape<
 		EndpointParams<"sessions", "listResources">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
@@ -6067,6 +6083,112 @@ export class EffectSessionsResourcesResource {
 		this.#runtime = runtime
 	}
 
+	/** Mount a file under /mnt/session/uploads in a session that has not ended. It is readable from the agent's next tool call, and the agent is told about it from its next turn. */
+	add(
+		sessionId: PathParam<"sessions", "addResource", "session_id">,
+		params: RequestBody<"sessions", "addResource">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "addResource">>, CheckfuSdkError>
+	add(
+		sessionId: PathParam<"sessions", "addResource", "session_id">,
+		params: RequestBody<"sessions", "addResource">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "addResource">, CheckfuSdkError>
+	add(
+		sessionId: PathParam<"sessions", "addResource", "session_id">,
+		params: RequestBody<"sessions", "addResource">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "addResource">
+		| WithResponse<EndpointSuccess<"sessions", "addResource">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "addResource", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.resources.add", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.resources.add",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.addResource({
+									params: pathParams,
+									payload: requestPayload("sessions", "addResource", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "addResource" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Unmount a file resource from a session that has not ended. The agent's next tool call no longer sees it. The file itself is kept. */
+	delete(
+		resourceId: PathParam<"sessions", "deleteResource", "resource_id">,
+		params: { readonly session_id: PathParam<"sessions", "deleteResource", "session_id"> },
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "deleteResource">>, CheckfuSdkError>
+	delete(
+		resourceId: PathParam<"sessions", "deleteResource", "resource_id">,
+		params: { readonly session_id: PathParam<"sessions", "deleteResource", "session_id"> },
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "deleteResource">, CheckfuSdkError>
+	delete(
+		sessionId: PathParam<"sessions", "deleteResource", "session_id">,
+		resourceId: PathParam<"sessions", "deleteResource", "resource_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "deleteResource">>, CheckfuSdkError>
+	delete(
+		sessionId: PathParam<"sessions", "deleteResource", "session_id">,
+		resourceId: PathParam<"sessions", "deleteResource", "resource_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "deleteResource">, CheckfuSdkError>
+	delete(
+		firstId: PathParam<"sessions", "deleteResource", "resource_id">,
+		ownerOrChild:
+			| PathParam<"sessions", "deleteResource", "resource_id">
+			| { readonly session_id: PathParam<"sessions", "deleteResource", "session_id"> },
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "deleteResource">
+		| WithResponse<EndpointSuccess<"sessions", "deleteResource">>,
+		CheckfuSdkError
+	> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const sessionId = legacy ? firstId : ownerOrChild.session_id
+		const resourceId = legacy ? ownerOrChild : firstId
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "deleteResource", {
+					session_id: sessionId,
+					resource_id: resourceId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.resources.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.resources.delete",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.deleteResource({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
@@ -10142,6 +10264,49 @@ export class SessionsResourcesResource {
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Mount a file under /mnt/session/uploads in a session that has not ended. It is readable from the agent's next tool call, and the agent is told about it from its next turn. */
+	add(
+		sessionId: PathParam<"sessions", "addResource", "session_id">,
+		params: RequestBody<"sessions", "addResource">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "addResource">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResourcesResource(effectRuntime).add(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Unmount a file resource from a session that has not ended. The agent's next tool call no longer sees it. The file itself is kept. */
+	delete(
+		resourceId: PathParam<"sessions", "deleteResource", "resource_id">,
+		params: { readonly session_id: PathParam<"sessions", "deleteResource", "session_id"> },
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "deleteResource">>
+	delete(
+		sessionId: PathParam<"sessions", "deleteResource", "session_id">,
+		resourceId: PathParam<"sessions", "deleteResource", "resource_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "deleteResource">>
+	delete(
+		firstId: PathParam<"sessions", "deleteResource", "resource_id">,
+		ownerOrChild:
+			| PathParam<"sessions", "deleteResource", "resource_id">
+			| { readonly session_id: PathParam<"sessions", "deleteResource", "session_id"> },
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "deleteResource">> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const sessionId = legacy ? firstId : ownerOrChild.session_id
+		const resourceId = legacy ? ownerOrChild : firstId
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResourcesResource(effectRuntime).delete(sessionId, resourceId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
 	}
 
 	/** List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
