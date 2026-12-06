@@ -5789,6 +5789,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxLength: 256,
 							description: "Only automations that use this agent",
 						},
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description:
+								"Match a literal part of the automation name, ignoring case and surrounding whitespace.",
+						},
 					},
 					required: [],
 					additionalProperties: false,

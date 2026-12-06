@@ -3876,6 +3876,12 @@ const Automations = HttpApiGroup.make("automations")
 				agent_id: Schema.optionalKey(
 					ResourceId.annotate({ description: "Only automations that use this agent" }),
 				),
+				name: Schema.optionalKey(
+					AutomationName.annotate({
+						description:
+							"Match a literal part of the automation name, ignoring case and surrounding whitespace.",
+					}),
+				),
 			},
 			success: ListAutomationsResponse,
 			error: HandlerErrors,

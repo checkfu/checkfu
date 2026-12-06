@@ -1,4 +1,8 @@
-import { MAX_AGENT_NAME_LENGTH, MAX_ENVIRONMENT_NAME_LENGTH } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AGENT_NAME_LENGTH,
+	MAX_AUTOMATION_NAME_LENGTH,
+	MAX_ENVIRONMENT_NAME_LENGTH,
+} from "@checkfu/sdk/Schemas"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -90,16 +94,15 @@ const CatalogProps = Schema.Struct({
 	provider: Schema.optionalKey(Schema.String),
 })
 
-const nameSearchLimit = (kind: CatalogKind) =>
-	kind === "agents"
-		? MAX_AGENT_NAME_LENGTH
-		: kind === "environments"
-			? MAX_ENVIRONMENT_NAME_LENGTH
-			: 0
+const nameSearch: Partial<Record<CatalogKind, { label: string; limit: number }>> = {
+	agents: { label: "Agent name", limit: MAX_AGENT_NAME_LENGTH },
+	automations: { label: "Automation name", limit: MAX_AUTOMATION_NAME_LENGTH },
+	environments: { label: "Environment name", limit: MAX_ENVIRONMENT_NAME_LENGTH },
+}
 
 const searchText = (kind: CatalogKind, value: string | undefined) => {
 	const name = value?.trim()
-	return name && Array.from(name).length <= nameSearchLimit(kind) ? name : undefined
+	return name && Array.from(name).length <= (nameSearch[kind]?.limit ?? 0) ? name : undefined
 }
 
 const listing = (props: typeof CatalogProps.Type): typeof CatalogPage.Type => {
@@ -333,7 +336,7 @@ export const Catalog = Html.component({
 			const { title, description, create, headings, empty } = configuration[kind]
 			const appliedName = searchText(kind, h.props.name) ?? ""
 			const name = draft?.applied === appliedName ? draft.value : appliedName
-			const searchLimit = nameSearchLimit(kind)
+			const search = nameSearch[kind]
 			const emptyMessage =
 				appliedName === "" ? empty : `No ${title.toLowerCase()} match “${appliedName}”.`
 			const hasStatus = headings.includes("Status")
@@ -381,7 +384,7 @@ export const Catalog = Html.component({
 				!canIncludeArchived
 					? null
 					: h.div.attrs(sx(styles.filters)).children(
-							searchLimit === 0
+							search === undefined
 								? null
 								: h.form
 										.attrs({ role: "search", "aria-label": title, ...sx(styles.search) })
@@ -393,7 +396,7 @@ export const Catalog = Html.component({
 												h,
 												{
 													id: "catalog-name-search",
-													label: kind === "agents" ? "Agent name" : "Environment name",
+													label: search.label,
 													style: styles.searchField,
 												},
 												(attrs) => [
@@ -404,7 +407,7 @@ export const Catalog = Html.component({
 															name: "name",
 															inputmode: "search",
 															enterkeyhint: "search",
-															maxlength: String(searchLimit),
+															maxlength: String(search.limit),
 														})
 														.value(name)
 														.on("input", ({ value }) =>

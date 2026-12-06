@@ -527,7 +527,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/automations",
 		pathParams: [],
-		queryParams: ["page", "limit", "order", "include_archived", "agent_id"],
+		queryParams: ["page", "limit", "order", "include_archived", "agent_id", "name"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		supportsIdempotencyKey: false,

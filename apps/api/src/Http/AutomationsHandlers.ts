@@ -179,7 +179,7 @@ import {
 	defaultAutomationReplayNode,
 	isDecisionCredentialProvider,
 } from "@checkfu/sdk/Schemas"
-import { creationTimeRange, listPage, makeLister } from "./Listing.ts"
+import { byResourceName, creationTimeRange, listPage, makeLister } from "./Listing.ts"
 import { containsListingTime, parseListingCursor } from "@checkfu/domain/Listing/ListingStore"
 import {
 	reusedKey,
@@ -2026,7 +2026,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				update(params.automation_id, payload).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("automation", query, (id) =>
+				list("automation", byResourceName(query), (id) =>
 					Effect.flatMap(snapshotOf(AutomationId.make(id)), present),
 				).pipe(handled),
 			)
