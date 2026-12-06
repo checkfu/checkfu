@@ -758,6 +758,11 @@ export const isUsableGraphText = (text: string | undefined, startingMessage?: st
 		onSome: (graph) => graphProblems(graph, startingMessage).length === 0,
 	})
 
+export const isUsableGraphUpdate = (update: {
+	readonly graph?: string
+	readonly text: string
+}): boolean => isUsableGraphText(update.graph, update.text)
+
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)
 

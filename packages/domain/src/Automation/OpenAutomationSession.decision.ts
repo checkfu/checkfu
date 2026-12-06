@@ -1,12 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
-import { NO_AGENT_SKILLS, pinnedAgentSkills } from "../Agent/AgentSkills.ts"
+import { pinnedAgentSkills } from "../Agent/AgentSkills.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { admissionRefusal } from "../Session/AdmissionRefusal.ts"
 import { SessionAlreadyExists, SessionCreated } from "../Session/CreateSession.command.ts"
 import { SessionStatusRunning, UserMessage } from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
-import { incomingEventMessage } from "./IncomingAutomationEvent.ts"
 import { OpenAutomationSession } from "./OpenAutomationSession.command.ts"
 
 export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomationSession, {
@@ -27,7 +26,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			environment_id: _environmentId,
 			agent_version,
 			content,
-			incoming_event,
+			incoming_message,
 			...creation
 		} = cmd
 		const pinnedVersion = agent_version ?? agent.state.version
@@ -35,7 +34,6 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 		if (refused !== undefined) {
 			return refused
 		}
-		const skills = pinnedAgentSkills(agent.state, pinnedVersion)
 		return [
 			session.record(
 				new SessionCreated({
@@ -43,15 +41,15 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 					agent_id: agent.id,
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
-					...(skills === NO_AGENT_SKILLS ? {} : { agent_skills: skills }),
+					agent_skills: pinnedAgentSkills(agent.state, pinnedVersion),
 					...(creation.automation_id === undefined
 						? {}
 						: { unattended: { custom_tools: "refuse" as const } }),
 				}),
 			),
-			...(incoming_event === undefined
+			...(incoming_message === undefined
 				? []
-				: [session.record(incomingEventMessage(incoming_event))]),
+				: [session.record(new UserMessage({ content: incoming_message }))]),
 			session.record(new UserMessage({ content })),
 			session.record(new SessionStatusRunning({ turn: 1 })),
 		]
@@ -68,7 +66,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			after.session._tag === "Running" &&
 			after.session.turn === 1 &&
 			after.session.pending_user_messages === 0 &&
-			events.length === (command.incoming_event === undefined ? 3 : 4),
+			events.length === (command.incoming_message === undefined ? 3 : 4),
 		AnAutomationSessionPinsAVersionWithinTheAgentHead: ({ before, command }) =>
 			command.agent_version === null || command.agent_version <= before.agent.version,
 		AnAutomationSessionRecordsItsAutomation: ({ command, events }) =>

@@ -3,6 +3,7 @@ import * as Option from "effect/Option"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { messageContent } from "../Session/SendUserMessage.command.ts"
+import { incomingEventContent } from "./IncomingAutomationEvent.ts"
 import { automationRunId } from "./Automation.id.ts"
 import type { AutomationId } from "./Automation.id.ts"
 import type { AutomationNode, AutomationRunStep, WorkflowSessionLink } from "@checkfu/sdk/Schemas"
@@ -189,7 +190,9 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		const { id: agent_id, version: agent_version } = automationAgentPin(state, node)
 		const environment_id = node?.environment_id ?? state.environment_id
 		const incoming =
-			event.incoming_event === undefined ? {} : { incoming_event: event.incoming_event }
+			event.incoming_event === undefined
+				? {}
+				: { incoming_message: incomingEventContent(event.incoming_event) }
 		return yield* inputs === undefined
 			? opening
 					.send(

@@ -7,7 +7,7 @@ import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAuto
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
-import { isUsableGraphText } from "./Graph.ts"
+import { isUsableGraphUpdate } from "./Graph.ts"
 import {
 	automationScheduleFields,
 	isUsableAutomationSchedule,
@@ -58,7 +58,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				timezone: fields.schedule_timezone,
 			})
 		}
-		if (!isUsableGraphText(cmd.graph, cmd.text)) {
+		if (!isUsableGraphUpdate(cmd)) {
 			return new AutomationGraphUnusable()
 		}
 		const agentRefused = agentChanged ? agentRefusal(agent, agentVersion) : undefined
@@ -115,8 +115,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			after.automation.revision === before.automation.revision ||
 			isUsableAutomationSchedule(command.schedule),
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision ||
-			isUsableGraphText(command.graph, command.text),
+			after.automation.revision === before.automation.revision || isUsableGraphUpdate(command),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
 			[
