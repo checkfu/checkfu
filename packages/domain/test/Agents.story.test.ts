@@ -40,7 +40,6 @@ import {
 	appendSkillHistory,
 	encodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
-import { NO_AGENT_SUBAGENTS } from "../src/Agent/AgentSubagents.ts"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import {
 	NO_AGENT_TOOLS,
@@ -83,7 +82,6 @@ describe("Agents", () => {
 					effort: "high",
 				},
 				name: "Provider key example",
-				subagents: NO_AGENT_SUBAGENTS,
 				version,
 				version_id: `aver_${version}`,
 			}
