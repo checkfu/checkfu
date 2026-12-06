@@ -53,7 +53,6 @@ import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { ArchiveAutomation } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AdmitAutomation } from "../src/Automation/AdmitAutomation.command.ts"
 import { AdmitAutomationDecision } from "../src/Automation/AdmitAutomation.decision.ts"
-import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import { UpdateAutomationDecision } from "../src/Automation/UpdateAutomation.decision.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
 import {
@@ -67,7 +66,7 @@ import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggrega
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
 import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
-import { isUsableGraphText } from "../src/Automation/Graph.ts"
+import { isUsableGraphText, isUsableGraphUpdate } from "../src/Automation/Graph.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -736,10 +735,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 25_000,
-				decisionPathLimits: new Map<Domain.Decision.Any, number>([
-					[UpdateAutomationDecision, 16_384],
-					[OpenAutomationSessionDecision, 16_384],
-				]),
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
@@ -748,6 +743,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					sessionIdOfNextRun,
 					isUsableAutomationSchedule,
 					isUsableGraphText,
+					isUsableGraphUpdate,
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,

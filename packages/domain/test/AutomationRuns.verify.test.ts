@@ -17,8 +17,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
-import { isUsableGraphText } from "../src/Automation/Graph.ts"
-import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
+import { isUsableGraphText, isUsableGraphUpdate } from "../src/Automation/Graph.ts"
 import {
 	AutomationRuns,
 	AutomationRunsApi,
@@ -248,6 +247,7 @@ describe("Automation runs Z3 formal verification", () => {
 						sessionIdOfNextRun,
 						isUsableAutomationSchedule,
 						isUsableGraphText,
+						isUsableGraphUpdate,
 						upcomingOccurrences,
 						decodeMcpServers,
 						decodeMcpServerCredentials,
@@ -264,7 +264,6 @@ describe("Automation runs Z3 formal verification", () => {
 						toolResultImages,
 						toolResultText,
 					],
-					decisionPathLimits: new Map([[OpenAutomationSessionDecision, 16_384]]),
 					allow: { skipped: ["EnsureAutomationRunStarted"] },
 					lock: "./AutomationRuns.verify.lock.json",
 					require: { proved: PROVED },

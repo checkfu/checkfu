@@ -5,7 +5,7 @@ import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsSaver, OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
 import { SessionInputs, SessionInputsRefused } from "../src/Automation/SessionInputs.external.ts"
 import { encodeSessionInputs } from "../src/Automation/AutomationTypes.ts"
-import { encodeAgentSkills } from "../src/Agent/AgentSkills.ts"
+import { encodeAgentSkills, NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
 import type { AutomationSessionInputs } from "../src/Automation/AutomationTypes.ts"
 import { MemoryStoreCreated } from "../src/Memory/CreateMemoryStore.command.ts"
 import { MemoryStore } from "../src/Memory/MemoryStore.aggregate.ts"
@@ -282,8 +282,9 @@ const opened = (
 			},
 			unattended: { custom_tools: custom_tools ?? "refuse" },
 			resources: resources ?? [],
-			...(skills === undefined ? {} : { agent_skills: skills.text }),
-			...(resources === undefined ? {} : { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
+			...(resources === undefined
+				? { agent_skills: skills?.text ?? NO_AGENT_SKILLS }
+				: { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
 		}),
 		...(incomingContext === undefined
 			? []
