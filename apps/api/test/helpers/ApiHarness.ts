@@ -182,7 +182,11 @@ interface FixtureMcpState {
 	builtins?: HarnessTurnRequest["builtins"]
 }
 
-const unexpectedVault = async () => ({ ok: false as const, message: "Unexpected Vault call" })
+const unexpectedVault = async () => ({
+	ok: false as const,
+	kind: "connection" as const,
+	message: "Unexpected Vault call",
+})
 
 const fixtureMcpFetch = (tools: ReadonlyArray<TestMcpTool>): typeof fetch => {
 	const endpoints = new Map(

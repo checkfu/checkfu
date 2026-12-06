@@ -220,6 +220,7 @@ describe("CustodyCipher seam", () => {
 		})
 		expect(await lockedCredentials.resolve("cred_1", TARGET)).toEqual({
 			refused: CREDENTIAL_LOCKED_MESSAGE,
+			kind: "authentication",
 		})
 		expect(() =>
 			lockedCustody.put("cred_1", exactToken("overwrite-attempt", TARGET), "replace"),
@@ -235,6 +236,7 @@ describe("CustodyCipher seam", () => {
 		const mcp = makeVaultMcp(lockedCustody)
 		expect(await mcp.list("cred_1", "sesn_1", TARGET, 4096, "call_1")).toEqual({
 			ok: false,
+			kind: "authentication",
 			message: CREDENTIAL_LOCKED_MESSAGE,
 		})
 

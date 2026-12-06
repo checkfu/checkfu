@@ -198,7 +198,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					)
 					const errFrameB = framesB.find((f) => f.event === "session.error")
 					expect(errFrameB?.data.error).toMatchObject({
-						type: "model_request_failed_error",
+						type: "model_rate_limited_error",
 						retry_status: { type: "exhausted" },
 					})
 
@@ -868,7 +868,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+					message: "OpenAI request failed: Upstream stream failed after incomplete",
 					terminal: false,
 				},
 			})

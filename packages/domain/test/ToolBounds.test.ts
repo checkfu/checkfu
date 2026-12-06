@@ -15,8 +15,8 @@ import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_TOOL_CALLS_PER_TURN,
 	MAX_TOOL_INPUT_JSON_LENGTH,
-	MAX_TOOL_RESULT_TEXT_LENGTH,
-	MAX_TURN_TOOL_TEXT_LENGTH,
+	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
+	MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH,
 	NO_TOOL_USE_IDS,
 	addToolUseId,
 	decodeToolUseIds,
@@ -331,7 +331,9 @@ describe("Bounding a turn's tool events", () => {
 		const bounds = boundToolEvents(1, undefined, calls)
 		for (let index = 0; index < MAX_TOOL_CALLS_PER_TURN - 1; index++) {
 			bounds.use(use(`c-${index}`))
-			bounds.result(result(`c-${index}`, index + 1, "z".repeat(MAX_TOOL_RESULT_TEXT_LENGTH)))
+			bounds.result(
+				result(`c-${index}`, index + 1, "z".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH)),
+			)
 		}
 		bounds.use(use("waited", "deploy"))
 		bounds.result({ ...result("waited", 900, "deployed"), use_published: true })
@@ -342,7 +344,7 @@ describe("Bounding a turn's tool events", () => {
 			is_error: false,
 			truncated: true,
 		})
-		expect(textOf(bounds.events())).toBeLessThanOrEqual(MAX_TURN_TOOL_TEXT_LENGTH)
+		expect(textOf(bounds.events())).toBeLessThanOrEqual(MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH)
 	})
 
 	it("gives a call one answer for good, and a turn no more places than its limit", () => {
@@ -358,7 +360,7 @@ describe("Bounding a turn's tool events", () => {
 	it("cuts and marks oversized inputs and results, keeps a mark the transcript carried, and stays within the turn's text", () => {
 		const events = bound([
 			{ use: use("a", "probe", { text: "x".repeat(MAX_TOOL_INPUT_JSON_LENGTH) }) },
-			{ result: result("a", 1, "y".repeat(MAX_TOOL_RESULT_TEXT_LENGTH + 1)) },
+			{ result: result("a", 1, "y".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH + 1)) },
 			{ use: { ...use("b"), truncated: true } },
 			{ result: { ...result("b", 2, "short"), truncated: true } },
 		]).events()
@@ -376,18 +378,24 @@ describe("Bounding a turn's tool events", () => {
 		const many = bound(
 			Array.from({ length: MAX_TOOL_CALLS_PER_TURN + 3 }, (_, index): Array<Step> => [
 				{ use: use(`c-${index}`) },
-				{ result: result(`c-${index}`, index + 1, "z".repeat(MAX_TOOL_RESULT_TEXT_LENGTH)) },
+				{
+					result: result(
+						`c-${index}`,
+						index + 1,
+						"z".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH),
+					),
+				},
 			]).flat(),
 		).events()
 		expect(many.filter((event) => event.type === "tool_use")).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
-		expect(textOf(many)).toBeLessThanOrEqual(MAX_TURN_TOOL_TEXT_LENGTH)
+		expect(textOf(many)).toBeLessThanOrEqual(MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH)
 	})
 
 	it("never splits a character when it cuts a result", () => {
-		const text = `${"x".repeat(MAX_TOOL_RESULT_TEXT_LENGTH - 1)}😀 after`
+		const text = `${"x".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH - 1)}😀 after`
 		const [, answered] = bound([{ use: use("a") }, { result: result("a", 1, text) }]).events()
 		const cut = answered?.type === "tool_result" ? (answered.content[0]?.text ?? "") : ""
-		expect(cut).toBe("x".repeat(MAX_TOOL_RESULT_TEXT_LENGTH - 1))
+		expect(cut).toBe("x".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH - 1))
 		expect(hasLoneSurrogate(cut)).toBe(false)
 		expect(answered).toMatchObject({ truncated: true })
 	})

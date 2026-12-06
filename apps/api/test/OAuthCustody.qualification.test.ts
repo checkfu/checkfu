@@ -123,7 +123,10 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 		await checking.promise
 		const second = credentials.resolve(credential, target)
 		authority.reject(new Error("The authority service is temporarily unavailable."))
-		const retry = { refused: "The connection could not be refreshed. Try again." }
+		const retry = {
+			refused: "The connection could not be refreshed. Try again.",
+			kind: "authentication",
+		}
 		expect(await Promise.all([first, second])).toEqual([retry, retry])
 		expect(f.sent).toHaveLength(0)
 		expect(grants.read(credential)).toMatchObject({
@@ -188,6 +191,7 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 			})
 			expect(await f.owner.credentials.resolve(credential, target)).toEqual({
 				refused: "The connection could not be refreshed. Try again.",
+				kind: "authentication",
 			})
 			expect(f.owner.grants.read(credential)).toMatchObject({
 				type: "held",

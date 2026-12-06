@@ -1,6 +1,7 @@
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
+import type { McpRefusal } from "@checkfu/harnesses/mcp"
 
 export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/harnesses/mcp"
 
@@ -10,7 +11,12 @@ export interface CredentialLease {
 	readonly rejected?: () => void
 }
 
-export type CredentialResolution = CredentialLease | { readonly refused: string }
+export type CredentialResolution = CredentialLease | McpRefusal
+
+export const credentialRefused = (refused: string): McpRefusal => ({
+	refused,
+	kind: "authentication",
+})
 
 export type CredentialResolver = (
 	credentialId: string,
@@ -28,16 +34,16 @@ export const staticCredential = (
 ): CredentialResolution => {
 	const held = custody.read(credentialId)
 	if (held === null) {
-		return {
-			refused: custody.ended(credentialId)
+		return credentialRefused(
+			custody.ended(credentialId)
 				? "The credential or its vault is no longer available."
 				: custody.locked?.(credentialId) === true
 					? CREDENTIAL_LOCKED_MESSAGE
 					: "The credential holds no token. Update it with a token before trying again.",
-		}
+		)
 	}
 	if (!matchesBinding(credentialBinding(held.auth), url)) {
-		return { refused: "This credential is not for this address." }
+		return credentialRefused("This credential is not for this address.")
 	}
 	const auth = JSON.stringify(held.auth)
 	return {

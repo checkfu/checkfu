@@ -50,7 +50,12 @@ describe("The MCP clients a host keeps", () => {
 		const outcomes = await both
 		expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(1)
 		expect(outcomes.filter((outcome) => !outcome.ok)).toEqual([
-			{ ok: false, message: expect.stringContaining("Try again shortly"), busy: true },
+			{
+				ok: false,
+				kind: "connection",
+				message: expect.stringContaining("Try again shortly"),
+				busy: true,
+			},
 		])
 		const kept = outcomes[0]?.ok === true ? { key: "a", at: a } : { key: "b", at: b }
 		expect(await caller.list(kept.key, peerOf(kept.at), scope())).toMatchObject({ ok: true })
@@ -108,7 +113,9 @@ describe("The MCP clients a host keeps", () => {
 			const peer: McpPeer = {
 				url: upstream.url,
 				exit: (_target, call) =>
-					call.signal?.aborted === true ? { refused: "The turn was interrupted." } : noCredential,
+					call.signal?.aborted === true
+						? { refused: "The turn was interrupted.", kind: "connection" }
+						: noCredential,
 			}
 			const running = caller.call("docs", peer, scope(giver.signal), echo, {
 				text: "slow",
@@ -141,6 +148,7 @@ describe("The MCP clients a host keeps", () => {
 		try {
 			expect(await caller.list("docs", peerOf(upstream), scope())).toEqual({
 				ok: false,
+				kind: "connection",
 				message: "The MCP server did not answer within 0.35 seconds.",
 			})
 			expect(handshakes(upstream)).toBe(1)
@@ -165,6 +173,7 @@ describe("The MCP clients a host keeps", () => {
 		try {
 			expect(await caller.list("docs", peerOf(upstream), scope())).toEqual({
 				ok: false,
+				kind: "connection",
 				message: "The MCP server did not answer within 0.5 seconds.",
 			})
 			expect(performance.now() - started).toBeLessThan(2500)

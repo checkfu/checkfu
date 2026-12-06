@@ -1479,6 +1479,7 @@ describe("Vaults", () => {
 					),
 				).toEqual({
 					ok: false,
+					kind: "authentication",
 					message: MCP_CREDENTIAL_ENDED,
 					credentialEnded: true,
 				})

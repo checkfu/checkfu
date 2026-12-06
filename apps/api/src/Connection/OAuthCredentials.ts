@@ -1,5 +1,9 @@
 import type { CredentialResolution, CredentialResolver } from "./CredentialResolver.ts"
-import { APPROVAL_AUTHORIZATION_CHANGED, staticCredential } from "./CredentialResolver.ts"
+import {
+	APPROVAL_AUTHORIZATION_CHANGED,
+	credentialRefused,
+	staticCredential,
+} from "./CredentialResolver.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { grantAuthorization } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
@@ -154,13 +158,13 @@ export const makeOAuthCredentials = (
 				}
 				const current = grants.read(credentialId)
 				if (current.type === "locked") {
-					return { refused: CREDENTIAL_LOCKED_MESSAGE }
+					return credentialRefused(CREDENTIAL_LOCKED_MESSAGE)
 				}
 				if (
 					expectedAuthorization !== undefined &&
 					grantAuthorization(current) !== expectedAuthorization
 				) {
-					return { refused: APPROVAL_AUTHORIZATION_CHANGED }
+					return credentialRefused(APPROVAL_AUTHORIZATION_CHANGED)
 				}
 				const grant = current.type === "held" ? current.grant : null
 				seen = grant ?? seen
@@ -184,19 +188,19 @@ export const makeOAuthCredentials = (
 					}
 					return (await options.live(credentialId)) && valid()
 						? { held: base.held, valid }
-						: { refused: CHANGED }
+						: credentialRefused(CHANGED)
 				}
 				if (grant === null || grant.profile?.server_url !== new URL(url).href) {
-					return { refused: reauthorize(grant) }
+					return credentialRefused(reauthorize(grant))
 				}
 				const { epoch, phase } = grant.lifecycle
 				if (phase !== "ready" && phase !== "refreshing") {
-					return { refused: reauthorize(grant) }
+					return credentialRefused(reauthorize(grant))
 				}
 				if (phase === "ready" && !due(grant, refreshed)) {
 					const token = grant.access_token
 					if (token === null) {
-						return { refused: reauthorize(grant) }
+						return credentialRefused(reauthorize(grant))
 					}
 					const heldAccess = () => {
 						const next = grants.read(credentialId)
@@ -213,11 +217,11 @@ export const makeOAuthCredentials = (
 						return current !== null && !expired(current)
 					}
 					if (!(await options.live(credentialId))) {
-						return { refused: CHANGED }
+						return credentialRefused(CHANGED)
 					}
 					const checked = heldAccess()
 					if (checked === null) {
-						return { refused: CHANGED }
+						return credentialRefused(CHANGED)
 					}
 					if (!expired(checked)) {
 						return {
@@ -230,11 +234,11 @@ export const makeOAuthCredentials = (
 					}
 					// The token expired during the live check, before any tool request was sent.
 					if (refreshed) {
-						return { refused: CHANGED }
+						return credentialRefused(CHANGED)
 					}
 				}
 				if (refreshed) {
-					return { refused: reauthorize(grant) }
+					return credentialRefused(reauthorize(grant))
 				}
 				const inFlight = flights.get(credentialId)
 				const promise =
@@ -245,16 +249,16 @@ export const makeOAuthCredentials = (
 						: refresh(credentialId, grant)
 				if (promise === null) {
 					grants.lose(credentialId, epoch)
-					return { refused: reauthorize(grant) }
+					return credentialRefused(reauthorize(grant))
 				}
 				const refused = await waiting(promise, signal)
 				if (refused !== null) {
-					return { refused }
+					return credentialRefused(refused)
 				}
 				refreshed = true
 			}
 		} catch {
-			return { refused: reauthorize(seen) }
+			return credentialRefused(reauthorize(seen))
 		}
 	}
 	return {
