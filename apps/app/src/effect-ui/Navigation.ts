@@ -34,20 +34,11 @@ export class RetryDiscardedNavigation extends Command.Service<RetryDiscardedNavi
 				({ attempt }) =>
 					Effect.gen(function* () {
 						if (attempt._tag === "Go" && typeof window !== "undefined") {
-							const { url, hash } = router.location()
-							const restored = new URL(url + hash, window.location.href).href
-							// Native Back has already left when the guard asks Chrome to restore the editor.
-							yield* Effect.callback<void>((resume) => {
-								const onRestore = () => {
-									if (window.location.href === restored) {
-										window.removeEventListener("popstate", onRestore)
-										resume(Effect.void)
-									}
-								}
-								window.addEventListener("popstate", onRestore)
-								onRestore()
-								return Effect.sync(() => window.removeEventListener("popstate", onRestore))
-							})
+							const location = router.location()
+							const { waitForDraftLocation } = yield* Effect.promise(
+								() => import("./DraftDiscardDialog.ts"),
+							)
+							yield* waitForDraftLocation(location)
 						}
 						return yield* router.retry(attempt)
 					}),
