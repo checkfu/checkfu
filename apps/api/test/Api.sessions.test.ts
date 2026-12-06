@@ -4770,12 +4770,15 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(archivedReplay.status).toBe(201)
 					expect(yield* Effect.promise(() => archivedReplay.json())).toEqual(session)
 
-					const started = yield* create(
-						[[...messageContent("first"), ...messageContent(""), ...messageContent("last")]],
-						"single-with-empty-block",
-					)
+					const singleMessage = [
+						[...messageContent("first"), ...messageContent(""), ...messageContent("last")],
+					]
+					const started = yield* create(singleMessage, "single-with-empty-block")
 					expect(started.status).toBe(201)
 					const single = (yield* Effect.promise(() => started.json())) as { id: string }
+					const replayedSingle = yield* create(singleMessage, "single-with-empty-block")
+					expect(replayedSingle.status).toBe(201)
+					expect(yield* Effect.promise(() => replayedSingle.json())).toEqual(single)
 					const singleStream = yield* sendRequest(apiFetch, {
 						method: "GET",
 						path: `/v1/sessions/${single.id}/events/stream`,

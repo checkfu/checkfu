@@ -41,8 +41,6 @@ import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
 } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
-import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import { DeleteSession } from "@checkfu/domain/Session/DeleteSession.rewrite"
@@ -663,7 +661,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const admitSession = yield* AdmitSessionDecision
 		const admitMounted = yield* AdmitMountedSessionDecision
 		const admitWithMessages = yield* AdmitSessionWithMessagesDecision
-		const startSession = yield* OpenAutomationSessionDecision
 		const confirmTool = yield* ConfirmToolDecision
 		const returnCustomToolResult = yield* ReturnCustomToolResultDecision
 		const sendSystem = yield* SendSystemMessageDecision
@@ -1175,6 +1172,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					// The host looks up the original command receipt before deciding against the current state.
 					const send =
+						initialMessage !== undefined ||
 						overrides !== undefined ||
 						mounting.some((resource) => resource.type !== "github_repository")
 							? admitMounted.send(
@@ -1195,15 +1193,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										new AdmitSessionWithMessages({ ...admission, initial_messages: plan }),
 										sendOptions,
 									)
-								: initialMessage === undefined
-									? admitSession.send(new AdmitSession(admission), sendOptions)
-									: startSession.send(
-											new OpenAutomationSession({
-												...admission,
-												text: initialMessage.map((block) => block.text).join("\n"),
-											}),
-											sendOptions,
-										)
+								: admitSession.send(new AdmitSession(admission), sendOptions)
 					const receipt = yield* Unify.unify(send).pipe(
 						Effect.catchTags(refused),
 						Effect.catchDefect((cause) => (replay ? unverified : Effect.die(cause))),
