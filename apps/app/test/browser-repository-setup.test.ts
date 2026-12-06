@@ -43,19 +43,19 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { send, evaluate } = browser
-								const button = (label: string) =>
-									`Array.from(document.querySelectorAll("button")).find(
-										(button) => button.textContent.trim() === ${JSON.stringify(label)}
+								const control = (label: string, selector = "button") =>
+									`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(
+										(element) => element.textContent.trim() === ${JSON.stringify(label)}
 									)`
 								const field = (label: string) =>
 									`Array.from(document.querySelectorAll("label")).find(
 										(label) => label.textContent.trim() === ${JSON.stringify(label)}
 									)?.control`
-								const click = (label: string) =>
+								const click = (label: string, selector = "button") =>
 									until(
 										() =>
 											evaluate<boolean>(`(() => {
-												const element = ${button(label)};
+												const element = ${control(label, selector)};
 												if (!element || element.disabled) return false;
 												element.click();
 												return true;
@@ -114,13 +114,15 @@ it.skipIf(!required && !chrome)(
 									await errorNear("Repository URL", "Choose a branch under Checkout.")
 									await errorNear("Branch name", "Enter a valid Git branch name.")
 									await errorNear("Mount path", "under /workspace")
-									expect(await evaluate<boolean>(`${button(submit)}?.disabled === true`)).toBe(true)
+									expect(await evaluate<boolean>(`${control(submit)}?.disabled === true`)).toBe(
+										true,
+									)
 									expect(writes(resource)).toHaveLength(0)
 									await fill("Repository URL", pastedUrl)
 									await fill("Branch name", expected.checkout.name)
 									await fill("Mount path", expected.mount_path)
 									await until(
-										() => evaluate<boolean>(`${button(submit)}?.disabled === false`),
+										() => evaluate<boolean>(`${control(submit)}?.disabled === false`),
 										`save enabled for the pasted repository URL in ${resource}`,
 										5000,
 									)
@@ -139,7 +141,17 @@ it.skipIf(!required && !chrome)(
 								])
 								expect(writes("sessions")).toHaveLength(1)
 								expect(await writes("sessions")[0]?.json()).toMatchObject({ resources: [expected] })
-								await send("Page.navigate", { url: origin + "/sessions/new" })
+								const openSavedSession = (id: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === ${JSON.stringify(`/sessions/${id}`)}`,
+											),
+										"the saved Session in the dashboard",
+									)
+								await openSavedSession(session.id)
+								await click("Sessions", "#dashboard-navigation a")
+								await click("New session", "main a")
 								await click("Repository")
 								const originalRepo = "https://github.com/example/private-notes"
 								const originalToken = "local-fixture-private-repository-token"
@@ -191,7 +203,9 @@ it.skipIf(!required && !chrome)(
 								expect((await writes("sessions")[1]?.text())?.includes("authorization_token")).toBe(
 									false,
 								)
-								await send("Page.navigate", { url: origin + "/automations/new" })
+								await openSavedSession(pinnedSession.id)
+								await click("Automations", "#dashboard-navigation a")
+								await click("New automation", "main a")
 								await fill("Name", "Review project")
 								await fill("Message", "Summarize pending changes.")
 								await click("On demand")
