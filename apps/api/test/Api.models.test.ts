@@ -1,7 +1,13 @@
 import { expect, it } from "@effect/vitest"
+import { AlchemyContext } from "alchemy/AlchemyContext"
+import { Stage } from "alchemy/Stage"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { BUILTIN_PROVIDERS } from "@checkfu/harnesses/providers"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { CUSTOM_PROVIDERS_ENV, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -10,6 +16,7 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 const candidate = "shared-report"
 const unicode = "犬".repeat(240)
@@ -51,7 +58,16 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 			providerRuns += 1
 			return makeAssistantReply(model, null, "ok", 1, 1)
 		},
-		{ env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_PROVIDER_CATALOG: catalog } },
+		{
+			env: {
+				CHECKFU_API_KEY: TEST_API_KEY,
+				CHECKFU_PROVIDER_CATALOG: catalog,
+				OPENAI_API_KEY: "sk-openai-test",
+				ANTHROPIC_API_KEY: "sk-anthropic-test",
+				OPENROUTER_API_KEY: "sk-or-test",
+				DEEPSEEK_API_KEY: "deepseek-test-key",
+			},
+		},
 	)
 	try {
 		await Effect.runPromise(
@@ -203,3 +219,128 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 		await closeAll()
 	}
 })
+
+it("lists only models whose provider has a deployment key or a saved credential", async () => {
+	const store = makeProviderCredentialTestStore()
+	const base = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		{
+			env: { CHECKFU_API_KEY: TEST_API_KEY, OPENAI_API_KEY: "sk-openai-test" },
+		},
+	)
+	const layer = base.layer.pipe(
+		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, store.registry)),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const list = (path: string) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "GET",
+								path,
+								headers: AUTH_HEADERS,
+							})
+							expect(response.status).toBe(200)
+							return modelPage(yield* Effect.promise(() => response.json()))
+						})
+					const ids = (path: string) =>
+						Effect.map(list(path), (page) => page.data.map(({ id }) => id))
+					expect(yield* ids("/v1/models")).toEqual(["gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?harness=codex")).toEqual(["gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?harness=claude-code")).toEqual([])
+					expect(yield* ids("/v1/models?harness=deepseek")).toEqual([])
+					const missing = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/models/claude-sonnet-5-5",
+						headers: AUTH_HEADERS,
+					})
+					expect(missing.status).toBe(404)
+					const before = yield* list("/v1/models?limit=1&search=-")
+					expect(before.data).toEqual([{ type: "model", id: "gpt-6.2-sol" }])
+
+					const saved = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/provider_credentials",
+						headers: AUTH_HEADERS,
+						body: {
+							provider: "anthropic",
+							display_name: "Claude",
+							key: "sk-ant-saved-test-key-0001",
+						},
+					})
+					expect(saved.status).toBe(201)
+					expect(yield* ids("/v1/models")).toEqual(["claude-sonnet-5-5", "gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?harness=claude-code")).toEqual(["claude-sonnet-5-5"])
+					expect(yield* ids("/v1/models?harness=codex")).toEqual(["gpt-6.2-sol"])
+					const found = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/models/claude-sonnet-5-5",
+						headers: AUTH_HEADERS,
+					})
+					expect(found.status).toBe(200)
+
+					const head = yield* list("/v1/models?limit=1&search=-")
+					expect(head.data).toEqual([{ type: "model", id: "claude-sonnet-5-5" }])
+					if (head.next_page === null) {
+						throw new Error("Expected a continuation")
+					}
+					const body = (yield* Effect.promise(() => saved.json())) as { readonly id: string }
+					const next = head.next_page
+					expect(
+						(yield* sendRequest(fetch, {
+							method: "DELETE",
+							path: `/v1/provider_credentials/${body.id}`,
+							headers: AUTH_HEADERS,
+						})).status,
+					).toBe(200)
+					const refused = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/models?limit=1&search=-&page=${next}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(refused.status).toBe(400)
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	} finally {
+		await base.closeAll()
+		store.close()
+	}
+})
+
+it.effect("plans the API Worker's provider list from the harness env without its secrets", () =>
+	Effect.gen(function* () {
+		const secret = "sk-lab-plan-secret-0001"
+		const env = yield* apiWorkerConfiguredProvidersEnv.pipe(
+			Effect.provideService(AlchemyContext, { dotAlchemy: ".alchemy", dev: false, adopt: false }),
+			Effect.provideService(Stage, "live"),
+			Effect.provide(
+				ConfigProvider.layer(
+					ConfigProvider.fromUnknown({
+						ANTHROPIC_API_KEY: "sk-anthropic-plan",
+						DEEPSEEK_API_KEY: "deepseek-plan",
+						CHECKFU_PROVIDER_SECRET_LAB: secret,
+						[CUSTOM_PROVIDERS_ENV]: JSON.stringify({
+							lab: {
+								format: "openai-completions",
+								base_url: "https://lab.example/v1",
+								auth: { type: "bearer", env: "CHECKFU_PROVIDER_SECRET_LAB" },
+							},
+							studio: {
+								format: "openai-completions",
+								base_url: "https://studio.example/v1",
+								auth: { type: "bearer", env: "CHECKFU_PROVIDER_SECRET_STUDIO" },
+							},
+						}),
+					}),
+				),
+			),
+		)
+		expect(env).toEqual({
+			CHECKFU_CONFIGURED_PROVIDERS: JSON.stringify(["anthropic", "deepseek", "lab"]),
+		})
+	}),
+)

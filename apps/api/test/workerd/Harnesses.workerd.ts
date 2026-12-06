@@ -3587,14 +3587,14 @@ it(
 			"/v1/models?harness=custom",
 		)
 		expect(results.status).toBe(200)
-		expect(results.body.data.map(({ id }) => id)).toEqual([
-			expect.stringMatching(/^checkfu\/anthropic\//u),
-			expect.stringMatching(/^checkfu\/cloudflare-ai-gateway\//u),
-			expect.stringMatching(/^checkfu\/cloudflare-workers-ai\//u),
-			`checkfu/${TEST_CUSTOM_PROVIDER_ID}/custom-model-v1`,
-			expect.stringMatching(/^checkfu\/openai\//u),
-			expect.stringMatching(/^checkfu\/openrouter\//u),
-		])
+		expect(results.body.data.map(({ id }) => id)).toEqual(
+			expect.arrayContaining([
+				expect.stringMatching(/^checkfu\/anthropic\//u),
+				`checkfu/${TEST_CUSTOM_PROVIDER_ID}/custom-model-v1`,
+				expect.stringMatching(/^checkfu\/openai\//u),
+				expect.stringMatching(/^checkfu\/openrouter\//u),
+			]),
+		)
 		const forbidden = await apiJson("/v1/agents", {
 			method: "POST",
 			body: {

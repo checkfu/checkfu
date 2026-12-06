@@ -2913,7 +2913,7 @@ const ModelListPage = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 ).annotate({
 	description:
-		"Page token returned by a previous list request with the same harness and model search.",
+		"Page token returned by a previous list request with the same harness, model search, and available providers.",
 })
 
 const Models = HttpApiGroup.make("models")
@@ -2933,7 +2933,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "List suggested models")
 			.annotate(
 				OpenApi.Description,
-				"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
+				"List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",
@@ -2952,7 +2952,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "Retrieve a model")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+				"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",

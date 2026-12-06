@@ -7,6 +7,11 @@ import {
 	serializeCustomProviderCatalog,
 	usesLoopbackHttpBaseUrl,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
+	allProviders,
+	checkCatalogProviderCredentials,
+	providerRequiredConfigEnvs,
+	providerRequiredSecretEnvs,
+	shouldBindCloudflareAiGateway,
 } from "@checkfu/harnesses/providers"
 import type { ProviderSpec } from "@checkfu/harnesses/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
@@ -17,6 +22,8 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import { optionalSecret } from "../Secrets.ts"
 export {
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
@@ -146,4 +153,71 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 		: parseCustomProviderCatalog(serializeCustomProviderCatalog(providers), {
 				minContextWindow: PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 			})
+}).pipe(Effect.orDie)
+
+export const CONFIGURED_PROVIDERS_ENV = "CHECKFU_CONFIGURED_PROVIDERS"
+const DEEPSEEK_API_KEY_ENV = "DEEPSEEK_API_KEY"
+
+export const loadProviderEnv = (
+	providers: ReadonlyArray<ProviderSpec>,
+): Effect.Effect<Readonly<Record<string, string | undefined>>> =>
+	Effect.gen(function* () {
+		const entries: Array<readonly [string, string | undefined]> = []
+		for (const secretEnv of providerRequiredSecretEnvs(providers)) {
+			const secret = yield* optionalSecret(secretEnv)
+			entries.push([secretEnv, secret === null ? undefined : Redacted.value(secret)])
+		}
+		for (const configEnv of providerRequiredConfigEnvs(providers)) {
+			const value = yield* optionalConfigString(configEnv)
+			entries.push([configEnv, value ?? undefined])
+		}
+		return Object.fromEntries(entries)
+	}).pipe(Effect.orDie)
+
+const providersWithCredentials = (customProviders: ReadonlyArray<ProviderSpec>, bound: boolean) =>
+	Effect.gen(function* () {
+		const providers = allProviders(customProviders)
+		const env = yield* loadProviderEnv(providers)
+		const aiBinding =
+			bound && shouldBindCloudflareAiGateway(env) ? { fetch: globalThis.fetch } : null
+		const deepSeek = yield* Effect.orDie(optionalSecret(DEEPSEEK_API_KEY_ENV))
+		return [
+			...providers
+				.filter(
+					({ id }) => checkCatalogProviderCredentials(id, { env, aiBinding }, customProviders).ok,
+				)
+				.map(({ id }) => id),
+			...(deepSeek === null ? [] : ["deepseek"]),
+		].sort()
+	})
+
+export const apiWorkerConfiguredProvidersEnv = Effect.gen(function* () {
+	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
+	if (Option.isNone(alchemyContext)) {
+		return {}
+	}
+	const raw = yield* optionalRawConfigString(CUSTOM_PROVIDERS_ENV)
+	const stage = yield* Effect.serviceOption(Stage)
+	const customProviders =
+		raw === null
+			? []
+			: parseCustomProvidersManifest(raw, {
+					allowLoopbackHttp:
+						alchemyContext.value.dev && !(Option.isSome(stage) && stage.value === "production"),
+					minContextWindow: PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
+				})
+	const ids = yield* providersWithCredentials(customProviders, !alchemyContext.value.dev)
+	return { [CONFIGURED_PROVIDERS_ENV]: JSON.stringify(ids) }
+}).pipe(Effect.orDie)
+
+const decodeProviderIds = Schema.decodeUnknownEffect(
+	Schema.fromJsonString(Schema.Array(Schema.String)),
+)
+
+export const configuredProviderIds = Effect.gen(function* () {
+	const listed = yield* optionalConfigString(CONFIGURED_PROVIDERS_ENV)
+	if (listed !== null) {
+		return yield* decodeProviderIds(listed)
+	}
+	return yield* providersWithCredentials(yield* configuredApiCustomProviders, false)
 }).pipe(Effect.orDie)

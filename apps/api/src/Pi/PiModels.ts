@@ -1,6 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
-	BUILTIN_PROVIDERS,
 	CLOUDFLARE_AI_API_KEY_ENV,
 	CLOUDFLARE_GATEWAY_ID_ENV,
 	DEFAULT_ANTHROPIC_BASE_URL,
@@ -8,8 +7,6 @@ import {
 	DEFAULT_OPENROUTER_ANTHROPIC_BASE_URL,
 	DEFAULT_OPENROUTER_BASE_URL,
 	assertValidCustomProviderCredentials,
-	providerRequiredConfigEnvs,
-	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 } from "@checkfu/harnesses/providers"
@@ -38,6 +35,7 @@ import {
 	LOCAL_DEV_SIGNAL_VALUE,
 	PROVIDER_API_KEY_ENV,
 	allProviders,
+	loadProviderEnv,
 } from "./PiCatalog.ts"
 
 export {
@@ -80,22 +78,6 @@ const optionalConfigString = (name: string): Config.Config<string | null> =>
 			),
 		),
 	)
-
-export const loadProviderEnv = (
-	providers: ReadonlyArray<ProviderSpec> = BUILTIN_PROVIDERS,
-): Effect.Effect<Readonly<Record<string, string | undefined>>> =>
-	Effect.gen(function* () {
-		const entries: Array<readonly [string, string | undefined]> = []
-		for (const secretEnv of providerRequiredSecretEnvs(providers)) {
-			const secret = yield* optionalSecret(secretEnv)
-			entries.push([secretEnv, secret === null ? undefined : Redacted.value(secret)])
-		}
-		for (const configEnv of providerRequiredConfigEnvs(providers)) {
-			const value = yield* optionalConfigString(configEnv)
-			entries.push([configEnv, value ?? undefined])
-		}
-		return Object.fromEntries(entries)
-	}).pipe(Effect.orDie)
 
 export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec>) =>
 	Effect.gen(function* () {

@@ -13014,7 +13014,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "models_getModel",
 		title: "Retrieve a model",
-		description: "Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+		description:
+			"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
 		method: "GET",
 		path: "/v1/models/{model_id}",
 		readOnly: true,
@@ -13045,7 +13046,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "models_listModels",
 		title: "List suggested models",
 		description:
-			"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
+			"List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
 		method: "GET",
 		path: "/v1/models",
 		readOnly: true,
@@ -13075,7 +13076,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxLength: 2182,
 							pattern: "^[A-Za-z0-9_-]+$",
 							description:
-								"Page token returned by a previous list request with the same harness and model search.",
+								"Page token returned by a previous list request with the same harness, model search, and available providers.",
 						},
 						limit: {
 							type: "integer",

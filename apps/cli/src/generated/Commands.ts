@@ -5113,7 +5113,7 @@ const modelsListCommand = CommandMake(
 		]).pipe(FlagWithDescription("Query parameter harness"), FlagOptional),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
-				"Page token returned by a previous list request with the same harness and model search.",
+				"Page token returned by a previous list request with the same harness, model search, and available providers.",
 			),
 			FlagOptional,
 		),
@@ -5127,7 +5127,7 @@ const modelsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
+		"List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
 	),
 )
 
@@ -5156,7 +5156,7 @@ const modelsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID.",
+		"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
 	),
 )
 
