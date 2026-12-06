@@ -3,6 +3,7 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { BEARER_SEND, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import { bearerCredentialTarget } from "@checkfu/sdk/CredentialRepresentation"
 import type { OAuthTokens, ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
+import type { OAuthCredentialAuth, OAuthRefreshSettings } from "@checkfu/domain/Vault/VaultTypes"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
 import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
@@ -94,18 +95,20 @@ const authorization = (encoded: string) =>
 		onSome: Effect.succeed,
 	})
 
+const oauthKind = (text: string): OAuthCredentialAuth | null => {
+	const kind = Option.getOrNull(decodeStoredCredentialAuth(text))
+	return kind?.type === "mcp_oauth" ? kind : null
+}
+
 const exposed = ({ metadata, ...snapshot }: CredentialViewSnapshot) =>
 	Effect.map(authorization(snapshot.auth), (auth) => ({
 		...snapshot,
 		auth,
-		oauth: Option.exists(
-			decodeStoredCredentialAuth(snapshot.auth),
-			(kind) => kind.type === "mcp_oauth",
-		),
+		oauth: oauthKind(snapshot.auth),
 		...resourceMetadataFields(metadata),
 	}))
 
-type ExposedCredential = ScopedVaultCredential & { readonly oauth: boolean }
+type ExposedCredential = ScopedVaultCredential & { readonly oauth: OAuthCredentialAuth | null }
 
 const publicHttps = (value: string, field: string) => {
 	try {
@@ -123,40 +126,63 @@ const requestedScopes = (value: string) => {
 	}
 }
 
-const suppliedGrant = (server_url: string, tokens: OAuthTokens) =>
+const refreshSettings = (refresh: OAuthTokens["refresh"]) =>
+	Effect.gen(function* () {
+		if (refresh === undefined || refresh === null) {
+			return null
+		}
+		const scope = yield* requestedScopes(refresh.scope ?? "")
+		return {
+			token_endpoint: yield* publicHttps(refresh.token_endpoint, "refresh.token_endpoint"),
+			client_id: refresh.client_id,
+			token_endpoint_auth: refresh.token_endpoint_auth,
+			scope: scope === "" ? null : scope,
+			resource:
+				refresh.resource === undefined || refresh.resource === null
+					? null
+					: yield* publicHttps(refresh.resource, "refresh.resource"),
+		} satisfies OAuthRefreshSettings
+	})
+
+const suppliedGrant = (
+	server_url: string,
+	settings: OAuthRefreshSettings | null,
+	tokens: {
+		readonly access_token: Redacted.Redacted<string>
+		readonly expires_at?: DateTime.Utc | null | undefined
+		readonly refresh_token?: Redacted.Redacted<string> | undefined
+		readonly client_secret?: Redacted.Redacted<string> | null | undefined
+	},
+) =>
 	Effect.gen(function* () {
 		const unusable = tokenProblem(BEARER_SEND, Redacted.value(tokens.access_token))
 		if (unusable !== undefined) {
 			return yield* reject(400, unusable)
 		}
-		const refresh = tokens.refresh ?? null
-		let refreshGrant: SuppliedOAuthGrant["refresh"] = null
-		if (refresh !== null) {
-			const clientSecret =
-				refresh.client_secret === undefined || refresh.client_secret === null
-					? null
-					: Redacted.value(refresh.client_secret)
-			if ((refresh.token_endpoint_auth === "none") !== (clientSecret === null)) {
-				return yield* reject(
-					400,
-					refresh.token_endpoint_auth === "none"
-						? "Leave out refresh.client_secret when refresh.token_endpoint_auth is none."
-						: `refresh.token_endpoint_auth ${refresh.token_endpoint_auth} needs refresh.client_secret.`,
-				)
-			}
-			const scope = yield* requestedScopes(refresh.scope ?? "")
-			refreshGrant = {
-				refresh_token: Redacted.value(refresh.refresh_token),
-				token_endpoint: yield* publicHttps(refresh.token_endpoint, "refresh.token_endpoint"),
-				client_id: refresh.client_id,
-				client_secret: clientSecret,
-				client_auth: refresh.token_endpoint_auth,
-				scope,
-				resource:
-					refresh.resource === undefined || refresh.resource === null
-						? null
-						: yield* publicHttps(refresh.resource, "refresh.resource"),
-			}
+		const refreshToken = tokens.refresh_token ?? null
+		const clientSecret =
+			tokens.client_secret === undefined || tokens.client_secret === null
+				? null
+				: Redacted.value(tokens.client_secret)
+		if (settings === null && (refreshToken !== null || clientSecret !== null)) {
+			return yield* reject(
+				400,
+				"This credential has no refresh settings. Send only access_token and expires_at.",
+			)
+		}
+		if (settings !== null && refreshToken === null) {
+			return yield* reject(400, "This credential refreshes its token: send a refresh token.")
+		}
+		if (
+			settings !== null &&
+			(settings.token_endpoint_auth === "none") !== (clientSecret === null)
+		) {
+			return yield* reject(
+				400,
+				settings.token_endpoint_auth === "none"
+					? "Leave out the client secret when token_endpoint_auth is none."
+					: `token_endpoint_auth ${settings.token_endpoint_auth} needs a client secret.`,
+			)
 		}
 		return {
 			server_url,
@@ -165,7 +191,18 @@ const suppliedGrant = (server_url: string, tokens: OAuthTokens) =>
 				tokens.expires_at === undefined || tokens.expires_at === null
 					? null
 					: DateTime.toEpochMillis(tokens.expires_at),
-			refresh: refreshGrant,
+			refresh:
+				settings === null || refreshToken === null
+					? null
+					: {
+							refresh_token: Redacted.value(refreshToken),
+							token_endpoint: settings.token_endpoint,
+							client_id: settings.client_id,
+							client_secret: clientSecret,
+							client_auth: settings.token_endpoint_auth,
+							scope: settings.scope ?? "",
+							resource: settings.resource,
+						},
 		} satisfies SuppliedOAuthGrant
 	})
 
@@ -196,7 +233,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				if (target === undefined) {
 					return { ...credential, auth } satisfies VaultCredential
 				}
-				if (!oauth) {
+				if (oauth === null) {
 					return { ...credential, auth: { type: "static_bearer" as const, mcp_server_url: target } }
 				}
 				const summary =
@@ -209,7 +246,19 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 									),
 								)
 						: null
-				const refresh = summary?.refresh ?? null
+				const held = summary?.refresh ?? null
+				const refresh =
+					oauth.refresh !== undefined
+						? oauth.refresh
+						: held === null
+							? null
+							: {
+									token_endpoint: held.token_endpoint,
+									client_id: held.client_id,
+									token_endpoint_auth: held.client_auth,
+									scope: held.scope === "" ? null : held.scope,
+									resource: held.resource,
+								}
 				return {
 					...credential,
 					auth: {
@@ -219,16 +268,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							summary === null || summary.expires_at === null
 								? null
 								: recordedAt(summary.expires_at),
-						refresh:
-							refresh === null
-								? null
-								: {
-										token_endpoint: refresh.token_endpoint,
-										client_id: refresh.client_id,
-										token_endpoint_auth: refresh.client_auth,
-										scope: refresh.scope === "" ? null : refresh.scope,
-										resource: refresh.resource,
-									},
+						refresh,
 					},
 				}
 			})
@@ -562,18 +602,23 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					let auth: CredentialAuth
 					let stored_auth: typeof CredentialAuthText.Type
 					let supplied: SuppliedOAuthGrant | null = null
+					let kind: OAuthCredentialAuth | null = null
 					let secret: string
 					if (input.type === "mcp_oauth") {
-						supplied = yield* suppliedGrant(input.mcp_server_url, input)
+						const settings = yield* refreshSettings(input.refresh)
+						supplied = yield* suppliedGrant(input.mcp_server_url, settings, {
+							access_token: input.access_token,
+							expires_at: input.expires_at,
+							refresh_token: input.refresh?.refresh_token,
+							client_secret: input.refresh?.client_secret,
+						})
 						auth = {
 							type: "static_secret",
 							scope: { match: "exact", targets: [input.mcp_server_url] },
 							send: BEARER_SEND,
 						}
-						stored_auth = encodeCredentialAuth({
-							type: "mcp_oauth",
-							mcp_server_url: input.mcp_server_url,
-						})
+						kind = { type: "mcp_oauth", mcp_server_url: input.mcp_server_url, refresh: settings }
+						stored_auth = encodeCredentialAuth(kind)
 						secret = JSON.stringify(supplied)
 					} else {
 						const { token, ...scoped } = input
@@ -595,10 +640,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						scope: [params.vault_id],
 						body: {
 							vault_id: params.vault_id,
-							auth:
-								supplied === null
-									? auth
-									: { type: "mcp_oauth", mcp_server_url: supplied.server_url },
+							auth: kind ?? auth,
 							display_name,
 							...(metadata === undefined ? {} : { metadata }),
 							token: yield* sha256Json(digest, ["vault_credential.token", secret]),
@@ -724,10 +766,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						if ((yield* vaults.get(vault_id)).status !== "active") {
 							return yield* new VaultArchivedError({ vault_id })
 						}
-						const isOAuth = Option.exists(
-							decodeStoredCredentialAuth(committed.auth),
-							(kind) => kind.type === "mcp_oauth",
-						)
+						const kind = oauthKind(committed.auth)
+						const isOAuth = kind !== null
 						if (isOAuth !== (oauth !== undefined)) {
 							return yield* reject(
 								400,
@@ -749,9 +789,14 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								auth: storedAuth,
 								mode: "replace",
 							})
-						} else if (oauth !== undefined) {
-							const target = storedAuth.scope.targets[0] ?? ""
-							const grant = yield* suppliedGrant(target, oauth)
+						} else if (oauth !== undefined && kind !== null) {
+							if (kind.refresh === undefined) {
+								return yield* reject(
+									400,
+									"This credential was authorized in the dashboard. Reconnect it there.",
+								)
+							}
+							const grant = yield* suppliedGrant(kind.mcp_server_url, kind.refresh, oauth)
 							replacement = connections
 								.putOAuth(vault_id, id, storedAuth, grant, "replace")
 								.pipe(

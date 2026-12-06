@@ -205,6 +205,14 @@ export const makeVaultsTestLayer = (
 		rowsOf: (credentialId: string): CustodyRows => databaseOf(credentialId)?.rows() ?? NOTHING,
 		storedWith: (credentialId: string): string => databaseOf(credentialId)?.stored() ?? "",
 		custodyOf: (vaultId: string): SecretCustody => open(vaultId).custody,
+		loseGrant: (credentialId: string): boolean => {
+			const vaultId = vaultOf.get(credentialId)
+			const grants = vaultId === undefined ? undefined : open(vaultId).grants
+			const read = grants?.read(credentialId)
+			return read?.type === "held" && grants !== undefined
+				? grants.lose(credentialId, read.grant.lifecycle.epoch)
+				: false
+		},
 		grantOf: (credentialId: string) => {
 			const vaultId = vaultOf.get(credentialId)
 			return vaultId === undefined ? null : open(vaultId).grants.read(credentialId)

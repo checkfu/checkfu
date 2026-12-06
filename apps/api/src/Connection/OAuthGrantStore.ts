@@ -302,7 +302,11 @@ export const makeOAuthGrantStore = (
 				if (next === current.grant.lifecycle) {
 					return false
 				}
-				write(credentialId, cleared(next))
+				const { profile } = current.grant
+				write(credentialId, {
+					...cleared(next),
+					profile: profile?.supplied === true ? profile : null,
+				})
 				return true
 			}),
 		// These hooks participate in the secret writer's existing SQL transaction.

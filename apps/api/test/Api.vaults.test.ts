@@ -344,6 +344,7 @@ describe("Vaults", () => {
 		const REFRESH = "oauth_refresh_SECRET_do_not_leak_5d0e"
 		const CLIENT_SECRET = "oauth_client_SECRET_do_not_leak_c3a8"
 		const NEXT_ACCESS = "oauth_access_ROTATED_do_not_leak_0f61"
+		const NEXT_REFRESH = "oauth_refresh_ROTATED_do_not_leak_8e27"
 		const target = "https://mcp.oauth.example/mcp"
 		const refresh = {
 			refresh_token: REFRESH,
@@ -421,19 +422,37 @@ describe("Vaults", () => {
 				}
 
 				expect((yield* call("POST", `${path}/${id}`, { token: NEXT_ACCESS })).status).toBe(400)
+				for (const incomplete of [
+					{ access_token: NEXT_ACCESS },
+					{ access_token: NEXT_ACCESS, refresh_token: NEXT_REFRESH },
+					{ access_token: NEXT_ACCESS, client_secret: CLIENT_SECRET },
+				]) {
+					expect(
+						(yield* call("POST", `${path}/${id}`, { auth: { type: "mcp_oauth", ...incomplete } }))
+							.status,
+					).toBe(400)
+				}
+				expect(vaults.grantOf(id)).toMatchObject({ grant: { access_token: ACCESS } })
+				expect(vaults.loseGrant(id)).toBe(true)
+				expect(yield* call("GET", `${path}/${id}`)).toMatchObject({
+					status: 200,
+					body: { auth: { ...auth, expires_at: null } },
+				})
 				const rotated = yield* call("POST", `${path}/${id}`, {
-					auth: { type: "mcp_oauth", access_token: NEXT_ACCESS },
+					auth: {
+						type: "mcp_oauth",
+						access_token: NEXT_ACCESS,
+						refresh_token: NEXT_REFRESH,
+						client_secret: CLIENT_SECRET,
+					},
 				})
 				expect(rotated).toMatchObject({
 					status: 200,
-					body: {
-						id,
-						auth: { type: "mcp_oauth", mcp_server_url: target, expires_at: null, refresh: null },
-					},
+					body: { id, auth: { ...auth, expires_at: null } },
 				})
 				expect(vaults.grantOf(id)).toMatchObject({
 					type: "held",
-					grant: { access_token: NEXT_ACCESS, refresh_token: null, expires_at: null },
+					grant: { access_token: NEXT_ACCESS, refresh_token: NEXT_REFRESH, expires_at: null },
 				})
 
 				const staticCredential = (yield* createCredential(call, vault.id)).body as CredentialBody
@@ -446,13 +465,10 @@ describe("Vaults", () => {
 
 				expect(yield* call("POST", `${path}/${id}/archive`)).toMatchObject({
 					status: 200,
-					body: {
-						auth: { type: "mcp_oauth", mcp_server_url: target, expires_at: null, refresh: null },
-						custody: "erased",
-					},
+					body: { auth: { ...auth, expires_at: null }, custody: "erased" },
 				})
 				const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
-				for (const secret of [ACCESS, REFRESH, CLIENT_SECRET, NEXT_ACCESS]) {
+				for (const secret of [ACCESS, REFRESH, CLIENT_SECRET, NEXT_ACCESS, NEXT_REFRESH]) {
 					expect(written).not.toContain(secret)
 				}
 			}),

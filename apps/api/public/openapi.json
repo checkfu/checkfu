@@ -69419,7 +69419,7 @@
 																"type": "null"
 															}
 														],
-														"description": "When the access token expires. After this time Checkfu refreshes it before use."
+														"description": "When the access token expires. Checkfu refreshes it shortly before this time."
 													},
 													"refresh": {
 														"anyOf": [
@@ -71022,102 +71022,32 @@
 																"type": "null"
 															}
 														],
-														"description": "When the access token expires. After this time Checkfu refreshes it before use."
+														"description": "When the access token expires. Checkfu refreshes it shortly before this time."
 													},
-													"refresh": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"refresh_token": {
-																		"type": "string",
-																		"format": "password",
-																		"writeOnly": true,
-																		"x-forge-sensitive": true,
-																		"minLength": 8,
-																		"maxLength": 16384,
-																		"pattern": "^[!-~]+$",
-																		"description": "visible ASCII characters, with no spaces or line breaks"
-																	},
-																	"token_endpoint": {
-																		"type": "string",
-																		"maxLength": 2048,
-																		"pattern": "^https:\\/\\/"
-																	},
-																	"client_id": {
-																		"type": "string",
-																		"minLength": 1,
-																		"maxLength": 1024,
-																		"description": "OAuth client ID used to refresh"
-																	},
-																	"client_secret": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"format": "password",
-																				"writeOnly": true,
-																				"x-forge-sensitive": true,
-																				"minLength": 8,
-																				"maxLength": 16384,
-																				"pattern": "^[!-~]+$",
-																				"description": "visible ASCII characters, with no spaces or line breaks"
-																			},
-																			{
-																				"type": "null"
-																			}
-																		],
-																		"description": "OAuth client secret. Required unless token_endpoint_auth is none. Never returned."
-																	},
-																	"token_endpoint_auth": {
-																		"type": "string",
-																		"enum": ["none", "client_secret_basic", "client_secret_post"],
-																		"description": "How the client authenticates at the token endpoint"
-																	},
-																	"scope": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"maxLength": 8192
-																			},
-																			{
-																				"type": "null"
-																			}
-																		],
-																		"description": "Space-separated scopes to request on refresh. When set, a refresh that grants any other scope is refused."
-																	},
-																	"resource": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"maxLength": 2048,
-																				"pattern": "^https:\\/\\/"
-																			},
-																			{
-																				"type": "null"
-																			}
-																		],
-																		"description": "Resource indicator sent with each refresh"
-																	}
-																},
-																"required": [
-																	"refresh_token",
-																	"token_endpoint",
-																	"client_id",
-																	"token_endpoint_auth"
-																],
-																"additionalProperties": false,
-																"description": "How Checkfu refreshes the access token"
-															},
-															{
-																"type": "null"
-															}
-														],
-														"description": "Refresh settings. Without them the credential stops working at expires_at."
+													"refresh_token": {
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
+													},
+													"client_secret": {
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
 													}
 												},
 												"required": ["type", "access_token"],
 												"additionalProperties": false,
-												"description": "Replacement OAuth tokens and refresh settings for an mcp_oauth credential. They replace all earlier tokens.",
+												"description": "Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
 												"x-forge-sensitive": true
 											}
 										]

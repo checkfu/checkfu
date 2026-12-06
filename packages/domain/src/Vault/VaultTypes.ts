@@ -25,9 +25,20 @@ export const CredentialAuthText = Schema.String.check(
 	Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH),
 ).pipe(Schema.brand("CredentialAuthText"))
 
+export const OAuthRefreshSettings = Schema.Struct({
+	token_endpoint: Schema.String,
+	client_id: Schema.String,
+	token_endpoint_auth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
+	scope: Schema.NullOr(Schema.String),
+	resource: Schema.NullOr(Schema.String),
+})
+export type OAuthRefreshSettings = typeof OAuthRefreshSettings.Type
+
 export const OAuthCredentialAuth = Schema.Struct({
 	type: Schema.Literal("mcp_oauth"),
 	mcp_server_url: McpServerUrl,
+	// Absent for dashboard-authorized credentials, whose settings live with their grant.
+	refresh: Schema.optionalKey(Schema.NullOr(OAuthRefreshSettings)),
 })
 export type OAuthCredentialAuth = typeof OAuthCredentialAuth.Type
 

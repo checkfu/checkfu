@@ -163,14 +163,19 @@ describe("OAuth tokens supplied through the vault API", () => {
 		)
 		const refused = await failing.credentials.resolve(credential, server)
 		expect(refused).toEqual({
-			refused: "This connection needs authorization. Reconnect it from the dashboard.",
+			refused:
+				"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API.",
 		})
 		expect(failing.sent).toHaveLength(1)
 		expect(failing.grants.read(credential)).toMatchObject({
 			type: "held",
 			grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
 		})
-		expect(suppliedOAuthSummary(failing.grants.read(credential))).toBeNull()
+		expect(await failing.credentials.resolve(credential, server)).toEqual(refused)
+		expect(suppliedOAuthSummary(failing.grants.read(credential))).toEqual({
+			expires_at: null,
+			refresh: null,
+		})
 
 		const unrefreshed = fixture({ ...supplied, refresh: null }, rotation)
 		expect(await unrefreshed.credentials.resolve(credential, server)).toHaveProperty("refused")

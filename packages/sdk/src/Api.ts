@@ -1464,8 +1464,7 @@ const OAuthTokensInput = {
 	}),
 	expires_at: Schema.optionalKey(
 		Schema.NullOr(Schema.DateTimeUtc).annotate({
-			description:
-				"When the access token expires. After this time Checkfu refreshes it before use.",
+			description: "When the access token expires. Checkfu refreshes it shortly before this time.",
 		}),
 	),
 	refresh: Schema.optionalKey(
@@ -1487,6 +1486,25 @@ const OAuthCredentialAuthInput = Schema.Struct({
 const OAuthTokens = Schema.Struct(OAuthTokensInput)
 export type OAuthTokens = typeof OAuthTokens.Type
 
+const OAuthTokenReplacementInput = {
+	access_token: OAuthTokensInput.access_token,
+	expires_at: OAuthTokensInput.expires_at,
+	refresh_token: Schema.optionalKey(
+		CredentialSecret.annotate({
+			description:
+				"Replacement refresh token. Required when the credential has refresh settings. Never returned.",
+		}),
+	),
+	client_secret: Schema.optionalKey(
+		CredentialSecret.annotate({
+			description:
+				"Replacement client secret. Required unless token_endpoint_auth is none. Never returned.",
+		}),
+	),
+}
+const OAuthTokenReplacement = Schema.Struct(OAuthTokenReplacementInput)
+export type OAuthTokenReplacement = typeof OAuthTokenReplacement.Type
+
 export const CreateCredentialBody = Schema.Struct({
 	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput, OAuthCredentialAuthInput]),
 	display_name: Schema.optionalKey(
@@ -1504,7 +1522,7 @@ const UpdateCredentialFields = Schema.Struct({
 	token: Schema.optionalKey(
 		CredentialSecret.annotate({ description: "Replacement token. Never returned." }),
 	),
-	oauth: Schema.optionalKey(OAuthTokens),
+	oauth: Schema.optionalKey(OAuthTokenReplacement),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Updated credential name, or null to clear it",
@@ -1528,9 +1546,9 @@ export const UpdateCredentialBody = Schema.Struct({
 				description: "Earlier form of a bearer token update",
 				"x-forge-sensitive": true,
 			}),
-			Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokensInput }).annotate({
+			Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokenReplacementInput }).annotate({
 				description:
-					"Replacement OAuth tokens and refresh settings for an mcp_oauth credential. They replace all earlier tokens.",
+					"Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
 				"x-forge-sensitive": true,
 			}),
 		]),

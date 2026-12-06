@@ -108,11 +108,11 @@ export const supplyOAuthGrant = (
 export const suppliedOAuthSummary = (
 	read: ReturnType<ReturnType<typeof makeOAuthGrantStore>["read"]>,
 ): SuppliedOAuthSummary => {
-	if (read.type !== "held" || read.grant.profile?.supplied !== true) {
+	const grant = read.type === "held" ? read.grant : null
+	const profile = grant?.profile ?? null
+	if (grant === null || profile === null) {
 		return null
 	}
-	const { grant } = read
-	const profile = read.grant.profile
 	return {
 		expires_at: grant.expires_at,
 		refresh:
