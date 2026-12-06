@@ -22,31 +22,11 @@ export const apiKeyIdOf = (hash: string): ApiKeyId => ApiKeyId.make(`key_${hash.
 
 type Caller = ApiCaller["Service"] | "none"
 
-const makeCallerOf = Effect.gen(function* () {
-	const mac = yield* Mac.Mac
+const loadNamedCaller = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const apiKeys = yield* ApiKey
-	const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
-	const root =
-		secret === null
-			? null
-			: yield* Effect.gen(function* () {
-					const key = yield* mac.generateKey(Mac.hmacSha256)
-					const tag = yield* mac.sign(key, utf8.encode(Redacted.value(secret)))
-					return { key, tag }
-				}).pipe(Effect.orDie)
-	return (credential: Redacted.Redacted<string>) =>
-		Effect.gen(function* (): Effect.fn.Return<Caller, (typeof ERRORS)[503]["Type"]> {
-			if (root === null) {
-				return yield* reject(503, "API authentication is not configured. Set CHECKFU_API_KEY.")
-			}
-			const presented = Redacted.value(credential)
-			const isRoot = yield* mac
-				.verify(root.key, root.tag, utf8.encode(presented))
-				.pipe(Effect.orDie)
-			if (isRoot) {
-				return "root"
-			}
+	return (presented: string) =>
+		Effect.gen(function* (): Effect.fn.Return<"named" | "none"> {
 			if (!NAMED_KEY.test(presented)) {
 				return "none"
 			}
@@ -56,26 +36,51 @@ const makeCallerOf = Effect.gen(function* () {
 		})
 })
 
-export const AuthenticationLive = Layer.effect(
-	Authentication,
-	Effect.gen(function* () {
-		const callerOf = yield* makeCallerOf
-		const guard = <A, E, R>(
-			handler: Effect.Effect<A, E, R>,
-			credential: Redacted.Redacted<string>,
-		): Effect.Effect<A, E | (typeof ERRORS)[401 | 503]["Type"], Exclude<R, ApiCaller>> =>
-			Effect.gen(function* () {
-				const caller = yield* callerOf(credential)
-				if (caller === "none") {
-					return yield* reject(401, "Invalid or missing API key.")
-				}
-				return yield* Effect.provideService(handler, ApiCaller, caller)
-			})
-		return {
-			bearer: (handler, { credential }) => guard(handler, credential),
-			apiKey: (handler, { credential }) => guard(handler, credential),
-		}
-	}),
+const authenticationLayer = <R>(
+	loadFallback: Effect.Effect<(presented: string) => Effect.Effect<"named" | "none">, never, R>,
+) =>
+	Layer.effect(
+		Authentication,
+		Effect.gen(function* () {
+			const mac = yield* Mac.Mac
+			const fallback = yield* loadFallback
+			const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
+			const root =
+				secret === null
+					? null
+					: yield* Effect.gen(function* () {
+							const key = yield* mac.generateKey(Mac.hmacSha256)
+							const tag = yield* mac.sign(key, utf8.encode(Redacted.value(secret)))
+							return { key, tag }
+						}).pipe(Effect.orDie)
+			const guard = <A, E, R>(
+				handler: Effect.Effect<A, E, R>,
+				credential: Redacted.Redacted<string>,
+			): Effect.Effect<A, E | (typeof ERRORS)[401 | 503]["Type"], Exclude<R, ApiCaller>> =>
+				Effect.gen(function* () {
+					if (root === null) {
+						return yield* reject(503, "API authentication is not configured. Set CHECKFU_API_KEY.")
+					}
+					const presented = Redacted.value(credential)
+					const isRoot = yield* mac
+						.verify(root.key, root.tag, utf8.encode(presented))
+						.pipe(Effect.orDie)
+					const caller: Caller = isRoot ? "root" : yield* fallback(presented)
+					if (caller === "none") {
+						return yield* reject(401, "Invalid or missing API key.")
+					}
+					return yield* Effect.provideService(handler, ApiCaller, caller)
+				})
+			return {
+				bearer: (handler, { credential }) => guard(handler, credential),
+				apiKey: (handler, { credential }) => guard(handler, credential),
+			}
+		}),
+	)
+
+export const AuthenticationLive = authenticationLayer(loadNamedCaller)
+export const HostedAuthenticationLive = authenticationLayer(
+	Effect.succeed(() => Effect.succeed("none")),
 )
 
 export const rootOnly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
