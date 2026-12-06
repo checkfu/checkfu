@@ -136,7 +136,12 @@ it.skipIf(!required && !chrome).for(presets)(
 							const held = await api.pollResourceReady<{
 								readonly auth: unknown
 							}>(`/v1/vaults/${vault.id}/credentials/${credential.id}`)
-							expect(held.auth).toEqual({ type: "static_bearer", mcp_server_url: server })
+							if (auth === "oauth") {
+								expect(held.auth).toMatchObject({ type: "mcp_oauth", mcp_server_url: server })
+								expect(JSON.stringify(held.auth)).not.toMatch(/access_token|refresh_token|secret/u)
+							} else {
+								expect(held.auth).toEqual({ type: "static_bearer", mcp_server_url: server })
+							}
 							await page.click(`Use ${account} with an Agent`)
 							await page.click("Create a new Agent", "a")
 							await page.text(`Test account · Preset test Vault · ${account}`)

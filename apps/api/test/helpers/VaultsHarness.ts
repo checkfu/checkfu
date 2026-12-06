@@ -30,6 +30,8 @@ import {
 	makeConnectionExecutorLayer,
 } from "../../src/Connection/CredentialCustody.ts"
 import { makeSecretCustody } from "../../src/Connection/SecretCustody.ts"
+import { makeOAuthGrantStore } from "../../src/Connection/OAuthGrantStore.ts"
+import { supplyOAuthGrant, suppliedOAuthSummary } from "../../src/Connection/SuppliedOAuth.ts"
 import { vaultListingQueriesFrom } from "../../src/Http/Listing.ts"
 import type { SecretCustody } from "../../src/Connection/SecretCustody.ts"
 import { makeCustodyDatabase } from "./CustodyDatabase.ts"
@@ -37,6 +39,7 @@ import type { CustodyRows } from "./CustodyDatabase.ts"
 
 interface InMemoryConnection {
 	readonly custody: SecretCustody
+	readonly grants: ReturnType<typeof makeOAuthGrantStore>
 	readonly database: ReturnType<typeof makeCustodyDatabase>
 }
 
@@ -91,10 +94,13 @@ export const makeVaultsTestLayer = (
 			return existing
 		}
 		const database = makeCustodyDatabase()
-		const connection: InMemoryConnection = {
-			database,
-			custody: makeSecretCustody(database.sql),
-		}
+		const custody = makeSecretCustody(database.sql, {
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => grants.sealed(),
+		})
+		const grants = makeOAuthGrantStore(database.sql, custody)
+		const connection: InMemoryConnection = { database, custody, grants }
 		connections.set(vaultId, connection)
 		return connection
 	}
@@ -103,7 +109,7 @@ export const makeVaultsTestLayer = (
 		operation: string,
 		vaultId: string,
 		credentialId: string | null,
-		run: (custody: SecretCustody) => A | Promise<A>,
+		run: (custody: SecretCustody, connection: InMemoryConnection) => A | Promise<A>,
 		blocked = false,
 	): Effect.Effect<A, ConnectionCallFailed> =>
 		Effect.suspend(() => {
@@ -113,7 +119,7 @@ export const makeVaultsTestLayer = (
 			}
 			return blocked || unreachable.has(vaultId)
 				? Effect.fail(new ConnectionCallFailed({ cause: "unreachable in test" }))
-				: Effect.promise(async () => run(open(vaultId).custody))
+				: Effect.promise(async () => run(open(vaultId).custody, open(vaultId)))
 		})
 
 	const databaseOf = (credentialId: string) => {
@@ -143,6 +149,14 @@ export const makeVaultsTestLayer = (
 				put: (vaultId, id, secret, mode) =>
 					call(mode === "create" ? "put" : "replace", vaultId, id, (custody) =>
 						custody.put(id, secret, mode),
+					),
+				putOAuth: (vaultId, id, auth, grant, mode) =>
+					call(mode === "create" ? "putOAuth" : "replaceOAuth", vaultId, id, (_, connection) =>
+						supplyOAuthGrant(connection.database.sql, id, auth, grant, mode),
+					),
+				oauthSummary: (vaultId, id) =>
+					call("oauthSummary", vaultId, id, (_, connection) =>
+						suppliedOAuthSummary(connection.grants.read(id)),
 					),
 				erase: (vaultId, id) =>
 					call("erase", vaultId, id, (custody) => custody.erase(id), eraseBlocked.has(id)),
@@ -191,6 +205,18 @@ export const makeVaultsTestLayer = (
 		rowsOf: (credentialId: string): CustodyRows => databaseOf(credentialId)?.rows() ?? NOTHING,
 		storedWith: (credentialId: string): string => databaseOf(credentialId)?.stored() ?? "",
 		custodyOf: (vaultId: string): SecretCustody => open(vaultId).custody,
+		loseGrant: (credentialId: string): boolean => {
+			const vaultId = vaultOf.get(credentialId)
+			const grants = vaultId === undefined ? undefined : open(vaultId).grants
+			const read = grants?.read(credentialId)
+			return read?.type === "held" && grants !== undefined
+				? grants.lose(credentialId, read.grant.lifecycle.epoch)
+				: false
+		},
+		grantOf: (credentialId: string) => {
+			const vaultId = vaultOf.get(credentialId)
+			return vaultId === undefined ? null : open(vaultId).grants.read(credentialId)
+		},
 		erased: (credentialId: string): boolean => {
 			const rows = databaseOf(credentialId)?.rows() ?? NOTHING
 			return (

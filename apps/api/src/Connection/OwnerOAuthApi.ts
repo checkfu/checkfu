@@ -12,7 +12,11 @@ import {
 } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { decodeCredentialAuth, encodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import {
+	decodeCredentialAuth,
+	decodeStoredCredentialAuth,
+	encodeCredentialAuth,
+} from "@checkfu/domain/Vault/VaultTypes"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
@@ -135,7 +139,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						new CreateCredential({
 							vault_id: vaultId,
 							credential_id: id,
-							auth: encodeCredentialAuth(auth),
+							auth: encodeCredentialAuth({ type: "mcp_oauth", mcp_server_url: server }),
 							display_name: request.display_name,
 							url_claim: claimId,
 						}),
@@ -149,8 +153,12 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					return refused("unavailable", id)
 				}
 				const decoded = decodeCredentialAuth(current.auth)
+				const kind = Option.getOrNull(decodeStoredCredentialAuth(current.auth))
 				if (Option.isNone(decoded)) {
 					return refused("unavailable", id)
+				}
+				if (kind?.type === "mcp_oauth" && kind.refresh !== undefined) {
+					return refused("changed", id)
 				}
 				const binding = credentialBinding(decoded.value)
 				if (

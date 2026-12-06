@@ -2,6 +2,13 @@ import type { OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const MAX_RESPONSE_BYTES = 128 * 1024
+export const REFRESH_MARGIN_MS = 60_000
+
+// Refresh a minute early, or halfway through a token that lives less than two minutes.
+export const refreshAt = (issuedAt: number, expiresAt: number | null): number | null =>
+	expiresAt === null
+		? null
+		: expiresAt - Math.min(REFRESH_MARGIN_MS, Math.max(0, Math.floor((expiresAt - issuedAt) / 2)))
 const HTTP_TIMEOUT_MS = 10_000
 export const oauthEndpoint = (value: string): URL => {
 	const url = new URL(value)
@@ -93,9 +100,12 @@ export const refreshOAuthTokens = async (
 	}
 	const endpoint = oauthEndpoint(profile.token_endpoint)
 	oauthEndpoint(profile.issuer)
-	oauthEndpoint(profile.resource)
+	if (profile.resource !== null) {
+		oauthEndpoint(profile.resource)
+	}
 	oauthEndpoint(profile.authorization_endpoint)
 	const approved = new Set(oauthScopes(grant.scope))
+	const scopeBound = profile.supplied !== true || approved.size > 0
 	const { refreshAuthorization } = await import("@modelcontextprotocol/client")
 	let sentAt = options.now()
 	let dispatched = false
@@ -113,7 +123,7 @@ export const refreshOAuthTokens = async (
 			...(profile.client_secret === null ? {} : { client_secret: profile.client_secret }),
 		},
 		refreshToken: grant.refresh_token,
-		resource: profile.resource,
+		...(profile.resource === null ? {} : { resource: profile.resource }),
 		scope: grant.scope,
 		fetchFn: async (input, init) => {
 			const url = oauthEndpoint(
@@ -138,7 +148,7 @@ export const refreshOAuthTokens = async (
 	})
 	if (
 		tokens.token_type.toLowerCase() !== "bearer" ||
-		oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope))
+		(scopeBound && oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope)))
 	) {
 		throw new Error("The authorization server changed the approved grant.")
 	}
@@ -154,6 +164,7 @@ export const refreshOAuthTokens = async (
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token ?? grant.refresh_token,
 		expires_at: expiresAt,
+		refresh_at: refreshAt(sentAt, expiresAt),
 		scope: oauthScopes(tokens.scope ?? grant.scope).join(" "),
 	}
 }

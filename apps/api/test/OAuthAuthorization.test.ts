@@ -247,6 +247,7 @@ describe("OAuth authorization protocol", { tags: ["acceptance"] }, () => {
 					access_token: "private-access",
 					refresh_token: null,
 					expires_at: null,
+					refresh_at: null,
 					scope: "read",
 				})
 				const sent = f.requests.filter((request) => request.url === issuer + "/token")

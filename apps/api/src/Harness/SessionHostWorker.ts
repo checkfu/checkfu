@@ -117,6 +117,10 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 						Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
 					),
 				),
+			putOAuthSecret: (vaultId, credentialId, auth, grant, mode) =>
+				Effect.orDie(connection(vaultId).putOAuthSecret(credentialId, auth, grant, mode)),
+			oauthSummary: (vaultId, credentialId) =>
+				Effect.orDie(connection(vaultId).oauthSummary(credentialId)),
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Schema from "effect/Schema"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "../src/Connection/CredentialResolver.ts"
-import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
+import { makeOAuthCredentials, REFRESH_MARGIN_MS } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
@@ -147,7 +147,7 @@ it(
 			f.grants.commitAuthorization(credential, epoch, {
 				...original,
 				access_token: "private-reconnected-access",
-				expires_at: 3000,
+				expires_at: 2000 + REFRESH_MARGIN_MS + 1000,
 			}),
 		).toBe(true)
 		const newAuthorization = f.credentials.authorization(credential)
@@ -185,6 +185,45 @@ it(
 )
 
 describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"] }, () => {
+	it("refreshes an access token shortly before it expires, uses a fresh short-lived one, and not earlier", async () => {
+		const due = fixture({ expires: 2000 + REFRESH_MARGIN_MS - 1 })
+		expect(await due.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(due.sent).toHaveLength(1)
+		const early = fixture({ expires: 2000 + REFRESH_MARGIN_MS + 1 })
+		expect(await early.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: original.access_token },
+		})
+		expect(early.sent).toHaveLength(0)
+		const shortLived = fixture({
+			expires: 2500,
+			fetch: async () => Response.json({ ...reply, expires_in: 30 }),
+		})
+		expect(await shortLived.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(shortLived.sent).toHaveLength(1)
+		const halfway = fixture({
+			expires: 2500,
+			fetch: async () => Response.json({ ...reply, expires_in: 30 }),
+		})
+		expect(await halfway.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(halfway.grants.read(credential)).toMatchObject({
+			grant: { expires_at: 32_000, refresh_at: 17_000 },
+		})
+		expect(await halfway.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(halfway.sent).toHaveLength(1)
+		const unrefreshable = fixture({ expires: 2001, refresh: null })
+		expect(await unrefreshable.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: original.access_token },
+		})
+	})
+
 	it("requires reauthorization when a rejected access token has no refresh token", async () => {
 		const f = fixture({ expires: null, refresh: null })
 		const lease = await f.credentials.resolve(credential, server)
@@ -364,7 +403,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 	it("renews an access token that lapses in flight and lists the tools once more", async () => {
 		const upstream = await startScriptedMcpServer()
 		closing.push(() => upstream.close())
-		const f = fixture({ expires: 3000 })
+		const f = fixture({ expires: 2000 + REFRESH_MARGIN_MS + 1000 })
 		let rejected = 0
 		let cancelled = 0
 		const cleanup = Promise.withResolvers<void>()
@@ -415,7 +454,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		task,
 	}) => {
 		let now = 2000
-		const expires = 3000
+		const expires = 2000 + REFRESH_MARGIN_MS + 1000
 		const oldBearer = `Bearer ${original.access_token}`
 		const freshBearer = `Bearer ${reply.access_token}`
 		const upstream = await startScriptedMcpServer({

@@ -38,6 +38,8 @@ export default SessionHostWorker.make(
 			checkpointWorkspace: unavailable,
 			discardWorkspace: unavailable,
 			putSecret: unavailable,
+			putOAuthSecret: unavailable,
+			oauthSummary: unavailable,
 			eraseSecret: unavailable,
 			sealVault: unavailable,
 			readSkill: unavailable,

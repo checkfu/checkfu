@@ -46,6 +46,35 @@ The token is write-only. To rotate it, update the Credential with `{ token: ... 
 
 An exact scope matches one MCP server URL. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header or into HTTP Basic authentication. Use `{token}` once in that rule.
 
+## OAuth tokens from your application
+
+If your application already ran OAuth for an MCP server, store its tokens as an `mcp_oauth` Credential. Checkfu sends the access token as a bearer token to that one URL. With `refresh` settings it gets a new access token about a minute before `expires_at`, or after the MCP server rejects the current one, and keeps the tokens the token endpoint returns. Credentials connected in the dashboard with OAuth read back as `mcp_oauth` too.
+
+```json
+{
+	"auth": {
+		"type": "mcp_oauth",
+		"mcp_server_url": "https://mcp.example.com/mcp",
+		"access_token": "...",
+		"expires_at": "2027-01-01T00:00:00Z",
+		"refresh": {
+			"refresh_token": "...",
+			"token_endpoint": "https://auth.example.com/oauth/token",
+			"client_id": "my-app",
+			"client_secret": "...",
+			"token_endpoint_auth": "client_secret_basic",
+			"scope": "read write"
+		}
+	}
+}
+```
+
+`token_endpoint_auth` is `none`, `client_secret_basic` or `client_secret_post`; send `client_secret` exactly when it is not `none`. The token endpoint and the optional `resource` must be HTTPS URLs on public hosts. When `scope` is set, a refresh that grants any other scope is refused.
+
+The access token, refresh token and client secret are write-only. Reads return `expires_at` for the current access token and the `refresh` settings without secrets. The MCP server URL and refresh settings stay fixed. To replace the tokens, update the Credential with `{ "auth": { "type": "mcp_oauth", "access_token": ..., "expires_at": ..., "refresh_token": ..., "client_secret": ... } }`; send `refresh_token` when the Credential has refresh settings and `client_secret` when its `token_endpoint_auth` is not `none`.
+
+If the token endpoint is unreachable or answers with a server error, the tokens are kept and the next request tries again. If it refuses the refresh token, or an access token without `refresh` expires, requests are refused until you update the Credential with new tokens.
+
 ## Use a Vault in a Session
 
 ```ts

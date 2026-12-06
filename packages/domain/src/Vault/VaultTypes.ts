@@ -1,4 +1,5 @@
 import { CredentialAuth, McpServerUrl } from "@checkfu/sdk/Schemas"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 
@@ -24,11 +25,37 @@ export const CredentialAuthText = Schema.String.check(
 	Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH),
 ).pipe(Schema.brand("CredentialAuthText"))
 
-const credentialAuthJson = Schema.fromJsonString(CredentialAuth)
-const encodeAuthJson = Schema.encodeSync(credentialAuthJson)
-export const encodeCredentialAuth = (auth: CredentialAuth) =>
+export const OAuthRefreshSettings = Schema.Struct({
+	token_endpoint: Schema.String,
+	client_id: Schema.String,
+	token_endpoint_auth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
+	scope: Schema.NullOr(Schema.String),
+	resource: Schema.NullOr(Schema.String),
+})
+export type OAuthRefreshSettings = typeof OAuthRefreshSettings.Type
+
+export const OAuthCredentialAuth = Schema.Struct({
+	type: Schema.Literal("mcp_oauth"),
+	mcp_server_url: McpServerUrl,
+	// Absent for dashboard-authorized credentials, whose settings live with their grant.
+	refresh: Schema.optionalKey(Schema.NullOr(OAuthRefreshSettings)),
+})
+export type OAuthCredentialAuth = typeof OAuthCredentialAuth.Type
+
+const storedAuthJson = Schema.fromJsonString(Schema.Union([CredentialAuth, OAuthCredentialAuth]))
+const encodeAuthJson = Schema.encodeSync(storedAuthJson)
+export const decodeStoredCredentialAuth = Schema.decodeOption(storedAuthJson)
+export const encodeCredentialAuth = (auth: CredentialAuth | OAuthCredentialAuth) =>
 	CredentialAuthText.make(encodeAuthJson(auth))
-export const decodeCredentialAuth = Schema.decodeOption(credentialAuthJson)
+const exactBearerAuth = (target: string): CredentialAuth => ({
+	type: "static_secret",
+	scope: { match: "exact", targets: [target] },
+	send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+})
+export const decodeCredentialAuth = (text: string) =>
+	Option.map(decodeStoredCredentialAuth(text), (auth) =>
+		auth.type === "mcp_oauth" ? exactBearerAuth(auth.mcp_server_url) : auth,
+	)
 
 export const RetainedCredentialAuth = Schema.Struct({
 	type: Schema.Literal("static_bearer"),
@@ -36,11 +63,7 @@ export const RetainedCredentialAuth = Schema.Struct({
 })
 
 export const retainedBearerAuthText = (target: string) =>
-	encodeCredentialAuth({
-		type: "static_secret",
-		scope: { match: "exact", targets: [target] },
-		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-	})
+	encodeCredentialAuth(exactBearerAuth(target))
 
 export const StoredCredentialAuthText = Schema.Union([
 	CredentialAuthText,

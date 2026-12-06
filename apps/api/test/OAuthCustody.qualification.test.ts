@@ -162,24 +162,43 @@ describe("production OAuth custody recovery", { tags: ["acceptance"] }, () => {
 		expect(f.sent).toHaveLength(0)
 	})
 
-	it.each(["timed-out reply", "failed commit"] as const)(
-		"requires a new authorization after a %s without replaying a rotating token",
+	it("requires a new authorization after a failed commit without replaying a rotating token", async () => {
+		const f = fixture(async () => {
+			f.db.failCommit()
+			return Response.json(rotation)
+		})
+		expect(await f.owner.credentials.resolve(credential, target)).toHaveProperty("refused")
+		expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+		expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+		expect(f.owner.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+		})
+		expect(f.sent).toHaveLength(1)
+	})
+
+	it.each(["timed-out reply", "server error"] as const)(
+		"keeps the grant after a %s so the next request refreshes again",
 		async (failure) => {
 			const f = fixture(async () => {
 				if (failure === "timed-out reply") {
 					throw new DOMException("The rotating reply was lost", "TimeoutError")
 				}
-				f.db.failCommit()
-				return Response.json(rotation)
+				return new Response("unavailable", { status: 503 })
 			})
-			expect(await f.owner.credentials.resolve(credential, target)).toHaveProperty("refused")
-			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
-			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(await f.owner.credentials.resolve(credential, target)).toEqual({
+				refused: "The connection could not be refreshed. Try again.",
+			})
 			expect(f.owner.grants.read(credential)).toMatchObject({
 				type: "held",
-				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+				grant: {
+					lifecycle: { phase: "ready" },
+					access_token: initialTokens.access_token,
+					refresh_token: initialTokens.refresh_token,
+				},
 			})
-			expect(f.sent).toHaveLength(1)
+			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(f.sent).toHaveLength(2)
 		},
 	)
 

@@ -86,6 +86,14 @@ export const ConnectionExecutorLive = Layer.effect(
 						harness.putSecret(...putSecretArguments(vaultId, credentialId, secret, mode)),
 					),
 				).pipe(Effect.withSpan("Connection.put")),
+			putOAuth: (vaultId, credentialId, auth, grant, mode) =>
+				connectionCall(
+					Effect.suspend(() => harness.putOAuthSecret(vaultId, credentialId, auth, grant, mode)),
+				).pipe(Effect.withSpan("Connection.putOAuth")),
+			oauthSummary: (vaultId, credentialId) =>
+				connectionCall(Effect.suspend(() => harness.oauthSummary(vaultId, credentialId))).pipe(
+					Effect.withSpan("Connection.oauthSummary"),
+				),
 			erase: (vaultId, credentialId) =>
 				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
 					Effect.withSpan("Connection.erase"),

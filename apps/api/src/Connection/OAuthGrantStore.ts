@@ -29,12 +29,13 @@ const PrivateText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLengt
 export const OAuthProfile = Schema.Struct({
 	server_url: PrivateText,
 	issuer: PrivateText,
-	resource: PrivateText,
+	resource: Schema.NullOr(PrivateText),
 	authorization_endpoint: PrivateText,
 	token_endpoint: PrivateText,
 	client_id: PrivateText,
 	client_secret: Schema.NullOr(PrivateText),
 	client_auth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
+	supplied: Schema.optionalKey(Schema.Literal(true)),
 })
 export type OAuthProfile = typeof OAuthProfile.Type
 
@@ -42,6 +43,7 @@ export const OAuthTokenPair = Schema.Struct({
 	access_token: PrivateText,
 	refresh_token: Schema.NullOr(PrivateText),
 	expires_at: Schema.NullOr(Schema.Int),
+	refresh_at: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type OAuthTokenPair = typeof OAuthTokenPair.Type
@@ -54,6 +56,7 @@ export const StoredOAuthGrant = Schema.Struct({
 	access_token: Schema.NullOr(PrivateText),
 	refresh_token: Schema.NullOr(PrivateText),
 	expires_at: Schema.NullOr(Schema.Int),
+	refresh_at: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
@@ -174,6 +177,7 @@ export const makeOAuthGrantStore = (
 							access_token: tokens.access_token,
 							refresh_token: tokens.refresh_token,
 							expires_at: tokens.expires_at,
+							refresh_at: tokens.refresh_at ?? null,
 							scope: tokens.scope,
 						},
 			)
@@ -301,7 +305,11 @@ export const makeOAuthGrantStore = (
 				if (next === current.grant.lifecycle) {
 					return false
 				}
-				write(credentialId, cleared(next))
+				const { profile } = current.grant
+				write(credentialId, {
+					...cleared(next),
+					profile: profile?.supplied === true ? profile : null,
+				})
 				return true
 			}),
 		// These hooks participate in the secret writer's existing SQL transaction.

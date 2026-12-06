@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
-import { oauthEndpoint, oauthFetch, oauthScopes } from "./OAuthHttp.ts"
+import { oauthEndpoint, oauthFetch, oauthScopes, refreshAt } from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
 
 export class OAuthClientRequired extends Schema.TaggedError<
@@ -204,7 +204,7 @@ export const startOAuthAuthorization = async (
 		redirectUrl: redirect,
 		scope: prepared.scope,
 		state,
-		resource: prepared.profile.resource,
+		...(prepared.profile.resource === null ? {} : { resource: prepared.profile.resource }),
 	})
 }
 
@@ -237,7 +237,7 @@ export const exchangeOAuthCode = async (
 		codeVerifier: request.verifier,
 		redirectUri: request.redirect,
 		...(request.issuer === undefined ? {} : { iss: request.issuer }),
-		resource: prepared.profile.resource,
+		...(prepared.profile.resource === null ? {} : { resource: prepared.profile.resource }),
 		fetchFn: async (input, init) => {
 			const url = oauthEndpoint(
 				typeof input === "object" && "url" in input && typeof input.url === "string"
@@ -274,6 +274,7 @@ export const exchangeOAuthCode = async (
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token ?? null,
 		expires_at: expires,
+		refresh_at: refreshAt(sentAt, expires),
 		scope: granted.join(" "),
 	}
 }

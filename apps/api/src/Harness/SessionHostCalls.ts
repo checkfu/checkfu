@@ -1,4 +1,4 @@
-import { EnvironmentConfig, OpenApiSelection } from "@checkfu/sdk/Schemas"
+import { CredentialAuth, EnvironmentConfig, OpenApiSelection } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
 	HarnessActionAnswer,
@@ -17,6 +17,7 @@ import {
 	retainedBearer,
 	retainedBearerTargetOf,
 } from "../Connection/SecretCustody.ts"
+import { SuppliedOAuthGrant, SuppliedOAuthSummary } from "../Connection/SuppliedOAuth.ts"
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
@@ -122,6 +123,14 @@ export const SessionHostCalls = {
 	putSecret: {
 		args: PutSecretCall,
 		result: PutOutcome,
+	},
+	putOAuthSecret: {
+		args: Schema.Tuple([Schema.String, Schema.String, CredentialAuth, SuppliedOAuthGrant, PutMode]),
+		result: PutOutcome,
+	},
+	oauthSummary: {
+		args: Schema.Tuple([Schema.String, Schema.String]),
+		result: SuppliedOAuthSummary,
 	},
 	eraseSecret: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Void },
 	sealVault: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
