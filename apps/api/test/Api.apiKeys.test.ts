@@ -1,7 +1,11 @@
+import { ApiKey } from "@checkfu/domain/ApiKeys/ApiKey.aggregate"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeApiHandler, makeHostedApiHandler } from "../src/Http/Router.ts"
+import { WorkspaceContext } from "../src/Http/WorkspaceContext.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -152,5 +156,47 @@ describe("Named API keys", () => {
 				).toBe(200)
 			}),
 		)
+	})
+
+	it("serves hosted project routes with the gateway key and no standalone API-key storage", async () => {
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* Effect.updateContext(
+						makeHostedApiHandler,
+						(context: Context.Context<Effect.Services<typeof makeHostedApiHandler>>) =>
+							Context.omit(ApiKey)(context),
+					)
+					const accepted = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/auth/verify",
+						headers: AUTH_HEADERS,
+					})
+					expect(accepted.status).toBe(200)
+
+					const rejected = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/auth/verify",
+						headers: bearer(`cfk_${"A".repeat(43)}`),
+					})
+					expect(rejected.status).toBe(401)
+					const standalone = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/api_keys",
+						headers: AUTH_HEADERS,
+					})
+					expect(standalone.status).toBe(404)
+				}).pipe(
+					Effect.provideService(WorkspaceContext, { workspaceId: DEFAULT_WORKSPACE_ID }),
+					Effect.scoped,
+					Effect.provide(base.layer),
+				),
+			)
+		} finally {
+			await base.closeAll()
+		}
 	})
 })

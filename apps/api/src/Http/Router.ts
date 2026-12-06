@@ -7,7 +7,6 @@ import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
-import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Etag from "effect/http/Etag"
 import * as HttpBody from "effect/http/HttpBody"
@@ -25,9 +24,9 @@ import * as References from "effect/References"
 import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
-import { AuthenticationLive } from "./ApiKeyAuth.ts"
+import { AuthenticationLive, HostedAuthenticationLive } from "./ApiKeyAuth.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
-import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
+import { CheckfuApi, HostedCheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
 import { InboundBindingsLive, InboundDeliveriesLive } from "./InboundHandlers.ts"
@@ -120,7 +119,6 @@ const ProjectHandlersLive = Layer.mergeAll(
 )
 
 const ApiMiddlewareLive = Layer.mergeAll(
-	AuthenticationLive.pipe(Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto])),
 	RunnerAuthenticationLive,
 	WorkBodyLimitLive,
 	RequestValidationLive,
@@ -135,17 +133,18 @@ const ApiMiddlewareLive = Layer.mergeAll(
 
 const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 	Layer.provide([ProjectHandlersLive, WorkspacesLive, ApiKeysLive]),
-	Layer.provide(WorkspaceScopeLive),
+	Layer.provide([
+		WorkspaceScopeLive,
+		AuthenticationLive.pipe(Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto])),
+	]),
 )
 
-const { health, workspaces: _workspaces, api_keys: _apiKeys, ...projectGroups } = CheckfuApi.groups
-const HostedApi = HttpApi.make(CheckfuApi.identifier)
-	.add(health, ...Object.values(projectGroups))
-	.annotateMerge(CheckfuApi.annotations)
-
-const HostedApiLive = HttpApiBuilder.layer(HostedApi).pipe(
+const HostedApiLive = HttpApiBuilder.layer(HostedCheckfuApi).pipe(
 	Layer.provide(ProjectHandlersLive),
-	Layer.provide(HostedWorkspaceScopeLive),
+	Layer.provide([
+		HostedWorkspaceScopeLive,
+		HostedAuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+	]),
 )
 
 const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(routes: Layer.Layer<A, E, R>) {
