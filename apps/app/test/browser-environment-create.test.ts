@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps the standalone Environment draft during navigation and sign-in and creates it once",
+	"keeps the self-hosted Environment draft during navigation and sign-in and creates it once",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -45,8 +45,8 @@ it.skipIf(!required && !chrome)(
 								const click = (label: string) =>
 									until(
 										() =>
-											evaluate<boolean>(`[...document.querySelectorAll('main button, main a')].some(control => {
-											if (control.matches(':disabled') || control.getClientRects().length === 0 || control.textContent.trim() !== ${JSON.stringify(label)}) return false
+											evaluate<boolean>(`[...document.querySelectorAll('main button, main a, main summary')].some(control => {
+									if (control.matches(':disabled') || control.getClientRects().length === 0 || (control.getAttribute('aria-label') ?? control.textContent.trim()) !== ${JSON.stringify(label)}) return false
 											control.click()
 											return true
 										})`),
@@ -66,6 +66,12 @@ it.skipIf(!required && !chrome)(
 									)
 									await send("Input.insertText", { text })
 								}
+								const choose = (id: string, value: string) =>
+									evaluate(`(() => {
+										const select = document.getElementById(${JSON.stringify(id)});
+										select.value = ${JSON.stringify(value)};
+										select.dispatchEvent(new Event('change', { bubbles: true }));
+									})()`)
 								const signOut = async () =>
 									expect(
 										await evaluate<number>(
@@ -112,6 +118,9 @@ it.skipIf(!required && !chrome)(
 										})()`),
 									"the untouched Environment form",
 								)
+								expect(
+									await evaluate<string>(`document.querySelector('#environment-execution')?.value`),
+								).toBe("cloud")
 								await openDashboardLink(evaluate, "/environments")
 								await until(
 									() =>
@@ -135,6 +144,27 @@ it.skipIf(!required && !chrome)(
 									"a fresh Environment form after discarding the draft",
 								)
 								expect(statuses).toEqual([])
+								await choose("environment-execution", "self_hosted")
+								await until(
+									() => evaluate<boolean>(`!document.querySelector('#network-access')`),
+									"host-managed networking in the self-hosted draft",
+								)
+								await reviewExit()
+								await click("Keep editing")
+								await choose("environment-execution", "cloud")
+								await until(
+									() => evaluate<boolean>(`Boolean(document.querySelector('#network-access'))`),
+									"the managed machine network settings",
+								)
+								await choose("network-access", "limited")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('main')?.textContent.includes('Allowed hosts')`,
+										),
+									"the managed machine allowlist",
+								)
+								await choose("environment-execution", "self_hosted")
 								await fill("environment-name", draft.name)
 								await fill("environment-description", draft.description)
 								await reviewExit()
@@ -193,6 +223,9 @@ it.skipIf(!required && !chrome)(
 									),
 								).toBe(draft.description)
 								expect(statuses).toEqual([401])
+								expect(
+									await evaluate<string>(`document.querySelector('#environment-execution')?.value`),
+								).toBe("self_hosted")
 								await click("Create environment")
 								const id = await until(() => createdId, "the created Environment identifier")
 								await until(
@@ -206,11 +239,56 @@ it.skipIf(!required && !chrome)(
 								expect(statuses).toHaveLength(2)
 								expect(await owner.environments.retrieve(id)).toMatchObject({
 									...draft,
+									config: { type: "self_hosted", networking: { type: "unrestricted" } },
+									runner_key: null,
 									version: 1,
 								})
 								expect(
 									(await owner.environments.list()).data.map((environment) => environment.id),
 								).toEqual([id])
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 900,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await click("Set up a runner")
+								await send("Page.bringToFront")
+								await send("Browser.grantPermissions", {
+									origin,
+									permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+								})
+								for (const [label, command] of [
+									[
+										"Copy key creation command",
+										`checkfu environments create-runner-key --environment-id ${id}`,
+									],
+									[
+										"Copy runner startup command",
+										`checkfu --base-url "$CHECKFU_BASE_URL" runner --environment ${id}`,
+									],
+								] as const) {
+									await click(label)
+									await until(
+										() =>
+											evaluate<boolean>(
+												`navigator.clipboard.readText().then(text => text === ${JSON.stringify(command)})`,
+											),
+										label,
+									)
+								}
+								expect(
+									await evaluate<boolean>(`document.documentElement.scrollWidth === innerWidth`),
+								).toBe(true)
+								await click("Edit")
+								await until(
+									() =>
+										evaluate<boolean>(`Boolean(document.querySelector('#environment-edit-name'))`),
+									"the self-hosted Environment editor",
+								)
+								expect(
+									await evaluate<boolean>(`!document.querySelector('#environment-edit-network')`),
+								).toBe(true)
 							}),
 						)
 					} finally {
