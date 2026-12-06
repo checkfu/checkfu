@@ -672,10 +672,12 @@ describe("PiSession real Durable Object under workerd", () => {
 				model: "gpt-4o-mini",
 				mcp_servers: [{ type: "url", name: "docs", url: mcp.url }],
 			})
-			fakeOpenAI.setHandler((request) =>
-				request.toolOutputs.length === 0
-					? { kind: "tool_call", name: "mcp__docs__echo", arguments: { text: "approved" } }
-					: { kind: "reply", text: `Used ${request.toolOutputs.join(" | ")}.` },
+			fakeOpenAI.setHandler(({ toolOutputs }) =>
+				toolOutputs.length === 0
+					? { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+					: toolOutputs.length === 1
+						? { kind: "tool_call", name: "mcp__docs__echo", arguments: { text: "approved" } }
+						: { kind: "reply", text: `Used ${toolOutputs.join(" | ")}.` },
 			)
 			const automation = await apiJson<{ readonly id: string; readonly approvals: string }>(
 				"/v1/automations",
