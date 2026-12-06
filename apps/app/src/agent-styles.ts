@@ -247,6 +247,8 @@ export const sourceStyles = stylex.create({
 		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
 		padding: space.half,
 	},
+	editorField: { position: "relative" },
+	editorCopy: { position: "absolute", insetInlineEnd: 0, insetBlockStart: 0 },
 	editor: {
 		maxHeight: "32rem",
 		minHeight: "16rem",

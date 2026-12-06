@@ -1,3 +1,4 @@
+import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Field, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -28,7 +29,11 @@ const Message = UiSchema.TaggedEnum({
 
 export const AgentDefinitionEditor = Html.component({
 	name: "AgentDefinitionEditor",
-	props: Schema.Struct({ text: Schema.String, error: Schema.NullOr(Schema.String) }),
+	props: Schema.Struct({
+		text: Schema.String,
+		error: Schema.NullOr(Schema.String),
+		copyable: Schema.Boolean,
+	}),
 	model: Schema.Null,
 	message: Message,
 	events: Message,
@@ -39,20 +44,27 @@ export const AgentDefinitionEditor = Html.component({
 	view: (h) => {
 		const { text, error } = h.props
 		return h.div.attrs(sx(agentStyles.fields)).children(
-			Field(
-				h,
-				{
-					id: "agent-definition",
-					label: "Agent definition",
-					description: "Paste YAML, JSON, or Markdown frontmatter for checkfu apply.",
-					...(error === null ? {} : { error }),
-				},
-				(attrs) => [
-					Textarea(h, { style: sourceStyles.editor, invalid: error !== null })
-						.attrs({ ...attrs, rows: "12", spellcheck: "false", autocapitalize: "off" })
-						.value(text)
-						.on("input", ({ value }) => Message.Changed({ text: value })),
-				],
+			h.div.attrs(sx(sourceStyles.editorField)).children(
+				Field(
+					h,
+					{
+						id: "agent-definition",
+						label: "Agent definition",
+						description: "Paste YAML, JSON, or Markdown frontmatter for checkfu apply.",
+						...(error === null ? {} : { error }),
+					},
+					(attrs) => [
+						Textarea(h, { style: sourceStyles.editor, invalid: error !== null })
+							.attrs({ ...attrs, rows: "12", spellcheck: "false", autocapitalize: "off" })
+							.value(text)
+							.on("input", ({ value }) => Message.Changed({ text: value })),
+					],
+				),
+				h.props.copyable
+					? h.div
+							.attrs({ title: "Copy draft definition", ...sx(sourceStyles.editorCopy) })
+							.children(CopyButton(h, { props: { value: text, label: "Copy draft definition" } }))
+					: null,
 			),
 			error === null
 				? null
