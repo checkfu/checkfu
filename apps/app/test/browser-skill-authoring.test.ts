@@ -66,6 +66,17 @@ it.skipIf(!required && !chrome)(
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
 								const { click, fill, text } = connectionControls(browser)
+								const reviewExit = async () => {
+									await click("Artifacts", "main a")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+											),
+										"the Skill draft discard warning",
+										5000,
+									)
+								}
 								await send("Emulation.setDeviceMetricsOverride", {
 									width: 390,
 									height: 844,
@@ -77,6 +88,17 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await click("New skill", "a")
 								await text("Create skill")
+								await fill("#skill-instructions", "This draft should be discarded.")
+								await reviewExit()
+								await click("Discard and leave")
+								await click("New skill", "a")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('#skill-instructions')?.value === ''`,
+										),
+									"a fresh Skill editor after discarding the first draft",
+								)
 								const visibleLines = await until(
 									() =>
 										evaluate<number | undefined>(`(() => {
@@ -99,6 +121,14 @@ it.skipIf(!required && !chrome)(
 								).toBe(true)
 								expect(keys).toEqual([])
 								await fill("#skill-name", name)
+								await reviewExit()
+								await click("Keep editing")
+								expect(
+									await evaluate(`Object.fromEntries(['name', 'description', 'instructions'].map(
+									field => [field, document.querySelector('#skill-' + field)?.value],
+								))`),
+								).toEqual(draft)
+								expect((await owner.artifacts.list()).data).toEqual([])
 								await click("Create skill")
 								await text("The Skill save could not be confirmed.")
 								expect(

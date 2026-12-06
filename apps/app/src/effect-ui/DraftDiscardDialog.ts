@@ -44,7 +44,7 @@ export function draftDiscardDialog<M>(
 		keepEditing,
 		confirm,
 	}: {
-		readonly resource: "agent" | "automation" | "workflow"
+		readonly resource: "agent" | "automation" | "skill" | "workflow"
 		readonly closing: boolean
 		readonly pending: boolean
 		readonly keepEditing: M

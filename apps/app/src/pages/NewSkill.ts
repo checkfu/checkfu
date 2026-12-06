@@ -3,13 +3,14 @@ import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { font, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, UiSchema } from "effect/ui"
+import { Command, Component, Head, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
-import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
+import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import { artifactPath, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 
 const SignIn = Component.lazy("SkillAuthoringSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
@@ -38,6 +39,10 @@ const Message = UiSchema.TaggedEnum({
 	Saved: { href: Schema.String },
 	Refused: { problem: Problem },
 	Authenticated: {},
+	ReviewNavigation: { attempt: Router.Attempt },
+	KeepEditing: {},
+	Discard: {},
+	RetryBlocked: {},
 })
 
 class CreateSkill extends Command.Service<CreateSkill>()("dashboard/CreateSkill", {
@@ -107,6 +112,8 @@ export const NewSkill = Html.component({
 		saving: Schema.Boolean,
 		attempt: Schema.NullOr(Attempt),
 		problem: Schema.NullOr(Problem),
+		navigation: Schema.NullOr(Router.Attempt),
+		leaving: Schema.Boolean,
 	}),
 	message: Message,
 	restore: false,
@@ -118,9 +125,31 @@ export const NewSkill = Html.component({
 			saving: false,
 			attempt: null,
 			problem: null,
+			navigation: null,
+			leaving: false,
 		}),
+		subscriptions: ({ model }) => [
+			!model.leaving &&
+				(model.attempt !== null || Object.values(model.draft).some((value) => value !== "")) &&
+				Router.blocked("skill-draft", (attempt) => Message.ReviewNavigation({ attempt })),
+		],
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			ReviewNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
+			KeepEditing: ($) => $.evolve({ navigation: null }),
+			Discard: ($) => {
+				const { navigation, saving } = $.model
+				return navigation === null || saving
+					? $.model
+					: $.evolve({ navigation: null, leaving: true }).run(
+							RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
+								Command.map((outcome) =>
+									outcome === "navigated" ? Component.noop : Message.RetryBlocked(),
+								),
+							),
+						)
+			},
+			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			Edited: ($, { field, value }) =>
 				$.model.saving
 					? $.model
@@ -136,22 +165,36 @@ export const NewSkill = Html.component({
 				const next = { name, content, key }
 				return $.evolve({ saving: true, attempt: next, problem: null }).run(CreateSkill.make(next))
 			},
-			Saved: ($, { href }) => $.run(Navigate.make({ href })),
+			Saved: ($, { href }) =>
+				$.evolve({ saving: false, navigation: null, leaving: true }).run(Navigate.make({ href })),
 			Refused: ($, { problem }) => $.evolve({ saving: false, problem }),
 			Authenticated: ($) =>
 				$.evolve({ problem: null }).run(HtmlCommand.focus(Save, () => Component.noop)),
 		},
-		view: (h, { draft, saving, problem }) => {
+		view: (h, { draft, saving, problem, navigation }) => {
+			const discard =
+				navigation === null
+					? null
+					: draftDiscardDialog(h, {
+							resource: "skill",
+							closing: false,
+							pending: saving,
+							keepEditing: Message.KeepEditing(),
+							confirm: Message.Discard(),
+						})
 			if (problem?.signedOut === true) {
-				return SignIn(h, {
-					props: {
-						embedded: true,
-						idPrefix: "skill-sign-in",
-						description: "Sign in again to finish saving your skill draft.",
-					},
-					onEmit: { Authenticated: () => Message.Authenticated() },
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
-				})
+				return h.div.children(
+					SignIn(h, {
+						props: {
+							embedded: true,
+							idPrefix: "skill-sign-in",
+							description: "Sign in again to finish saving your skill draft.",
+						},
+						onEmit: { Authenticated: () => Message.Authenticated() },
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+					discard,
+				)
 			}
 			const { nameError, descriptionError, instructionsError, ready } = prepareSkill(draft)
 			const edited =
@@ -159,6 +202,7 @@ export const NewSkill = Html.component({
 				({ value }: { readonly value: string }) =>
 					Message.Edited({ field, value })
 			return h.div.attrs(sx(styles.page)).children(
+				discard,
 				PageHeader(h, {
 					title: "Create skill",
 					breadcrumb: [
@@ -231,4 +275,4 @@ export const NewSkill = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([CreateSkill.layer]))
+	.pipe(Component.provide([CreateSkill.layer, RetryDiscardedNavigation.layer]))
