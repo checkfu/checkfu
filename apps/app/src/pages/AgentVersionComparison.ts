@@ -3,7 +3,7 @@ import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -23,12 +23,16 @@ const styles = stylex.create({
 	head: { backgroundColor: color.muted, textAlign: "left" },
 	cell: {
 		borderBottom: `1px solid ${color.border}`,
-		padding: space.lg,
+		paddingBlock: space.lg,
+		paddingInline: { default: space.lg, [screen.beforeMd]: space.sm },
 		textAlign: "left",
 		verticalAlign: "top",
 		overflowWrap: "anywhere",
 	},
-	label: { width: "19%" },
+	label: {
+		width: { default: "19%", [screen.beforeMd]: "29%" },
+		overflowWrap: "break-word",
+	},
 	later: { borderInlineStart: `1px solid ${color.border}` },
 	value: { whiteSpace: "pre-wrap" },
 	raw: { margin: 0, marginBlockStart: space.sm, fontSize: font.xs, whiteSpace: "pre-wrap" },
@@ -176,7 +180,9 @@ export const AgentVersionComparison = Html.component({
 											h.tr
 												.key(label)
 												.children(
-													h.th.attrs({ scope: "row", ...sx(styles.cell) }).children(label),
+													h.th
+														.attrs({ scope: "row", ...sx(styles.cell, styles.label) })
+														.children(label),
 													h.td.attrs(sx(styles.cell)).children(renderSetting(h, oldValue)),
 													h.td
 														.attrs(sx(styles.cell, styles.later))

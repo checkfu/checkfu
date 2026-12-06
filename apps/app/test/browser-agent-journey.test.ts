@@ -1170,6 +1170,24 @@ it.skipIf(!required && !chrome)(
 											"document.querySelector('#compare-agent-version').selectedOptions[0].textContent.trim()",
 										)
 										expect(selected).toBe(`Version ${second.version}`)
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 850,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const table = document.querySelector('table[aria-label="Agent version comparison"]')
+												const header = table?.querySelector('thead th')
+												if (!header || innerWidth !== 390) return false
+												const label = document.createRange()
+												label.selectNodeContents(header)
+												return label.getClientRects().length === 1 && table.getBoundingClientRect().right <= innerWidth
+											})()`),
+											"an intact Setting label and comparison table within the narrow viewport",
+										)
 										await choose("")
 										await until(
 											() =>
