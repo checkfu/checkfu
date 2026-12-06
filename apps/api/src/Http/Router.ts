@@ -54,6 +54,8 @@ import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
+import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
+import { WorkspacesLive } from "./WorkspacesHandlers.ts"
 
 export { AgentVersionWaitTimeout, IsSupportedAgentModel } from "./AgentsHandlers.ts"
 
@@ -98,6 +100,7 @@ const ApiLive = Layer.mergeAll(HttpApiBuilder.layer(CheckfuApi)).pipe(
 	Layer.provide([
 		HealthLive,
 		AuthLive,
+		WorkspacesLive,
 		AgentsLive,
 		ModelsLive,
 		ProviderCredentialsLive,
@@ -116,6 +119,7 @@ const ApiLive = Layer.mergeAll(HttpApiBuilder.layer(CheckfuApi)).pipe(
 	]),
 	Layer.provide([
 		AuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+		WorkspaceScopeLive,
 		RunnerAuthenticationLive,
 		WorkBodyLimitLive,
 		RequestValidationLive,

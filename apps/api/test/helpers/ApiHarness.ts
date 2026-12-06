@@ -49,6 +49,7 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Schedule from "effect/Schedule"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
+import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
@@ -82,7 +83,7 @@ import {
 	makeInlineWebhookFanoutContinuation,
 	makeWebhookEventsLive,
 } from "../../src/Webhooks/WebhookEventsLive.ts"
-import { WebhookListingQueryLive } from "../../src/Http/Listing.ts"
+import { WebhookListingQueryLive, WorkspaceListingQueryLive } from "../../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../../src/Webhooks/WebhookSigning.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
@@ -867,6 +868,8 @@ export const makePiDurableTestLayer = (
 	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer
+	const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(listingStore)))
+	const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
 	const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listingStore)))
 	const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLive))
 	const webhookDeliveries = makeWebhookDeliveryStoreMemory({
@@ -972,6 +975,8 @@ export const makePiDurableTestLayer = (
 	)
 	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
 	const base = Layer.mergeAll(
+		WorkspacesLive,
+		WorkspaceListingLive,
 		WebhooksLive,
 		WebhookListingLive,
 		WebhookDeliveriesLive,

@@ -228,6 +228,12 @@ import {
 	AutomationCustomTools,
 	AutomationApprovals,
 	AutomationSessionInputs,
+	DeletedWorkspace,
+	ListWorkspacesResponse,
+	Workspace,
+	WorkspaceDescription,
+	WorkspaceId,
+	WorkspaceName,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
 
@@ -507,6 +513,13 @@ export class Authentication extends HttpApiMiddleware.Service<Authentication>()(
 			apiKey: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
 		},
 		error: [ERRORS[401], ERRORS[503]],
+	},
+) {}
+
+export class WorkspaceScope extends HttpApiMiddleware.Service<WorkspaceScope>()(
+	"@checkfu/api/WorkspaceScope",
+	{
+		error: [ERRORS[400], ERRORS[404], ERRORS[409]],
 	},
 ) {}
 
@@ -2884,6 +2897,7 @@ const Auth = HttpApiGroup.make("auth")
 			.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	)
 	.annotate(OpenApi.Description, "Check a credential")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const ModelResource = Schema.Struct({
@@ -2948,6 +2962,7 @@ const Models = HttpApiGroup.make("models")
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover models for agent authoring")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const ProviderCredentialParams = Schema.Struct({
@@ -3080,6 +3095,7 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage model provider API keys that agents can select")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
@@ -3303,6 +3319,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-checkfu-mcp": false,
 			}),
 	)
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const incomingJsonResponse = (description: string, schema: JsonSchema) => ({
@@ -3562,6 +3579,7 @@ const Agents = HttpApiGroup.make("agents")
 			}),
 	)
 	.annotate(OpenApi.Description, "Create and manage versioned agent configurations")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const Environments = HttpApiGroup.make("environments")
@@ -3731,6 +3749,7 @@ const Environments = HttpApiGroup.make("environments")
 			}),
 	)
 	.annotate(OpenApi.Description, "Create and manage environments where agents run")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const RunnerId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -4416,6 +4435,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			}),
 	)
 	.annotate(OpenApi.Description, "Run agents in sessions and follow their events")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const Automations = HttpApiGroup.make("automations")
@@ -5011,6 +5031,7 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.annotate(OpenApi.Description, "Run agents on a schedule or on demand and inspect their runs")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const fileParams = { file_id: FileId.annotate({ description: "File ID" }) }
@@ -5210,6 +5231,7 @@ const Files = HttpApiGroup.make("files")
 			}),
 	)
 	.annotate(OpenApi.Description, "Upload files to give to agents, and download files they produce")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const ARTIFACT_UPLOAD_LIMIT = `A version holds at most ${MAX_ARTIFACT_FILES} files, ${MAX_ARTIFACT_FILE_BYTES / 1024 / 1024} MiB each and ${MAX_ARTIFACT_TOTAL_BYTES / 1024 / 1024} MiB in total. Content sent inline in JSON is at most ${MAX_INLINE_FILE_BYTES / 1024 / 1024} MiB per file and ${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB per request, in a body of at most ${MAX_ARTIFACT_BODY_BYTES} bytes; upload a larger file with POST /v1/files and name it by its id.`
@@ -5500,6 +5522,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage artifacts")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const ArtifactData = HttpApiGroup.make("artifact_data")
@@ -5625,6 +5648,7 @@ const ArtifactData = HttpApiGroup.make("artifact_data")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage the documents in an artifact's database")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const Vaults = HttpApiGroup.make("vaults")
@@ -5847,6 +5871,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage vaults and the credentials they hold")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const MemoryStores = HttpApiGroup.make("memory_stores")
@@ -6098,6 +6123,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage memory stores")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 const webhookListQuery = {
@@ -6340,11 +6366,183 @@ const Webhooks = HttpApiGroup.make("webhooks")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage outbound webhooks")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+export const CreateWorkspaceBody = Schema.Struct({
+	name: WorkspaceName.annotate({ description: "Human-readable workspace name." }),
+	description: Schema.optionalKey(
+		Schema.NullOr(WorkspaceDescription).annotate({
+			description: "Optional description of the workspace.",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the workspace." }),
+	),
+})
+export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
+
+export const UpdateWorkspaceBody = Schema.Struct({
+	name: Schema.optionalKey(
+		Schema.NullOr(WorkspaceName).annotate({ description: "Updated workspace name." }),
+	),
+	description: Schema.optionalKey(
+		Schema.NullOr(WorkspaceDescription).annotate({
+			description: "Updated workspace description. Null clears the description.",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+})
+export type UpdateWorkspaceBody = typeof UpdateWorkspaceBody.Type
+
+const workspaceParams = {
+	workspace_id: WorkspaceId.annotate({ description: "Workspace ID" }),
+}
+
+const workspaceListQuery = {
+	...resourceListQuery,
+	name: Schema.optionalKey(
+		Schema.String.check(Schema.isMaxCodePoints(256)).annotate({
+			description: "Filter workspaces whose name contains this substring (case-insensitive).",
+		}),
+	),
+}
+
+const Workspaces = HttpApiGroup.make("workspaces")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/workspaces", {
+			headers: IdempotencyHeaders,
+			payload: CreateWorkspaceBody,
+			success: Workspace.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a workspace")
+			.annotate(
+				OpenApi.Description,
+				"Create an isolated workspace for agents, sessions, and resources.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "create" },
+				"x-checkfu-mcp": { name: "workspaces_createWorkspace", destructive: false },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/workspaces", {
+			query: workspaceListQuery,
+			success: ListWorkspacesResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List workspaces")
+			.annotate(
+				OpenApi.Description,
+				"List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "list" },
+				"x-checkfu-mcp": { name: "workspaces_listWorkspaces" },
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/workspaces/:workspace_id", {
+			params: workspaceParams,
+			success: Workspace,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a workspace")
+			.annotate(OpenApi.Description, "Retrieve a workspace by ID.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "get" },
+				"x-checkfu-mcp": { name: "workspaces_getWorkspace" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/workspaces/:workspace_id", {
+			params: workspaceParams,
+			payload: UpdateWorkspaceBody,
+			success: Workspace,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update a workspace")
+			.annotate(OpenApi.Description, "Update a workspace's name, description, or metadata.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "update" },
+				"x-checkfu-mcp": { name: "workspaces_updateWorkspace" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("archive", "/v1/workspaces/:workspace_id/archive", {
+			params: workspaceParams,
+			success: Workspace,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Archive a workspace")
+			.annotate(
+				OpenApi.Description,
+				"Archive a non-default workspace. Archived workspaces cannot be mutated until restored.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "archive",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "archive" },
+				"x-checkfu-mcp": { name: "workspaces_archiveWorkspace" },
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("restore", "/v1/workspaces/:workspace_id/restore", {
+			params: workspaceParams,
+			success: Workspace,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Restore a workspace")
+			.annotate(OpenApi.Description, "Restore an archived workspace to active status.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "restore",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "restore" },
+				"x-checkfu-mcp": { name: "workspaces_restoreWorkspace" },
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/workspaces/:workspace_id", {
+			params: workspaceParams,
+			success: DeletedWorkspace,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete a workspace")
+			.annotate(
+				OpenApi.Description,
+				"Delete a non-default workspace permanently. Sending the delete again is safe.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "workspaces",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "workspaces", endpoint: "delete" },
+				"x-checkfu-mcp": { name: "workspaces_deleteWorkspace" },
+			}),
+	)
+	.annotate(OpenApi.Description, "Manage workspaces")
+	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof Auth
+	| typeof Workspaces
 	| typeof Agents
 	| typeof Models
 	| typeof ProviderCredentials
@@ -6368,6 +6566,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 	.add(
 		Health,
 		Auth,
+		Workspaces,
 		Agents,
 		Models,
 		ProviderCredentials,

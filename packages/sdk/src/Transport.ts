@@ -27,7 +27,12 @@ import {
 	makeApiStatusError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./Schemas.ts"
+import {
+	SINGLE_PATH_SEGMENT_MESSAGE,
+	WORKSPACE_HEADER,
+	WorkspaceId,
+	isSinglePathSegment,
+} from "./Schemas.ts"
 
 export const DEFAULT_API_URL = "http://localhost:1337"
 export const DEFAULT_MAX_RETRIES = 2
@@ -452,6 +457,60 @@ export const resolveWebhookSecret = (
 		}),
 	)
 }
+
+const isWorkspaceId = Schema.is(WorkspaceId)
+
+export const normalizeWorkspaceId = (
+	workspace: string | undefined,
+): Result.Result<string | undefined, CheckfuConfigError> => {
+	if (workspace === undefined) {
+		return Result.succeed(undefined)
+	}
+	const trimmed = workspace.trim()
+	if (trimmed.length === 0) {
+		return Result.succeed(undefined)
+	}
+	return isWorkspaceId(trimmed)
+		? Result.succeed(trimmed)
+		: Result.fail(
+				new CheckfuConfigError({
+					message: `Invalid workspace ID (${JSON.stringify(workspace)}). ${SINGLE_PATH_SEGMENT_MESSAGE}`,
+				}),
+			)
+}
+
+export const resolveWorkspaceId = (
+	override: string | undefined,
+	current?: string,
+): Effect.Effect<string | undefined, CheckfuConfigError> => {
+	if (override !== undefined) {
+		return Effect.fromResult(normalizeWorkspaceId(override))
+	}
+	if (current !== undefined) {
+		return Effect.succeed(current)
+	}
+	return Config.option(Config.String("CHECKFU_WORKSPACE")).pipe(
+		Effect.mapError(
+			(err) =>
+				new CheckfuConfigError({
+					message: `Failed to read CHECKFU_WORKSPACE: ${err.message}`,
+				}),
+		),
+		Effect.flatMap((value) =>
+			Effect.fromResult(normalizeWorkspaceId(Option.getOrUndefined(value))),
+		),
+	)
+}
+
+export const withWorkspaceHeader = (
+	headers: HeaderMap | undefined,
+	workspace: string | undefined,
+): HeaderMap | undefined =>
+	workspace === undefined
+		? headers === undefined
+			? undefined
+			: mergeHeaderMaps(headers, { [WORKSPACE_HEADER]: null })
+		: mergeHeaderMaps({ [WORKSPACE_HEADER]: workspace }, headers)
 
 export const lookupHeader = (
 	headers: HeaderMap | undefined,

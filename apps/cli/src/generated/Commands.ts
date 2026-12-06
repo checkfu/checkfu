@@ -7867,6 +7867,349 @@ const webhooksDeliveriesRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(webhooksDeliveriesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve one delivery record for a webhook endpoint."))
 
+const workspacesArchiveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces archive",
+	apiGroup: "workspaces",
+	apiEndpoint: "archive",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesArchiveCommand = CommandMake(
+	"archive",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesArchiveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Archive a non-default workspace. Archived workspaces cannot be mutated until restored.",
+	),
+)
+
+const workspacesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces create",
+	apiGroup: "workspaces",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "description",
+			flagName: "description",
+			wireName: "description",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const workspacesCreateCommand = CommandMake(
+	"create",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription("Human-readable workspace name."),
+			FlagOptional,
+		),
+		description: FlagString("description").pipe(
+			FlagWithDescription("Optional description of the workspace."),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the workspace. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create an isolated workspace for agents, sessions, and resources. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const workspacesDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces delete",
+	apiGroup: "workspaces",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesDeleteCommand = CommandMake(
+	"delete",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete a non-default workspace permanently. Sending the delete again is safe.",
+	),
+)
+
+const workspacesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces list",
+	apiGroup: "workspaces",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "includeArchived",
+			flagName: "include-archived",
+			wireName: "include_archived",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const workspacesListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				"Filter workspaces whose name contains this substring (case-insensitive).",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true.",
+	),
+)
+
+const workspacesRestoreCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces restore",
+	apiGroup: "workspaces",
+	apiEndpoint: "restore",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesRestoreCommand = CommandMake(
+	"restore",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesRestoreCommandSpec, flags),
+).pipe(CommandWithDescription("Restore an archived workspace to active status."))
+
+const workspacesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces retrieve",
+	apiGroup: "workspaces",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const workspacesRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a workspace by ID."))
+
+const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "workspaces update",
+	apiGroup: "workspaces",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "description",
+			flagName: "description",
+			wireName: "description",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const workspacesUpdateCommand = CommandMake(
+	"update",
+	{
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Workspace ID"),
+		),
+		name: FlagString("name").pipe(FlagWithDescription("Updated workspace name."), FlagOptional),
+		description: FlagString("description").pipe(
+			FlagWithDescription("Updated workspace description. Null clears the description."),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(workspacesUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Update a workspace's name, description, or metadata. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 export const buildGeneratedResourceCommands = <
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -7893,6 +8236,7 @@ export const buildGeneratedResourceCommands = <
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const WorkspacesExtras extends ReadonlyArray<Command.Any> = readonly [],
 >(extras?: {
 	readonly agents?: AgentsExtras
 	readonly "agents:versions"?: AgentsVersionsExtras
@@ -7919,6 +8263,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
+	readonly workspaces?: WorkspacesExtras
 }) =>
 	[
 		CommandMake("agents").pipe(
@@ -8196,6 +8541,19 @@ export const buildGeneratedResourceCommands = <
 				webhooksDeliveriesRedeliverCommand,
 				webhooksDeliveriesRetrieveCommand,
 				...(extras?.["webhooks:deliveries"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("workspaces").pipe(
+			CommandWithDescription("Manage workspaces"),
+			CommandWithSubcommands([
+				workspacesArchiveCommand,
+				workspacesCreateCommand,
+				workspacesDeleteCommand,
+				workspacesListCommand,
+				workspacesRestoreCommand,
+				workspacesRetrieveCommand,
+				workspacesUpdateCommand,
+				...(extras?.["workspaces"] ?? ([] as const)),
 			]),
 		),
 	] as const

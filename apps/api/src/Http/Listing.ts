@@ -6,6 +6,7 @@ import { ListResources } from "@checkfu/domain/Listing/ListResources.query"
 import { ListCredentials } from "@checkfu/domain/Vault/ListCredentials.query"
 import { ListVaults } from "@checkfu/domain/Vault/ListVaults.query"
 import { ListWebhooks } from "@checkfu/domain/Webhook/ListWebhooks.query"
+import { ListWorkspaces } from "@checkfu/domain/Workspaces/ListWorkspaces.query"
 import { ERRORS } from "@checkfu/sdk/Api"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
@@ -98,6 +99,69 @@ const isConsistencyTimeout = (error: unknown): boolean =>
 export class WebhookListingTimeout extends Data.TaggedError("WebhookListingTimeout")<{
 	readonly receipt: Query.AtLeast
 }> {}
+
+export class WorkspaceListingTimeout extends Data.TaggedError("WorkspaceListingTimeout")<{
+	readonly receipt: Query.AtLeast
+}> {}
+
+export interface WorkspaceListingQueryService {
+	readonly page: (
+		input: {
+			readonly order: ListingOrder
+			readonly include_archived: boolean
+			readonly name_contains?: string
+		},
+		options?: Query.RunOptions,
+	) => Effect.Effect<Query.Page<ListingEntry>, WorkspaceListingTimeout>
+	readonly lookup: (id: string) => Effect.Effect<Query.Page<ListingEntry>, WorkspaceListingTimeout>
+	readonly waitFor: (receipt: Query.AtLeast) => Effect.Effect<void, WorkspaceListingTimeout>
+}
+
+export class WorkspaceListingQuery extends Context.Service<
+	WorkspaceListingQuery,
+	WorkspaceListingQueryService
+>()("@checkfu/api/WorkspaceListingQuery") {}
+
+export const WorkspaceListingQueryLive = Layer.effect(
+	WorkspaceListingQuery,
+	Effect.gen(function* () {
+		const query = (yield* Model.Internals).queries.get(ListWorkspaces.queryName)
+		if (query === undefined) {
+			return yield* Effect.die(new Error("ListWorkspaces is not hosted by the Workspaces model."))
+		}
+		const runQuery = (
+			input: {
+				readonly order: ListingOrder
+				readonly include_archived: boolean
+				readonly name_contains?: string
+				readonly id?: string | null
+			},
+			options: Query.RunOptions = {},
+		): Effect.Effect<Query.Page<ListingEntry>, WorkspaceListingTimeout> =>
+			Effect.gen(function* () {
+				const exit = yield* Effect.exit(Effect.orDie(query.run(input, options)))
+				if (Exit.isFailure(exit)) {
+					const error = Cause.squash(exit.cause)
+					if (isConsistencyTimeout(error) && options.atLeast !== undefined) {
+						const [receipt] = Query.receiptsOf(options.atLeast)
+						if (receipt !== undefined) {
+							return yield* new WorkspaceListingTimeout({ receipt })
+						}
+					}
+					return yield* Effect.failCause(exit.cause)
+				}
+				return yield* decodePage(exit.value).pipe(Effect.orDie)
+			})
+		return {
+			page: (input, options) => runQuery(input, options),
+			lookup: (id) => runQuery({ order: "asc", include_archived: true, id }, { take: 1 }),
+			waitFor: (receipt) =>
+				Effect.asVoid(
+					runQuery({ order: "asc", include_archived: true }, { take: 1, atLeast: receipt }),
+				),
+		}
+	}),
+)
 
 export interface WebhookListingQueryService {
 	readonly page: (

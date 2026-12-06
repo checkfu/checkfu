@@ -78,6 +78,7 @@ The SDK exports its Promise client at `@checkfu/sdk` and its Effect client at bo
 | `autoIdempotencyKey` | `true`                                           | Generate `Idempotency-Key` for writes that accept one.                             |
 | `allowInsecureHttp`  | `false`                                          | Allow `http://` to hosts other than `localhost`, `127.0.0.1`, `[::1]`.             |
 | `defaultHeaders`     | none                                             | Headers sent on every request.                                                     |
+| `workspace`          | `CHECKFU_WORKSPACE`                              | Workspace ID sent as `X-Checkfu-Workspace` (defaults to `ws_default` server-side). |
 | `fetch`              | `globalThis.fetch`                               | Custom `fetch` (Promise client and `layerFetch*` layers).                          |
 | `fetchOptions`       | none                                             | Extra `RequestInit` fields for every request, such as `keepalive` or `dispatcher`. |
 | `logLevel`           | `"warn"`                                         | `"debug"`, `"info"`, `"warn"`, `"error"`, or `"off"`.                              |
@@ -135,6 +136,7 @@ await client.agents.archive(agentId, { version: 2 })
 | `providerCredentials` |                                                             |
 | `inboundBindings`     |                                                             |
 | `webhooks`            | `deliveries`                                                |
+| `workspaces`          |                                                             |
 
 Use `client.inboundBindings` to manage incoming endpoint bindings and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 

@@ -15885,4 +15885,332 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			additionalProperties: false,
 		},
 	},
+	{
+		name: "workspaces_archiveWorkspace",
+		title: "Archive a workspace",
+		description:
+			"Archive a non-default workspace. Archived workspaces cannot be mutated until restored.",
+		method: "POST",
+		path: "/v1/workspaces/{workspace_id}/archive",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						workspace_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Workspace ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["workspace_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "workspaces_createWorkspace",
+		title: "Create a workspace",
+		description: "Create an isolated workspace for agents, sessions, and resources.",
+		method: "POST",
+		path: "/v1/workspaces",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				body: {
+					type: "object",
+					properties: {
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Human-readable workspace name.",
+						},
+						description: {
+							anyOf: [
+								{
+									type: "string",
+									maxLength: 1024,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Optional description of the workspace.",
+						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the workspace.",
+						},
+					},
+					required: ["name"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["body"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "workspaces_deleteWorkspace",
+		title: "Delete a workspace",
+		description: "Delete a non-default workspace permanently. Sending the delete again is safe.",
+		method: "DELETE",
+		path: "/v1/workspaces/{workspace_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						workspace_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Workspace ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["workspace_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "workspaces_getWorkspace",
+		title: "Retrieve a workspace",
+		description: "Retrieve a workspace by ID.",
+		method: "GET",
+		path: "/v1/workspaces/{workspace_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						workspace_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Workspace ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["workspace_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "workspaces_listWorkspaces",
+		title: "List workspaces",
+		description:
+			"List workspaces in creation order, newest first by default. Archived workspaces are excluded unless include_archived is true.",
+		method: "GET",
+		path: "/v1/workspaces",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "object",
+					properties: {
+						page: {
+							type: "string",
+							pattern: "^\\d{1,15}:[^/\\\\]+$",
+							description: "Opaque page token from the previous response's next_page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 100,
+							description: "Maximum number of results to return (1-100, default 50)",
+						},
+						order: {
+							type: "string",
+							enum: ["asc", "desc"],
+							description: "Sort order by creation: desc (newest first, the default) or asc",
+						},
+						include_archived: {
+							type: "boolean",
+							description: "Include archived results: true or false (default false)",
+						},
+						name: {
+							type: "string",
+							maxLength: 256,
+							description:
+								"Filter workspaces whose name contains this substring (case-insensitive).",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "workspaces_restoreWorkspace",
+		title: "Restore a workspace",
+		description: "Restore an archived workspace to active status.",
+		method: "POST",
+		path: "/v1/workspaces/{workspace_id}/restore",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						workspace_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Workspace ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["workspace_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "workspaces_updateWorkspace",
+		title: "Update a workspace",
+		description: "Update a workspace's name, description, or metadata.",
+		method: "POST",
+		path: "/v1/workspaces/{workspace_id}",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						workspace_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Workspace ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["workspace_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						name: {
+							anyOf: [
+								{
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Updated workspace name.",
+						},
+						description: {
+							anyOf: [
+								{
+									type: "string",
+									maxLength: 1024,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Updated workspace description. Null clears the description.",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+						},
+					},
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
 ]

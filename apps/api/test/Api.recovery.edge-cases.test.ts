@@ -20,6 +20,7 @@ import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
+import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AgentVersionLookupTimeout,
@@ -231,7 +232,12 @@ describe("interrupted turns and turn recovery", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			PiProviderLive,
+		).pipe(
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
 			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
@@ -391,7 +397,12 @@ describe("interrupted turns and turn recovery", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			PiProviderLive,
+		).pipe(
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
 			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
@@ -600,7 +611,12 @@ describe("interrupted turns and turn recovery", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			PiProviderLive,
+		).pipe(
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
 			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
@@ -713,7 +729,12 @@ describe("interrupted turns and turn recovery", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			PiProviderLive,
+		).pipe(
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
 			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
@@ -866,7 +887,12 @@ describe("interrupted turns and turn recovery", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			PiProviderLive,
+		).pipe(
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
 			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
@@ -1007,7 +1033,12 @@ describe("interrupted turns and turn recovery", () => {
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, PiProviderLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			PiProviderLive,
+		).pipe(
 			Layer.provideMerge(makeArtifactStoreMemory().layer),
 			Layer.provideMerge(makeFileStoreMemory().layer),
 			Layer.provideMerge(makeArtifactDatabaseMemory().layer),

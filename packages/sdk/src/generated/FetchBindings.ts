@@ -340,4 +340,17 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		0,
 	],
 	["webhooks.deliveries.retrieve", "GET", "/v1/webhooks/{webhook_id}/deliveries/{delivery_id}", 0],
+	["workspaces.archive", "POST", "/v1/workspaces/{workspace_id}/archive", 0],
+	["workspaces.create", "POST", "/v1/workspaces", 26],
+	["workspaces.delete", "DELETE", "/v1/workspaces/{workspace_id}", 0],
+	[
+		"workspaces.list",
+		"GET",
+		"/v1/workspaces",
+		0,
+		["page", "limit", "order", "include_archived", "name"],
+	],
+	["workspaces.restore", "POST", "/v1/workspaces/{workspace_id}/restore", 0],
+	["workspaces.retrieve", "GET", "/v1/workspaces/{workspace_id}", 0],
+	["workspaces.update", "POST", "/v1/workspaces/{workspace_id}", 24],
 ]

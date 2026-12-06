@@ -20,6 +20,7 @@ import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { makeWebhooksTestSupport } from "@checkfu/api/Webhooks/WebhookTestLayer"
+import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTestLayer"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { MemoryStoreView } from "@checkfu/domain/Memory/MemoryStoreView.view"
@@ -267,6 +268,7 @@ export const makeTestServer = (
 		)
 		const listingStore = ListingStore.memory
 		const webhooksTest = makeWebhooksTestSupport(listingStore)
+		const workspacesTest = makeWorkspacesTestSupport(listingStore)
 		const CheckfuLive = Checkfu.layer(
 			CheckfuHandlersLive.pipe(
 				Layer.provide(ArtifactBytesKept),
@@ -294,6 +296,7 @@ export const makeTestServer = (
 		)
 		const ServerLayer = Layer.mergeAll(
 			webhooksTest.layer,
+			workspacesTest.layer,
 			VaultsLive,
 			vaultListingQueriesFrom(VaultsLive),
 			HarnessLive.pipe(Layer.provideMerge(CheckfuLive)),

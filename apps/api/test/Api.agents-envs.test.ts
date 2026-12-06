@@ -94,6 +94,7 @@ import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
+import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { AgentResource, CheckfuApi, ListAgentVersionsResponse } from "../src/Http/Api.ts"
 import {
 	AgentVersionWaitTimeout,
@@ -2486,7 +2487,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
-		const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, HarnessLive).pipe(
+		const layer = Layer.mergeAll(
+			makeWebhooksTestSupport().layer,
+			makeWorkspacesTestSupport().layer,
+			CheckfuLive,
+			HarnessLive,
+		).pipe(
 			Layer.provide(Domain.InMemory),
 			Layer.provideMerge(
 				Layer.succeed(HarnessLimits, {
@@ -2641,7 +2647,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 				Layer.provide(executorLayer),
 				Layer.provide(CheckfuLive),
 			)
-			const layer = Layer.mergeAll(makeWebhooksTestSupport().layer, CheckfuLive, HarnessLive).pipe(
+			const layer = Layer.mergeAll(
+				makeWebhooksTestSupport().layer,
+				makeWorkspacesTestSupport().layer,
+				CheckfuLive,
+				HarnessLive,
+			).pipe(
 				Layer.provide(Domain.InMemory),
 				Layer.provideMerge(makeArtifactStoreMemory().layer),
 				Layer.provideMerge(makeFileStoreMemory().layer),

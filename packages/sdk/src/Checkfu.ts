@@ -74,6 +74,7 @@ import {
 	DEFAULT_MAX_RETRIES,
 	DEFAULT_TIMEOUT_MS,
 	mergeHeaderMaps,
+	normalizeWorkspaceId,
 	parseNormalizedApiUrl,
 	resolveDefaultHeaders,
 	resolveLogger,
@@ -121,6 +122,8 @@ export interface CheckfuOptions {
 	readonly autoIdempotencyKey?: boolean | undefined
 	/** Signing secret `webhooks.unwrap` verifies with. Defaults to `CHECKFU_WEBHOOK_SECRET`. */
 	readonly webhookSecret?: string | undefined
+	/** Target workspace ID sent as `X-Checkfu-Workspace`. Defaults to `CHECKFU_WORKSPACE` or the deployment's default workspace. */
+	readonly workspace?: string | undefined
 }
 
 const CheckfuProcessEnvSchema = Schema.Struct({
@@ -131,6 +134,7 @@ const CheckfuProcessEnvSchema = Schema.Struct({
 					CHECKFU_API_KEY: Schema.optional(Schema.String),
 					CHECKFU_BASE_URL: Schema.optional(Schema.String),
 					CHECKFU_WEBHOOK_SECRET: Schema.optional(Schema.String),
+					CHECKFU_WORKSPACE: Schema.optional(Schema.String),
 				}),
 			),
 		}),
@@ -139,7 +143,7 @@ const CheckfuProcessEnvSchema = Schema.Struct({
 const decodeCheckfuProcessEnv = Schema.decodeUnknownOption(CheckfuProcessEnvSchema)
 
 const readEnvVar = (
-	name: "CHECKFU_API_KEY" | "CHECKFU_BASE_URL" | "CHECKFU_WEBHOOK_SECRET",
+	name: "CHECKFU_API_KEY" | "CHECKFU_BASE_URL" | "CHECKFU_WEBHOOK_SECRET" | "CHECKFU_WORKSPACE",
 ): string | undefined => {
 	const decoded = decodeCheckfuProcessEnv(globalThis)
 	if (Option.isNone(decoded)) {
@@ -166,6 +170,7 @@ interface ResolvedCheckfuOptions {
 	readonly logger: Logger | undefined
 	readonly autoIdempotencyKey: boolean
 	readonly webhookSecret: string | undefined
+	readonly workspace: string | undefined
 }
 
 const preNormalizedOptions = new WeakSet<CheckfuOptions>()
@@ -220,6 +225,10 @@ const resolveConstructorOptions = (
 		timeout = duration
 	}
 
+	const workspace = Result.getOrThrowWith(
+		normalizeWorkspaceId(options?.workspace ?? readEnvVar("CHECKFU_WORKSPACE")),
+		(error) => error,
+	)
 	const defaultHeaders = Result.getOrThrowWith(
 		resolveDefaultHeaders(options?.defaultHeaders),
 		(error) => error,
@@ -238,6 +247,7 @@ const resolveConstructorOptions = (
 		logger: options?.logger,
 		autoIdempotencyKey: options?.autoIdempotencyKey ?? true,
 		webhookSecret: options?.webhookSecret ?? readEnvVar("CHECKFU_WEBHOOK_SECRET"),
+		workspace,
 	}
 }
 
@@ -286,6 +296,7 @@ export class Checkfu extends PromiseResources {
 			maxRetries: resolved.maxRetries,
 			timeout: resolved.timeout,
 			defaultHeaders: resolved.defaultHeaders,
+			workspace: resolved.workspace,
 			autoIdempotencyKey: resolved.autoIdempotencyKey,
 			fetch: resolved.fetch,
 			fetchOptions: resolved.fetchOptions,
@@ -328,6 +339,7 @@ export class Checkfu extends PromiseResources {
 			logger: overrides.logger ?? this.#config.logger,
 			autoIdempotencyKey: overrides.autoIdempotencyKey ?? this.#config.autoIdempotencyKey,
 			webhookSecret: overrides.webhookSecret ?? this.#config.webhookSecret ?? "",
+			workspace: overrides.workspace === undefined ? this.#config.workspace : overrides.workspace,
 		}
 		if (overrides.baseURL === undefined) {
 			preNormalizedOptions.add(nextOptions)
