@@ -47,6 +47,9 @@ const PickerMessage = UiSchema.TaggedEnum({
 	Retry: {},
 	CreateMemory: {},
 })
+const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
+	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
+)
 type PickerMessage = typeof PickerMessage.Type
 const Picked = UiSchema.TaggedEnum({ Chosen: { id: Schema.String }, CreateMemory: {} })
 const pickerQuery = (kind: typeof ResourcePickerKind.Type) => ({
@@ -148,6 +151,13 @@ const ResourcePicker = Html.component({
 									),
 							],
 						),
+				kind === "memory" || (items.length === 0 && list?.more._tag === "End")
+					? null
+					: FindWorkspace(h, {
+							props: { kind: "artifact", fieldId, selected },
+							onEmit: { Selected: PickerMessage.Selected },
+							fallback: () => h.p.attr("role", "status").children("Loading Artifact search…"),
+						}),
 				list === undefined && problem === undefined
 					? h.p.attrs(sx(ui.controlHint)).children(`Loading ${noun}…`)
 					: null,

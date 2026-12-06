@@ -27,7 +27,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["artifacts.create", "POST", "/v1/artifacts", 26],
 	["artifacts.delete", "DELETE", "/v1/artifacts/{artifact_id}", 0],
 	["artifacts.inspectSkill", "GET", "/v1/artifacts/{artifact_id}/skill", 0, ["version"]],
-	["artifacts.list", "GET", "/v1/artifacts", 0, ["page", "limit", "order"]],
+	["artifacts.list", "GET", "/v1/artifacts", 0, ["page", "limit", "order", "name"]],
 	["artifacts.publish", "POST", "/v1/artifacts/{artifact_id}/publication", 26],
 	["artifacts.retrieve", "GET", "/v1/artifacts/{artifact_id}", 0],
 	["artifacts.unpublish", "DELETE", "/v1/artifacts/{artifact_id}/publication", 2, ["if_current"]],

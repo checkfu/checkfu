@@ -2046,6 +2046,7 @@ export class EffectArtifactsResource {
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["name"] === undefined ? {} : { name: params["name"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),

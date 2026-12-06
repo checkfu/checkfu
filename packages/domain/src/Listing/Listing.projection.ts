@@ -268,7 +268,14 @@ const changeOf = ({
 		case "automation.archived":
 			return { kind: "automation", id, created_at, agent_id: null, status: ARCHIVED }
 		case "artifact.created":
-			return { kind: "artifact", id, created_at, agent_id: null, status: LISTED }
+			return {
+				kind: "artifact",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				resource_name: { search: listingSearchKey(event.name), version: event.version },
+			}
 		case "artifact.deleted":
 			return { kind: "artifact", id, created_at, agent_id: null, status: DELETED }
 		case "file.created":
@@ -292,7 +299,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 17
+export const LISTING_VERSION = 18
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

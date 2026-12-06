@@ -68,7 +68,7 @@ export const readCatalogPage = async (
 				cells: [idCell(store.id), lifecycle(store.archived_at), updated(store.updated_at)],
 			}))
 		case "artifacts":
-			return pageOf(await readers.artifacts(page, signal), (artifact) => {
+			return pageOf(await readers.artifacts(page, signal, name), (artifact) => {
 				const publication = publicationLabel(artifact.publication)
 				return {
 					id: artifact.id,

@@ -144,8 +144,8 @@ export const checkfu = {
 		retrieve: retrieveMemoryStore,
 	},
 	artifacts: {
-		list: (page?: string, signal?: AbortSignal) =>
-			request("artifacts.list", { query: newestFirst(page), ...withSignal(signal) }),
+		list: (page?: string, signal?: AbortSignal, name?: string) =>
+			request("artifacts.list", { query: catalogPage(page, false, name), ...withSignal(signal) }),
 		retrieve: (artifact_id: string, signal?: AbortSignal): Promise<JsonArtifact> =>
 			request("artifacts.retrieve", { path: { artifact_id }, ...withSignal(signal) }),
 	},

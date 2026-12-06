@@ -58,6 +58,7 @@ const operations = {
 	createAutomation: () =>
 		client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
 	listAutomations: () => client.automations.list(input),
+	listArtifacts: () => client.artifacts.list(input),
 	editAutomation: () => client.automations.update(input.id, input.body),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 	checkWorkflowTools: () => client.automations.testTools(input),

@@ -69,7 +69,7 @@ import { FileStore } from "../Files/FileStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { ArtifactReadWaitTimeout, stored } from "./ArtifactReadSupport.ts"
-import { makeLister } from "./Listing.ts"
+import { byResourceName, makeLister } from "./Listing.ts"
 import {
 	reusedKey,
 	verifyIdempotencyClaim,
@@ -704,7 +704,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				),
 			)
 			.handle("list", ({ query }) =>
-				list("artifact", query, (id) =>
+				list("artifact", byResourceName(query), (id) =>
 					Effect.gen(function* () {
 						const artifactId = ArtifactId.make(id)
 						const state = yield* requireActive(artifactId)
