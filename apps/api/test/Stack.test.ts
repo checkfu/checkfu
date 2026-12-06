@@ -37,6 +37,7 @@ import {
 } from "../src/CustomDomain.ts"
 import { JURISDICTION_ENV } from "../src/Placement.ts"
 import { sandboxMachineProps } from "../src/Sandbox/CloudflareSandboxes.do.ts"
+import persistedLock from "./persisted/Persisted.lock.json" with { type: "json" }
 
 const RemovalPolicyName = Schema.Literals(["retain", "destroy", "protect"])
 
@@ -47,7 +48,7 @@ const bucketPropsFor = (env: Record<string, string>) =>
 
 describe("Alchemy stack and worker entry", () => {
 	it.effect(
-		"loads ApiWorker and alchemy.run.ts without workerd, uses local state in dev, and bumps AgentView only with its shape",
+		"loads ApiWorker and alchemy.run.ts without workerd, uses local state in dev, and loads the locked AgentView version",
 		() =>
 			Effect.gen(function* () {
 				expect(ApiWorker).toBeDefined()
@@ -87,7 +88,11 @@ describe("Alchemy stack and worker entry", () => {
 					logs: { enabled: true, invocationLogs: false },
 				})
 				expect(stack).toBeDefined()
-				expect(AgentView.definition.version).toBe(16)
+				expect(
+					Object.keys(persistedLock.schemas).filter((key) =>
+						key.startsWith("view:Checkfu.AgentView@"),
+					),
+				).toEqual([`view:Checkfu.AgentView@v${AgentView.definition.version}`])
 
 				const devStateLayer = stack.state.pipe(
 					Layer.provide(
