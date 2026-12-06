@@ -37,6 +37,7 @@ type SavedAutomation = Pick<
 	| "mcp_server_credentials"
 	| "machine_credentials"
 	| "custom_tools"
+	| "approvals"
 	| "metadata"
 	| "start"
 	| "nodes"
@@ -50,6 +51,7 @@ export const automationSessionDefaults = {
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	custom_tools: "refuse",
+	approvals: "refuse",
 } as const
 
 const unlessEmpty = <K extends string, V>(key: K, list: ReadonlyArray<V> | undefined) =>
@@ -79,6 +81,7 @@ export const savedAutomationDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
+	approvals,
 	metadata,
 	start,
 	nodes,
@@ -98,6 +101,7 @@ export const savedAutomationDefinition = ({
 		...unlessEmpty("mcp_server_credentials", mcp_server_credentials),
 		...unlessEmpty("machine_credentials", machine_credentials),
 		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
+		...(approvals === "wait" ? { approvals } : {}),
 		...(Object.keys(metadata).length === 0 ? {} : { metadata }),
 		...unlessDefaultGraph(start, nodes),
 		...unlessEmpty("platform_triggers", platform_triggers),
@@ -117,6 +121,7 @@ export const automationProjectDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
+	approvals,
 	metadata,
 	start,
 	nodes,
@@ -155,6 +160,7 @@ export const automationProjectDefinition = ({
 		...(custom_tools === undefined || custom_tools === automationSessionDefaults.custom_tools
 			? {}
 			: { custom_tools }),
+		...(approvals === "wait" ? { approvals } : {}),
 		...(metadata === undefined || Object.keys(metadata).length === 0 ? {} : { metadata }),
 		...unlessDefaultGraph(start, nodes),
 		...unlessEmpty("platform_triggers", platform_triggers),
