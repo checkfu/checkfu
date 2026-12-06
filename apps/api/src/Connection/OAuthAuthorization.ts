@@ -120,7 +120,11 @@ export const prepareOAuthAuthorization = async (settings: {
 	const authorization = oauthEndpoint(metadata.authorization_endpoint)
 	const endpoint = oauthEndpoint(metadata.token_endpoint)
 	const requested = new Set(
-		oauthScopes(settings.scope === "" ? (challenge.scope ?? "") : settings.scope),
+		oauthScopes(
+			settings.scope !== ""
+				? settings.scope
+				: (challenge.scope ?? discovered.resourceMetadata?.scopes_supported?.join(" ") ?? ""),
+		),
 	)
 	if (metadata.scopes_supported?.includes("offline_access")) {
 		requested.add("offline_access")

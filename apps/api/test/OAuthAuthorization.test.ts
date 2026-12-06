@@ -28,6 +28,8 @@ const fixture = (
 		readonly resource?: string
 		readonly oidc?: boolean
 		readonly token?: Readonly<Record<string, Schema.Json>>
+		readonly challengeScope?: string | null
+		readonly resourceScopes?: ReadonlyArray<string>
 	} = {},
 ) => {
 	const requests: Array<Request> = []
@@ -40,7 +42,11 @@ const fixture = (
 			return new Response(null, {
 				status: 401,
 				headers: {
-					"www-authenticate": `Bearer resource_metadata="https://tools.example/.well-known/oauth-protected-resource/mcp", scope="read"`,
+					"www-authenticate":
+						`Bearer resource_metadata="https://tools.example/.well-known/oauth-protected-resource/mcp"` +
+						(options.challengeScope === null
+							? ""
+							: `, scope="${options.challengeScope ?? "read"}"`),
 				},
 			})
 		}
@@ -51,6 +57,9 @@ const fixture = (
 			return Response.json({
 				resource: options.resource ?? server,
 				authorization_servers: [issuer],
+				...(options.resourceScopes === undefined
+					? {}
+					: { scopes_supported: options.resourceScopes }),
 			})
 		}
 		if (url.pathname.includes("/.well-known/oauth-authorization-server")) {
@@ -113,6 +122,21 @@ describe("OAuth authorization protocol", { tags: ["acceptance"] }, () => {
 		expect(prepared.scope).toBe("read offline_access")
 		expect(prepared.scope).not.toContain("admin")
 	})
+	it.each([
+		["the challenge's", "read", ["read", "write"], "read offline_access"],
+		["the resource's advertised", null, ["read", "write"], "read write offline_access"],
+		["no", null, undefined, "offline_access"],
+	] as const)(
+		"requests %s permissions when the owner enters none",
+		async (_, challengeScope, resourceScopes, scope) => {
+			const f = fixture({
+				challengeScope,
+				...(resourceScopes === undefined ? {} : { resourceScopes }),
+			})
+			const prepared = await prepareOAuthAuthorization({ server, origin, scope: "", fetch: f.send })
+			expect(prepared.scope).toBe(scope)
+		},
+	)
 	it.each([false, true])(
 		"discovers validated metadata (OIDC fallback: %s), selects a public client and requests only approved permissions",
 		async (oidc) => {
