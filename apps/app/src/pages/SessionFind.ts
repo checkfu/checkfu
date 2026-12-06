@@ -21,22 +21,31 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	Changed: { text: Schema.String },
 	Moved: { step: Schema.Literals([-1, 1]) },
+	ToggledEarlier: {},
 	Closed: {},
 })
 const SearchInput = Html.ref("SessionFind.input", "input")
 
 export const SessionFind = Html.component({
 	name: "SessionFind",
-	props: Schema.Struct({ text: Schema.String, index: Schema.Int, count: Schema.Int }),
+	props: Schema.Struct({
+		text: Schema.String,
+		index: Schema.Int,
+		count: Schema.Int,
+		scope: Schema.Literals(["complete", "partial", "searching", "unavailable"]),
+	}),
 	model: Schema.Null,
 	message: Message,
 	events: Message,
 	restore: false,
 }).make({
 	init: ($) => $.set(null).run(HtmlCommand.focus(SearchInput, () => Component.noop)),
-	update: ($, message) => $.emit(message),
+	update: ($, message) =>
+		message._tag === "ToggledEarlier"
+			? $.emit(message).run(HtmlCommand.focus(SearchInput, () => Component.noop))
+			: $.emit(message),
 	view: (h) => {
-		const { text, index, count } = h.props
+		const { text, index, count, scope } = h.props
 		const searching = text.trim() !== ""
 		return h.div.attrs(sx(styles.row, searching && styles.sticky)).children(
 			Input(h, { style: styles.input })
@@ -66,7 +75,9 @@ export const SessionFind = Html.component({
 						.attrs({ role: "status", ...sx(ui.controlHint) })
 						.children(
 							count === 0
-								? "No matches in loaded messages"
+								? scope === "complete"
+									? "No matching messages"
+									: "No matches in loaded messages"
 								: `${index + 1} of ${count} matching messages`,
 						)
 				: null,
@@ -82,10 +93,22 @@ export const SessionFind = Html.component({
 							.on("click", Message.Moved({ step: 1 }))
 							.children("Next"),
 					],
+			searching && (scope === "partial" || scope === "searching")
+				? Button(h, { variant: "outline", size: "sm" })
+						.on("click", Message.ToggledEarlier())
+						.children(
+							scope === "searching" ? "Stop searching earlier messages" : "Search earlier messages",
+						)
+				: null,
 			Button(h, { variant: "ghost", size: "sm" })
 				.attr("aria-label", "Close transcript search")
 				.on("click", Message.Closed())
 				.children("Close"),
+			scope === "searching"
+				? h.span
+						.attrs({ role: "status", ...sx(ui.controlHint) })
+						.children("Searching earlier messages…")
+				: null,
 		)
 	},
 })
