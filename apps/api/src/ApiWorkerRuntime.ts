@@ -44,7 +44,11 @@ import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
-import { CredentialSecretsLive, credentialAccessInVault } from "./Connection/CredentialCustody.ts"
+import {
+	CredentialSecretsLive,
+	credentialAccessInVault,
+	requireCredentialReconnect,
+} from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
@@ -449,6 +453,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			),
 		credentialAccess: (vaultId, credentialId) =>
 			fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
+		credentialReconnectRequired: (vaultId, credentialId, epoch, reason) =>
+			fromHarness(
+				requireCredentialReconnect(vaultId, credentialId, epoch, reason).pipe(
+					Effect.provide(services),
+					Effect.orElseSucceed(() => false),
+				),
+			),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
 		artifactData: (address, call) =>
 			fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),

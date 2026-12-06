@@ -2036,6 +2036,7 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"vault_credential.created",
 	"vault_credential.archived",
 	"vault_credential.deleted",
+	"vault_credential.reconnect_required",
 	"memory_store.created",
 	"memory_store.archived",
 	"memory_store.deleted",

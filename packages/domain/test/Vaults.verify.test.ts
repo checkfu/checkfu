@@ -65,6 +65,7 @@ const STANDING = {
 	"ConfirmCredentialErased.AConfirmedErasureIsCountedAtMostOnce": "proved",
 	"ConfirmCredentialStored.OnlyASecretBeingStoredIsConfirmedHeld": "proved",
 	"ConfirmCredentialStored.AConfirmedStorageIsCountedAtMostOnce": "proved",
+	"RequireCredentialReconnect.AReconnectNoticeChangesNoCredential": "proved",
 	"UpdateCredential.OnlyAnActiveCredentialInAnActiveVaultIsRenamed": "proved",
 	"RotateCredential.OnlyAnActiveCredentialInAnActiveVaultIsRotated": "proved",
 	"Vaults.ACredentialAVaultNamesIsItsOwn": "proved",

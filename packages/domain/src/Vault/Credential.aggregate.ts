@@ -18,6 +18,7 @@ import {
 	RetryCredentialErasure,
 } from "./RetryCredentialErasure.command.ts"
 import { VaultId } from "./Vault.id.ts"
+import { CredentialReconnectRequired } from "./RequireCredentialReconnect.command.ts"
 import { CredentialRotated } from "./RotateCredential.command.ts"
 import { CredentialRenamed } from "./UpdateCredential.command.ts"
 import { MAX_CREDENTIAL_AUTH_TEXT_LENGTH } from "./VaultTypes.ts"
@@ -71,6 +72,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 		CredentialDeleted,
 		CredentialSecretErased,
 		CredentialSecretStored,
+		CredentialReconnectRequired,
 	],
 	commands: [RetryCredentialErasure],
 	invariants: {
@@ -152,6 +154,7 @@ export class Credential extends Domain.Aggregate("Credential", {
 	},
 	evolve: {
 		"vault_credential.erasure_retry_due": (state) => state,
+		"vault_credential.reconnect_required": (state) => state,
 		"vault_credential.created": (state, e, envelope) =>
 			state.status === ""
 				? {

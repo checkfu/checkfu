@@ -16,6 +16,7 @@ import { VaultCreated } from "./CreateVault.command.ts"
 import { Credential } from "./Credential.aggregate.ts"
 import { CredentialDeleted } from "./DeleteCredential.command.ts"
 import { VaultDeleted } from "./DeleteVault.command.ts"
+import { CredentialReconnectRequired } from "./RequireCredentialReconnect.command.ts"
 import { Vault } from "./Vault.aggregate.ts"
 import { VaultId } from "./Vault.id.ts"
 
@@ -30,6 +31,7 @@ export class PublishVaultWebhookEvents extends Domain.Policy(
 			CredentialCreated,
 			CredentialArchived,
 			CredentialDeleted,
+			CredentialReconnectRequired,
 		],
 	},
 	{
@@ -57,6 +59,7 @@ const notificationOf = ({
 		case "vault_credential.created":
 		case "vault_credential.archived":
 		case "vault_credential.deleted":
+		case "vault_credential.reconnect_required":
 			return {
 				event_type: event._tag,
 				resource_type: "vault_credential",

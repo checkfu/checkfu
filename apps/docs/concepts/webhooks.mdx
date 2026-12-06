@@ -178,7 +178,7 @@ A wildcard subscription also receives new event types as they are added. Use the
 - **Agent:** `agent.created`, `agent.updated`, `agent.archived`
 - **Environment:** `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`
 - **Vault:** `vault.created`, `vault.archived`, `vault.deleted`
-- **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`
+- **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required` (an OAuth sign-in ended and someone must reconnect it from the dashboard)
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
 - **File:** `file.created`, `file.deleted`
 - **Webhook:** `webhook.test` (sent only by the test endpoint)

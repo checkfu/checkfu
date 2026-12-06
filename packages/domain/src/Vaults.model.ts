@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer"
 import { ArchiveCredentialDecision } from "./Vault/ArchiveCredential.decision.ts"
 import { ConfirmCredentialErasedDecision } from "./Vault/ConfirmCredentialErased.decision.ts"
 import { ConfirmCredentialStoredDecision } from "./Vault/ConfirmCredentialStored.decision.ts"
+import { RequireCredentialReconnectDecision } from "./Vault/RequireCredentialReconnect.decision.ts"
 import { CreateCredentialDecision } from "./Vault/CreateCredential.decision.ts"
 import { Credential } from "./Vault/Credential.aggregate.ts"
 import { CredentialListing, CredentialListingLive } from "./Vault/CredentialListing.projection.ts"
@@ -40,6 +41,7 @@ export class Vaults extends Domain.Model("Vaults", {
 		RetireCredentialDecision,
 		ConfirmCredentialErasedDecision,
 		ConfirmCredentialStoredDecision,
+		RequireCredentialReconnectDecision,
 		UpdateCredentialDecision,
 		RotateCredentialDecision,
 	],
@@ -248,6 +250,7 @@ export class VaultsApi extends Domain.Api("VaultsApi", {
 		"DeleteVault",
 		"CreateCredential",
 		"ConfirmCredentialStored",
+		"RequireCredentialReconnect",
 		"UpdateCredential",
 		"RotateCredential",
 		"ArchiveCredential",

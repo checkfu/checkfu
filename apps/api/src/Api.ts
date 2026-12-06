@@ -13,6 +13,7 @@ import {
 } from "@checkfu/harnesses/usage"
 import { ArtifactPublicationVisibility, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
+import { OAuthFailureReason } from "./Connection/OAuthRefreshOutcome.ts"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
 
@@ -68,6 +69,10 @@ export const ApiCalls = {
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,
+	},
+	credentialReconnectRequired: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int, OAuthFailureReason]),
+		result: Schema.Boolean,
 	},
 	machineCredentials: {
 		args: Schema.Tuple([Schema.String]),
