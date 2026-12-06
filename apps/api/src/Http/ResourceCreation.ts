@@ -76,7 +76,11 @@ export const createIdentity = (
 			id,
 			canonicalJson(
 				payload !== null && typeof payload === "object" && !Array.isArray(payload)
-					? Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined))
+					? Object.fromEntries(
+							Object.entries(payload).filter(
+								([, value]) => !(Array.isArray(value) && value.length === 0),
+							),
+						)
 					: payload,
 			),
 		])
