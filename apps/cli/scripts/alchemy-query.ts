@@ -10,6 +10,7 @@ import * as State from "alchemy/State"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
 import * as Containers from "@distilled.cloud/cloudflare/containers"
 import { workspaceImageTag } from "../src/SelfHosted/SandboxImage.ts"
 import { nativeImageTag } from "./Image.ts"
@@ -57,10 +58,14 @@ const image = Effect.gen(function* () {
 	})
 	const images = yield* Effect.tryPromise({
 		try: async (signal) => {
+			const password =
+				typeof credentials.password === "string"
+					? credentials.password
+					: Redacted.value(credentials.password)
 			const target = {
 				origin: "https://registry.cloudflare.com",
 				repository: `${accountId}/checkfu-sandbox`,
-				authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
+				authorization: `Basic ${Buffer.from(`${credentials.username}:${password}`).toString("base64")}`,
 			}
 			const copy = (image: SandboxImage, tag: string) =>
 				copySandboxImage(tag, target, fetch, signal, (progress) => {
