@@ -92,6 +92,25 @@ Retries log at `info` and each request and response line logs at `debug`. Logs n
 | `CheckfuClient.layerFetch(config)`                                      | Explicit config. Uses `fetch`.                              |
 | `CheckfuClient.layerFromEnv(overrides?)`, `CheckfuClient.layer(config)` | Same, with your own `HttpClient` and `SecureRandom` layers. |
 
+## Calling from a Cloudflare Worker
+
+A Worker in the same Cloudflare account as a `workers.dev` Checkfu cannot reach it with a plain `fetch`. Use one of these:
+
+- Add `global_fetch_strictly_public` to the calling Worker's `compatibility_flags`, so its requests go out over the public internet.
+- Bind the Checkfu API Worker as a service, for example `"services": [{ "binding": "CHECKFU", "service": "<api-worker>" }]` in `wrangler.jsonc`, and send requests through the binding:
+
+```ts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu({
+	baseURL: "https://<api-worker>.workers.dev",
+	apiKey: env.CHECKFU_API_KEY,
+	fetch: (input, init) => env.CHECKFU.fetch(input, init),
+})
+```
+
+The binding delivers each request straight to the API Worker; `baseURL` still sets the paths. Links in responses, such as artifact viewing links, keep their public addresses.
+
 ## Resources
 
 Methods mirror the API: path parameters first, then body or query, then request options.

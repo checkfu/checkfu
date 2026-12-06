@@ -140,7 +140,7 @@ A Skill is an [Artifact](/concepts/artifacts) with a `SKILL.md` at its root (plu
 
 ## Outputs
 
-When a turn ends with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu saves the files in `/mnt/session/outputs` as [Files](/concepts/files).
+When a turn ends with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu saves the files in `/mnt/session/outputs` as [Files](/concepts/files). An unchanged file keeps its File ID across turns; see [File IDs across captures](/concepts/files#file-ids-across-captures).
 
 ```ts
 const outputs = await client.sessions.outputs.retrieve(session.id)

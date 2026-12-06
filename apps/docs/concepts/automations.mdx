@@ -111,6 +111,42 @@ An `http` response that exceeds the 2 KiB workflow limit takes `then.error` with
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
 
+### Run one tool call without a model
+
+To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
+
+```ts
+const automation = await client.automations.create({
+	name: "Create an issue",
+	agent: process.env.AGENT_ID!,
+	environment_id: process.env.ENVIRONMENT_ID!,
+	initial_events: [{ type: "user.message", content: [{ type: "text", text: "Unused." }] }],
+	start: "review",
+	nodes: {
+		review: {
+			type: "approve",
+			message: "Create the issue {{trigger.body.title}}?",
+			then: { approved: "create", declined: null, timed_out: null },
+		},
+		create: {
+			type: "tool",
+			target: { type: "mcp", url: "https://mcp.example.com/mcp", name: "create_issue" },
+			vault_id: process.env.VAULT_ID!,
+			credential_id: process.env.CREDENTIAL_ID!,
+			arguments: { title: "{{trigger.body.title}}", labels: "{{trigger.body.labels}}" },
+			then: { out: "done", error: null },
+		},
+		done: { type: "end", result: "{{nodes.create.output}}" },
+	},
+})
+
+const run = await client.automations.runWithInput(automation.id, {
+	input: { title: "Broken link on the pricing page", labels: ["web"] },
+})
+```
+
+Each call to `run_with_input` starts one run. Leave out the `approve` node to call the tool at once. A value that is exactly one reference, such as `labels` here, keeps its JSON type. Retrieve the run with `client.automationRuns.retrieve(run.id)` until its `status` is `succeeded`, then read the tool's output, as JSON text, from `result`, or from the `create` step in `steps`. A failed call ends the run with `status: "failed"` and an `error`. A declined or expired approval ends it as `skipped`.
+
 A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To cancel a run, use `POST /v1/automation_runs/{automation_run_id}/cancel`. Pass `node=review`, replacing `review` with the current node, to limit the request to that wait. The overall workflow deadline is 24 hours, including time spent waiting.
 
 Cancelling a run or reaching its overall deadline stops its remaining steps. If it is waiting on a child run or an agent turn, Checkfu requests cancellation of the child or interruption of the specific turn. A completed run's terminal agent session can continue independently.
