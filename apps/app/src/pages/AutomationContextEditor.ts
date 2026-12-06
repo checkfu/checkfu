@@ -136,7 +136,7 @@ export const AutomationContextEditor = Html.component({
 					id: "automation-approvals",
 					label: "Approvals",
 					description:
-						"Tools set to always ask: MCP, OpenAPI or built-in. A waiting run pauses until your application sends user.tool_confirmation.",
+						"Choose Wait for approval to pause before running tools set to Ask first. Use Review tool request in the run to allow or deny a call.",
 				},
 				(attrs) => [
 					Select(h)
