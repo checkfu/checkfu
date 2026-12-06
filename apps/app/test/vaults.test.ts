@@ -98,6 +98,17 @@ const openVault = async (
 	return page
 }
 
+const openCredentialForm = async (container: HTMLElement) => {
+	await click(within(container).getByText("Add a credential", { selector: "summary" }))
+	return waitFor(() => {
+		const form = container.querySelector<HTMLFormElement>("#vault-credential-create")
+		if (form === null) {
+			throw new Error("The credential form did not open.")
+		}
+		return form
+	})
+}
+
 const held = (container: HTMLElement): string =>
 	[
 		container.innerHTML,
@@ -135,9 +146,7 @@ describe("vault pages", () => {
 			request.method === "POST" ? { body: saved } : { body: pageOf([credential, saved]) },
 		)
 		const page = await openVault(vault, [credential])
-		const form = page.container
-			.querySelector<HTMLInputElement>('input[type="password"]')
-			?.closest("form")
+		const form = await openCredentialForm(page.container)
 		const [name] = [...(form?.querySelectorAll<HTMLInputElement>('input[type="text"]') ?? [])]
 		await type(name ?? null, "Linear")
 		await type(form?.querySelector('input[type="url"]') ?? null, "https://mcp.linear.app/mcp")
@@ -193,9 +202,7 @@ describe("vault pages", () => {
 				request.method === "POST" ? { body: saved } : { body: pageOf([saved]) },
 			)
 			const page = await openVault(vault, [])
-			const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-				candidate.textContent?.includes("Add a credential"),
-			)
+			const form = await openCredentialForm(page.container)
 			const [kind] = [...(form?.querySelectorAll("select") ?? [])]
 			await choose(kind ?? null, "prefix")
 			expect(form?.querySelector('input[type="url"]')).toBeNull()
@@ -247,9 +254,7 @@ describe("vault pages", () => {
 				: { body: { ...credential, id: "vcrd_2" } }
 		})
 		const page = await openVault(vault, [credential])
-		const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-			candidate.textContent?.includes("Add a credential"),
-		)
+		const form = await openCredentialForm(page.container)
 		const secret = form?.querySelector<HTMLInputElement>('input[type="password"]') ?? null
 		await type(form?.querySelector('input[type="url"]') ?? null, "https://mcp.linear.app/mcp")
 		await type(secret, TOKEN)
@@ -286,9 +291,7 @@ describe("vault pages", () => {
 				: { status: 409, body: { error: { type: "invalid_request_error", message: full } } }
 		})
 		const page = await openVault(vault, [credential])
-		const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-			candidate.textContent?.includes("Add a credential"),
-		)
+		const form = await openCredentialForm(page.container)
 		const secret = form?.querySelector<HTMLInputElement>('input[type="password"]') ?? null
 		await type(form?.querySelector('input[type="url"]') ?? null, "https://mcp.linear.app/mcp")
 		await type(secret, TOKEN)
@@ -321,9 +324,7 @@ describe("vault pages", () => {
 					}
 		})
 		const page = await openVault(vault, [credential])
-		const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-			candidate.textContent?.includes("Add a credential"),
-		)
+		const form = await openCredentialForm(page.container)
 		const secret = form?.querySelector<HTMLInputElement>('input[type="password"]') ?? null
 		await type(form?.querySelector('input[type="url"]') ?? null, "https://mcp.linear.app/mcp")
 		await type(secret, TOKEN)
@@ -362,9 +363,7 @@ describe("vault pages", () => {
 					}
 		})
 		const page = await openVault(vault, [credential])
-		const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-			candidate.textContent?.includes("Add a credential"),
-		)
+		const form = await openCredentialForm(page.container)
 		const url = form?.querySelector<HTMLInputElement>('input[type="url"]') ?? null
 		await type(url, "https://mcp.linear.app/mcp")
 		await type(form?.querySelector<HTMLInputElement>('input[type="password"]') ?? null, TOKEN)
@@ -399,9 +398,7 @@ describe("vault pages", () => {
 					}
 		})
 		const page = await openVault(vault, [credential])
-		const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-			candidate.textContent?.includes("Add a credential"),
-		)
+		const form = await openCredentialForm(page.container)
 		const url = form?.querySelector<HTMLInputElement>('input[type="url"]') ?? null
 		await type(url, "https://mcp.linear.app/mcp#one")
 		await type(form?.querySelector<HTMLInputElement>('input[type="password"]') ?? null, TOKEN)

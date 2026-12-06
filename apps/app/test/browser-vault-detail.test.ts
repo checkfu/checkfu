@@ -1,10 +1,138 @@
 import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"saves a Vault environment variable through a lost response without duplicating or revealing its token",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const vault = await owner.vaults.create({ display_name: "Library catalog tools" })
+						const token = "fixture-library-catalog-token"
+						const name = "CATALOG_API_TOKEN"
+						const hosts = ["catalog.example", "files.example:9443"]
+						const keys: Array<string | null> = []
+						const forward: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (
+								request.method !== "POST" ||
+								new URL(request.url).pathname !== `/v1/vaults/${vault.id}/credentials`
+							) {
+								return apiFetch(request)
+							}
+							keys.push(request.headers.get("idempotency-key"))
+							const response = await apiFetch(request)
+							if (keys.length === 1 && response.ok) {
+								await response.body?.cancel()
+								return Response.json(
+									{
+										error: { type: "service_unavailable", message: "The save response was lost." },
+									},
+									{ status: 503 },
+								)
+							}
+							return response
+						}
+						await withDashboard(forward, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const { click, choose, fill, text } = connectionControls(browser)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 760,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await send("Page.navigate", { url: `${origin}/vaults/${vault.id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await text("No credentials in this vault.")
+								expect(
+									await evaluate<boolean>(
+										`document.getElementById('vault-credential-create') === null`,
+									),
+								).toBe(true)
+								await click("Add a credential", "summary")
+								await choose("vault-new-scope", "environment")
+								await fill("#vault-new-name", "Catalog command line key")
+								await fill("#vault-new-variable", "PATH")
+								await fill("#vault-new-targets", "https://catalog.example/books")
+								await fill("#vault-new-token", token)
+								await text("Choose an available name using capitals, digits and underscores.")
+								await text("Enter distinct host names, without a scheme or path.")
+								expect(
+									await evaluate<boolean>(
+										`document.querySelector('form:has(#vault-new-token) button[type=submit]').disabled`,
+									),
+								).toBe(true)
+								expect(keys).toHaveLength(0)
+								await fill("#vault-new-variable", name)
+								await fill("#vault-new-targets", `Catalog.Example\n${hosts[1]}`)
+								await click("Save credential")
+								await text("The save response was lost.")
+								expect(
+									await evaluate<string>(`document.getElementById('vault-new-token').value`),
+								).toBe(token)
+								const original = await until(async () => {
+									const [credential] = (await owner.vaults.credentials.list(vault.id)).data
+									return credential
+								}, "the credential committed before the lost response")
+								expect(original.auth).toEqual({
+									type: "environment_variable",
+									name,
+									allowed_hosts: hosts,
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								})
+								await click("Save credential")
+								await until(
+									() =>
+										evaluate<boolean>(`document.getElementById('vault-new-token')?.value === ''`),
+									"the accepted retry clears the token input",
+								)
+								expect(keys).toHaveLength(2)
+								expect(keys[0]).toBeTruthy()
+								expect(keys[1]).toBe(keys[0])
+								const snapshot = (await owner.vaults.credentials.list(vault.id)).data
+								expect(snapshot).toEqual([original])
+								expect(JSON.stringify(snapshot)).not.toContain(token)
+								await send("Page.reload")
+								const row = await until(
+									() =>
+										evaluate<string | undefined>(
+											`document.getElementById(${JSON.stringify(`vault-credential-${original.id}`)})?.closest('tr')?.innerText`,
+										),
+									"the saved environment credential after reload",
+								)
+								for (const value of [name, ...hosts]) {
+									expect(row).toContain(value)
+								}
+								expect(row).not.toContain(token)
+							}),
+						)
+					})
+				}),
+			),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"keeps a Vault credential retryable, clears its secret on acceptance, and follows erasure receipts in Chrome",

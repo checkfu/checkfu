@@ -1,18 +1,21 @@
+import { CredentialHostsInput } from "@checkfu/sdk/CredentialTarget"
 import { TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTargetUrl"
+import { MachineCredentialEnv } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Redacted, Schema } from "effect"
+import { Option, Redacted, Schema } from "effect"
 import { mcpConnectors } from "../mcp-connectors.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { SecretField, styles } from "./VaultControls.ts"
 import { CredentialDraft, draftTarget, Outcome, WriteVault } from "./VaultData.ts"
 
 const Fields = Schema.Struct({
-	scope: Schema.Literals(["exact", "prefix"]),
+	scope: Schema.Literals(["exact", "prefix", "environment"]),
 	name: Schema.String,
+	variable: Schema.String,
 	server: Schema.String,
 	targets: Schema.String,
 	send: Schema.Literals(["header", "basic"]),
@@ -28,6 +31,7 @@ const secretField = "vault-new-token"
 const initial: Fields = {
 	scope: "exact",
 	name: "",
+	variable: "",
 	server: "",
 	targets: "",
 	send: "header",
@@ -43,24 +47,32 @@ const targetsOf = (source: string) =>
 		.map((line) => line.trim())
 		.filter((line) => line !== "")
 const bearerConnectors = mcpConnectors.filter(([, { mcp }]) => mcp.auth.includes("bearer"))
-const ready = (fields: Fields) =>
-	fields.scope === "exact"
-		? fields.server.trim() !== ""
-		: targetsOf(fields.targets).length > 0 &&
-			(fields.send === "basic" || fields.headerName.trim() !== "")
+const validVariable = Schema.is(MachineCredentialEnv)
+const decodeHosts = Schema.decodeUnknownOption(CredentialHostsInput)
 
 const buildDraft = (fields: Fields) => {
 	const name = fields.name.trim() || null
-	return fields.scope === "exact"
-		? CredentialDraft.Exact({ server: fields.server.trim(), name })
-		: CredentialDraft.Prefix({
-				targets: targetsOf(fields.targets),
-				name,
-				send:
-					fields.send === "header"
-						? { type: "header", name: fields.headerName.trim(), value: fields.headerValue }
-						: { type: "basic", username: fields.username, password: fields.password },
-			})
+	if (fields.scope === "exact") {
+		const server = fields.server.trim()
+		return server === "" ? undefined : CredentialDraft.Exact({ server, name })
+	}
+	const targets = targetsOf(fields.targets)
+	const headerName = fields.headerName.trim()
+	if (targets.length === 0 || (fields.send === "header" && headerName === "")) {
+		return undefined
+	}
+	const send =
+		fields.send === "header"
+			? { type: "header" as const, name: headerName, value: fields.headerValue }
+			: { type: "basic" as const, username: fields.username, password: fields.password }
+	if (fields.scope === "prefix") {
+		return CredentialDraft.Prefix({ targets, name, send })
+	}
+	const variable = fields.variable.trim()
+	const hosts = decodeHosts(targets)
+	return validVariable(variable) && Option.isSome(hosts)
+		? CredentialDraft.EnvironmentVariable({ variable, hosts: hosts.value, name, send })
+		: undefined
 }
 
 const Message = UiSchema.TaggedEnum({
@@ -69,6 +81,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedField: {
 		key: Schema.Literals([
 			"name",
+			"variable",
 			"server",
 			"targets",
 			"headerName",
@@ -88,7 +101,7 @@ const Attempt = Schema.Struct({
 	key: Schema.String,
 	target: Schema.String,
 })
-const cleared = (fields: Fields) => ({ ...fields, name: "", server: "", targets: "" })
+const cleared = (fields: Fields) => ({ ...fields, name: "", variable: "", server: "", targets: "" })
 
 const basicLabel = (label: string, value: string) =>
 	value.includes(TOKEN_PLACEHOLDER) ? label : `${label} (not secret, stored as shown)`
@@ -137,10 +150,13 @@ export const VaultCredentialForm = Html.component({
 			EditedToken: ($, { filled }) => $.evolve({ filled, tokenEdits: $.model.tokenEdits + 1 }),
 			Submitted: ($, { token }) => {
 				const { fields, saving, tokenEdits, attempt, uncertain } = $.model
-				if (saving || !ready(fields) || Redacted.value(token) === "") {
+				if (saving || Redacted.value(token) === "") {
 					return $.model
 				}
 				const draft = buildDraft(fields)
+				if (draft === undefined) {
+					return $.model
+				}
 				const fingerprint = JSON.stringify({ draft, tokenEdits })
 				const key = attempt?.fingerprint === fingerprint ? attempt.key : newIdempotencyKey()
 				const target = draftTarget(draft)
@@ -185,11 +201,23 @@ export const VaultCredentialForm = Html.component({
 		},
 		view: (h, { fields, saving, error, filled }) => {
 			const connector = bearerConnectors.find(([, { mcp }]) => mcp.url === fields.server)
+			const environment = fields.scope === "environment"
+			const invalidHosts =
+				environment &&
+				fields.targets.trim() !== "" &&
+				Option.isNone(decodeHosts(targetsOf(fields.targets)))
 			const blocked = saving
 			const field = (
-				key: "name" | "server" | "headerName" | "headerValue" | "username" | "password",
+				key:
+					| "name"
+					| "variable"
+					| "server"
+					| "headerName"
+					| "headerValue"
+					| "username"
+					| "password",
 				label: string,
-				options: { description?: string; required?: boolean; url?: boolean } = {},
+				options: { description?: string; error?: string; required?: boolean; url?: boolean } = {},
 			) =>
 				Field(
 					h,
@@ -197,9 +225,13 @@ export const VaultCredentialForm = Html.component({
 						id: `vault-new-${key}`,
 						label,
 						...(options.description === undefined ? {} : { description: options.description }),
+						...(options.error === undefined ? {} : { error: options.error }),
 					},
 					(attrs) => [
-						Input(h, key === "name" ? {} : { style: ui.code })
+						Input(h, {
+							...(key === "name" ? {} : { style: ui.code }),
+							invalid: options.error !== undefined,
+						})
 							.attrs({
 								...attrs,
 								required: options.required === true ? "" : undefined,
@@ -211,6 +243,7 @@ export const VaultCredentialForm = Html.component({
 					],
 				)
 			return h.form
+				.attr("id", "vault-credential-create")
 				.attrs(sx(styles.form))
 				.on("submit", ({ fields }) =>
 					Message.Submitted({
@@ -222,18 +255,20 @@ export const VaultCredentialForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
-							h.h3.attrs(sx(ui.label)).children("Add a credential"),
 							field("name", "Name"),
-							Field(h, { id: "vault-new-scope", label: "Scope" }, (attrs) => [
+							Field(h, { id: "vault-new-scope", label: "Credential type" }, (attrs) => [
 								Select(h)
 									.attrs(attrs)
 									.value(fields.scope)
 									.on("change", ({ value }) =>
-										Message.ChangedScope({ value: value === "prefix" ? "prefix" : "exact" }),
+										Message.ChangedScope({
+											value: value === "prefix" || value === "environment" ? value : "exact",
+										}),
 									)
 									.children(
 										h.option.attr("value", "exact").children("Exact MCP server URL"),
 										h.option.attr("value", "prefix").children("MCP server URL prefixes"),
+										h.option.attr("value", "environment").children("Environment variable"),
 									),
 							]),
 							fields.scope === "exact"
@@ -263,21 +298,41 @@ export const VaultCredentialForm = Html.component({
 										}),
 									]
 								: [
+										environment
+											? field("variable", "Variable name", {
+													required: true,
+													description:
+														"For example, API_TOKEN. Sessions using this vault get a placeholder in this variable.",
+													...(fields.variable.trim() !== "" &&
+													!validVariable(fields.variable.trim())
+														? {
+																error:
+																	"Choose an available name using capitals, digits and underscores.",
+															}
+														: {}),
+												})
+											: null,
 										Field(
 											h,
 											{
 												id: "vault-new-targets",
-												label: "Send to",
-												description:
-													"Enter up to 8 HTTPS prefixes, one per line. Select this credential for a named MCP server. Requests must match the origin and path prefix.",
+												label: environment ? "Allowed hosts" : "Send to",
+												description: environment
+													? "Enter up to 8 hosts, one per line. The token is sent only to these hosts over HTTPS."
+													: "Enter up to 8 HTTPS prefixes, one per line. Select this credential for a named MCP server. Requests must match the origin and path prefix.",
+												...(invalidHosts
+													? { error: "Enter distinct host names, without a scheme or path." }
+													: {}),
 											},
 											(attrs) => [
-												Textarea(h, { style: ui.code })
+												Textarea(h, { style: ui.code, invalid: invalidHosts })
 													.attrs({
 														...attrs,
 														required: "",
 														rows: "3",
-														placeholder: "https://api.example.com",
+														placeholder: environment
+															? "api.example.com"
+															: "https://api.example.com",
 													})
 													.value(fields.targets)
 													.on("input", ({ value }) =>
@@ -322,7 +377,7 @@ export const VaultCredentialForm = Html.component({
 							}),
 							error === null ? null : Callout(h, "error", [error]),
 							Button(h, { type: "submit" })
-								.disabled(blocked || !ready(fields) || !filled)
+								.disabled(blocked || !filled || buildDraft(fields) === undefined)
 								.children("Save credential"),
 						),
 				)
