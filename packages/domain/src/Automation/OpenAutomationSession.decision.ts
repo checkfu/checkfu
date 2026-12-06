@@ -4,7 +4,11 @@ import { pinnedAgentSkills } from "../Agent/AgentSkills.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { admissionRefusal } from "../Session/AdmissionRefusal.ts"
 import { SessionAlreadyExists, SessionCreated } from "../Session/CreateSession.command.ts"
-import { SessionStatusRunning, UserMessage } from "../Session/SendUserMessage.command.ts"
+import {
+	SessionStatusRunning,
+	UserMessage,
+	messageContent,
+} from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { OpenAutomationSession } from "./OpenAutomationSession.command.ts"
 
@@ -25,8 +29,8 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			agent_id: _agentId,
 			environment_id: _environmentId,
 			agent_version,
-			content,
-			incoming_message,
+			text,
+			incoming_text,
 			...creation
 		} = cmd
 		const pinnedVersion = agent_version ?? agent.state.version
@@ -47,10 +51,10 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 						: { unattended: { custom_tools: "refuse" as const } }),
 				}),
 			),
-			...(incoming_message === undefined
+			...(incoming_text === undefined
 				? []
-				: [session.record(new UserMessage({ content: incoming_message }))]),
-			session.record(new UserMessage({ content })),
+				: [session.record(new UserMessage({ content: messageContent(incoming_text) }))]),
+			session.record(new UserMessage({ content: messageContent(text) })),
 			session.record(new SessionStatusRunning({ turn: 1 })),
 		]
 	},
@@ -66,7 +70,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			after.session._tag === "Running" &&
 			after.session.turn === 1 &&
 			after.session.pending_user_messages === 0 &&
-			events.length === (command.incoming_message === undefined ? 3 : 4),
+			events.length === (command.incoming_text === undefined ? 3 : 4),
 		AnAutomationSessionPinsAVersionWithinTheAgentHead: ({ before, command }) =>
 			command.agent_version === null || command.agent_version <= before.agent.version,
 		AnAutomationSessionRecordsItsAutomation: ({ command, events }) =>

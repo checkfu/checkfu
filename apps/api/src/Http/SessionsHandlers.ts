@@ -1198,7 +1198,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								: initialMessage === undefined
 									? admitSession.send(new AdmitSession(admission), sendOptions)
 									: startSession.send(
-											new OpenAutomationSession({ ...admission, content: initialMessage }),
+											new OpenAutomationSession({
+												...admission,
+												text: initialMessage.map((block) => block.text).join("\n"),
+											}),
 											sendOptions,
 										)
 					const receipt = yield* Unify.unify(send).pipe(

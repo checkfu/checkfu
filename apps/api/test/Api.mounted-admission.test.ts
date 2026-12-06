@@ -278,7 +278,7 @@ it(
 						() =>
 							new OpenAutomationSession({
 								...memoryInput,
-								content: [{ type: "text", text: "Run." }],
+								text: "Run.",
 							}),
 					).toThrow()
 					const deleted = yield* sendRequest(api, {
@@ -341,9 +341,7 @@ it(
 								initial_messages: { count: 1, messages: '[["x"]]' },
 							}),
 					).toThrow()
-					expect(
-						() => new OpenAutomationSession({ ...command, content: [{ type: "text", text: "x" }] }),
-					).toThrow()
+					expect(() => new OpenAutomationSession({ ...command, text: "x" })).toThrow()
 					for (const [index, change] of [
 						{ size: 12 },
 						{ sha256: "0".repeat(64) },
