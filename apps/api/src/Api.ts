@@ -6,7 +6,12 @@ import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
-import { ModelUsageCalls } from "@checkfu/harnesses/usage"
+import {
+	beginModelUsageInput,
+	ModelUsageCalls,
+	settleModelUsageInput,
+} from "@checkfu/harnesses/usage"
+import { SessionId } from "@checkfu/sdk/Schemas"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
@@ -47,7 +52,14 @@ export const CredentialAccess = Schema.Literals(["held", "empty", "ended"])
 export type CredentialAccess = typeof CredentialAccess.Type
 
 export const ApiCalls = {
-	...ModelUsageCalls,
+	beginModelUsage: {
+		...ModelUsageCalls.beginModelUsage,
+		args: Schema.Tuple([Schema.Struct({ ...beginModelUsageInput, session_id: SessionId })]),
+	},
+	settleModelUsage: {
+		...ModelUsageCalls.settleModelUsage,
+		args: Schema.Tuple([Schema.Struct({ ...settleModelUsageInput, session_id: SessionId })]),
+	},
 	...OAuthApiCalls,
 	previewMcpTools: { args: Schema.Tuple([McpPreviewRequest]), result: McpPreview },
 	previewOpenApi: { args: Schema.Tuple([Schema.JsonObject]), result: OpenApiPreview },
