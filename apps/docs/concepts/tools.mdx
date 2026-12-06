@@ -20,7 +20,7 @@ Checkfu provides `tool_search` when an Agent has tools from an MCP server or an 
 | `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                      |
 | `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                           |
 
-`codemode` cannot call custom tools or tools that require confirmation.
+`codemode` cannot call custom tools or tools that require confirmation. A script sees only tools that run without approval; the model calls an `always_ask` tool directly, so the call can pause for confirmation.
 
 ### Configure built-in tools
 
@@ -67,6 +67,8 @@ The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By
 
 Store the server's bearer token in a [Vault](/concepts/vaults).
 
+Checkfu speaks Streamable HTTP to MCP servers, with protocol version 2025-03-26 or later. Image content from an MCP tool reaches the model when the Session's model accepts images; a text-only model gets the path of the saved image file instead. When a server cannot be reached or refuses its credential, `tool_search` lists the connection as unavailable and says why.
+
 ## OpenAPI toolsets
 
 An `openapi_toolset` exposes operations from a JSON OpenAPI 3.0 or 3.1 document. The Agent can find its catalog operations through `tool_search`.
@@ -82,7 +84,12 @@ Save this as `catalog-agent.json`. Set `model` to a model available on your depl
 		{
 			"type": "openapi_toolset",
 			"name": "catalog",
-			"configs": [{ "name": "getCategory", "permission_policy": { "type": "always_allow" } }],
+			"configs": [
+				{
+					"name": "getCategory",
+					"permission_policy": { "type": "always_allow" }
+				}
+			],
 			"document": {
 				"openapi": "3.1.0",
 				"info": { "title": "Catalog", "version": "1" },
@@ -93,7 +100,12 @@ Save this as `catalog-agent.json`. Set `model` to a model available on your depl
 							"operationId": "getItem",
 							"description": "Read an item by ID.",
 							"parameters": [
-								{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }
+								{
+									"in": "path",
+									"name": "id",
+									"required": true,
+									"schema": { "type": "string" }
+								}
 							],
 							"responses": { "200": { "description": "The item" } }
 						}

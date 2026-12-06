@@ -73,7 +73,7 @@ export const makeVaultMcp = (
 		(credentialId: string, expectedAuthorization?: string): McpExit =>
 		async (url, scope) => {
 			if (expectedAuthorization !== undefined && resolve === undefined) {
-				return { refused: APPROVAL_AUTHORIZATION_CHANGED }
+				return { refused: APPROVAL_AUTHORIZATION_CHANGED, kind: "authentication" }
 			}
 			const lease = await resolve?.(credentialId, url, scope.signal, expectedAuthorization)
 			if (lease !== undefined && "refused" in lease) {
@@ -87,11 +87,12 @@ export const makeVaultMcp = (
 						: custody.locked?.(credentialId) === true
 							? CREDENTIAL_LOCKED_MESSAGE
 							: MCP_CREDENTIAL_EMPTY,
+					kind: "authentication",
 				}
 			}
 			const binding = credentialBinding(held.auth)
 			if (!matchesBinding(binding, url)) {
-				return { refused: "This credential is not for this address." }
+				return { refused: "This credential is not for this address.", kind: "authentication" }
 			}
 			return {
 				headers: sendHeaders(binding.send, held.token),
@@ -132,7 +133,7 @@ export const makeVaultMcp = (
 				const refusal = await exit(URL.canParse(url) ? new URL(url).href : url, scope)
 				outcome =
 					"refused" in refusal
-						? { ok: false, message: refusal.refused }
+						? { ok: false, kind: refusal.kind, message: refusal.refused }
 						: await ask(
 								await loaded(),
 								`${sessionKey}\n${credentialId}\n${url}\n${expectedAuthorization ?? ""}`,
@@ -142,6 +143,7 @@ export const makeVaultMcp = (
 			} catch {
 				const failure = {
 					ok: false as const,
+					kind: "connection" as const,
 					message: "The MCP server request could not be completed.",
 				}
 				outcome = scope.dispatch.attempted ? unconfirmedMcp(failure) : failure

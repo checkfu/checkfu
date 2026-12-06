@@ -51,7 +51,6 @@ import {
 import { makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
 import {
 	AUTH_HEADERS,
-	EXPECTED_PROVIDER_FAILURE_MESSAGE,
 	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -828,8 +827,8 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 			ok: false,
 			error: {
 				_tag: "TurnFailed",
-				error_type: "model_request_failed_error",
-				message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+				error_type: "model_authentication_error",
+				message: "OpenAI returned 401: Unauthorized: invalid_api_key",
 				terminal: false,
 				model_usage: usage,
 			},

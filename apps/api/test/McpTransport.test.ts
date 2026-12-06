@@ -321,8 +321,8 @@ describe("A vault speaking MCP", () => {
 		).toMatchObject({ ok: true, content: [{ type: "text", text: "echo:hi:scripted-1" }] })
 	})
 
-	it("does not speak to a server that offers only a protocol older than 2025-11-25, and says the request failed", async () => {
-		const server = await scripted({ protocolVersion: "2025-06-18" })
+	it("does not speak to a server that offers only a protocol older than 2025-03-26, and says the request failed", async () => {
+		const server = await scripted({ protocolVersion: "2024-11-05" })
 		const vault = makeVaultMcp(custodyOf({ cred_1: { target: server.url, token: TOKEN } }))
 		expect(
 			asList(await within(vault.list("cred_1", "s", server.url, MAX_TOOL_LIST_BYTES, callId()))),
@@ -602,6 +602,7 @@ describe("A session's MCP servers", () => {
 			const result = await denied.list("vault", "credential", "https://mcp.example", 1, undefined)
 			expect(result).toEqual({
 				ok: false,
+				kind: "authentication",
 				message,
 				...(access === "ended" ? { credentialEnded: true } : {}),
 			})
@@ -638,6 +639,7 @@ describe("A session's MCP servers", () => {
 			expect(await vault.call("vault", "cred_1", upstream.url, tool, { title }, undefined)).toEqual(
 				{
 					ok: false,
+					kind: "connection",
 					unconfirmed: true,
 					message: "The MCP server's answer could not be returned.",
 				},
@@ -726,8 +728,8 @@ describe("A session's MCP servers", () => {
 			output: [{ type: "text", text: expect.stringContaining("left out") }],
 			isError: false,
 		})
+		expect(JSON.stringify(result.output).length).toBeLessThan(1024)
 		const visible = JSON.stringify(result)
-		expect(visible.length).toBeLessThan(1024)
 		expect(visible).not.toContain(TOKEN)
 		expect(visible).not.toContain(encoded)
 		expect(server.methods.filter((method) => method.startsWith("resources/"))).toEqual([])

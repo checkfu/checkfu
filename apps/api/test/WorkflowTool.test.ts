@@ -23,6 +23,7 @@ it.effect(
 					}
 					return Effect.succeed({
 						ok: false,
+						kind: "connection",
 						message: "The tool did not return a result.",
 						...(callId === "run/lost-reply" ? { unconfirmed: true } : {}),
 					})

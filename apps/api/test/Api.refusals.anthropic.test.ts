@@ -673,8 +673,8 @@ describe("Anthropic Messages refusals and stream errors", () => {
 			expect(result).toMatchObject({
 				ok: false,
 				error: {
-					error_type: "model_request_failed_error",
-					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+					error_type: "model_overloaded_error",
+					message: "Anthropic request failed: Overloaded",
 					terminal: false,
 				},
 			})
@@ -705,7 +705,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+					message: "Anthropic request failed: Anthropic stream ended before message_stop",
 					terminal: false,
 				},
 			})
@@ -801,8 +801,8 @@ describe("Anthropic Messages refusals and stream errors", () => {
 			expect(result1).toMatchObject({
 				ok: false,
 				error: {
-					error_type: "model_request_failed_error",
-					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+					error_type: "model_overloaded_error",
+					message: "Anthropic request failed: Overloaded after message_stop",
 					terminal: false,
 				},
 			})
@@ -926,7 +926,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					ok: false,
 					error: {
 						error_type: "model_request_failed_error",
-						message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+						message: `Anthropic request failed: Unhandled stop reason: ${unconfirmedStopReason}`,
 						terminal: false,
 					},
 				})

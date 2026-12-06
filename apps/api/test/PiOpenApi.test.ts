@@ -150,8 +150,14 @@ const session = (options: {
 		expect(tool, name).toBeDefined()
 		return tool!
 	}
-	const call = (name: string, args: Schema.JsonObject) =>
-		registered(name).execute(args, {} as never, {} as never)
+	const call = async (name: string, args: Schema.JsonObject) => {
+		const { details: _published, ...result } = await registered(name).execute(
+			args,
+			{} as never,
+			{} as never,
+		)
+		return result
+	}
 	return { mcp, call, registered, fetched, vaulted }
 }
 
@@ -233,7 +239,12 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		const returned = { id: "note_1", name: "Release checklist" }
 		const body = { name: returned.name, draft: "Internal notes" }
 		const { mcp, fetched, vaulted } = session({
-			tools: [toolset({ operations })],
+			tools: [
+				toolset({
+					operations,
+					default_config: { permission_policy: { type: "always_allow" } },
+				}),
+			],
 			answer: () => Response.json(returned),
 		})
 		const registry = createPiTestRegistry()
@@ -675,6 +686,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			tools: [
 				toolset({
 					operations: [{ ...invoice, method: "post", output_schema: { type: "object" } }],
+					default_config: { permission_policy: { type: "always_allow" } },
 				}),
 			],
 			answer: () =>
@@ -755,6 +767,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 					operations: [
 						{ ...invoice, method: "post", output_schema: { type: ["boolean", "null"] } },
 					],
+					default_config: { permission_policy: { type: "always_allow" } },
 				}),
 			],
 			answer: (request) => {

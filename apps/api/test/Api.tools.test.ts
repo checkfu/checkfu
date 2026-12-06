@@ -6,7 +6,10 @@ import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggre
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
+import {
+	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
+	MAX_TOOL_RESULT_TEXT_LENGTH,
+} from "@checkfu/domain/Session/SessionTypes"
 import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
 import { toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
@@ -30,7 +33,8 @@ import {
 	waitForSession,
 } from "./helpers/ApiHarness.ts"
 
-const LONG_OUTPUT = "x".repeat(MAX_TOOL_RESULT_TEXT_LENGTH + 100)
+const MODEL_TOOL_OUTPUT_BYTES = 51_200
+const LONG_OUTPUT = "x".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH + 100)
 
 const registryWithTools = () => {
 	const registry = createPiTestRegistry()
@@ -227,7 +231,10 @@ describe("Tool calls on the session log", () => {
 					expect(turn[2]).toMatchObject({ name: "dump", input: {} })
 					expect(turn[3]).toMatchObject({
 						tool_use_id: secondId,
-						content: [{ type: "text", text: LONG_OUTPUT.slice(0, MAX_TOOL_RESULT_TEXT_LENGTH) }],
+						content: [
+							{ type: "text", text: LONG_OUTPUT.slice(0, MODEL_TOOL_OUTPUT_BYTES) },
+							{ type: "text", text: expect.stringContaining("Output truncated") },
+						],
 						is_error: false,
 						truncated: true,
 					})

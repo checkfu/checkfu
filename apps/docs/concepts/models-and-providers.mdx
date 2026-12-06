@@ -23,6 +23,8 @@ checkfu agents create --name Researcher --model openrouter/anthropic/claude-sonn
 
 Write `<provider>/<model-id>`, such as `anthropic/claude-sonnet-5-5`. Bare IDs like `claude-sonnet-5-5` or `gpt-6.2-sol` work for models in the built-in OpenAI and Anthropic catalogs.
 
+On the Pi harness, one model request writes at most 32,000 output tokens, or the model's own limit when it is lower. A reply that reaches the cap is marked `truncated: true`.
+
 If a built-in provider's key is missing, the Session's turn fails with an error naming the missing environment variables. Missing secrets referenced by custom providers fail earlier, at deploy time.
 
 ## Built-in providers

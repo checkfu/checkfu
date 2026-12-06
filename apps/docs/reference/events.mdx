@@ -13,7 +13,10 @@ Every stored event carries `id`, `seq`, `type`, `created_at`, and `processed_at`
 	"type": "session.status_idle",
 	"created_at": "2026-11-27T10:00:04.120Z",
 	"processed_at": "2026-11-27T10:00:04.120Z",
-	"stop_reason": { "type": "requires_action", "event_ids": ["sevt_sess_..._tool_..."] },
+	"stop_reason": {
+		"type": "requires_action",
+		"event_ids": ["sevt_sess_..._tool_..."]
+	},
 	"turn": 2
 }
 ```
@@ -44,7 +47,11 @@ Receipts and history preserve the submitted text blocks for user messages and cu
 		{ "type": "image", "source": { "type": "file", "file_id": "file_..." } },
 		{
 			"type": "image",
-			"source": { "type": "base64", "media_type": "image/png", "data": "iVBORw0..." }
+			"source": {
+				"type": "base64",
+				"media_type": "image/png",
+				"data": "iVBORw0..."
+			}
 		}
 	]
 }
@@ -73,6 +80,8 @@ A `system.message` affects turns that start after it in the event history. Each 
 | `agent.custom_tool_use` | `tool_use_id`, `name`, `input`                                                         | A custom tool call for your application to run.           |
 
 On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `invalid_arguments`, or `blocked`. `truncated: true` marks shortened text or tool inputs.
+
+An `agent.mcp_tool_result` from an MCP server carries the server's own text content, up to 100,000 characters per result and 1,048,576 per turn across a turn's tool events. `truncated: true` marks a result whose content is shorter than what the server sent. The model reads its own, shorter view of the result; see [limits](/reference/limits#sessions).
 
 Tool events that a [subagent](/concepts/agents#subagents) made carry `subagent_id`: the `tool_use_id` of the `subagent` call that started it. The `subagent` call itself is an ordinary `agent.tool_use`, and its `agent.tool_result` holds the subagent's answer. Subagents publish no `agent.message` or `agent.thinking` events.
 
@@ -129,6 +138,21 @@ A pending model request receipt can defer another managed request without produc
 | `exhausted`         | The turn ended. The Session still accepts new messages.     |
 | `terminal`          | The Session ends. `session.status_terminated` follows.      |
 | `retrying`          | Present in the schema for retried failures (informational). |
+
+| `error.type`                 | Meaning                                                                       |
+| :--------------------------- | :---------------------------------------------------------------------------- |
+| `model_request_failed_error` | The model provider returned an error, or the request failed before an answer. |
+| `model_rate_limited_error`   | The provider limited the request rate (`429`).                                |
+| `model_overloaded_error`     | The provider was overloaded.                                                  |
+| `model_authentication_error` | The provider rejected the key (`401` or `403`).                               |
+| `billing_error`              | The provider refused for billing or quota reasons.                            |
+| `missing_api_key_error`      | No key is configured for the model's provider.                                |
+| `model_request_timeout`      | The turn passed its deadline.                                                 |
+| `prompt_too_long`            | The conversation no longer fits the model's context window.                   |
+| `repository_unavailable`     | A mounted repository could not be cloned.                                     |
+| `tool_events_not_recorded`   | Checkfu could not record the turn's tool calls.                               |
+
+A provider error's `message` names the provider and the status it returned, such as `OpenAI returned 429: Rate limit reached`, with keys and URL query strings removed. It is at most 500 characters after the status.
 
 The `session.status_idle` event includes `stop_details`. It is null when Checkfu has no details to publish.
 
