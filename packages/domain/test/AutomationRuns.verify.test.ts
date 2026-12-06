@@ -3,7 +3,6 @@ import {
 	appendSkillHistory,
 	decodeAgentSkills,
 } from "../src/Agent/AgentSkills.ts"
-import { removeRunFromPendingEntries } from "../src/Automation/AutomationRunLedger.ts"
 import { AUTOMATION_CAPACITY } from "../src/Automation/AutomationCapacity.id.ts"
 import { AutomationArchived } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AutomationSlotReleased } from "../src/Automation/ReleaseAutomationSlot.command.ts"
@@ -111,8 +110,6 @@ const STANDING = {
 	"Agent.HarnessIsNamed": "proved",
 	"Agent.VersionChangesUseAnAvailableHarness": "proved",
 	"Agent.VersionGrowsByOneOrNotAtAll": "proved",
-	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
-	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
 	"Automation.ArchivedAutomationNeverFires": "proved",
 	"Automation.ArchivedAutomationStaysArchived": "proved",
@@ -125,9 +122,25 @@ const STANDING = {
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.OnlyUnpauseResumesAPausedAutomation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
-	"Automation.RoutedNeverExceedsRuns": "proved",
-	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
-	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
+	"RouteAutomationRun.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
+	"RouteAutomationRun.ARoutedRunIsSettledOrClaimed": "proved",
+	"RouteAutomationRun.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
+	"RecordAutomationRunStarted.OnlyAPendingRunStarts": "proved",
+	"RecordAutomationRunStarted.AStartedRunIsSettled": "proved",
+	"RecordAutomationRunFailed.OnlyAPendingRunFails": "proved",
+	"RecordAutomationRunFailed.AFailedRunIsSettled": "proved",
+	"RecordAutomationRunFailed.AFailedRunPausesOnlyAnActiveAutomation": "proved",
+	"RecordAutomationRunFailed.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
+	"AutomationRunControl.ResolutionNamesAnOpenedWait": "proved",
+	"AutomationRunControl.ClosedRunsHaveNoActiveWait": "proved",
+	"AutomationRunControl.AcceptedCancellationClosesAsCancelled": "proved",
+	"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": "proved",
+	"AutomationRunControl.AnOpenWaitCannotBeReplaced": "proved",
+	"AutomationRunControl.ASettledReportStaysSettled": "proved",
+	"AutomationRunControl.AClosedRunRemainsClosed": "proved",
+	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
+	"AutomationRunControl.StepsOnlyAppend": "proved",
+	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
@@ -229,7 +242,6 @@ describe("Automation runs Z3 formal verification", () => {
 					faults: { redeliver: false, reorder: false, rerun: false },
 					walks: { count: 200, length: 12 },
 					opaque: [
-						removeRunFromPendingEntries,
 						sessionIdOfNextRun,
 						isUsableAutomationSchedule,
 						isUsableGraphText,

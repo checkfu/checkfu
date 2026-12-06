@@ -24,6 +24,8 @@ import { AgentArchived, ArchiveAgent } from "../src/Agent/ArchiveAgent.command.t
 import { AgentCreated } from "../src/Agent/CreateAgent.command.ts"
 import { AgentUpdated } from "../src/Agent/UpdateAgent.command.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { automationRunId } from "../src/Automation/Automation.id.ts"
+import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
 import {
@@ -68,6 +70,7 @@ import {
 } from "../src/Automation/UpdateAutomation.command.ts"
 import { AutomationRunFailed } from "../src/Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
+import { AutomationRunReportSettled } from "../src/Automation/AutomationRunLifecycle.command.ts"
 import { AutomationFired, RunAutomation } from "../src/Automation/RunAutomation.command.ts"
 import { FireAutomation } from "../src/Automation/FireAutomation.command.ts"
 import {
@@ -115,6 +118,11 @@ const v1 = AgentVersionId.make("aver_001")
 const v2 = AgentVersionId.make("aver_002")
 const environment = Environment.ref(EnvironmentId.make("env_001"))
 const automation = Automation.ref("auto_001")
+const settled = (run: number) =>
+	Story.then(
+		AutomationRunControl.ref(automationRunId(automation.id, run)),
+		new AutomationRunReportSettled({}),
+	)
 const capacity = AutomationCapacity.ref(AUTOMATION_CAPACITY)
 const sessionOf = (run: number) => Session.ref(SessionId.make(`sess_auto_001_${run}`))
 
@@ -354,6 +362,7 @@ describe("Checkfu automations", () => {
 						}),
 						startedOn(1, null),
 					),
+					settled(1),
 					...opened(1, 1, longest, { incomingContext }),
 				)
 			},
@@ -369,6 +378,7 @@ describe("Checkfu automations", () => {
 				scheduled(1, "2026-01-01T09:00:00.000Z"),
 				startedOn(1, "2026-01-01T09:00:00.000Z"),
 			),
+			settled(1),
 			...opened(1, 1),
 			Story.view(SessionView, sessionOf(1), {
 				agent_id: agent.id,
@@ -384,6 +394,7 @@ describe("Checkfu automations", () => {
 				scheduled(2, "2026-01-02T09:00:00.000Z"),
 				startedOn(2, "2026-01-02T09:00:00.000Z"),
 			),
+			settled(2),
 			...opened(2, 1),
 			Story.view(AutomationView, automation, { status: "active", runs: 2 }),
 			Story.view(AutomationRunView, automation, { recorded: 2 }),
@@ -414,6 +425,7 @@ describe("Checkfu automations", () => {
 					scheduled(1, "2026-01-01T12:00:00.000Z"),
 					startedOn(1, "2026-01-01T12:00:00.000Z"),
 				),
+				settled(1),
 				...opened(1, 1, noon),
 			),
 	)
@@ -484,6 +496,7 @@ describe("Checkfu automations", () => {
 				scheduled(1, "2026-01-01T09:00:00.000Z"),
 				startedOn(1, "2026-01-01T09:00:00.000Z"),
 			),
+			settled(1),
 			...opened(1, 1, { name: "Renamed", text: config.text }),
 		),
 	)
@@ -588,6 +601,7 @@ describe("Checkfu automations", () => {
 			...updated,
 			Story.when(new RunAutomation({ automation_id: automation.id })),
 			Story.then(automation, manual(1), startedOn(1, null, 1)),
+			settled(1),
 			Story.replied({ run: 1 }),
 			...opened(1, 1),
 		).pipe(
@@ -600,6 +614,7 @@ describe("Checkfu automations", () => {
 					Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
 					Story.when(new RunAutomation({ automation_id: automation.id })),
 					Story.then(automation, manual(1), startedOn(1, null)),
+					settled(1),
 					Story.replied({ run: 1 }),
 					...opened(1, 1),
 				),
@@ -655,6 +670,7 @@ describe("Checkfu automations", () => {
 				Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
 				Story.when(new RunAutomation({ automation_id: automation.id })),
 				Story.then(automation, manual(1), startedOn(1, null)),
+				settled(1),
 				Story.replied({ run: 1 }),
 				...opened(1, 1, config, { skills: { text: encodeAgentSkills([skill])!, mounts: [mount] } }),
 				Story.view(SessionView, sessionOf(1), { resources: [mount] }),
@@ -667,6 +683,7 @@ describe("Checkfu automations", () => {
 			...created(),
 			Story.when(new RunAutomation({ automation_id: automation.id })),
 			Story.then(automation, manual(1), startedOn(1, null)),
+			settled(1),
 			...opened(1, 1),
 			Story.when(new ArchiveAgent({ agent_id: agent.id })),
 			Story.then(agent, new AgentArchived()),
@@ -682,6 +699,7 @@ describe("Checkfu automations", () => {
 				),
 				new AutomationPaused({ reason: AGENT_UNAVAILABLE }),
 			),
+			settled(2),
 			Story.then(sessionOf(2)),
 		),
 	)
@@ -703,6 +721,7 @@ describe("Checkfu automations", () => {
 				),
 				new AutomationPaused({ reason: AGENT_UNAVAILABLE }),
 			),
+			settled(1),
 			Story.then(sessionOf(1)),
 			Story.view(AutomationView, automation, {
 				status: "paused",
@@ -739,6 +758,7 @@ describe("Checkfu automations", () => {
 				),
 				new AutomationPaused({ reason: ENVIRONMENT_UNAVAILABLE }),
 			),
+			settled(1),
 			Story.replied({ run: 1 }),
 			Story.then(sessionOf(1)),
 		),
@@ -767,6 +787,7 @@ describe("Checkfu automations", () => {
 					"A session this run did not create already has the run's session id.",
 				),
 			),
+			settled(1),
 			Story.then(sessionOf(1)),
 			Story.state(sessionOf(1), { _tag: "Idle", turn: 0 }),
 			Story.view(AutomationView, automation, { status: "active", pause_reason: null }),
@@ -776,6 +797,7 @@ describe("Checkfu automations", () => {
 				scheduled(2, "2026-01-02T09:00:00.000Z"),
 				startedOn(2, "2026-01-02T09:00:00.000Z"),
 			),
+			settled(2),
 			...opened(2, 1),
 		),
 	)
@@ -919,6 +941,7 @@ describe("Checkfu automations", () => {
 				...opening(1, inputs),
 				...openedBy,
 				Story.then(automation, manual(1), startedOn(1, null)),
+				settled(1),
 			),
 		)
 
@@ -963,6 +986,7 @@ describe("Checkfu automations", () => {
 				...opening(1, inputs),
 				...openedBy,
 				Story.then(automation, manual(1), startedOn(1, null)),
+				settled(1),
 				Story.when(
 					new UpdateAutomation({
 						automation_id: automation.id,
@@ -988,6 +1012,7 @@ describe("Checkfu automations", () => {
 				...opening(2, next),
 				...openedBy,
 				Story.then(automation, manual(2), startedOn(2, null)),
+				settled(2),
 			)
 		})
 
@@ -1009,6 +1034,7 @@ describe("Checkfu automations", () => {
 					failedOn(1, null, "resource_unavailable", "Memory store memstore_team not found."),
 					new AutomationPaused({ reason: "resource_unavailable" }),
 				),
+				settled(1),
 				Story.then(sessionOf(1)),
 			)
 		})

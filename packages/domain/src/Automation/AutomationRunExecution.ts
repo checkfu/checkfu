@@ -2,7 +2,6 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { messageContent } from "../Session/SendUserMessage.command.ts"
-import { Automation } from "./Automation.aggregate.ts"
 import { automationRunId } from "./Automation.id.ts"
 import type { AutomationId } from "./Automation.id.ts"
 import type { AutomationNode, AutomationRunStep, WorkflowSessionLink } from "@checkfu/sdk/Schemas"
@@ -34,6 +33,9 @@ import { RecordAutomationRunStarted } from "./RecordAutomationRunStarted.command
 import { RouteAutomationRun } from "./RouteAutomationRun.command.ts"
 import type { AutomationRunVerdict } from "./RouteAutomationRun.command.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
+import { RecordAutomationRunFailedDecision } from "./RecordAutomationRunFailed.decision.ts"
+import { RecordAutomationRunStartedDecision } from "./RecordAutomationRunStarted.decision.ts"
+import { RouteAutomationRunDecision } from "./RouteAutomationRun.decision.ts"
 import { SessionInputs } from "./SessionInputs.external.ts"
 import type { AutomationFired } from "./RunAutomation.command.ts"
 
@@ -110,7 +112,9 @@ export const resolveAutomationRunJudgment = Effect.map(
 export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 	judgment: typeof Judgment.Service,
 ) {
-	const automations = yield* Automation
+	const routing = yield* RouteAutomationRunDecision
+	const starts = yield* RecordAutomationRunStartedDecision
+	const failures = yield* RecordAutomationRunFailedDecision
 	const opening = yield* OpenAutomationSessionDecision
 	const sessionInputs = yield* SessionInputs
 	const route = Effect.fn(function* (
@@ -126,9 +130,10 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			evaluated ?? (yield* evaluateAutomationRun({ source, state, event }, judgment.ask))
 		// Each step is already in AutomationRunProgress. The terminal event has a smaller size budget.
 		const steps = encodeRunSteps(outcome.steps) ?? "[]"
-		const receipt = yield* automations.send(
+		const receipt = yield* routing.send(
 			new RouteAutomationRun({
 				automation_id: source.id,
+				run_id: automationRunId(source.id, event.run),
 				run: event.run,
 				trigger: event.trigger,
 				scheduled_at: event.scheduled_at,
@@ -244,6 +249,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		}
 		const run = {
 			automation_id: source.id,
+			run_id: automationRunId(source.id, event.run),
 			run: event.run,
 			trigger: event.trigger,
 			scheduled_at: event.scheduled_at,
@@ -255,7 +261,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			return
 		}
 		const fail = (error_type: string, message: string, unrecoverable: boolean) =>
-			automations.send(
+			failures.send(
 				new RecordAutomationRunFailed({
 					...run,
 					revision: state.revision,
@@ -288,7 +294,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			return
 		}
 		const agent = automationAgentPin(state, agentNode)
-		yield* automations.send(
+		yield* starts.send(
 			new RecordAutomationRunStarted({
 				...run,
 				agent_id: agent.id,

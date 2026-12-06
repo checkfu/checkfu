@@ -11,6 +11,9 @@ import {
 	AutomationRunExecutionClosed,
 	AutomationRunExecutionOpened,
 	AutomationRunExecutionQueued,
+	AutomationRunReport,
+	AutomationRunReportRouted,
+	AutomationRunReportSettled,
 	AutomationRunStepRecorded,
 	CloseAutomationRunExecution,
 	OpenAutomationRunExecution,
@@ -29,6 +32,7 @@ import {
 } from "./AutomationRunWait.command.ts"
 
 const AutomationRunControlState = Schema.Struct({
+	report: Schema.optionalKey(AutomationRunReport),
 	wait: Schema.NullOr(AutomationWait),
 	resolution: Schema.NullOr(AutomationWaitResolution),
 	execution_deadline: Schema.optionalKey(Schema.Int),
@@ -72,6 +76,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		RecordAutomationRunStep,
 		RegisterWorkflowAgent,
 	],
+	events: [AutomationRunReportRouted, AutomationRunReportSettled],
 	keyOf: (command) => command.run_id,
 	invariants: {
 		ResolutionNamesAnOpenedWait: (state) => state.resolution === null || state.wait !== null,
@@ -101,6 +106,8 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 				before.wait.node === after.wait?.node,
 				(before.wait.visit ?? 1) === (after.wait?.visit ?? 1),
 			].every((same) => same),
+		ASettledReportStaysSettled: ({ before, after }) =>
+			before.report !== "settled" || after.report === "settled",
 		AClosedRunRemainsClosed: ({ before, after }) =>
 			before.stop === undefined || before.stop === after.stop,
 		AcceptedCancellationRemainsRequested: ({ before, after }) =>
@@ -254,5 +261,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		"automation_run.delegation_started": (state, { delegation }) => ({ ...state, delegation }),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),
 		"automation_run.wait_resolved": (state, { resolution }) => ({ ...state, resolution }),
+		"automation_run.report_routed": (state) => ({ ...state, report: "routed" as const }),
+		"automation_run.report_settled": (state) => ({ ...state, report: "settled" as const }),
 	},
 }) {}

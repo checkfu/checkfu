@@ -30,7 +30,7 @@ import type { AutomationRunPosition } from "@checkfu/domain/Automation/Automatio
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { pendingRun, pendingRunNumbers } from "@checkfu/domain/Automation/AutomationRunLedger"
+import { runIsPending } from "@checkfu/domain/Automation/AutomationRunLedger"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import { automationWaitDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
@@ -665,6 +665,22 @@ const testAutomation = Effect.fnUntraced(function* ({
 const sameSessionInputs = (left: AutomationSessionInputs, right: AutomationSessionInputs) =>
 	JSON.stringify(left) === JSON.stringify(right)
 
+function* runNumbers(
+	runs: number,
+	after: number | undefined,
+	order: "asc" | "desc",
+): IterableIterator<number> {
+	if (order === "asc") {
+		for (let run = after === undefined ? 1 : Math.floor(after) + 1; run <= runs; run += 1) {
+			yield run
+		}
+		return
+	}
+	for (let run = after === undefined ? runs : Math.ceil(after) - 1; run >= 1; run -= 1) {
+		yield run
+	}
+}
+
 const rejectUnusableSchedule = () =>
 	reject(400, AutomationScheduleUnusable.annotations.description ?? "Invalid schedule.", {
 		code: ERROR_CODES.automationScheduleUnusable,
@@ -724,6 +740,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const automationViews = yield* AutomationView
 		const automationRuns = yield* AutomationRunView
 		const controls = yield* AutomationRunControl
+		const pendingRun = (
+			id: AutomationId,
+			state: { readonly runs: number; readonly reported: number },
+			run: number,
+		) =>
+			state.reported < state.runs && run > 0 && run <= state.runs
+				? Effect.map(controls.get(automationRunId(id, run)), (control) =>
+						runIsPending(state, control, run),
+					)
+				: Effect.succeed(false)
 		const readProgress = yield* makeAutomationRunProgressReader
 		const feedback = yield* AutomationDecisionFeedback
 		const sessions = yield* SessionView
@@ -938,8 +964,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (run > state.runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
-			const parallel = state.pending_runs !== undefined || state.runs - state.reported > 1
-			if (!pendingRun(state, run)) {
+			const parallel = state.runs - state.reported > 1
+			if (!(yield* pendingRun(id, state, run))) {
 				return yield* waitForRun(id, run, parallel).pipe(
 					Effect.catchTag("WaitTimeout", () =>
 						reject(503, `Automation run ${raw} is still starting.`),
@@ -979,7 +1005,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		) {
 			const budget = RUN_HISTORY_BATCH_SIZE * RUN_HISTORY_MAX_BATCHES
 			const candidates = Array.from(
-				Iterable.take(pendingRunNumbers(state, after, order), budget + 1),
+				Iterable.take(
+					state.reported < state.runs ? runNumbers(state.runs, after, order) : [],
+					budget + 1,
+				),
 			)
 			const more = candidates.length > budget
 			if (more) {
@@ -1037,7 +1066,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					status === undefined
 						? yield* readActive(
 								id,
-								issued.filter((run) => pendingRun(state, run)),
+								state.reported < state.runs ? issued.filter((run) => run <= state.runs) : [],
 								"all",
 							)
 						: []
@@ -1147,6 +1176,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		) {
 			const raw = automationRunId(position.id, position.run)
 			const control = yield* controls.get(raw)
+			if (control.report === "settled") {
+				return null
+			}
 			const executing =
 				control.stop === undefined &&
 				control.cancellation_requested !== true &&
@@ -1251,7 +1283,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const { id, fired, snapshot } = yield* getFiring(raw)
 			if (
-				!pendingRun(yield* committed(id), fired.run) ||
+				!(yield* pendingRun(id, yield* committed(id), fired.run)) ||
 				(snapshot.graph === undefined && fired.replay === undefined && fired.parent === undefined)
 			) {
 				return yield* reject(409, "This workflow is no longer running.")
@@ -2057,7 +2089,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							: undefined)
 					if (
 						(outcome !== undefined && outcome !== status) ||
-						state.pending_runs !== undefined ||
+						state.reported_out_of_order ||
 						state.runs > state.reported ||
 						status === "queued" ||
 						status === "running"

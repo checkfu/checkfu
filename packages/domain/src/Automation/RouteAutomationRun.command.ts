@@ -7,6 +7,10 @@ import { AutomationResultText, AutomationRunStepsText } from "./Graph.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
 import { AutomationRunParent } from "./WorkflowChild.ts"
+import {
+	AutomationRunReportRouted,
+	AutomationRunReportSettled,
+} from "./AutomationRunLifecycle.command.ts"
 
 export class AutomationRunRouted extends Domain.Event("automation.run_routed", {
 	run: PositiveInt,
@@ -52,6 +56,7 @@ export type AutomationRunVerdict = typeof AutomationRunVerdict.Type
 export class RouteAutomationRun extends Domain.Command("RouteAutomationRun", {
 	input: {
 		automation_id: AutomationId,
+		run_id: ResourceId,
 		run: PositiveInt,
 		trigger: AutomationTrigger,
 		scheduled_at: Schema.NullOr(NonNegativeInt),
@@ -70,6 +75,8 @@ export class RouteAutomationRun extends Domain.Command("RouteAutomationRun", {
 		AutomationRunCancelled,
 		AutomationRunFailed,
 		AutomationPaused,
+		AutomationRunReportRouted,
+		AutomationRunReportSettled,
 	],
 	rejects: [],
 }) {}

@@ -23,13 +23,6 @@ import {
 } from "./AutomationPoll.command.ts"
 import { NonNegativeInt, PAUSED_MANUALLY, PositiveInt } from "./AutomationTypes.ts"
 import {
-	admitPendingRun,
-	canRouteRun,
-	claimRunRoute,
-	pendingRun,
-	settlePendingRun,
-} from "./AutomationRunLedger.ts"
-import {
 	AutomationAlreadyExists,
 	AutomationCreated,
 	CreateAutomation,
@@ -42,20 +35,13 @@ import {
 } from "./AutomationFiringLimits.ts"
 import { AutomationPaused, PauseAutomation } from "./PauseAutomation.command.ts"
 import { AutomationPollCursor, AutomationPollingText } from "./Polling.ts"
-import {
-	AutomationRunFailed,
-	RecordAutomationRunFailed,
-} from "./RecordAutomationRunFailed.command.ts"
-import {
-	AutomationRunStarted,
-	RecordAutomationRunStarted,
-} from "./RecordAutomationRunStarted.command.ts"
+import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
+import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
 import {
 	AutomationRunRouted,
 	AutomationRunSkipped,
 	AutomationRunCompleted,
 	AutomationRunCancelled,
-	RouteAutomationRun,
 } from "./RouteAutomationRun.command.ts"
 import {
 	AutomationFired,
@@ -77,14 +63,8 @@ export const AutomationState = Schema.Struct({
 	status: Schema.Literals(["", "active", "paused", "archived"]),
 	runs: NonNegativeInt,
 	reported: NonNegativeInt,
+	reported_out_of_order: Schema.Boolean,
 	delivery_erasure_revision: Schema.optionalKey(NonNegativeInt),
-	routed: Schema.optionalKey(NonNegativeInt),
-	pending_runs: Schema.optionalKey(
-		Schema.Array(
-			Schema.Union([PositiveInt, Schema.Struct({ first: PositiveInt, last: PositiveInt })]),
-		),
-	),
-	routed_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
 	firing_window_start: NonNegativeInt,
 	firing_window_count: NonNegativeInt,
 	last_scheduled_at: NonNegativeInt,
@@ -114,10 +94,22 @@ export const AutomationState = Schema.Struct({
 })
 export type AutomationState = typeof AutomationState.Type
 
-export const AUTOMATION_STATE_SCHEMA_VERSION = 2 as const
+export const AUTOMATION_STATE_SCHEMA_VERSION = 3 as const
+
+const runLedgerFields = {
+	routed: Schema.optionalKey(Schema.Unknown),
+	pending_runs: Schema.optionalKey(Schema.Unknown),
+	routed_runs: Schema.optionalKey(Schema.Unknown),
+}
+
+const AutomationStateV2 = AutomationState.mapFields((fields) => ({
+	...Struct.omit(fields, ["reported_out_of_order"]),
+	...runLedgerFields,
+}))
 
 const AutomationStateV1 = AutomationState.mapFields((fields) => ({
-	...Struct.omit(fields, ["firing_window_start", "firing_window_count"]),
+	...Struct.omit(fields, ["reported_out_of_order", "firing_window_start", "firing_window_count"]),
+	...runLedgerFields,
 	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
 }))
 
@@ -126,6 +118,7 @@ export const AutomationStateSnapshot = Schema.Union([
 		schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
 		state: AutomationState,
 	}),
+	Schema.Struct({ schema_version: Schema.Literal(2), state: AutomationStateV2 }),
 	Schema.Struct({ schema_version: Schema.Literal(1), state: AutomationStateV1 }),
 ]).pipe(
 	Schema.decodeTo(
@@ -135,9 +128,25 @@ export const AutomationStateSnapshot = Schema.Union([
 				if (snapshot.schema_version === AUTOMATION_STATE_SCHEMA_VERSION) {
 					return snapshot.state
 				}
-				const { recent_firings = [], ...state } = snapshot.state
+				if (snapshot.schema_version === 2) {
+					const {
+						routed: _routed,
+						pending_runs,
+						routed_runs: _routedRuns,
+						...state
+					} = snapshot.state
+					return { ...state, reported_out_of_order: pending_runs !== undefined }
+				}
+				const {
+					routed: _routed,
+					pending_runs,
+					routed_runs: _routedRuns,
+					recent_firings = [],
+					...state
+				} = snapshot.state
 				return {
 					...state,
+					reported_out_of_order: pending_runs !== undefined,
 					firing_window_start: recent_firings[0] ?? 0,
 					firing_window_count: recent_firings.length,
 				}
@@ -195,6 +204,17 @@ const admitManualFiring = (
 		: new AutomationFiringLimitReached({ automation_id, limit })
 }
 
+const reportRun = <
+	S extends { readonly reported: number; readonly reported_out_of_order: boolean },
+>(
+	state: S,
+	event: { readonly run: number },
+): S => ({
+	...state,
+	reported: state.reported + 1,
+	reported_out_of_order: state.reported_out_of_order || event.run !== state.reported + 1,
+})
+
 export class Automation extends Domain.Aggregate("Automation", {
 	id: AutomationId,
 	state: AutomationStateSnapshot,
@@ -202,6 +222,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		status: "",
 		runs: 0,
 		reported: 0,
+		reported_out_of_order: false,
 		last_scheduled_at: 0,
 		schedule_retry_at: 0,
 		firing_window_start: 0,
@@ -227,11 +248,16 @@ export class Automation extends Domain.Aggregate("Automation", {
 		RequestAutomationPoll,
 		SettleAutomationPoll,
 		SuspendAutomation,
-		RouteAutomationRun,
-		RecordAutomationRunStarted,
-		RecordAutomationRunFailed,
 	],
-	events: [AutomationUpdated],
+	events: [
+		AutomationUpdated,
+		AutomationRunRouted,
+		AutomationRunSkipped,
+		AutomationRunCompleted,
+		AutomationRunCancelled,
+		AutomationRunStarted,
+		AutomationRunFailed,
+	],
 	keyOf: (cmd) => cmd.automation_id,
 	invariants: {
 		StatusIsKnown: (s) =>
@@ -246,7 +272,6 @@ export class Automation extends Domain.Aggregate("Automation", {
 				),
 			].some((ok) => ok),
 		ReportedNeverExceedsRuns: (s) => s.reported <= s.runs,
-		RoutedNeverExceedsRuns: (s) => s.routed === undefined || s.routed <= s.runs,
 		RevisedExactlyWhenCreated: (s) =>
 			[
 				[s.status === "", s.revision === 0].every((ok) => ok),
@@ -354,42 +379,6 @@ export class Automation extends Domain.Aggregate("Automation", {
 				after.reported === before.reported,
 				after.last_scheduled_at === before.last_scheduled_at,
 			].every((ok) => ok),
-		ARunIsRoutedOnceAndBeforeItIsReported: ({ before, events }) =>
-			events.every(
-				(event) => event._tag !== "automation.run_routed" || canRouteRun(before, event.run),
-			),
-		ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision: ({ before, after, command }) => {
-			if (command._tag !== "RouteAutomationRun") {
-				return true
-			}
-			if (command.verdict._tag !== "Failed") {
-				return after.status === before.status
-			}
-			return [
-				after.status === before.status,
-				[
-					before.status === "active",
-					after.status === "paused",
-					command.verdict.unrecoverable,
-					command.revision === before.revision,
-				].every((ok) => ok),
-			].some((ok) => ok)
-		},
-		AFailedRunPausesOnlyAnActiveAutomation: ({ before, after, command }) =>
-			[
-				command._tag !== "RecordAutomationRunFailed",
-				after.status === before.status,
-				[before.status === "active", after.status === "paused"].every((ok) => ok),
-			].some((ok) => ok),
-		AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision: ({ before, after, command }) => {
-			if (command._tag !== "RecordAutomationRunFailed") {
-				return true
-			}
-			return [
-				after.status === before.status,
-				[command.unrecoverable, command.revision === before.revision].every((ok) => ok),
-			].some((ok) => ok)
-		},
 	},
 	decide: {
 		CreateAutomation: (state, { _tag, automation_id, ...creation }, ctx) => {
@@ -585,77 +574,6 @@ export class Automation extends Domain.Aggregate("Automation", {
 			(cmd.expected_activation === undefined || cmd.expected_activation === state.activation)
 				? [new AutomationPaused({ reason: cmd.reason })]
 				: [],
-		RouteAutomationRun: (state, cmd) => {
-			if (!canRouteRun(state, cmd.run)) {
-				return []
-			}
-			if (cmd.verdict._tag === "Agent") {
-				return [new AutomationRunRouted({ run: cmd.run, steps: cmd.steps })]
-			}
-			const {
-				_tag,
-				automation_id: _automation_id,
-				revision: _revision,
-				verdict: _verdict,
-				...report
-			} = cmd
-			if (cmd.verdict._tag === "Ended") {
-				return [new AutomationRunSkipped(report)]
-			}
-			if (cmd.verdict._tag === "Cancelled") {
-				return [new AutomationRunCancelled(report)]
-			}
-			if (cmd.verdict._tag === "Completed") {
-				const { _tag: _kind, ...completion } = cmd.verdict
-				return [new AutomationRunCompleted({ ...report, ...completion })]
-			}
-			const failed = new AutomationRunFailed({
-				...report,
-				error: { type: cmd.verdict.error_type, message: cmd.verdict.message },
-			})
-			return [
-				cmd.verdict.unrecoverable,
-				state.status === "active",
-				cmd.revision === state.revision,
-			].every((ok) => ok)
-				? [failed, new AutomationPaused({ reason: cmd.verdict.error_type })]
-				: [failed]
-		},
-		RecordAutomationRunStarted: (state, cmd, ctx) => {
-			if (!pendingRun(state, cmd.run)) {
-				return []
-			}
-			const { _tag, automation_id: _automation_id, ...report } = cmd
-			return [
-				new AutomationRunStarted({
-					...report,
-					session_id: sessionIdOfNextRun(ctx.id, cmd.run - 1),
-				}),
-			]
-		},
-		RecordAutomationRunFailed: (state, cmd) => {
-			if (!pendingRun(state, cmd.run)) {
-				return []
-			}
-			const {
-				_tag,
-				automation_id: _automation_id,
-				revision,
-				error_type,
-				message,
-				unrecoverable,
-				...report
-			} = cmd
-			const failed = new AutomationRunFailed({
-				...report,
-				error: { type: error_type, message },
-			})
-			return [unrecoverable, state.status === "active", revision === state.revision].every(
-				(ok) => ok,
-			)
-				? [failed, new AutomationPaused({ reason: error_type })]
-				: [failed]
-		},
 	},
 	reply: {
 		RunAutomation: (state) => ({ run: state.runs }),
@@ -724,7 +642,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 					}
 				: state,
 		"automation.fired": (state, e, envelope) => ({
-			...admitPendingRun(state, e.run),
+			...state,
+			runs: e.run,
 			updated_at: millisOf(envelope),
 			...(e.delivery_replay_fenced === true
 				? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
@@ -744,11 +663,11 @@ export class Automation extends Domain.Aggregate("Automation", {
 			poll_cursor: e.cursor,
 			poll_settled_at: e.scheduled_at,
 		}),
-		"automation.run_routed": (state, e) => claimRunRoute(state, e.run),
-		"automation.run_skipped": (state, e) => settlePendingRun(state, e.run),
-		"automation.run_completed": (state, e) => settlePendingRun(state, e.run),
-		"automation.run_cancelled": (state, e) => settlePendingRun(state, e.run),
-		"automation.run_started": (state, e) => settlePendingRun(state, e.run),
-		"automation.run_failed": (state, e) => settlePendingRun(state, e.run),
+		"automation.run_routed": (state) => state,
+		"automation.run_skipped": reportRun,
+		"automation.run_completed": reportRun,
+		"automation.run_cancelled": reportRun,
+		"automation.run_started": reportRun,
+		"automation.run_failed": reportRun,
 	},
 }) {}
