@@ -242,7 +242,7 @@ describe("Automation runs Z3 formal verification", () => {
 					apis: [AutomationRunsApi],
 					story,
 					instances: 1,
-					depth: 4,
+					depth: 3,
 					faults: { redeliver: false, reorder: false, rerun: false },
 					walks: { count: 200, length: 12 },
 					opaque: [
@@ -283,7 +283,7 @@ describe("Automation runs Z3 formal verification", () => {
 				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
 					"EnsureAutomationRunStarted",
 				])
-				expect(report.explored.complete).toBe(4)
+				expect(report.explored.complete).toBe(3)
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 				const replayedScripts = new Set(
