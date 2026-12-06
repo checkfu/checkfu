@@ -3521,6 +3521,45 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it("reads idle events from servers with and without per-turn usage", async () => {
+			const legacy = {
+				id: "evt_1",
+				seq: 1,
+				type: "session.status_idle",
+				turn: 1,
+				created_at: ISO_NOW,
+				processed_at: ISO_NOW,
+				stop_details: null,
+				stop_reason: { type: "end_turn" },
+			}
+			const current = {
+				...legacy,
+				id: "evt_2",
+				seq: 2,
+				turn: 2,
+				usage: { input_tokens: 12, output_tokens: 3 },
+			}
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				fetch: async () =>
+					new Response(sseFrame(legacy) + sseFrame(current), {
+						headers: { "content-type": "text/event-stream" },
+					}),
+			})
+			try {
+				const events = []
+				for await (const event of await client.sessions.events.stream("sess_1")) {
+					events.push(event)
+					if (events.length === 2) {
+						break
+					}
+				}
+				expect(events).toEqual([legacy, current])
+			} finally {
+				await client.close()
+			}
+		})
+
 		it("settles Promise stream open and iteration cleanly when the producer fiber defects", async () => {
 			const mockFetch = async () =>
 				new Response(sseFrame(sampleUserMessageEvent(1)), {
