@@ -6,6 +6,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeAlternateSession } from "@checkfu/harnesses"
 import { makeNativeContainer } from "@checkfu/harnesses/native-container"
+import type { ModelUsageRecorder } from "@checkfu/harnesses/usage"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
@@ -34,45 +35,101 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 	DurableHarnessSessionShape
 >()("DurableHarnessSession") {}
 
+type AlternateSessionOptions = Parameters<typeof makeAlternateSession>[0]
+type SessionModelOptions = Pick<
+	AlternateSessionOptions,
+	"deepSeek" | "openRouter" | "custom" | "modelCredentials"
+> &
+	Partial<Pick<AlternateSessionOptions, "providerConfig" | "usage">>
+
+type DurableHarnessRuntime = DurableHarnessSessionShape & {
+	readonly fetch: Effect.Effect<
+		HttpServerResponse.HttpServerResponse,
+		never,
+		HttpServerRequest.HttpServerRequest
+	>
+}
+
+export const prepareDurableHarnessSession = Effect.gen(function* () {
+	const state = yield* Cloudflare.DurableObjectState
+	yield* Cloudflare.WorkerLoader(CODEMODE_LOADER)
+	const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
+	const { raw } = state
+	const machine = yield* NativeHarnessMachine
+	const host = yield* Cloudflare.Workers.bindWorker(Cloudflare.Worker.ref(SessionHostWorker))
+	const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
+	const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
+	const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
+	const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
+	const configuredProviders = yield* loadEnvProviderConfig
+	const providerConfig: AlternateSessionOptions["providerConfig"] = {
+		...configuredProviders,
+		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
+	}
+
+	const open = (
+		modelOptions: (run: typeof Effect.runPromise, usage: ModelUsageRecorder) => SessionModelOptions,
+	): Effect.Effect<DurableHarnessRuntime, never, RuntimeContext> =>
+		Effect.gen(function* () {
+			const run = Effect.runPromiseWith(yield* Effect.context<never>())
+			const runNative = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
+			const native = yield* makeNativeContainer(state, machine)
+			const usage = recordHarnessUsage(api, run)
+			const { fetch, ...runtime } = yield* makeAlternateSession({
+				state: raw,
+				providerConfig,
+				usage,
+				...modelOptions(run, usage),
+				codeModeLoader: () => workspaceScriptLoader(workerEnv),
+				nativeStep: (step, signal) => runNative(native.step(step), { signal }),
+				workspace: workspaceOver(host, run),
+				createMcp: mcpOver(
+					raw.storage,
+					host,
+					(vault, credential, signal) => run(api.credentialAccess(vault, credential), { signal }),
+					run,
+				),
+			})
+			return {
+				...runtime,
+				eraseConversation: () => eraseObjectStorage(raw),
+				fetch: Effect.gen(function* () {
+					const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
+					return HttpServerResponse.fromWeb(yield* Effect.promise(() => fetch(request)))
+				}).pipe(Effect.orDie),
+			}
+		})
+
+	return {
+		// Alchemy also prepares these bindings while planning, before the object has an ID.
+		objectName: () => raw.id.name,
+		workerEnv,
+		providerConfig,
+		deepSeekBaseUrl,
+		openRouterBaseUrl,
+		open,
+	}
+})
+
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
-		const state = yield* Cloudflare.DurableObjectState
-		yield* Cloudflare.WorkerLoader(CODEMODE_LOADER)
-		const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
-		const { raw } = state
-		const machine = yield* NativeHarnessMachine
-		const hostWorker = Cloudflare.Worker.ref(SessionHostWorker)
-		const host = yield* Cloudflare.Workers.bindWorker(hostWorker)
-		const connections = yield* Connection.from(hostWorker)
+		const harness = yield* prepareDurableHarnessSession
+		const connections = yield* Connection.from(Cloudflare.Worker.ref(SessionHostWorker))
 		const where = yield* placement.pipe(Effect.orDie)
-		const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 		const deepSeekKey = yield* Effect.orDie(optionalSecret("DEEPSEEK_API_KEY"))
-		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		const openRouterKey = yield* Effect.orDie(optionalSecret("OPENROUTER_API_KEY"))
-		const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
-		const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
-		const configuredProviders = yield* loadEnvProviderConfig
-		const providerConfig = {
-			...configuredProviders,
-			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
-		}
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const custom = yield* customHarnessRegistration
 				const connection = placedStub(connections, where)
-				const run = Effect.runPromiseWith(yield* Effect.context<never>())
-				const runNative = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
-				const native = yield* makeNativeContainer(state, machine)
-				const { fetch, ...runtime } = yield* makeAlternateSession({
-					state: raw,
-					providerConfig,
+				return yield* harness.open(() => ({
 					deepSeek: {
 						key: deepSeekKey === null ? null : Redacted.value(deepSeekKey),
-						baseUrl: deepSeekBaseUrl,
+						baseUrl: harness.deepSeekBaseUrl,
 					},
 					openRouter: {
 						key: openRouterKey === null ? null : Redacted.value(openRouterKey),
-						baseUrl: openRouterBaseUrl,
+						baseUrl: harness.openRouterBaseUrl,
 					},
 					...(custom === null
 						? {}
@@ -80,27 +137,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					modelCredentials: makeProviderCredentialClient(() =>
 						connection(PROVIDER_CREDENTIAL_REGISTRY),
 					),
-					codeModeLoader: () => workspaceScriptLoader(workerEnv),
-					nativeStep: (step, signal) => runNative(native.step(step), { signal }),
-					workspace: workspaceOver(host, run),
-					usage: recordHarnessUsage(api, run),
-					createMcp: mcpOver(
-						raw.storage,
-						host,
-						(vault, credential, signal) => run(api.credentialAccess(vault, credential), { signal }),
-						run,
-					),
-				})
-				return {
-					...runtime,
-					eraseConversation: () => eraseObjectStorage(raw),
-					fetch: Effect.gen(function* () {
-						const request = yield* HttpServerRequest.toWeb(
-							yield* HttpServerRequest.HttpServerRequest,
-						)
-						return HttpServerResponse.fromWeb(yield* Effect.promise(() => fetch(request)))
-					}).pipe(Effect.orDie),
-				}
+				}))
 			}),
 		)
 	}),
