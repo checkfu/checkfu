@@ -15,6 +15,8 @@ import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 const MESSAGES = {
 	invalid_server: "Enter a public HTTPS MCP server URL.",
 	sign_in_required: "Reconnect this account in its Vault, then refresh the tools.",
+	oauth_tokens_required:
+		"Update this account’s OAuth tokens through the Vault API, then refresh the tools.",
 	too_large: "The server’s catalog exceeds the connection check limit.",
 	unavailable: "Tools could not be listed. Check the server address and connection.",
 	schema_unavailable: "The server did not provide a usable input schema for this tool.",
@@ -181,7 +183,9 @@ export const ConnectionCheck = Html.component({
 					h.div.attrs(sx(styles.row)).children(
 						h.p.attr("role", "status").attrs(sx(ui.controlHint)).children(MESSAGES[result.status]),
 						reconnectHref !== undefined &&
-							(result.status === "sign_in_required" || result.status === "unavailable") &&
+							(result.status === "sign_in_required" ||
+								result.status === "oauth_tokens_required" ||
+								result.status === "unavailable") &&
 							ButtonLink(h, reconnectHref, { size: "sm", variant: "outline" })
 								.attrs(reconnectHref.startsWith("#") ? {} : { target: "_blank", rel: "noopener" })
 								.children(

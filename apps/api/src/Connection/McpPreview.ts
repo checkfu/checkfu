@@ -32,6 +32,7 @@ export const McpPreview = Schema.Union([
 		status: Schema.Literals([
 			"invalid_server",
 			"sign_in_required",
+			"oauth_tokens_required",
 			"too_large",
 			"unavailable",
 			"schema_unavailable",

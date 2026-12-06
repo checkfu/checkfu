@@ -57,6 +57,7 @@ export const VaultCredentialActions = Html.component({
 			const { vaultId, credential, vaultEnded, vaultUpdatedAt } = $.props
 			const { busy, rotating, confirming, before } = $.model
 			const active = !vaultEnded && credential.archived_at === null
+			const canReplaceToken = active && !credential.oauth
 			const command = (action: Parameters<typeof WriteVault.make>[0]["action"]) =>
 				WriteVault.make({
 					vaultId,
@@ -67,11 +68,13 @@ export const VaultCredentialActions = Html.component({
 				Events.ChangedVault({ custody, before })
 			switch (message._tag) {
 				case "ToggledRotate":
-					return active && !busy ? $.evolve({ rotating: !rotating, filled: false }) : $.model
+					return canReplaceToken && !busy
+						? $.evolve({ rotating: !rotating, filled: false })
+						: $.model
 				case "EditedToken":
 					return $.evolve({ filled: message.filled })
 				case "SubmittedToken":
-					return active && rotating && !busy && Redacted.value(message.token) !== ""
+					return canReplaceToken && rotating && !busy && Redacted.value(message.token) !== ""
 						? $.evolve({ busy: true, error: null }).run(
 								command({
 									_tag: "RotateCredential",
@@ -120,16 +123,19 @@ export const VaultCredentialActions = Html.component({
 		},
 		view: (h, { busy, rotating, confirming, filled, error }) => {
 			const active = !h.props.vaultEnded && h.props.credential.archived_at === null
-			const replacing = active && rotating
+			const canReplaceToken = active && !h.props.credential.oauth
+			const replacing = canReplaceToken && rotating
 			const id = `vault-credential-${h.props.credential.id}`
 			return h.div.attrs(sx(styles.panel)).children(
 				h.div.attrs(sx(styles.actions, styles.alignEnd)).children(
 					active
 						? [
-								Button(h, { variant: "ghost", size: "sm" })
-									.disabled(busy)
-									.on("click", Message.ToggledRotate())
-									.children(replacing ? "Cancel" : "Replace token"),
+								canReplaceToken
+									? Button(h, { variant: "ghost", size: "sm" })
+											.disabled(busy)
+											.on("click", Message.ToggledRotate())
+											.children(replacing ? "Cancel" : "Replace token")
+									: null,
 								Button(h, { variant: "outline", size: "sm" })
 									.disabled(busy)
 									.on("click", Message.ClickedArchive())
