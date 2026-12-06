@@ -29,6 +29,7 @@ import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import { MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
@@ -2152,6 +2153,54 @@ describe("custom tools", () => {
 				})
 				expect(away.status).toBe(400)
 			}),
+		)
+	}, 30_000)
+
+	it("refuses a session model that would give one provider two credentials across subagents", async () => {
+		const credential = "pcrd_" + "a".repeat(32)
+		const unused = () => Effect.die("unused")
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const helper = yield* call("POST", "/v1/agents", {
+						name: "Helper",
+						model: { id: "gpt-4o-mini", provider_credential_id: credential },
+					})
+					expect(helper.status).toBe(201)
+					const lead = yield* call("POST", "/v1/agents", {
+						name: "Lead",
+						model: "claude-sonnet-4-6",
+						subagents: { max_concurrent: 1, agents: [{ agent_id: helper.body.id }] },
+					})
+					expect(lead.status).toBe(201)
+					const env = yield* call("POST", "/v1/environments", { name: "Env" })
+					const create = (model: string) =>
+						call("POST", "/v1/sessions", {
+							agent: { type: "agent", id: lead.body.id, overrides: { model } },
+							environment_id: env.body.id,
+						})
+					const refused = yield* create("gpt-4o-mini")
+					expect(refused.status).toBe(400)
+					expect(JSON.stringify(refused.body)).toContain("one credential per provider")
+					expect((yield* create("claude-sonnet-4-6")).status).toBe(201)
+				}),
+			(make) =>
+				make.pipe(
+					Effect.provideService(ProviderCredentialRegistry, {
+						listProviderCredentials: unused,
+						getProviderCredential: (id) =>
+							Effect.succeed({
+								id,
+								type: "provider_credential" as const,
+								provider: "openai" as const,
+								display_name: "Helper key",
+								created_at: "2026-12-05T00:00:00Z",
+							}),
+						createProviderCredential: unused,
+						revokeProviderCredential: unused,
+						dispatchJudgment: unused,
+					}),
+				),
 		)
 	}, 30_000)
 })
