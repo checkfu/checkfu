@@ -156,10 +156,44 @@ it.skipIf(!required && !chrome)(
 											(await client.agents.retrieve(agent.id, { version: agent.version })).tools,
 										).toEqual([policy])
 
-										const automation = await client.automations.create({
+										await text(saved.name)
+										await click("Menu")
+										await click("Automations", "a")
+										await click("New automation", "a")
+										await fill("#automation-name", "Publish the visitor list")
+										await fill("#automation-message", "Save the visitor list.")
+										await choose("workspace-agent", saved.id)
+										await choose("workspace-environment", environment.id)
+										await click("Resources and credentials")
+										expect(
+											await until(
+												() =>
+													evaluate<string | undefined>(
+														`document.querySelector('#automation-approvals')?.value`,
+													),
+												"the Automation approval control",
+											),
+										).toBe("refuse")
+										expect(
+											await evaluate<string>(
+												`document.querySelector('#automation-context').innerText`,
+											),
+										).toContain("Use Review tool request in the run to allow or deny a call.")
+										await choose("automation-approvals", "wait")
+										await click("Create automation")
+										const automationId = await until(
+											() =>
+												evaluate<string | undefined>(
+													String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+												),
+											"the saved Automation",
+										)
+										const automation = await client.automations.retrieve(automationId)
+										expect(automation).toMatchObject({
 											name: "Publish the visitor list",
-											agent: { type: "agent", id: saved.id, version: saved.version },
+											agent: { id: saved.id, version: saved.version },
 											environment_id: environment.id,
+											approvals: "wait",
 											initial_events: [
 												{
 													type: "user.message",
@@ -167,7 +201,6 @@ it.skipIf(!required && !chrome)(
 												},
 											],
 										})
-										await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
 										await click("Run now")
 										const run = await until(async () => {
 											const [item] = (await client.automations.runs.list(automation.id)).data
