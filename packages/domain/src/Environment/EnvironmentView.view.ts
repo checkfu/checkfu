@@ -11,7 +11,7 @@ export const EnvironmentSnapshot = Schema.Struct({
 export type EnvironmentSnapshot = typeof EnvironmentSnapshot.Type
 
 export class EnvironmentView extends Domain.View("EnvironmentView", {
-	version: 5,
+	version: 6,
 	from: [Environment],
 	key: Environment,
 	state: Schema.NullOr(EnvironmentSnapshot),
@@ -27,6 +27,7 @@ export class EnvironmentView extends Domain.View("EnvironmentView", {
 						name: e.name,
 						description: e.description,
 						config: e.config,
+						runner_key: null,
 						metadata: e.metadata,
 						created_at: ctx.at,
 						updated_at: ctx.at,
@@ -51,6 +52,13 @@ export class EnvironmentView extends Domain.View("EnvironmentView", {
 						...state,
 						archived_at: ctx.at,
 						updated_at: ctx.at,
+					},
+		"environment.runner_key_set": (state, e, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						runner_key: e.digest === "" ? null : { created_at: ctx.at },
 					},
 		"environment.deleted": () => null,
 	},

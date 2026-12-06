@@ -22,6 +22,7 @@ const environment: JsonEnvironment = {
 	id: "env_reports",
 	type: "environment",
 	metadata: {},
+	runner_key: null,
 	version: 1,
 	name: "Reports",
 	description: "Used for reporting.",

@@ -22,6 +22,7 @@ export class Environments extends Domain.Model("Environments", {
 						view.state.name === e.state.name,
 						view.state.metadata === e.state.metadata,
 						!!view.state.archived_at === (e.state.status === "archived"),
+						(view.state.runner_key === null) === (e.state.runner_key_digest === ""),
 					].every((ok) => ok)
 				}),
 				m.EnvironmentView.every((v) =>
@@ -68,6 +69,12 @@ export class Environments extends Domain.Model("Environments", {
 
 export class EnvironmentsApi extends Domain.Api("EnvironmentsApi", {
 	model: Environments,
-	commands: ["CreateEnvironment", "UpdateEnvironment", "ArchiveEnvironment", "DeleteEnvironment"],
+	commands: [
+		"CreateEnvironment",
+		"UpdateEnvironment",
+		"ArchiveEnvironment",
+		"DeleteEnvironment",
+		"SetRunnerKey",
+	],
 	views: ["EnvironmentView"],
 }) {}

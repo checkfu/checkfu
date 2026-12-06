@@ -105,6 +105,7 @@ const Environment = Schema.Struct({
 	name: Schema.String,
 	description: Schema.NullOr(Schema.String),
 	config: EnvironmentConfig,
+	runner_key: Schema.NullOr(Schema.Struct({ created_at: Schema.String })),
 	version: Schema.Finite,
 	metadata: Schema.Record(Schema.String, Schema.String),
 	created_at: Schema.String,

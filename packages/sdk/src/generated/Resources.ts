@@ -479,6 +479,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"environments", "create">,
 		EndpointJsonBody<"environments", "create">
 	>
+	readonly "environments.createRunnerKey": OperationShape<
+		EndpointParams<"environments", "createRunnerKey">,
+		EndpointQuery<"environments", "createRunnerKey">,
+		RequestBody<"environments", "createRunnerKey">,
+		EndpointSuccess<"environments", "createRunnerKey">,
+		EndpointJsonSuccess<"environments", "createRunnerKey">,
+		EndpointJsonBody<"environments", "createRunnerKey">
+	>
 	readonly "environments.delete": OperationShape<
 		EndpointParams<"environments", "delete">,
 		EndpointQuery<"environments", "delete">,
@@ -486,6 +494,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"environments", "delete">,
 		EndpointJsonSuccess<"environments", "delete">,
 		EndpointJsonBody<"environments", "delete">
+	>
+	readonly "environments.deleteRunnerKey": OperationShape<
+		EndpointParams<"environments", "deleteRunnerKey">,
+		EndpointQuery<"environments", "deleteRunnerKey">,
+		RequestBody<"environments", "deleteRunnerKey">,
+		EndpointSuccess<"environments", "deleteRunnerKey">,
+		EndpointJsonSuccess<"environments", "deleteRunnerKey">,
+		EndpointJsonBody<"environments", "deleteRunnerKey">
 	>
 	readonly "environments.list": OperationShape<
 		EndpointParams<"environments", "list">,
@@ -3590,6 +3606,46 @@ export class EffectEnvironmentsResource {
 		)
 	}
 
+	/** Create or rotate the runner key of a self_hosted environment and return it once. A new key replaces the previous one immediately. */
+	createRunnerKey(
+		environmentId: PathParam<"environments", "createRunnerKey", "environment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"environments", "createRunnerKey">>, CheckfuSdkError>
+	createRunnerKey(
+		environmentId: PathParam<"environments", "createRunnerKey", "environment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"environments", "createRunnerKey">, CheckfuSdkError>
+	createRunnerKey(
+		environmentId: PathParam<"environments", "createRunnerKey", "environment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"environments", "createRunnerKey">
+		| WithResponse<EndpointSuccess<"environments", "createRunnerKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("environments", "createRunnerKey", { environment_id: environmentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("environments.createRunnerKey", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.environments.createRunnerKey",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.environments.createRunnerKey({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Delete an environment */
 	delete(
 		environmentId: PathParam<"environments", "delete", "environment_id">,
@@ -3620,6 +3676,46 @@ export class EffectEnvironmentsResource {
 							options,
 							() =>
 								this.#runtime.raw.environments.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Revoke the runner key of a self_hosted environment. Its runners stop authenticating at once. */
+	deleteRunnerKey(
+		environmentId: PathParam<"environments", "deleteRunnerKey", "environment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"environments", "deleteRunnerKey">>, CheckfuSdkError>
+	deleteRunnerKey(
+		environmentId: PathParam<"environments", "deleteRunnerKey", "environment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"environments", "deleteRunnerKey">, CheckfuSdkError>
+	deleteRunnerKey(
+		environmentId: PathParam<"environments", "deleteRunnerKey", "environment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"environments", "deleteRunnerKey">
+		| WithResponse<EndpointSuccess<"environments", "deleteRunnerKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("environments", "deleteRunnerKey", { environment_id: environmentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("environments.deleteRunnerKey", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.environments.deleteRunnerKey",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.environments.deleteRunnerKey({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -8494,6 +8590,19 @@ export class EnvironmentsResource {
 		)
 	}
 
+	/** Create or rotate the runner key of a self_hosted environment and return it once. A new key replaces the previous one immediately. */
+	createRunnerKey(
+		environmentId: PathParam<"environments", "createRunnerKey", "environment_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"environments", "createRunnerKey">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectEnvironmentsResource(effectRuntime).createRunnerKey(environmentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Delete an environment */
 	delete(
 		environmentId: PathParam<"environments", "delete", "environment_id">,
@@ -8501,6 +8610,19 @@ export class EnvironmentsResource {
 	): APIPromise<EndpointJsonResult<"environments", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).delete(environmentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Revoke the runner key of a self_hosted environment. Its runners stop authenticating at once. */
+	deleteRunnerKey(
+		environmentId: PathParam<"environments", "deleteRunnerKey", "environment_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"environments", "deleteRunnerKey">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectEnvironmentsResource(effectRuntime).deleteRunnerKey(environmentId, {
 				...effectOpts,
 				withResponse: true,
 			}),

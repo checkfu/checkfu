@@ -310,9 +310,21 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "environments", name: "create", httpMethod: "POST", path: "/v1/environments" },
 			{
 				group: "environments",
+				name: "create-runner-key",
+				httpMethod: "POST",
+				path: "/v1/environments/{environment_id}/runner_key",
+			},
+			{
+				group: "environments",
 				name: "delete",
 				httpMethod: "DELETE",
 				path: "/v1/environments/{environment_id}",
+			},
+			{
+				group: "environments",
+				name: "delete-runner-key",
+				httpMethod: "DELETE",
+				path: "/v1/environments/{environment_id}/runner_key",
 			},
 			{ group: "environments", name: "list", httpMethod: "GET", path: "/v1/environments" },
 			{

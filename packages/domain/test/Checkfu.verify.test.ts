@@ -206,6 +206,7 @@ const STANDING = {
 	"Environment.StatusIsKnown": "proved",
 	"Environment.CreatedExactlyWhenVersioned": "proved",
 	"Environment.ConfiguredExactlyWhenCreated": "proved",
+	"Environment.RunnerKeyOnlyOnSelfHosted": "proved",
 	"Environment.UpdateKeepsWhatItDoesNotName": "proved",
 	"Environment.AnUpdateAppliesOnlyAtTheExpectedVersion": "proved",
 	"Checkfu.EnvironmentViewConfigMatchesEnvironment": "checked",

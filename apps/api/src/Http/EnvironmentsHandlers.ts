@@ -12,6 +12,7 @@ import { EnvironmentArchivedError } from "@checkfu/domain/Environment/Environmen
 import { EnvironmentNotFound } from "@checkfu/domain/Environment/EnvironmentNotFound.rejection"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { SetRunnerKey } from "@checkfu/domain/Environment/SetRunnerKey.command"
 import type { EnvironmentSnapshot } from "@checkfu/domain/Environment/EnvironmentView.view"
 import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
 import {
@@ -28,6 +29,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
+import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { byResourceName, makeLister } from "./Listing.ts"
 import {
@@ -107,6 +109,10 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					name: state.name,
 					description: state.description,
 					config: state.config,
+					runner_key:
+						state.runner_key_created_at === null
+							? null
+							: { created_at: recordedAt(state.runner_key_created_at) },
 					metadata: state.metadata,
 					created_at: recordedAt(state.created_at),
 					updated_at: recordedAt(state.updated_at),
@@ -195,6 +201,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							name: payload.name,
 							description,
 							config,
+							runner_key: null,
 							...metadataFields,
 							created_at: head.created_at,
 							updated_at: head.created_at,
@@ -218,6 +225,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 											name: payload.name,
 											description,
 											config,
+											runner_key: null,
 											...metadataFields,
 											created_at: created.envelope.at,
 											updated_at: created.envelope.at,
@@ -316,5 +324,41 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) => archive(params.environment_id, query.version))
+			.handle("createRunnerKey", ({ params }) =>
+				Effect.gen(function* () {
+					const id = params.environment_id
+					const key = yield* newRunnerKey(random)
+					const receipt = yield* environments.send(
+						new SetRunnerKey({ environment_id: id, digest: yield* runnerKeyDigest(digest, key) }),
+					)
+					if (receipt.reply.created_at === null) {
+						return yield* reject(500, "Failed to record the runner key.")
+					}
+					yield* environmentViews
+						.get(Environment.ref(id), { atLeast: receipt })
+						.pipe(bestEffortAfterCommit)
+					return {
+						type: "runner_key" as const,
+						environment_id: id,
+						key,
+						created_at: recordedAt(receipt.reply.created_at),
+					}
+				}).pipe(handled),
+			)
+			.handle("deleteRunnerKey", ({ params }) =>
+				Effect.gen(function* () {
+					const id = params.environment_id
+					const receipt = yield* environments.send(
+						new SetRunnerKey({ environment_id: id, digest: "" }),
+					)
+					const result = yield* environmentViews
+						.get(Environment.ref(id), { atLeast: receipt })
+						.pipe(orCommitted(readCommitted(id)))
+					const head = Option.getOrNull(result)
+					return publicEnvironment(
+						head !== null && head.runner_key === null ? head : yield* committed(id),
+					)
+				}).pipe(handled),
+			)
 	}),
 )

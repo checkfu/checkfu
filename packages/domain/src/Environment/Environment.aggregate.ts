@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
 import {
@@ -18,6 +19,8 @@ import { DeleteEnvironment, EnvironmentDeleted } from "./DeleteEnvironment.comma
 import { EnvironmentId } from "./Environment.id.ts"
 import { EnvironmentArchivedError } from "./EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "./EnvironmentNotFound.rejection.ts"
+import { RunnerKeyNeedsSelfHosted } from "./RunnerKeyNeedsSelfHosted.rejection.ts"
+import { EnvironmentRunnerKeySet, SetRunnerKey } from "./SetRunnerKey.command.ts"
 import {
 	EnvironmentTypeChange,
 	EnvironmentUpdated,
@@ -32,6 +35,14 @@ export const EnvironmentState = Schema.Struct({
 	description: Schema.NullOr(Schema.String),
 	config: Schema.NullOr(EnvironmentConfig),
 	metadata: StoredResourceMetadata,
+	runner_key_digest: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("")),
+		Schema.withConstructorDefault(Effect.succeed("")),
+	),
+	runner_key_created_at: Schema.NullOr(NonNegativeInt).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+		Schema.withConstructorDefault(Effect.succeed(null)),
+	),
 	...resourceTimestampFields,
 })
 export type EnvironmentState = typeof EnvironmentState.Type
@@ -53,9 +64,17 @@ export class Environment extends Domain.Aggregate("Environment", {
 		description: null,
 		config: null,
 		metadata: EMPTY_RESOURCE_METADATA,
+		runner_key_digest: "",
+		runner_key_created_at: null,
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
-	commands: [CreateEnvironment, UpdateEnvironment, ArchiveEnvironment, DeleteEnvironment],
+	commands: [
+		CreateEnvironment,
+		UpdateEnvironment,
+		ArchiveEnvironment,
+		DeleteEnvironment,
+		SetRunnerKey,
+	],
 	keyOf: (cmd) => cmd.environment_id,
 	invariants: {
 		StatusIsKnown: (s) =>
@@ -74,6 +93,15 @@ export class Environment extends Domain.Aggregate("Environment", {
 			[
 				[s.status === "", s.description === null, s.config === null].every((ok) => ok),
 				[s.status !== "", s.config !== null].every((ok) => ok),
+			].some((ok) => ok),
+		RunnerKeyOnlyOnSelfHosted: (s) =>
+			[
+				[s.runner_key_digest === "", s.runner_key_created_at === null].every((ok) => ok),
+				[
+					s.runner_key_digest !== "",
+					s.runner_key_created_at !== null,
+					s.config !== null && s.config.type === "self_hosted",
+				].every((ok) => ok),
 			].some((ok) => ok),
 	},
 	transitions: {
@@ -209,6 +237,21 @@ export class Environment extends Domain.Aggregate("Environment", {
 			}
 			return [new EnvironmentArchived()]
 		},
+		SetRunnerKey: (state, cmd, ctx) => {
+			if (state.config === null || state.status === "deleted") {
+				return new EnvironmentNotFound({ environment_id: ctx.id })
+			}
+			if (state.config.type !== "self_hosted") {
+				return new RunnerKeyNeedsSelfHosted({ environment_id: ctx.id })
+			}
+			if (cmd.digest !== "" && state.status !== "active") {
+				return new EnvironmentArchivedError({ environment_id: ctx.id })
+			}
+			if (cmd.digest === "" && state.runner_key_digest === "") {
+				return []
+			}
+			return [new EnvironmentRunnerKeySet({ digest: cmd.digest })]
+		},
 		DeleteEnvironment: (state, _cmd, ctx) => {
 			if ([state.status === "", state.status === "deleted"].some((gone) => gone)) {
 				return new EnvironmentNotFound({ environment_id: ctx.id })
@@ -219,6 +262,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 	reply: {
 		CreateEnvironment: (state) => ({ version: state.version }),
 		UpdateEnvironment: (state) => ({ version: state.version }),
+		SetRunnerKey: (state) => ({ created_at: state.runner_key_created_at }),
 	},
 	evolve: {
 		"environment.created": (state, e, envelope) =>
@@ -230,6 +274,8 @@ export class Environment extends Domain.Aggregate("Environment", {
 						description: e.description,
 						config: e.config,
 						metadata: e.metadata,
+						runner_key_digest: "",
+						runner_key_created_at: null,
 						created_at: millisOf(envelope),
 						updated_at: millisOf(envelope),
 						archived_at: null,
@@ -254,6 +300,16 @@ export class Environment extends Domain.Aggregate("Environment", {
 						status: "archived" as const,
 						updated_at: millisOf(envelope),
 						archived_at: millisOf(envelope),
+					}
+				: state,
+		"environment.runner_key_set": (state, e, envelope) =>
+			[state.status === "active", state.status === "archived"].some((live) => live) &&
+			state.config !== null &&
+			state.config.type === "self_hosted"
+				? {
+						...state,
+						runner_key_digest: e.digest,
+						runner_key_created_at: e.digest === "" ? null : millisOf(envelope),
 					}
 				: state,
 		"environment.deleted": (state) =>

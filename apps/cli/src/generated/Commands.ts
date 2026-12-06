@@ -3578,6 +3578,38 @@ const environmentsCreateCommand = CommandMake(
 	]),
 )
 
+const environmentsCreateRunnerKeyCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "environments create-runner-key",
+	apiGroup: "environments",
+	apiEndpoint: "createRunnerKey",
+	hasBody: false,
+	flags: [
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const environmentsCreateRunnerKeyCommand = CommandMake(
+	"create-runner-key",
+	{
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Environment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(environmentsCreateRunnerKeyCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create or rotate the runner key of a self_hosted environment and return it once. A new key replaces the previous one immediately.",
+	),
+)
+
 const environmentsDeleteCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments delete",
 	apiGroup: "environments",
@@ -3605,6 +3637,38 @@ const environmentsDeleteCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(environmentsDeleteCommandSpec, flags),
 ).pipe(CommandWithDescription("Delete an environment"))
+
+const environmentsDeleteRunnerKeyCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "environments delete-runner-key",
+	apiGroup: "environments",
+	apiEndpoint: "deleteRunnerKey",
+	hasBody: false,
+	flags: [
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const environmentsDeleteRunnerKeyCommand = CommandMake(
+	"delete-runner-key",
+	{
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Environment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(environmentsDeleteRunnerKeyCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Revoke the runner key of a self_hosted environment. Its runners stop authenticating at once.",
+	),
+)
 
 const environmentsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments list",
@@ -7930,7 +7994,9 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				environmentsArchiveCommand,
 				environmentsCreateCommand,
+				environmentsCreateRunnerKeyCommand,
 				environmentsDeleteCommand,
+				environmentsDeleteRunnerKeyCommand,
 				environmentsListCommand,
 				environmentsRetrieveCommand,
 				environmentsUpdateCommand,

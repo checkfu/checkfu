@@ -123,6 +123,7 @@ describe("MCP tool projection", () => {
 			"automations_clearDecisionLabels",
 			"environments_archiveEnvironment",
 			"environments_deleteEnvironment",
+			"environments_deleteRunnerKey",
 			"files_deleteFile",
 			"memoryStores_archiveMemoryStore",
 			"memoryStores_deleteMemoryStore",

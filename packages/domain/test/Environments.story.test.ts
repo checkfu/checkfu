@@ -28,6 +28,8 @@ import {
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
 } from "../src/Environment/UpdateEnvironment.command.ts"
+import { RunnerKeyNeedsSelfHosted } from "../src/Environment/RunnerKeyNeedsSelfHosted.rejection.ts"
+import { EnvironmentRunnerKeySet, SetRunnerKey } from "../src/Environment/SetRunnerKey.command.ts"
 import { Environments } from "../src/Environments.model.ts"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { EMPTY_RESOURCE_TIMESTAMPS } from "../src/ResourceTimestamps.ts"
@@ -68,6 +70,8 @@ describe("Environments", () => {
 		expect(state).toEqual({
 			...oldState,
 			metadata: EMPTY_RESOURCE_METADATA,
+			runner_key_digest: "",
+			runner_key_created_at: null,
 			...EMPTY_RESOURCE_TIMESTAMPS,
 		})
 		expect(Schema.encodeSync(snapshot)(state)).toEqual({ schema_version: 1, state })
@@ -186,6 +190,7 @@ describe("Environments", () => {
 				name: "Default Cloud",
 				description: "Unrestricted sandbox",
 				config: unrestrictedConfig,
+				runner_key: null,
 				created_at: t0,
 				updated_at: t0,
 				archived_at: null,
@@ -226,6 +231,7 @@ describe("Environments", () => {
 				name: "Locked Down Cloud",
 				description: "Limited egress",
 				config: limitedConfig,
+				runner_key: null,
 				created_at: t0,
 				updated_at: t1,
 				archived_at: null,
@@ -381,6 +387,7 @@ describe("Environments", () => {
 				name: "Locked Down",
 				description: null,
 				config: limitedConfig,
+				runner_key: null,
 				created_at: t0,
 				updated_at: t2,
 				archived_at: null,
@@ -554,6 +561,76 @@ describe("Environments", () => {
 		)
 	})
 
+	it.effect("sets, rotates and revokes a runner key only on a self_hosted environment", () => {
+		const env = Environment.ref("env_runner")
+		const cloud = Environment.ref("env_cloud")
+		const selfHosted = { ...unrestrictedConfig, type: "self_hosted" as const }
+		return story(
+			Story.clock(t0),
+			Story.given(
+				env,
+				new EnvironmentCreated({
+					version: 1,
+					name: "Runner",
+					description: null,
+					config: selfHosted,
+				}),
+			),
+			Story.given(
+				cloud,
+				new EnvironmentCreated({
+					version: 1,
+					name: "Cloud",
+					description: null,
+					config: unrestrictedConfig,
+				}),
+			),
+			Story.when(new SetRunnerKey({ environment_id: cloud.id, digest: "a".repeat(64) })),
+			Story.rejected(new RunnerKeyNeedsSelfHosted({ environment_id: cloud.id })),
+			Story.clock(t1),
+			Story.when(new SetRunnerKey({ environment_id: env.id, digest: "a".repeat(64) })),
+			Story.then(env, new EnvironmentRunnerKeySet({ digest: "a".repeat(64) })),
+			Story.replied({ created_at: DateTime.toEpochMillis(t1) }),
+			Story.view(EnvironmentView, env, { version: 1, runner_key: { created_at: t1 } }),
+			Story.clock(t2),
+			Story.when(new SetRunnerKey({ environment_id: env.id, digest: "b".repeat(64) })),
+			Story.then(env, new EnvironmentRunnerKeySet({ digest: "b".repeat(64) })),
+			Story.state(env, {
+				version: 1,
+				runner_key_digest: "b".repeat(64),
+				runner_key_created_at: DateTime.toEpochMillis(t2),
+			}),
+			Story.when(new ArchiveEnvironment({ environment_id: env.id })),
+			Story.then(env, new EnvironmentArchived()),
+			Story.when(new SetRunnerKey({ environment_id: env.id, digest: "" })),
+			Story.then(env, new EnvironmentRunnerKeySet({ digest: "" })),
+			Story.replied({ created_at: null }),
+			Story.state(env, { runner_key_digest: "", runner_key_created_at: null }),
+			Story.view(EnvironmentView, env, { runner_key: null }),
+			Story.when(new SetRunnerKey({ environment_id: env.id, digest: "" })),
+			Story.then(env),
+		)
+	})
+
+	it.effect("refuses a new runner key on an archived environment", () => {
+		const env = Environment.ref("env_runner_archived")
+		return story(
+			Story.clock(t0),
+			Story.given(
+				env,
+				new EnvironmentCreated({
+					version: 1,
+					name: "Runner",
+					description: null,
+					config: { ...unrestrictedConfig, type: "self_hosted" as const },
+				}),
+				new EnvironmentArchived(),
+			),
+			Story.when(new SetRunnerKey({ environment_id: env.id, digest: "c".repeat(64) })),
+			Story.rejected(new EnvironmentArchivedError({ environment_id: env.id })),
+		)
+	})
+
 	it.effect("enforces optimistic concurrency, idempotent archive, and permanent deletion", () => {
 		const missing = Environment.ref("env_missing")
 		const env = Environment.ref("env_002")
@@ -633,6 +710,7 @@ describe("Environments", () => {
 				name: "Sandbox",
 				description: null,
 				config: unrestrictedConfig,
+				runner_key: null,
 				created_at: t0,
 				updated_at: t1,
 				archived_at: t1,

@@ -16559,6 +16559,24 @@
 											"required": ["type", "networking"],
 											"additionalProperties": false
 										},
+										"runner_key": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"created_at": {
+															"type": "string"
+														}
+													},
+													"required": ["created_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The runner key of a self_hosted environment, without the key itself, or null when it has none"
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -16595,6 +16613,7 @@
 										"name",
 										"description",
 										"config",
+										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -17423,6 +17442,24 @@
 														"required": ["type", "networking"],
 														"additionalProperties": false
 													},
+													"runner_key": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"created_at": {
+																		"type": "string"
+																	}
+																},
+																"required": ["created_at"],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The runner key of a self_hosted environment, without the key itself, or null when it has none"
+													},
 													"metadata": {
 														"type": "object",
 														"additionalProperties": {
@@ -17459,6 +17496,7 @@
 													"name",
 													"description",
 													"config",
+													"runner_key",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -18011,6 +18049,24 @@
 											"required": ["type", "networking"],
 											"additionalProperties": false
 										},
+										"runner_key": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"created_at": {
+															"type": "string"
+														}
+													},
+													"required": ["created_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The runner key of a self_hosted environment, without the key itself, or null when it has none"
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -18047,6 +18103,7 @@
 										"name",
 										"description",
 										"config",
+										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -18572,6 +18629,24 @@
 											"required": ["type", "networking"],
 											"additionalProperties": false
 										},
+										"runner_key": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"created_at": {
+															"type": "string"
+														}
+													},
+													"required": ["created_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The runner key of a self_hosted environment, without the key itself, or null when it has none"
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -18608,6 +18683,7 @@
 										"name",
 										"description",
 										"config",
+										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -19802,6 +19878,24 @@
 											"required": ["type", "networking"],
 											"additionalProperties": false
 										},
+										"runner_key": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"created_at": {
+															"type": "string"
+														}
+													},
+													"required": ["created_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The runner key of a self_hosted environment, without the key itself, or null when it has none"
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -19838,6 +19932,7 @@
 										"name",
 										"description",
 										"config",
+										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -20210,6 +20305,996 @@
 						}
 					},
 					"versionFlag": "current-version"
+				}
+			}
+		},
+		"/v1/environments/{environment_id}/runner_key": {
+			"post": {
+				"tags": ["environments"],
+				"operationId": "environments.createRunnerKey",
+				"parameters": [
+					{
+						"name": "environment_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Environment ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["runner_key"]
+										},
+										"environment_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"key": {
+											"type": "string",
+											"allOf": [
+												{
+													"minLength": 1,
+													"description": "Runner key (ckr_...). Shown once; it authenticates only this environment's runner and replaces any earlier key at once.",
+													"format": "password"
+												}
+											]
+										},
+										"created_at": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "environment_id", "key", "created_at"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Create or rotate the runner key of a self_hosted environment and return it once. A new key replaces the previous one immediately.",
+				"summary": "Create a runner key",
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "createRunnerKey",
+				"x-checkfu-endpoint": {
+					"group": "environments",
+					"endpoint": "createRunnerKey"
+				},
+				"x-checkfu-mcp": {
+					"name": "environments_createRunnerKey"
+				}
+			},
+			"delete": {
+				"tags": ["environments"],
+				"operationId": "environments.deleteRunnerKey",
+				"parameters": [
+					{
+						"name": "environment_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Environment ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"type": {
+											"type": "string",
+											"enum": ["environment"]
+										},
+										"version": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991
+										},
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										},
+										"description": {
+											"anyOf": [
+												{
+													"type": "string",
+													"maxLength": 1024
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"config": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["cloud", "self_hosted"],
+													"description": "Where the session's machine runs: cloud on Checkfu, or self_hosted on a runner you operate. Fixed when the environment is created. Self-hosted runners are not available yet."
+												},
+												"networking": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["unrestricted"]
+																}
+															},
+															"required": ["type"],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"enum": ["limited"]
+																},
+																"allow_mcp_servers": {
+																	"type": "boolean"
+																},
+																"allow_package_managers": {
+																	"type": "boolean"
+																},
+																"allowed_hosts": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																}
+															},
+															"required": [
+																"type",
+																"allow_mcp_servers",
+																"allow_package_managers",
+																"allowed_hosts"
+															],
+															"additionalProperties": false
+														}
+													]
+												},
+												"packages": {
+													"type": "object",
+													"properties": {
+														"apt": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+															},
+															"maxItems": 64,
+															"description": "Debian packages installed with apt-get"
+														},
+														"npm": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 214,
+																"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+															},
+															"maxItems": 64,
+															"description": "npm packages installed globally"
+														},
+														"pip": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"maxLength": 100,
+																"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+															},
+															"maxItems": 64,
+															"description": "Python packages installed with pip"
+														}
+													},
+													"additionalProperties": false,
+													"description": "Packages installed as root each time the session's machine starts, before the agent's first command and before the setup script: apt, then npm, then pip."
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												}
+											},
+											"required": ["type", "networking"],
+											"additionalProperties": false
+										},
+										"runner_key": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"created_at": {
+															"type": "string"
+														}
+													},
+													"required": ["created_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The runner key of a self_hosted environment, without the key itself, or null when it has none"
+										},
+										"metadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"maxLength": 512
+											},
+											"propertyNames": {
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"maxProperties": 16
+										},
+										"created_at": {
+											"type": "string"
+										},
+										"updated_at": {
+											"type": "string"
+										},
+										"archived_at": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
+										}
+									},
+									"required": [
+										"id",
+										"type",
+										"version",
+										"name",
+										"description",
+										"config",
+										"runner_key",
+										"metadata",
+										"created_at",
+										"updated_at",
+										"archived_at"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Revoke the runner key of a self_hosted environment. Its runners stop authenticating at once.",
+				"summary": "Revoke a runner key",
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "deleteRunnerKey",
+				"x-checkfu-endpoint": {
+					"group": "environments",
+					"endpoint": "deleteRunnerKey"
+				},
+				"x-checkfu-mcp": {
+					"name": "environments_deleteRunnerKey"
 				}
 			}
 		},

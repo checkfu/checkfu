@@ -1368,6 +1368,18 @@ export type Agent = typeof AgentResource.Type
 
 export type Environment = EnvironmentSnapshot
 
+export const RunnerKeyCreated = Schema.Struct({
+	type: Schema.Literal("runner_key"),
+	environment_id: EnvironmentId,
+	key: NonEmptyString.annotate({
+		format: "password",
+		description:
+			"Runner key (ckr_...). Shown once; it authenticates only this environment's runner and replaces any earlier key at once.",
+	}),
+	created_at: Schema.DateTimeUtc,
+})
+export type RunnerKeyCreated = typeof RunnerKeyCreated.Type
+
 export const EnvironmentDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("environment_deleted"),
@@ -3657,6 +3669,42 @@ const Environments = HttpApiGroup.make("environments")
 					intQueryParams: { version: { min: 1, metavar: "N" } },
 					versionFlag: "current-version",
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("createRunnerKey", "/v1/environments/:environment_id/runner_key", {
+			params: environmentParams,
+			success: RunnerKeyCreated.pipe(HttpApiSchema.status(201)),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a runner key")
+			.annotate(
+				OpenApi.Description,
+				"Create or rotate the runner key of a self_hosted environment and return it once. A new key replaces the previous one immediately.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "createRunnerKey",
+				"x-checkfu-endpoint": { group: "environments", endpoint: "createRunnerKey" },
+				"x-checkfu-mcp": { name: "environments_createRunnerKey" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteRunnerKey", "/v1/environments/:environment_id/runner_key", {
+			params: environmentParams,
+			success: EnvironmentSnapshot,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a runner key")
+			.annotate(
+				OpenApi.Description,
+				"Revoke the runner key of a self_hosted environment. Its runners stop authenticating at once.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "deleteRunnerKey",
+				"x-checkfu-endpoint": { group: "environments", endpoint: "deleteRunnerKey" },
+				"x-checkfu-mcp": { name: "environments_deleteRunnerKey" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Create and manage environments where agents run")

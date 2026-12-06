@@ -132,6 +132,20 @@ assert.equal(
 	"Updated environment",
 )
 await listed(["environments", "list"], environment.id)
+const runnerEnvironment = await run(["environments", "create", "--name", "CLI runner"], {
+	config: { type: "self_hosted" },
+})
+const runnerEnvironmentId = ["--environment-id", runnerEnvironment.id]
+const runnerKey = await run(["environments", "create-runner-key", ...runnerEnvironmentId])
+assert.match(runnerKey.key, /^ckr_/)
+const keyed = await run(["environments", "retrieve", ...runnerEnvironmentId])
+assert.equal(keyed.runner_key.created_at, runnerKey.created_at)
+assert.equal(JSON.stringify(keyed).includes(runnerKey.key), false)
+assert.equal(
+	(await run(["environments", "delete-runner-key", ...runnerEnvironmentId])).runner_key,
+	null,
+)
+await run(["environments", "delete", ...runnerEnvironmentId])
 
 // Durable memory, binary-safe artifact files, and credentials must all survive real transport.
 const store = await run(["memory-stores", "create", "--name", "CLI memory"])

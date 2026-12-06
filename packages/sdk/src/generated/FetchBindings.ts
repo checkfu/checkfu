@@ -147,7 +147,9 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["automations.runs.retrieve", "GET", "/v1/automations/{automation_id}/runs/{run}", 0],
 	["environments.archive", "POST", "/v1/environments/{environment_id}/archive", 0, ["version"]],
 	["environments.create", "POST", "/v1/environments", 26],
+	["environments.createRunnerKey", "POST", "/v1/environments/{environment_id}/runner_key", 0],
 	["environments.delete", "DELETE", "/v1/environments/{environment_id}", 0],
+	["environments.deleteRunnerKey", "DELETE", "/v1/environments/{environment_id}/runner_key", 0],
 	[
 		"environments.list",
 		"GET",
