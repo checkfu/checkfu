@@ -140,6 +140,7 @@ export const AgentConnectionEditor = Html.component({
 						Cancelled: () => Message.Cancelled(),
 						ChangedCreate: Message.ChangedCreate,
 						ChangedEdit: Message.ChangedEdit,
+						ReviewNavigation: Message.ReviewNavigation,
 					},
 				}),
 			)

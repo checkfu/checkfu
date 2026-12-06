@@ -4,7 +4,7 @@ import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Mount, Query, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Mount, Query, Router, Subscription, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
@@ -110,6 +110,7 @@ const Message = UiSchema.TaggedEnum({
 	RetryModels: {},
 	RefreshModelKeys: {},
 	ChangedEdit: EditState,
+	ReviewNavigation: { attempt: Router.Attempt },
 	Submit: { test: Schema.Boolean },
 	Authenticated: {},
 	Cancel: {},
@@ -133,6 +134,7 @@ export const AgentEditorEventFields = {
 	Cancelled: {},
 	ChangedCreate: { pending: Schema.Boolean },
 	ChangedEdit: EditState,
+	ReviewNavigation: { attempt: Router.Attempt },
 }
 export const AgentEditorEvents = UiSchema.TaggedEnum(AgentEditorEventFields)
 
@@ -294,6 +296,7 @@ const FormModel = Schema.Struct({
 	signInRequired: Schema.Boolean,
 	addingCredential: Schema.Boolean,
 	pending: Schema.Boolean,
+	saved: Schema.Boolean,
 	stale: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 	testAccounts: AgentTestAccounts,
@@ -421,6 +424,7 @@ export const AgentForm = Html.component({
 				signInRequired: false,
 				addingCredential: false,
 				pending: false,
+				saved: false,
 				stale: false,
 				error: null,
 				testAccounts: props.bindingSetup?.testAccounts ?? {},
@@ -428,14 +432,20 @@ export const AgentForm = Html.component({
 			}
 			return openingDraft ? $.set(initial).run(OpenCreateDraft.make()) : initial
 		},
-		subscriptions: ({ model: { base, draft, source, pending } }) => [
-			base !== null &&
-				Subscription.make(
-					"agent-editor-changes",
-					[source?.touched === true || !same(draft, draftOf(base)), pending] as const,
-					([dirty, pending]) => Stream.succeed(Message.ChangedEdit({ dirty, pending })),
+		subscriptions: ({ model: { base, draft, source, pending, saved } }) => {
+			if (base === null) {
+				return []
+			}
+			const dirty = source?.touched === true || !same(draft, draftOf(base))
+			return [
+				!saved &&
+					(dirty || pending) &&
+					Router.blocked(base.id, (attempt) => Message.ReviewNavigation({ attempt })),
+				Subscription.make("agent-editor-changes", [dirty, pending] as const, ([dirty, pending]) =>
+					Stream.succeed(Message.ChangedEdit({ dirty, pending })),
 				),
-		],
+			]
+		},
 		update: {
 			OpenedCreateDraft: ($, { ticket, scope, draft, submission }) => {
 				const next = $.evolve({
@@ -579,6 +589,7 @@ export const AgentForm = Html.component({
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			ChangedEdit: ($, { dirty, pending }) =>
 				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending })),
+			ReviewNavigation: ($, { attempt }) => $.emit(AgentEditorEvents.ReviewNavigation({ attempt })),
 			Cancel: ($) => $.emit(AgentEditorEvents.Cancelled()),
 			ChangedTestAccount: ($, { row, account }) => {
 				const entries = Object.entries($.model.testAccounts).filter(([key]) => key !== row)
@@ -618,7 +629,7 @@ export const AgentForm = Html.component({
 			},
 			Saved: ($, { id, version }) => {
 				const { base, testRun } = $.model
-				const saved = $.evolve({ pending: false, testRun: null }).run(
+				const saved = $.evolve({ pending: false, testRun: null, saved: true }).run(
 					RefreshSavedAgent.make({ id }),
 				)
 				if (testRun === null) {
