@@ -113,7 +113,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"event:Vaults.Vault/vault.credential_attached",
 						"event:Vaults.Credential/vault_credential.created",
 						"command-reply:Vaults/CreateCredential",
-						"view:Vaults.CredentialView@v4",
+						"view:Vaults.CredentialView@v5",
 						"state:Checkfu.MemoryStore",
 						"state:Checkfu.Memory",
 						"event:Checkfu.Memory/memory.written",

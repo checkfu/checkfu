@@ -3774,16 +3774,13 @@ describe("Sessions", () => {
 		expect(wire).toEqual({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: running })
 		expect(decode(wire)).toEqual(running)
 		const { created_at: _c, updated_at: _u, ...untimed } = running
-		expect(decode({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: untimed })).toEqual({
-			...untimed,
-			created_at: 0,
-			updated_at: 0,
-		})
-		const terminated = { _tag: "Terminated" as const, archived: true }
-		expect(decode({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: terminated })).toEqual({
-			...terminated,
+		expect(() => decode({ schema_version: SESSION_STATE_SCHEMA_VERSION, state: untimed })).toThrow()
+		const terminated = {
+			_tag: "Terminated" as const,
+			archived: true,
 			...EMPTY_RESOURCE_TIMESTAMPS,
-		})
+		}
+		expect(decode(encode(terminated))).toEqual(terminated)
 		expect(
 			Exit.isFailure(
 				Schema.decodeExit(SessionStateSnapshot)({

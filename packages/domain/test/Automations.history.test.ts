@@ -1,8 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { decodeSessionInputs, encodeSessionInputs } from "../src/Automation/AutomationTypes.ts"
 import { AutomationCreated } from "../src/Automation/CreateAutomation.command.ts"
 import { AutomationRunFailed } from "../src/Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
@@ -15,38 +12,10 @@ const createdBeforeDescriptions = {
 	environment_id: "env_1",
 	text: "Write the morning report.",
 	schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+	metadata: "{}",
 }
 
 describe("automation event decoding", () => {
-	it("reads stored session inputs from before machine credentials", () => {
-		const beforeMachineCredentials = {
-			resources: [{ type: "github_repository", url: "https://github.com/acme/reports" }],
-			vault_ids: [],
-			mcp_server_credentials: [],
-			custom_tools: "wait",
-		}
-		const event = Schema.decodeUnknownSync(AutomationCreated)({
-			...createdBeforeDescriptions,
-			description: null,
-			session_inputs: JSON.stringify(beforeMachineCredentials),
-		})
-		const decoded = Option.getOrThrow(decodeSessionInputs(event.session_inputs ?? ""))
-		expect(decoded).toEqual({
-			...beforeMachineCredentials,
-			machine_credentials: [],
-			approvals: "refuse",
-		})
-		expect(JSON.parse(encodeSessionInputs(decoded) ?? "")).toEqual(decoded)
-		expect(
-			decodeSessionInputs(
-				JSON.stringify({ ...beforeMachineCredentials, machine_credentials: null }),
-			),
-		).toEqual(Option.none())
-		expect(() =>
-			Schema.decodeUnknownSync(AutomationSessionInputs)(beforeMachineCredentials),
-		).toThrow()
-	})
-
 	it("requires the description and pinned version when decoding a creation", () => {
 		const decode = Schema.decodeUnknownSync(AutomationCreated)
 		expect(() => decode(createdBeforeDescriptions)).toThrow()

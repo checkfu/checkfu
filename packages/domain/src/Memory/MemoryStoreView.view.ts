@@ -11,7 +11,7 @@ export const MemoryStoreSnapshot = Schema.Struct({
 export type MemoryStoreSnapshot = typeof MemoryStoreSnapshot.Type
 
 export class MemoryStoreView extends Domain.View("MemoryStoreView", {
-	version: 3,
+	version: 4,
 	from: [MemoryStore],
 	key: MemoryStore,
 	state: Schema.NullOr(MemoryStoreSnapshot),

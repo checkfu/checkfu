@@ -20,14 +20,8 @@ const Described = {
 	origin_session_id: OriginSessionId,
 	origin_turn: NonNegativeInt,
 	origin_path: OriginPath,
-	expires_in_seconds: NonNegativeInt.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(0)),
-		Schema.withConstructorDefault(Effect.succeed(0)),
-	),
-	internal: Schema.Boolean.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(false)),
-		Schema.withConstructorDefault(Effect.succeed(false)),
-	),
+	expires_in_seconds: NonNegativeInt.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	internal: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }
 
 export class FileCreated extends Domain.Event("file.created", Described) {}

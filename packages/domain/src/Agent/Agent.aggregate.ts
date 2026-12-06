@@ -1,7 +1,6 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Domain from "@alchemy.run/domain"
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import {
@@ -32,18 +31,16 @@ export const AgentState = Schema.Struct({
 	replies_only: Schema.optionalKey(Schema.Boolean),
 	model_id: Schema.String,
 	provider_credential_id: Schema.String,
-	model_effort: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+	model_effort: Schema.String,
 	has_system: Schema.Boolean,
 	system: Schema.String,
 	has_description: Schema.Boolean,
 	description: Schema.String,
 	mcp_servers: Schema.String,
 	tools: Schema.String,
-	skills: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SKILLS))),
-	skill_history: Schema.String.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(NO_SKILL_HISTORY)),
-	),
-	subagents: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SUBAGENTS))),
+	skills: Schema.String,
+	skill_history: Schema.String,
+	subagents: Schema.String,
 	metadata: AgentMetadata,
 	...resourceTimestampFields,
 })
