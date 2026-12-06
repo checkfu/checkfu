@@ -22,7 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpServer.ts"
+import { mcpSampleCaption, mcpSamplePng, startFakeMcpServer } from "./FakeMcpServer.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
@@ -1283,11 +1283,19 @@ it.for(AGENT_HARNESSES)(
 				({ type }) => type === "agent.mcp_tool_result",
 			)
 			expect(events).toHaveLength(2)
-			expect(events[0]?.content?.[0]?.text).toMatch(/^Tool result image: \/workspace\//u)
-			expect(events[1]?.content?.map(({ text }) => text).join("\n")).toContain(
-				JSON.stringify(mcpSampleStructure),
-			)
+			const imagePlaceholder = { type: "text", text: "[image/png image]" }
+			expect(events[0]).toMatchObject({
+				content: [imagePlaceholder],
+				is_error: false,
+				truncated: true,
+			})
+			expect(events[1]).toMatchObject({
+				content: [imagePlaceholder, { type: "text", text: mcpSampleCaption }],
+				is_error: false,
+				truncated: true,
+			})
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
+			expect(JSON.stringify(events)).not.toContain("/workspace/.checkfu/tool-results/")
 			if (harness === "pi" || harness === "codex") {
 				const model = productModels[harness]
 				const requests = openAI.requests.filter(
