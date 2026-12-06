@@ -16,7 +16,7 @@ const direct = {
 	environments: checkfu.environments.list,
 	automations: checkfu.automations.list,
 	artifacts: checkfu.artifacts.list,
-	vaults: (page?: string, signal?: AbortSignal) => checkfu.vaults.list(page, signal, true),
+	vaults: checkfu.vaults.list,
 	"memory-stores": checkfu.memoryStores.list,
 }
 
@@ -56,7 +56,7 @@ export const readCatalogPage = async (
 				}),
 			)
 		case "vaults":
-			return pageOf(await readers.vaults(page, signal), (vault) => ({
+			return pageOf(await readers.vaults(page, signal, includeArchived), (vault) => ({
 				id: vault.id,
 				name: vault.display_name,
 				cells: [idCell(vault.id), lifecycle(vault.archived_at), updated(vault.updated_at)],

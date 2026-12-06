@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -144,7 +145,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"finds archived Agents, Environments, Automations, and Memory stores from their catalogs",
+	"finds archived resources from their catalogs and offers only active Vaults during connector setup",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the archived catalog journey.")
@@ -168,6 +169,12 @@ it.skipIf(!required && !chrome)(
 						})
 						const environment = await owner.environments.create({ name: "Retired workspace" })
 						const store = await owner.memoryStores.create({ name: "Retired reading notes" })
+						await owner.vaults.create({ display_name: "Reading room access" })
+						await owner.vaults.create({ display_name: "Reference shelves" })
+						const {
+							data: [vault, activeVault],
+						} = await owner.vaults.list()
+						assert.ok(vault && activeVault)
 						const automation = await owner.automations.create(
 							{
 								name: "Retired reading review",
@@ -183,16 +190,18 @@ it.skipIf(!required && !chrome)(
 						await owner.agents.archive(agent.id, { version: agent.version })
 						await owner.environments.archive(environment.id)
 						await owner.memoryStores.archive(store.id)
+						await owner.vaults.archive(vault.id)
 						const catalog = [
 							["/agents", agent, active.name],
 							["/environments", environment, "No environments yet."],
 							["/automations", automation, "No automations yet."],
 							["/memory-stores", store, "No memory stores yet."],
+							["/vaults", { id: vault.id, name: vault.display_name }, activeVault.display_name],
 						] as const
 						const forward: typeof fetch = (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
-							if (request.method === "GET" && url.pathname === "/v1/agents") {
+							if (request.method === "GET" && ["/v1/agents", "/v1/vaults"].includes(url.pathname)) {
 								url.searchParams.set("limit", "1")
 								return apiFetch(new Request(url, request))
 							}
@@ -279,7 +288,7 @@ it.skipIf(!required && !chrome)(
 										})()`),
 										`the phone-width ${path} resource row`,
 									).toEqual({ scrolls: false, cellsFit: true, nameAndStatusShareRow: true })
-									if (path === "/agents") {
+									if (path === "/agents" || path === "/vaults") {
 										await viewport(1200)
 										expect(
 											await evaluate<string>(
@@ -298,17 +307,17 @@ it.skipIf(!required && !chrome)(
 									)
 									await evaluate("history.back()")
 									await archivedRow()
-									if (path === "/agents") {
+									if (path === "/agents" || path === "/vaults") {
 										const pageLink = await until(
 											() =>
 												evaluate<string | undefined>(
 													`document.querySelector('main a[href*="page="]')?.href`,
 												),
-											"the archived Agent catalog’s next page",
+											`the archived ${path} catalog’s next page`,
 										)
 										expect(new URL(pageLink).searchParams.get("include_archived")).toBe("true")
 										await send("Page.navigate", { url: pageLink })
-										await see(active.name)
+										await see(path === "/agents" ? active.name : activeVault.display_name)
 										expect(await evaluate<boolean>(`(${checkbox})?.checked === true`)).toBe(true)
 									}
 									await toggle()
@@ -320,6 +329,35 @@ it.skipIf(!required && !chrome)(
 										"the default catalog at its first page",
 									)
 								}
+								const { click, link } = connectionControls(browser)
+								await see("Model provider credentials")
+								await send("Page.navigate", { url: origin + "/integrations?view=catalog" })
+								await click("Choose a vault for Linear MCP", "a")
+								await see(activeVault.display_name)
+								expect(await evaluate<boolean>(`!!(${checkbox})`)).toBe(false)
+								const pickerShowsProviderForm = () =>
+									evaluate<boolean>("!!document.querySelector('#provider-credentials')")
+								expect(await pickerShowsProviderForm()).toBe(false)
+								expect(await evaluate<string>("location.search")).toBe("?connector=linear")
+								await send("Page.navigate", {
+									url: origin + "/vaults?connector=linear&include_archived=true&provider=openai",
+								})
+								await see(activeVault.display_name)
+								expect(await evaluate<boolean>(`!!(${checkbox})`)).toBe(false)
+								expect(await pickerShowsProviderForm()).toBe(false)
+								await click(activeVault.display_name, "a")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify(`/vaults/${activeVault.id}`)} && location.search === '?connector=linear' && document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(activeVault.display_name)}`,
+										),
+									"the active Vault with the selected connector",
+								)
+								await owner.vaults.archive(activeVault.id)
+								await send("Page.navigate", { url: origin + "/vaults?connector=linear" })
+								await see("No active vaults.")
+								const create = new URL(await link("New vault"))
+								expect(create.pathname + create.search).toBe("/vaults/new?connector=linear")
 							}),
 						)
 					} finally {
