@@ -249,7 +249,13 @@ describe("stable JSON retry", () => {
 					)
 				}
 				return jsonResponse(
-					{ ...receipt, automation_id: writes.length === 2 ? original.automation_id : editedId },
+					{
+						...receipt,
+						automation_id: writes.length === 2 ? original.automation_id : editedId,
+						metadata: {},
+						created_at: "2026-01-01T00:00:00Z",
+						updated_at: "2026-01-01T00:00:00Z",
+					},
 					201,
 				)
 			}
@@ -591,6 +597,7 @@ const sampleEnvironment = (overrides?: {
 	name: "default",
 	description: null,
 	config: { type: "cloud" as const, networking: { type: "unrestricted" as const } },
+	runner_key: null,
 	created_at: ISO_NOW,
 	updated_at: ISO_NOW,
 	archived_at: null,
@@ -2642,15 +2649,13 @@ describe("@checkfu/sdk", () => {
 		})
 
 		it("exports complete Forge-generated SDK_OPERATION_BINDINGS and Op type helpers", () => {
-			const ungenerated = new Set(["health", "auth"])
+			const ungenerated = new Set(["health", "auth", "runner"])
 			const internalEndpoints = new Set([
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",
 				"files.upload",
 				"inbound_deliveries.receive",
-				"provider_credentials.create",
-				"provider_credentials.list",
 				"provider_credentials.revoke",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)

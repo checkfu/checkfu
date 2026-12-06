@@ -479,20 +479,33 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	})
 
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
-		const noApiKeyPaths = ["/health", "/v1/incoming/{binding_id}"]
 		const spec = openApiDocument<{
-			readonly paths: Record<string, Record<string, { readonly operationId?: string }>>
+			readonly paths: Record<
+				string,
+				Record<string, { readonly security?: ReadonlyArray<Record<string, ReadonlyArray<string>>> }>
+			>
 		}>()
 		const operations = Object.entries(spec.paths).flatMap(([path, methods]) =>
-			Object.keys(methods).map((method) => ({
+			Object.entries(methods).map(([method, operation]) => ({
 				label: `${method.toUpperCase()} ${path}`,
 				method: method.toUpperCase(),
 				path,
 				requestPath: path.replaceAll(/\{[^}]+\}/g, "missing"),
+				schemes: (operation.security ?? []).flatMap(Object.keys),
 			})),
 		)
-		const guarded = operations.filter((operation) => !noApiKeyPaths.includes(operation.path))
-		expect(operations.length - guarded.length).toBe(noApiKeyPaths.length)
+		const guarded = operations.filter((operation) => operation.schemes.includes("apiKey"))
+		const runnerKeyed = operations.filter((operation) => operation.schemes.includes("runnerKey"))
+		expect(runnerKeyed.map((operation) => operation.schemes)).toEqual(
+			runnerKeyed.map(() => ["runnerKey"]),
+		)
+		expect(runnerKeyed.filter((operation) => !operation.path.includes("/work"))).toEqual([])
+		expect(
+			operations
+				.filter((operation) => operation.schemes.length === 0)
+				.map((operation) => operation.label),
+		).toEqual(["GET /health", "POST /v1/incoming/{binding_id}"])
+		expect(guarded.length + runnerKeyed.length + 2).toBe(operations.length)
 		expect(guarded.length).toBeGreaterThanOrEqual(15)
 		expect(guarded.filter((operation) => !operation.path.startsWith("/v1/"))).toEqual([])
 
@@ -814,6 +827,12 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
+						"/v1/environments/{environment_id}/runner_key",
+						"/v1/environments/{environment_id}/work/heartbeat",
+						"/v1/environments/{environment_id}/work/lease",
+						"/v1/environments/{environment_id}/work/{item_id}/output",
+						"/v1/environments/{environment_id}/work/{item_id}/result",
+						"/v1/environments/{environment_id}/work/{item_id}/stdin",
 						"/v1/files",
 						"/v1/files/{file_id}",
 						"/v1/files/{file_id}/content",
@@ -991,7 +1010,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"user.interrupt": [],
 			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
-			"agent.tool_use": ["tool_use_id", "name", "input", "truncated"],
+			"agent.tool_use": ["tool_use_id", "name", "input", "truncated", "subagent_id"],
 			"agent.tool_result": [
 				"tool_use_id",
 				"content",
@@ -999,6 +1018,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"subagent_id",
 			],
 			"agent.mcp_tool_use": [
 				"tool_use_id",
@@ -1007,6 +1027,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"input",
 				"evaluated_permission",
 				"truncated",
+				"subagent_id",
 			],
 			"agent.mcp_tool_result": [
 				"tool_use_id",
@@ -1016,8 +1037,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"subagent_id",
 			],
-			"agent.custom_tool_use": ["tool_use_id", "name", "input"],
+			"agent.custom_tool_use": ["tool_use_id", "name", "input", "subagent_id"],
 			"agent.message": ["content", "truncated"],
 			"agent.thinking": [],
 			"span.model_request_start": ["model_request_start_id"],
