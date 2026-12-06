@@ -2,6 +2,8 @@ import { Command, Router } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
+export const DraftDiscard = Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt]))
+
 export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {
 	args: { href: Schema.String, replace: Schema.optionalKey(Schema.Boolean) },
 }) {
@@ -17,6 +19,38 @@ export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", 
 			(router) =>
 				({ href, replace }) =>
 					router.navigate(href, { replace }),
+		),
+	)
+}
+
+export class RetryDiscardedNavigation extends Command.Service<RetryDiscardedNavigation>()(
+	"dashboard/RetryDiscardedNavigation",
+	{ args: { attempt: Router.Attempt }, success: Router.Outcome },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Router.Router,
+			(router) =>
+				({ attempt }) =>
+					Effect.gen(function* () {
+						if (attempt._tag === "Go" && typeof window !== "undefined") {
+							const { url, hash } = router.location()
+							const restored = new URL(url + hash, window.location.href).href
+							// Native Back has already left when the guard asks Chrome to restore the editor.
+							yield* Effect.callback<void>((resume) => {
+								const onRestore = () => {
+									if (window.location.href === restored) {
+										window.removeEventListener("popstate", onRestore)
+										resume(Effect.void)
+									}
+								}
+								window.addEventListener("popstate", onRestore)
+								onRestore()
+								return Effect.sync(() => window.removeEventListener("popstate", onRestore))
+							})
+						}
+						return yield* router.retry(attempt)
+					}),
 		),
 	)
 }

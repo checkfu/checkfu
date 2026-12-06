@@ -4,12 +4,118 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
+import {
+	enterDashboardKey,
+	goBackWithHeldRestore,
+	openDashboardLink,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
+
+it.skipIf(!required && !chrome)(
+	"keeps Agent edits until they are discarded or saved for a test Session",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const system = "Answer with the reading room hours."
+						const agent = await owner.agents.create({
+							name: "Reading room assistant",
+							model,
+							system,
+						})
+						const path = `/agents/${agent.id}`
+						const draft = "Include the closing time in the first sentence."
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const { click, fill } = connectionControls(browser)
+								const at = (href: string) =>
+									until(
+										() => evaluate<boolean>(`location.pathname === ${JSON.stringify(href)}`),
+										`the ${href} page`,
+									)
+								const instructions = () =>
+									evaluate<string | undefined>(`document.querySelector('#agent-system')?.value`)
+								const review = (title: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal h3')?.textContent === ${JSON.stringify(title)} && document.activeElement?.textContent.trim() === 'Keep editing'`,
+											),
+										"the focused draft review",
+										5000,
+									)
+								await send("Page.navigate", { url: origin + "/agents" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDashboardLink(evaluate, path)
+								await click("Edit")
+								expect(await until(instructions, "the untouched Agent editor")).toBe(system)
+								await openDashboardLink(evaluate, "/sessions")
+								await at("/sessions")
+								await evaluate("history.back()")
+								await at(path)
+								await click("Edit")
+								await fill("#agent-system", draft)
+								await openDashboardLink(evaluate, "/sessions")
+								await review("Leave without saving?")
+								await at(path)
+								await click("Keep editing")
+								expect(await instructions()).toBe(draft)
+								await click("Cancel")
+								await review("Discard the unsaved agent changes?")
+								await click("Keep editing")
+								expect(await owner.agents.retrieve(agent.id)).toMatchObject({
+									version: agent.version,
+									system,
+								})
+								const releaseHistory = await goBackWithHeldRestore(evaluate)
+								await review("Leave without saving?")
+								await click("Discard and leave")
+								await releaseHistory()
+								await at("/agents")
+								await openDashboardLink(evaluate, path)
+								await click("Edit")
+								expect(await until(instructions, "the Agent editor after discarding")).toBe(system)
+								await fill("#agent-system", draft)
+								await click("Save and test")
+								await at("/sessions/new")
+								expect(
+									await evaluate(`Object.fromEntries(new URLSearchParams(location.search))`),
+								).toMatchObject({ agent: agent.id, agent_version: String(agent.version + 1) })
+								expect(await owner.agents.retrieve(agent.id)).toMatchObject({
+									version: agent.version + 1,
+									system: draft,
+								})
+								expect(
+									await evaluate<boolean>(`document.querySelector('dialog:modal') === null`),
+								).toBe(true)
+							}),
+						)
+					})
+				}),
+			),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"recovers an Agent create and keeps an Agent edit after signing in again",

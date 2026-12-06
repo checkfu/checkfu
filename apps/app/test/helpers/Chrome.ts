@@ -281,6 +281,28 @@ export const openDashboardLink = (evaluate: ChromeTab["evaluate"], href: string)
 		href,
 	)
 
+export const goBackWithHeldRestore = async (evaluate: ChromeTab["evaluate"]) => {
+	await evaluate(`(() => {
+		const go = history.go.bind(history)
+		history.go = (delta) => {
+			if (delta === 1) {
+				history.go = go
+				window.releaseDraftHistoryRestore = () => go(delta)
+			} else {
+				go(delta)
+			}
+		}
+		history.back()
+	})()`)
+	return async () => {
+		await until(
+			() => evaluate<boolean>("document.querySelector('dialog:modal') === null"),
+			"the confirmed discard before releasing Chrome's restore",
+		)
+		await evaluate("window.releaseDraftHistoryRestore()")
+	}
+}
+
 export const openSessionOptions = (evaluate: ChromeTab["evaluate"]) =>
 	until(
 		() =>

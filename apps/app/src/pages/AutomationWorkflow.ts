@@ -33,6 +33,8 @@ import { messageOf } from "../automation-labels.ts"
 import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
+import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import { DraftDiscard, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -179,23 +181,6 @@ const styles = stylex.create({
 	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
 	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
-	discardDialog: {
-		boxSizing: "border-box",
-		width: "min(26rem, calc(100% - 2rem))",
-		maxWidth: "none",
-		maxHeight: "calc(100% - 2rem)",
-		margin: "auto",
-		padding: space.xxl,
-		borderWidth: 1,
-		borderStyle: "solid",
-		borderColor: color.border,
-		borderRadius: radius.lg,
-		backgroundColor: { default: color.background, "::backdrop": "rgb(0 0 0 / 24%)" },
-		boxShadow: "0 12px 36px rgb(0 0 0 / 16%)",
-		color: color.foreground,
-	},
-	discardTitle: { fontSize: font.lg, fontWeight: 600, lineHeight: "1.5rem" },
-	discardActions: { justifyContent: "flex-end", marginBlockStart: space.sm },
 })
 
 const Sample = Schema.Struct({
@@ -1492,7 +1477,7 @@ const WorkflowEditorModel = Schema.Struct({
 	prompt: Schema.String,
 	source: Schema.NullOr(Schema.String),
 	baseSource: Schema.NullOr(Schema.String),
-	discard: Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt])),
+	discard: DraftDiscard,
 	leaving: Schema.Boolean,
 	removalReview: Schema.NullOr(RemovalReview),
 	sample: Schema.String,
@@ -1635,7 +1620,7 @@ const AutomationWorkflow = Html.component({
 				return discard === "close"
 					? $.emit(Events.Closed())
 					: $.evolve({ discard: null, leaving: true }).run(
-							Router.Retry.make({ attempt: discard }).pipe(
+							RetryDiscardedNavigation.make({ attempt: discard }).pipe(
 								Command.map(() => Message.FinishDiscard()),
 							),
 						)
@@ -2976,44 +2961,13 @@ const AutomationWorkflow = Html.component({
 						),
 						model.discard === null
 							? null
-							: h.dialog
-									.attrs({
-										"aria-labelledby": "workflow-discard-heading",
-										"aria-describedby": "workflow-discard-detail",
-										...sx(styles.discardDialog),
-									})
-									.modal(true)
-									.on("cancel", Message.KeepEditing())
-									.children(
-										h.div.attrs(sx(styles.stack)).children(
-											h.h3
-												.attrs({ id: "workflow-discard-heading", ...sx(styles.discardTitle) })
-												.children(
-													model.discard === "close"
-														? "Discard the unsaved workflow changes?"
-														: "Leave without saving?",
-												),
-											h.p
-												.attrs({ id: "workflow-discard-detail", ...sx(ui.muted) })
-												.children(
-													model.discard === "close"
-														? "Your last saved revision will stay in place."
-														: "Your workflow changes will be lost when you leave this page.",
-												),
-											h.div.attrs(sx(styles.row, styles.discardActions)).children(
-												Button(h, { size: "sm", variant: "outline" })
-													.attr("autofocus", "")
-													.on("click", Message.KeepEditing())
-													.children("Keep editing"),
-												Button(h, { size: "sm", variant: "destructive" })
-													.disabled(model.busy)
-													.on("click", Message.Discard())
-													.children(
-														model.discard === "close" ? "Discard changes" : "Discard and leave",
-													),
-											),
-										),
-									),
+							: draftDiscardDialog(h, {
+									resource: "workflow",
+									closing: model.discard === "close",
+									pending: model.busy,
+									keepEditing: Message.KeepEditing(),
+									confirm: Message.Discard(),
+								}),
 						model.busy ? h.p.attr("role", "status").children("Working…") : null,
 						model.toolCheck === null
 							? null
@@ -3063,7 +3017,7 @@ const AutomationWorkflow = Html.component({
 			Load.layer,
 			PlanRemoval.layer,
 			AgentCredentials.layer,
-			Router.Retry.layer,
+			RetryDiscardedNavigation.layer,
 		]),
 	)
 
