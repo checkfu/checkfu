@@ -11876,11 +11876,73 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "environments_createRunnerKey",
+		title: "Create a runner key",
+		description:
+			"Create or rotate the runner key of a self_hosted environment and return it once. A new key replaces the previous one immediately.",
+		method: "POST",
+		path: "/v1/environments/{environment_id}/runner_key",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						environment_id: {
+							type: "string",
+							minLength: 1,
+							description: "Environment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["environment_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "environments_deleteEnvironment",
 		title: "Delete an environment",
 		description: "Delete an environment",
 		method: "DELETE",
 		path: "/v1/environments/{environment_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						environment_id: {
+							type: "string",
+							minLength: 1,
+							description: "Environment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["environment_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "environments_deleteRunnerKey",
+		title: "Revoke a runner key",
+		description:
+			"Revoke the runner key of a self_hosted environment. Its runners stop authenticating at once.",
+		method: "DELETE",
+		path: "/v1/environments/{environment_id}/runner_key",
 		readOnly: false,
 		idempotent: true,
 		destructive: true,

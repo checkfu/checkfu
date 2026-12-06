@@ -159,6 +159,7 @@ const STANDING = {
 	"CreateAgent.NewAgentStartsAtVersionOne": "proved",
 	"Environment.ArchivedNeverReactivates": "proved",
 	"Environment.ConfiguredExactlyWhenCreated": "proved",
+	"Environment.RunnerKeyOnlyOnSelfHosted": "proved",
 	"Environment.CreatedEnvironmentNeverReturnsToUninitialized": "proved",
 	"Environment.CreatedExactlyWhenVersioned": "proved",
 	"Environment.DeletedStaysDeleted": "proved",

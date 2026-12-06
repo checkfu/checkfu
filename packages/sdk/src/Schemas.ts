@@ -723,6 +723,11 @@ export const EnvironmentConfig = Schema.Struct({
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
 
+export const EnvironmentRunnerKey = Schema.Struct({
+	created_at: Schema.DateTimeUtc,
+})
+export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
+
 export const EnvironmentSnapshot = Schema.Struct({
 	id: EnvironmentId,
 	type: Schema.Literal("environment"),
@@ -730,6 +735,10 @@ export const EnvironmentSnapshot = Schema.Struct({
 	name: EnvironmentName,
 	description: Schema.NullOr(EnvironmentDescription),
 	config: EnvironmentConfig,
+	runner_key: Schema.NullOr(EnvironmentRunnerKey).annotate({
+		description:
+			"The runner key of a self_hosted environment, without the key itself, or null when it has none",
+	}),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

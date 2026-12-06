@@ -344,6 +344,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 						view.state.name === e.state.name,
 						view.state.metadata === e.state.metadata,
 						!!view.state.archived_at === (e.state.status === "archived"),
+						(view.state.runner_key === null) === (e.state.runner_key_digest === ""),
 					].every((ok) => ok)
 				}),
 				m.EnvironmentView.every((v) =>
@@ -628,6 +629,7 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"UpdateEnvironment",
 		"ArchiveEnvironment",
 		"DeleteEnvironment",
+		"SetRunnerKey",
 		"AdmitSession",
 		"SendUserMessage",
 		"SelectSessionRuntime",

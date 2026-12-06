@@ -1,0 +1,134 @@
+import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
+import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { RunnerKeyVerifier } from "../src/RunnerKey.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+interface Reply {
+	readonly status: number
+	readonly body: {
+		readonly id: string
+		readonly key: string
+		readonly created_at: string
+		readonly environment_id: string
+		readonly runner_key: { readonly created_at: string } | null
+		readonly error: { readonly message: string }
+	}
+	readonly text: string
+}
+
+describe("Runner keys", () => {
+	it("shows a runner key once, keeps only its digest, and scopes it to one environment", async () => {
+		const logs: Array<unknown> = []
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		const layer = base.layer.pipe(
+			Layer.provideMerge(
+				Logger.layer([
+					Logger.make(({ message, cause }) => {
+						logs.push(message, String(cause))
+					}),
+				]),
+			),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const verify = yield* RunnerKeyVerifier
+					const transcript: Array<string> = []
+					const call = (method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							const text = yield* Effect.promise(() => response.text())
+							return {
+								status: response.status,
+								body: JSON.parse(text) as Reply["body"],
+								text: `${text}\n${JSON.stringify([...response.headers])}`,
+							} satisfies Reply
+						})
+					const seen = (reply: Reply) => {
+						transcript.push(reply.text)
+						return reply
+					}
+
+					const cloud = seen(
+						yield* call("POST", "/v1/environments", { name: "Cloud", config: { type: "cloud" } }),
+					)
+					const refused = seen(yield* call("POST", `/v1/environments/${cloud.body.id}/runner_key`))
+					expect(refused.status).toBe(400)
+					expect(refused.body.error.message).toContain("self_hosted")
+
+					const selfHosted = (name: string) =>
+						call("POST", "/v1/environments", { name, config: { type: "self_hosted" } }).pipe(
+							Effect.map(seen),
+						)
+					const runnerA = yield* selfHosted("Runner A")
+					const runnerB = yield* selfHosted("Runner B")
+					expect([runnerA.body.runner_key, runnerB.body.runner_key]).toEqual([null, null])
+					const a = EnvironmentId.make(runnerA.body.id)
+					const b = EnvironmentId.make(runnerB.body.id)
+
+					const first = yield* call("POST", `/v1/environments/${a}/runner_key`)
+					expect(first.status).toBe(201)
+					expect(first.body.environment_id).toBe(a)
+					expect(first.body.key).toMatch(/^ckr_[A-Za-z0-9_-]{43}$/)
+					const keyed = seen(yield* call("GET", `/v1/environments/${a}`))
+					expect(keyed.body.runner_key).toEqual({ created_at: first.body.created_at })
+					expect(yield* verify(a, first.body.key)).toBe(true)
+					expect(yield* verify(b, first.body.key)).toBe(false)
+					expect(yield* verify(EnvironmentId.make(cloud.body.id), first.body.key)).toBe(false)
+					expect(yield* verify(a, first.body.key.slice(0, -1))).toBe(false)
+					expect(yield* verify(a, "")).toBe(false)
+
+					const second = yield* call("POST", `/v1/environments/${a}/runner_key`)
+					expect(second.status).toBe(201)
+					expect(second.body.key).not.toBe(first.body.key)
+					expect(yield* verify(a, first.body.key)).toBe(false)
+					expect(yield* verify(a, second.body.key)).toBe(true)
+					seen(yield* call("GET", "/v1/environments"))
+
+					const revoked = seen(yield* call("DELETE", `/v1/environments/${a}/runner_key`))
+					expect(revoked.status).toBe(200)
+					expect(revoked.body.runner_key).toBeNull()
+					expect(yield* verify(a, second.body.key)).toBe(false)
+					const again = seen(yield* call("DELETE", `/v1/environments/${a}/runner_key`))
+					expect(again.status).toBe(200)
+
+					const views = yield* EnvironmentView
+					const history = yield* views.list(Environment.ref(a), { take: 50, order: "asc" })
+					expect(history.entries.map((entry) => entry.event._tag)).toContain(
+						"environment.runner_key_set",
+					)
+					const written = [
+						transcript.join("\n"),
+						JSON.stringify(logs),
+						JSON.stringify(history.entries),
+					].join("\n")
+					for (const key of [first.body.key, second.body.key]) {
+						expect(written).not.toContain(key)
+						expect(written).not.toContain(key.slice("ckr_".length))
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await base.closeAll()
+		}
+	})
+})
