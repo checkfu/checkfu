@@ -893,7 +893,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"creates and selects the first workspace resources without leaving the Automation draft",
+	"starts the scheduled Automation from the catalog and creates its first workspace resources in place",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -925,12 +925,32 @@ it.skipIf(!required && !chrome)(
 									deviceScaleFactor: 1,
 									mobile: true,
 								})
-								await send("Page.navigate", { url: origin + "/automations/new" })
+								const catalog = "/integrations?view=catalog&category=trigger&q=schedule"
+								await send("Page.navigate", { url: origin + catalog })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('li')].some(row => {
+											const label = row.firstElementChild;
+											const link = row.querySelector(':scope > a[href^="/automations/new"]');
+											if (label?.textContent.trim() !== "Scheduled trigger" || !link) return false;
+											link.click();
+											return true;
+										})`),
+									"the schedule setup action in the catalog",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Trigger"] button')].some(
+											button => button.textContent.trim() === "On a schedule" && button.getAttribute("aria-pressed") === "true"
+										) && Boolean(document.querySelector("#automation-expression"))`),
+									"the selected schedule and its controls",
+									6000,
+								)
+								expect((await owner.automations.list()).data).toEqual([])
 								await fill("#automation-name", "Weekly research")
 								await fill("#automation-message", task)
-								await click("On a schedule")
 								await fill("#automation-expression", "0 13 * * 1")
 								await fill("#automation-timezone", "Etc/UTC")
 								const documentStart = await evaluate<number>("performance.timeOrigin")
@@ -985,11 +1005,14 @@ it.skipIf(!required && !chrome)(
 									async () => (await owner.automations.list()).data[0],
 									"one saved Automation",
 								)
+								expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([
+									saved.id,
+								])
 								expect(await owner.automations.retrieve(saved.id)).toMatchObject({
 									name: "Weekly research",
 									agent: { id: agent.id, version: agent.version },
 									environment_id: environment.id,
-									schedule: { expression: "0 13 * * 1", timezone: "Etc/UTC" },
+									schedule: { type: "cron", expression: "0 13 * * 1", timezone: "Etc/UTC" },
 									initial_events: [
 										{ type: "user.message", content: [{ type: "text", text: task }] },
 									],
