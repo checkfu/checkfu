@@ -57,6 +57,7 @@ const operations = {
 			: client.vaults.credentials.archive(input.vault, input.credential),
 	createAutomation: () =>
 		client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
+	listAutomations: () => client.automations.list(input),
 	editAutomation: () => client.automations.update(input.id, input.body),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 	checkWorkflowTools: () => client.automations.testTools(input),

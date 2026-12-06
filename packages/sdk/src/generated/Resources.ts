@@ -3075,6 +3075,7 @@ export class EffectAutomationsResource {
 								? {}
 								: { include_archived: params["include_archived"] }),
 							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["name"] === undefined ? {} : { name: params["name"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),

@@ -38060,6 +38060,17 @@
 							"description": "Only automations that use this agent"
 						},
 						"required": false
+					},
+					{
+						"name": "name",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Match a literal part of the automation name, ignoring case and surrounding whitespace."
+						},
+						"required": false
 					}
 				],
 				"security": [

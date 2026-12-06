@@ -124,9 +124,9 @@ export const checkfu = {
 		retrieve: retrieveEnvironment,
 	},
 	automations: {
-		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
+		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
 			request("automations.list", {
-				query: catalogPage(page, includeArchived),
+				query: catalogPage(page, includeArchived, name),
 				...withSignal(signal),
 			}),
 		retrieve: retrieveAutomation,

@@ -86,7 +86,7 @@ export const readCatalogPage = async (
 				}
 			})
 		case "automations": {
-			const response = await readers.automations(page, signal, includeArchived)
+			const response = await readers.automations(page, signal, includeArchived, name)
 			const firingLabel = makeFiringLabel()
 			return pageOf(response, (automation) => {
 				const schedule = automation.schedule

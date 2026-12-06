@@ -2601,6 +2601,14 @@ const automationsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -2627,6 +2635,12 @@ const automationsListCommand = CommandMake(
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Only automations that use this agent"),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				"Match a literal part of the automation name, ignoring case and surrounding whitespace.",
+			),
 			FlagOptional,
 		),
 	},

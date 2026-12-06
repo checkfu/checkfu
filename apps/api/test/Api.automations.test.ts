@@ -7146,6 +7146,56 @@ describe("Automations API", () => {
 			}),
 		))
 
+	it(
+		"combines literal Automation name search with the agent and archive filters",
+		{ tags: ["acceptance"] },
+		() =>
+			run((apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const otherAgent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Other catalog agent",
+						model: "gpt-4o-mini",
+					})
+					const create = (name: string, agent = agentId) =>
+						call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+							name,
+							agent,
+							environment_id: environmentId,
+							initial_events: message("Review the reading list."),
+						})
+					const archived = yield* create("Café %_ North")
+					const renamed = yield* create("Evening reading list")
+					yield* create("Café %_ Another agent", otherAgent.body.id)
+					yield* create("Café ABC Decoy")
+					const changed = yield* call<AutomationBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${renamed.body.id}`,
+						{
+							revision: renamed.body.revision,
+							name: "Café %_ South",
+						},
+					)
+					expect(changed.status).toBe(200)
+					expect(
+						(yield* call(apiFetch, "POST", `/v1/automations/${archived.body.id}/archive`)).status,
+					).toBe(200)
+					const query = new URLSearchParams({ name: "  cafe\u0301 %_ ", agent_id: agentId })
+					const list = () => call<ListBody>(apiFetch, "GET", `/v1/automations?${query}`)
+					const active = yield* list()
+					expect(active.status).toBe(200)
+					expect(active.body.data.map(({ id }) => id)).toEqual([renamed.body.id])
+					query.set("include_archived", "true")
+					expect((yield* list()).body.data.map(({ id }) => id).toSorted()).toEqual(
+						[archived.body.id, renamed.body.id].toSorted(),
+					)
+					query.set("name", "Evening reading list")
+					expect((yield* list()).body).toEqual({ data: [], next_page: null })
+				}),
+			),
+	)
+
 	it("lists while the listing is ahead of an automation's own view: waits for it, answers 503 with no page, or leaves out what the view no longer matches", () =>
 		run(() =>
 			Effect.gen(function* () {

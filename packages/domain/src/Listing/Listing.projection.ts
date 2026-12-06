@@ -204,9 +204,15 @@ const changeOf = ({
 				session_title_search: "",
 			}
 		case "automation.created":
-			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
 		case "automation.updated":
-			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
+			return {
+				kind: "automation",
+				id,
+				created_at,
+				agent_id: event.agent_id,
+				status: LISTED,
+				resource_name: { search: listingSearchKey(event.name), version: envelope.seq },
+			}
 		case "automation.run_started":
 		case "automation.run_failed":
 		case "automation.run_skipped":
@@ -286,7 +292,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 16
+export const LISTING_VERSION = 17
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

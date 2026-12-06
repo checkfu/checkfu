@@ -127,7 +127,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"GET",
 		"/v1/automations",
 		0,
-		["page", "limit", "order", "include_archived", "agent_id"],
+		["page", "limit", "order", "include_archived", "agent_id", "name"],
 	],
 	["automations.pause", "POST", "/v1/automations/{automation_id}/pause", 0],
 	["automations.retrieve", "GET", "/v1/automations/{automation_id}", 0],

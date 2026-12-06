@@ -69,8 +69,14 @@ export const authoredProjectJourney = async (options: {
 		return result.structuredContent
 	}
 	const installedSdk = async (
-		operation: "automationRun" | "history" | "usage" | "usageRequests" | "download",
-		id: string,
+		operation:
+			| "automationRun"
+			| "history"
+			| "usage"
+			| "usageRequests"
+			| "download"
+			| "listAutomations",
+		input: { readonly id: string } | { readonly name: string },
 	) => {
 		const running = execute(
 			process.execPath,
@@ -81,7 +87,7 @@ export const authoredProjectJourney = async (options: {
 				timeout: 30_000,
 			},
 		)
-		running.child.stdin?.end(JSON.stringify({ id }))
+		running.child.stdin?.end(JSON.stringify(input))
 		return JSON.parse((await running).stdout) as unknown
 	}
 	try {
@@ -157,6 +163,20 @@ export const authoredProjectJourney = async (options: {
 		)
 		expect(mcp.getProtocolEra()).toBe("modern")
 		await mcp.listTools()
+		for (const [name, expected] of [
+			["  PROJECT report  ", [{ id: automationId, name: "Project report" }]],
+			["Unrelated workflow name", []],
+		] as const) {
+			const [fromCli, fromSdk, fromMcp] = await Promise.all([
+				cli("automations", "list", "--name", name),
+				installedSdk("listAutomations", { name }),
+				call({ name: "automations_listAutomations", arguments: { query: { name } } }),
+			])
+			const page = { data: expected, next_page: null }
+			expect(fromCli, name).toMatchObject(page)
+			expect(fromSdk, name).toMatchObject(page)
+			expect(fromMcp, name).toMatchObject(page)
+		}
 		const path = { automation_id: automationId }
 		const automation = decodeAutomation(
 			await call({ name: "automations_getAutomation", arguments: { path } }),
@@ -215,7 +235,7 @@ export const authoredProjectJourney = async (options: {
 				String(queued.run),
 			),
 		).toEqual(settled)
-		expect(await installedSdk("automationRun", queued.id)).toEqual(settled)
+		expect(await installedSdk("automationRun", { id: queued.id })).toEqual(settled)
 		expect(
 			await call({ name: "automations_getRun", arguments: { path: { ...path, run: queued.run } } }),
 		).toEqual(settled)
@@ -251,7 +271,7 @@ export const authoredProjectJourney = async (options: {
 				capture.files.map((file) => file.id),
 			]),
 		).toEqual([[1, "saved", [reportId]]])
-		expect(await installedSdk("history", sessionId)).toEqual(outputHistory)
+		expect(await installedSdk("history", { id: sessionId })).toEqual(outputHistory)
 		const cliHistory = await cli<{
 			readonly data: ReadonlyArray<{
 				readonly turn: number
@@ -274,7 +294,7 @@ export const authoredProjectJourney = async (options: {
 			known_cost_micro_usd: 12,
 			recorded_usage: { input_tokens: 24, output_tokens: 12 },
 		})
-		expect(await installedSdk("usage", sessionId)).toEqual(usage)
+		expect(await installedSdk("usage", { id: sessionId })).toEqual(usage)
 		expect(await cli("sessions:usage", "retrieve", "--session-id", sessionId)).toEqual(usage)
 		expect(
 			await call({ name: "sessions_getUsage", arguments: { path: { session_id: sessionId } } }),
@@ -294,7 +314,7 @@ export const authoredProjectJourney = async (options: {
 			})
 			expect(request.cost).toEqual({ type: "catalog_estimate", micro_usd: 6 })
 		}
-		expect(await installedSdk("usageRequests", sessionId)).toEqual(requestHistory)
+		expect(await installedSdk("usageRequests", { id: sessionId })).toEqual(requestHistory)
 		const cliRequests = await cli<{ readonly data: unknown; readonly next_page: string | null }>(
 			"sessions:usage:requests",
 			"list",
@@ -396,7 +416,7 @@ export const authoredProjectJourney = async (options: {
 				.archived_at,
 		).not.toBeNull()
 		expect(await reportText()).toBe("region,total\nEMEA,4217\n")
-		expect(await installedSdk("download", reportId)).toEqual({
+		expect(await installedSdk("download", { id: reportId })).toEqual({
 			bytes: Buffer.from("region,total\nEMEA,4217\n").toString("base64"),
 		})
 		expect((await sdk.files.retrieve(reportId)).origin).toEqual({
