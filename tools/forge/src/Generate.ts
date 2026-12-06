@@ -70,7 +70,7 @@ const inboundSourceNames = (): string => {
 	return `// Generated from the installed Integrations catalog and the Checkfu inbound binding types.\nexport const inboundSourceNames = ${JSON.stringify(names, null, "\t")} as const\n`
 }
 
-export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
+const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	if (harnessProtocol("Limits") !== harnessLimits()) {
 		throw new Error("The installed harness package limits must match the Checkfu SDK limits.")
 	}
@@ -196,6 +196,11 @@ const staleArtifacts = (repoRoot: string, artifacts: ReadonlyArray<EmittedArtifa
 	}
 	return stale.sort()
 }
+
+let generated: ReadonlyArray<EmittedArtifact> | undefined
+
+export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> =>
+	(generated ??= buildAllArtifacts())
 
 export interface GenerateResult {
 	readonly ok: boolean
