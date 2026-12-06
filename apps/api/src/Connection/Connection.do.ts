@@ -17,6 +17,7 @@ import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import { gitHubAddress, githubBaseUrl } from "../Workspace/Repositories.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
@@ -65,11 +66,12 @@ const connectionInit = Effect.gen(function* () {
 	const run = Effect.runPromiseWith(yield* Effect.context<never>())
 	const network = yield* ConnectionNetwork
 	const cipher = yield* CustodyCipher
-	return { state, ownerApi, run, network, cipher }
+	const github = yield* githubBaseUrl
+	return { state, ownerApi, run, network, cipher, github }
 })
 
 const makeConnection = connectionInit.pipe(
-	Effect.map(({ state, ownerApi, run, network, cipher }) => {
+	Effect.map(({ state, ownerApi, run, network, cipher, github }) => {
 		const { storage } = state.raw
 		const encryption = () => ({ cipher, scope: state.raw.id.name ?? state.raw.id.toString() })
 		const sql = {
@@ -161,7 +163,16 @@ const makeConnection = connectionInit.pipe(
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp(), changed))
 		let machineMade: ReturnType<typeof makeMachineFetch> | undefined
 		const machine = () =>
-			(machineMade ??= makeMachineFetch(custody(), network, credentials().resolve))
+			(machineMade ??= makeMachineFetch(
+				custody(),
+				github === null
+					? network
+					: (input, init) => {
+							const request = new Request(input, init)
+							return network(new Request(gitHubAddress(github, request.url), request))
+						},
+				credentials().resolve,
+			))
 		let apiMade: ReturnType<typeof makeVaultApi> | undefined
 		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
 		let providerStore: ReturnType<typeof makeProviderCredentials> | undefined

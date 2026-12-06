@@ -2289,6 +2289,95 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(done.status).toBe(200)
 	}, 900_000)
 
+	it("clones a repository mounted without a token through the machine credential for it, and keeps read-only and own-token mounts to their rules", async () => {
+		const commands = new Map([
+			["Read the keys.", "cat /workspace/secret/KEYS.md"],
+			[
+				"Push the keys.",
+				"cd /workspace/secret && git -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m change && git push -q origin HEAD:main 2>&1; echo pushed=$?",
+			],
+			["Fetch the API.", "git -C /workspace/api fetch -q origin && echo fetched"],
+		])
+		fakeOpenAI.setHandler((req) => {
+			const command = commands.get(req.lastUserText)
+			return req.toolOutputs.length > 0 || command === undefined
+				? { kind: "reply", text: `Done: ${req.toolOutputs.at(-1) ?? ""}` }
+				: { kind: "tool_call", name: "bash", arguments: { command } }
+		})
+		const vault = await createResource<{ readonly id: string }>("/v1/vaults", {
+			display_name: "repositories",
+		})
+		const repositoryCredential = (repository: string, token: string) =>
+			createResource<{ readonly id: string }>(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: [`https://github.com/${repository}`] },
+					send: { type: "basic", username: "x-access-token", password: "{token}" },
+					token,
+				},
+			})
+		const secret = await repositoryCredential("acme/secret", "ghp_another_token")
+		const api = await repositoryCredential("acme/api", "ghp_not_the_mount_token")
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environmentId,
+			vault_ids: [vault.id],
+			machine_credentials: [{ credential_id: secret.id }, { credential_id: api.id }],
+			resources: [
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/secret",
+					mount_path: "/workspace/secret",
+					access: "read_only",
+				},
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/api",
+					mount_path: "/workspace/api",
+					authorization_token: TEST_GITHUB_TOKEN,
+				},
+			],
+		})
+		const toSecret = () =>
+			fakeGitHub.requests.filter(({ path }) => path.startsWith("/acme/secret/"))
+		const before = fakeGitHub.requests.length
+
+		expect(await replyAfterTurn(session.id, "Read the keys.", 1)).toContain("do not read")
+		const cloned = toSecret()
+		expect(cloned.length).toBeGreaterThan(0)
+		expect(
+			cloned.map(({ authorization, credentialHeader }) => [authorization, credentialHeader]),
+		).toEqual(cloned.map(() => [`Basic ${btoa("x-access-token:ghp_another_token")}`, undefined]))
+
+		const pushed = await replyAfterTurn(session.id, "Push the keys.", 2)
+		expect(pushed).toContain("403")
+		expect(pushed).not.toContain("pushed=0")
+		expect(toSecret().filter(({ path }) => path.endsWith("/git-receive-pack"))).toEqual([])
+
+		const beforeFetch = fakeGitHub.requests.length
+		expect(await replyAfterTurn(session.id, "Fetch the API.", 3)).toContain("fetched")
+		const fetched = fakeGitHub.requests
+			.slice(beforeFetch)
+			.filter(({ path }) => path.startsWith("/acme/api/"))
+		expect(fetched.length).toBeGreaterThan(0)
+		expect(fetched.map(({ authorization }) => authorization)).toEqual(
+			fetched.map(() => `Basic ${btoa(`x-access-token:${TEST_GITHUB_TOKEN}`)}`),
+		)
+		expect(
+			fakeGitHub.requests
+				.slice(before)
+				.filter(({ authorization }) => authorization?.includes(btoa("x-access-token:ghp_not"))),
+		).toEqual([])
+
+		const seen = [
+			JSON.stringify(await listAllEvents(session.id)),
+			stripAnsi(workerLogs.join("")),
+		].join("\n")
+		expect(seen).not.toContain("ghp_another_token")
+		const done = await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+		expect(done.status).toBe(200)
+	}, 900_000)
+
 	it("stops a command when its turn is interrupted, so the next turn is not kept waiting", async () => {
 		const counting = "while true; do date >> /workspace/ticks; sleep 0.2; done"
 		fakeOpenAI.setHandler((req) =>

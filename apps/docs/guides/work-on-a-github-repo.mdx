@@ -53,6 +53,38 @@ The Session's Environment must allow `github.com`. The default `unrestricted` ne
 
 Checkfu attaches the token only to HTTPS requests targeting the mounted repository on `github.com`. Other repositories and `api.github.com` do not receive it, so the agent cannot open a pull request with it. Open the PR from your app after the push, or attach a GitHub MCP server to the Agent.
 
+## Automations and vault credentials
+
+An [Automation](/concepts/automations) stores no secrets, so its repository resources have no `authorization_token`. To mount a private repository there, keep the token in a Vault instead. Create a prefix-scoped Credential for the repository's URL that sends it as HTTP Basic authentication with the username `x-access-token`:
+
+```ts
+import Checkfu, { secret } from "@checkfu/sdk"
+
+const client = new Checkfu()
+
+const vault = await client.vaults.create({ display_name: "Reports repository" })
+const credential = await client.vaults.credentials.create(vault.id, {
+	auth: {
+		type: "static_secret",
+		scope: { match: "prefix", targets: ["https://github.com/acme/reports"] },
+		send: { type: "basic", username: "x-access-token", password: "{token}" },
+		token: secret(process.env.GITHUB_TOKEN!),
+	},
+})
+```
+
+Then list the Vault in the Automation's `vault_ids`, bind the Credential in `machine_credentials`, and mount the repository without a token:
+
+```ts
+await client.automations.update(process.env.AUTOMATION_ID!, {
+	vault_ids: [vault.id],
+	machine_credentials: [{ credential_id: credential.id }],
+	resources: [{ type: "github_repository", url: "https://github.com/acme/reports" }],
+})
+```
+
+Each run clones, fetches, and pushes through the Credential, and the token never enters the machine. Write the target exactly as the resource's `url`: scope matching is case-sensitive. `access: "read_only"` still refuses pushes. A repository mounted with its own `authorization_token` always uses that token, even when a machine Credential covers its URL. Only one machine Credential may cover an address, so an `environment_variable` Credential whose `allowed_hosts` include `github.com` conflicts with this one.
+
 ## Rotate the token
 
 GitHub App installation tokens expire quickly. To replace a token, set `SESSION_ID` to the live Session and `NEW_GITHUB_TOKEN` to the replacement token. Use the same SDK client and set `repositoryUrl` to the full URL of the mounted repository.

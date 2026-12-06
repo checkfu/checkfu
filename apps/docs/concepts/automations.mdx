@@ -54,7 +54,7 @@ Passing an Agent ID pins its latest version. To move to a newer version, update 
 
 `resources` mounts memory stores, files, artifacts, skills, and GitHub repositories in each new Session. An artifact or skill without a `version` uses the current one when the run starts. `vault_ids` and `mcp_server_credentials` choose the credentials for the Agent's MCP servers. The credentials are resolved when the run starts, so rotations apply to subsequent runs.
 
-Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in an Automation cannot include `authorization_token`.
+Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in an Automation cannot include `authorization_token`. To mount a private repository, put a Credential for it in one of the Automation's Vaults and bind it in `machine_credentials`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
 
 By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
 

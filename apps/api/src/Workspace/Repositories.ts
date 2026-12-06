@@ -26,7 +26,7 @@ export const repositoryTokenGate = (hasToken: (id: string) => boolean) =>
 		stored: (id: string) => PubSub.publish(tokens, id),
 	}))
 
-type Mounted = Pick<RepositoryMount, "id" | "url" | "access">
+type Mounted = Pick<RepositoryMount, "id" | "url" | "access" | "requires_token">
 
 const GIT_SUFFIX = ".git"
 
@@ -73,17 +73,37 @@ export const mountedRepository = <M extends Mounted>(
 		: repositories.find(({ url }) => repositoryOf(url) === wanted)
 }
 
+export const ownTokenRepository =
+	(repositories: () => ReadonlyArray<Mounted>, hasToken: (resourceId: string) => boolean) =>
+	(request: Request): boolean => {
+		const repository = mountedRepository(repositories(), request.url)
+		return (
+			repository !== undefined && (repository.requires_token === true || hasToken(repository.id))
+		)
+	}
+
+export const enforceRepositoryAccess =
+	(options: {
+		readonly repositories: () => ReadonlyArray<Mounted>
+		readonly fetch: (request: Request) => Promise<Response>
+	}) =>
+	(request: Request): Promise<Response> =>
+		mountedRepository(options.repositories(), request.url)?.access === "read_only" &&
+		!isGitRead(request)
+			? Promise.resolve(new Response("This repository is mounted read-only.\n", { status: 403 }))
+			: options.fetch(request)
+
+export const gitHubAddress = (baseUrl: string | null, href: string): string =>
+	baseUrl === null || URL.parse(href)?.origin !== GITHUB_ORIGIN
+		? href
+		: `${baseUrl}${href.slice(GITHUB_ORIGIN.length)}`
+
 export const withRepositoryCredentials =
 	(options: RepositoryCredentials) =>
 	(request: Request): Promise<Response> => {
 		const repository = mountedRepository(options.repositories(), request.url)
 		if (repository === undefined) {
 			return options.fetch(request)
-		}
-		if (repository.access === "read_only" && !isGitRead(request)) {
-			return Promise.resolve(
-				new Response("This repository is mounted read-only.\n", { status: 403 }),
-			)
 		}
 		const headers = new Headers(request.headers)
 		const token = options.token(repository.id)
@@ -95,11 +115,9 @@ export const withRepositoryCredentials =
 		} else {
 			headers.set("authorization", `Basic ${btoa(`x-access-token:${token}`)}`)
 		}
-		const target =
-			options.baseUrl === null
-				? request.url
-				: `${options.baseUrl}${request.url.slice(GITHUB_ORIGIN.length)}`
-		return options.fetch(new Request(target, new Request(request, { headers })))
+		return options.fetch(
+			new Request(gitHubAddress(options.baseUrl, request.url), new Request(request, { headers })),
+		)
 	}
 
 export const CLONE = `set -e
