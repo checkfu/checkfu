@@ -3,14 +3,14 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps the standalone Environment draft after sign-in and creates it once",
+	"keeps the standalone Environment draft during navigation and sign-in and creates it once",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -76,12 +76,75 @@ it.skipIf(!required && !chrome)(
 									await fill("environment-create-sign-in-key", TEST_API_KEY)
 									await click("Sign in")
 								}
+								const reviewExit = async () => {
+									await openDashboardLink(evaluate, "/environments")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+											),
+										"the navigation warning for an unfinished Environment",
+										5000,
+									)
+								}
+								const openNewEnvironment = () =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+												if (location.pathname === '/environments/new') return Boolean(document.getElementById('environment-name'));
+												if (location.pathname !== '/environments' || document.querySelector('dialog:modal')) return false;
+												const link = document.querySelector('main a[href="/environments/new"]');
+												link?.click();
+												return false;
+											})()`),
+										"the new Environment form reached from the list",
+									)
 								const draft = { name: "Reading room workspace", description: "Review new titles." }
 								await send("Page.navigate", { url: origin + "/environments/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const input = document.querySelector('#environment-name');
+											input?.focus();
+											return input !== null && document.activeElement === input;
+										})()`),
+									"the untouched Environment form",
+								)
+								await openDashboardLink(evaluate, "/environments")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === '/environments' && !document.querySelector('dialog:modal')`,
+										),
+									"the Environments list after leaving a clean draft",
+								)
+								await openNewEnvironment()
+								await fill("environment-name", "Temporary draft")
+								await reviewExit()
+								await click("Discard and leave")
+								await until(
+									() => evaluate<boolean>(`location.pathname === '/environments'`),
+									"the Environments list after confirming discard",
+								)
+								await openNewEnvironment()
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('#environment-name')?.value === ''`),
+									"a fresh Environment form after discarding the draft",
+								)
+								expect(statuses).toEqual([])
 								await fill("environment-name", draft.name)
 								await fill("environment-description", draft.description)
+								await reviewExit()
+								expect(await evaluate<string>("location.pathname")).toBe("/environments/new")
+								await click("Keep editing")
+								expect(
+									await evaluate<string>(
+										`document.querySelector('#environment-description').value`,
+									),
+								).toBe(draft.description)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
 								await signOut()
 								await evaluate(`(() => {
