@@ -188,10 +188,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		}
 		const { id: agent_id, version: agent_version } = automationAgentPin(state, node)
 		const environment_id = node?.environment_id ?? state.environment_id
-		const incoming =
-			event.incoming_event === undefined
-				? {}
-				: { incoming_text: incomingEventText(event.incoming_event) }
+		const incomingEvent = event.incoming_event
 		return yield* inputs === undefined
 			? opening
 					.send(
@@ -207,7 +204,9 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 							resources: [],
 							vault_ids: [],
 							metadata: EMPTY_RESOURCE_METADATA,
-							...incoming,
+							...(incomingEvent === undefined
+								? {}
+								: { incoming_text: incomingEventText(incomingEvent) }),
 						}),
 						{ commandId: session_id },
 					)
@@ -237,7 +236,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 						environment_id,
 						title: state.name,
 						text: prompt.text,
-						...incoming,
+						...(incomingEvent === undefined ? {} : { incoming_event: incomingEvent }),
 						inputs,
 					})
 					.pipe(
