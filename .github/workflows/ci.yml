@@ -45,8 +45,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          turbo-cache: typecheck
       - run: bun run generate:check
       - if: ${{ !cancelled() }}
         run: bun run format:check
@@ -61,9 +59,23 @@ jobs:
       - if: ${{ !cancelled() }}
         run: bun run persisted:check
       - if: ${{ !cancelled() }}
-        run: bun run typecheck
-      - if: ${{ !cancelled() }}
         name: Fail if a check changed any tracked file
+        run: git diff --exit-code
+
+  # Its own job so it runs beside lint instead of after it. The required test check waits for it.
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: typecheck
+      - run: bun run typecheck
+      - if: ${{ !cancelled() }}
+        name: Fail if typecheck changed any tracked file
         run: git diff --exit-code
 
   test-packages:
@@ -99,17 +111,19 @@ jobs:
         run: git diff --exit-code
 
   test:
-    needs: [test-packages, journeys]
+    needs: [typecheck, test-packages, journeys]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: |
+          test "$TYPECHECK" = success
           test "$PACKAGES" = success
           if [ "$EVENT" = pull_request ]; then exit 0; fi
           test "$JOURNEYS" = success
         env:
           EVENT: ${{ github.event_name }}
+          TYPECHECK: ${{ needs.typecheck.result }}
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.journeys.result }}
 
@@ -174,7 +188,7 @@ jobs:
 
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
-    needs: static
+    needs: [static, typecheck]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
@@ -288,7 +302,7 @@ jobs:
 
   journeys:
     name: journeys (${{ matrix.group }})
-    needs: static
+    needs: [static, typecheck]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.group == 'browser' && 40 || 32 }}
@@ -313,6 +327,6 @@ jobs:
         timeout-minutes: ${{ matrix.group == 'browser' && 30 || 10 }}
 
   cli-platforms:
-    needs: static
+    needs: [static, typecheck]
     if: github.event_name == 'push'
     uses: ./.github/workflows/npm-packages.yml
