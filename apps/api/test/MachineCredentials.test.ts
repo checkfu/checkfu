@@ -10,6 +10,11 @@ import {
 	withMachineCredentials,
 } from "../src/Workspace/MachineCredentials.ts"
 import type { MachineCredentialBinding } from "../src/Workspace/MachineCredentials.ts"
+import {
+	enforceRepositoryAccess,
+	ownTokenRepository,
+	withRepositoryCredentials,
+} from "../src/Workspace/Repositories.ts"
 
 const github: MachineCredentialBinding = {
 	credential_id: "vcrd_github",
@@ -264,6 +269,105 @@ describe("the machine's egress", () => {
 		expect(response.status).toBe(403)
 		expect(await response.text()).toContain("More than one credential")
 		expect([...direct, ...vault]).toEqual([])
+	})
+})
+
+describe("a mounted repository and the machine's credentials", () => {
+	const reports: MachineCredentialBinding = {
+		credential_id: "vcrd_reports",
+		vault_id: "vlt_1",
+		env: null,
+		match: "prefix",
+		targets: ["https://github.com/acme/reports"],
+	}
+	const route = (
+		mounts: ReadonlyArray<{
+			readonly id: string
+			readonly url: string
+			readonly access: "read_write" | "read_only"
+			readonly requires_token?: true
+		}>,
+		stored: ReadonlyArray<string> = [],
+	) => {
+		const sent: Array<{
+			readonly via: string
+			readonly url: string
+			readonly auth: string | null
+		}> = []
+		const fetch = enforceRepositoryAccess({
+			repositories: () => mounts,
+			fetch: withMachineCredentials({
+				bindings: () => [reports],
+				reserved: ownTokenRepository(
+					() => mounts,
+					(id) => stored.includes(id),
+				),
+				viaVault: async (binding, request) => {
+					sent.push({ via: binding.credential_id, url: request.url, auth: null })
+					return new Response("from the vault")
+				},
+				fetch: withRepositoryCredentials({
+					repositories: () => mounts,
+					token: (id) => (stored.includes(id) ? "ghp_own" : undefined),
+					baseUrl: null,
+					fetch: async (request) => {
+						sent.push({
+							via: "direct",
+							url: request.url,
+							auth: request.headers.get("authorization"),
+						})
+						return new Response("direct")
+					},
+				}),
+			}),
+		})
+		return { sent, fetch }
+	}
+	const upload = "https://github.com/acme/reports/info/refs?service=git-upload-pack"
+	const push = "https://github.com/acme/reports/info/refs?service=git-receive-pack"
+
+	it("authenticates a mount without its own token with the machine credential that covers it", async () => {
+		const { sent, fetch } = route([
+			{ id: "sesrsc_reports", url: "https://github.com/acme/reports", access: "read_write" },
+		])
+		await fetch(new Request(upload))
+		await fetch(new Request(push))
+		expect(sent).toEqual([
+			{ via: "vcrd_reports", url: upload, auth: null },
+			{ via: "vcrd_reports", url: push, auth: null },
+		])
+	})
+
+	it("keeps a mount that has its own token, or is waiting for one, to that token", async () => {
+		const mounts = [
+			{
+				id: "sesrsc_stored",
+				url: "https://github.com/acme/reports",
+				access: "read_write" as const,
+			},
+		]
+		const stored = route(mounts, ["sesrsc_stored"])
+		await stored.fetch(new Request(upload))
+		expect(stored.sent).toEqual([
+			{ via: "direct", url: upload, auth: `Basic ${btoa("x-access-token:ghp_own")}` },
+		])
+		const waiting = route([{ ...mounts[0]!, requires_token: true }])
+		await waiting.fetch(new Request(upload))
+		expect(waiting.sent).toEqual([{ via: "direct", url: upload, auth: null }])
+	})
+
+	it("refuses to write to a read-only mount whichever credential would carry the request", async () => {
+		for (const stored of [[], ["sesrsc_reports"]]) {
+			const { sent, fetch } = route(
+				[{ id: "sesrsc_reports", url: "https://github.com/acme/reports", access: "read_only" }],
+				stored,
+			)
+			const refused = await fetch(new Request(push))
+			expect(refused.status).toBe(403)
+			expect(await refused.text()).toBe("This repository is mounted read-only.\n")
+			await fetch(new Request(upload))
+			expect(sent.map(({ via }) => via)).toEqual([stored.length === 0 ? "vcrd_reports" : "direct"])
+		}
 	})
 })
 

@@ -1105,7 +1105,7 @@ const AutomationMachineCredentialsInput = Schema.toEncoded(MachineCredentialRequ
 const automationSessionFields = {
 	resources: AutomationResourcesInput.annotate({
 		description:
-			"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts.",
+			"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts.",
 	}),
 	vault_ids: AutomationVaultIdsInput.annotate({
 		description:
@@ -1117,7 +1117,7 @@ const automationSessionFields = {
 	}),
 	machine_credentials: AutomationMachineCredentialsInput.annotate({
 		description:
-			"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run.",
+			"Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run.",
 	}),
 	custom_tools: AutomationCustomTools.annotate({
 		description:
@@ -1205,7 +1205,7 @@ export const CreateSessionBody = Schema.Struct({
 	machine_credentials: Schema.optionalKey(
 		MachineCredentialRequests.annotate({
 			description:
-				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. Every active environment_variable credential in vault_ids is added with its name as env, unless a credential here sets that variable. A mounted repository's requests keep the repository's own token.",
+				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. Every active environment_variable credential in vault_ids is added with its name as env, unless a credential here sets that variable. A mounted repository with its own authorization_token keeps that token; a request to a mounted repository without one is sent with the credential whose scope covers it.",
 		}),
 	),
 	resources: Schema.optionalKey(

@@ -8,6 +8,7 @@ import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import {
 	cloneCommand,
 	repositoryOf,
+	enforceRepositoryAccess,
 	withRepositoryCredentials,
 } from "../src/Workspace/Repositories.ts"
 import {
@@ -728,18 +729,21 @@ describe("machine egress", () => {
 		const calls: Array<{ url: string; authorization: string | null; redirect: string }> = []
 		const egress = createMachineEgress({
 			allowedHosts: () => allowed,
-			fetch: withRepositoryCredentials({
+			fetch: enforceRepositoryAccess({
 				repositories: () => mounted.map((repo) => ({ ...repo, access })),
-				token: (resourceId) => (resourceId === "sesrsc_api" ? TOKEN : undefined),
-				baseUrl,
-				fetch: (request) => {
-					calls.push({
-						url: request.url,
-						authorization: request.headers.get("authorization"),
-						redirect: request.redirect,
-					})
-					return Promise.resolve(new Response("ok"))
-				},
+				fetch: withRepositoryCredentials({
+					repositories: () => mounted.map((repo) => ({ ...repo, access })),
+					token: (resourceId) => (resourceId === "sesrsc_api" ? TOKEN : undefined),
+					baseUrl,
+					fetch: (request) => {
+						calls.push({
+							url: request.url,
+							authorization: request.headers.get("authorization"),
+							redirect: request.redirect,
+						})
+						return Promise.resolve(new Response("ok"))
+					},
+				}),
 			}),
 		})
 		return { calls, egress }

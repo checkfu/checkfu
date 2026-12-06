@@ -434,7 +434,7 @@
 				"additionalProperties": false
 			},
 			"maxItems": 16,
-			"description": "Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run."
+			"description": "Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run."
 		},
 		"custom_tools": {
 			"type": "string",

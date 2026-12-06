@@ -26,7 +26,8 @@ import {
 	cloneRepository,
 	githubBaseUrl,
 	repositoryTokenGate,
-	mountedRepository,
+	enforceRepositoryAccess,
+	ownTokenRepository,
 	withRepositoryCredentials,
 } from "./Repositories.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -427,40 +428,46 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
 				const egress = createMachineEgress({
 					allowedHosts,
-					fetch: withMachineCredentials({
-						bindings: machineCredentials,
-						reserved: (request) => mountedRepository(mounted(), request.url) !== undefined,
-						viaVault: async (binding, request) => {
-							const access = await call(
-								api.credentialAccess(binding.vault_id, binding.credential_id),
-							).catch(() => "unknown" as const)
-							if (access !== "held") {
-								return new Response(
-									`The credential ${binding.credential_id} can't be used right now: ${access === "ended" ? "it or its vault was archived or deleted" : access === "empty" ? "it holds no token" : "its state could not be read"}.`,
-									{ status: 403 },
-								)
-							}
-							return runPromise(
-								vaultConnection(binding.vault_id)
-									.fetch(HttpServerRequest.fromWeb(request))
-									.pipe(
-										Effect.map((response) => HttpServerResponse.toWeb(response)),
-										Effect.orDie,
-									),
-							)
-						},
-						fetch: withRepositoryCredentials({
-							repositories: mounted,
-							token: (resourceId) => {
-								const stored = storage.kv.get<string>(tokenKey(resourceId))
-								if (stored === undefined) {
-									return undefined
+					fetch: enforceRepositoryAccess({
+						repositories: mounted,
+						fetch: withMachineCredentials({
+							bindings: machineCredentials,
+							reserved: ownTokenRepository(
+								mounted,
+								(id) => storage.kv.get(tokenKey(id)) !== undefined,
+							),
+							viaVault: async (binding, request) => {
+								const access = await call(
+									api.credentialAccess(binding.vault_id, binding.credential_id),
+								).catch(() => "unknown" as const)
+								if (access !== "held") {
+									return new Response(
+										`The credential ${binding.credential_id} can't be used right now: ${access === "ended" ? "it or its vault was archived or deleted" : access === "empty" ? "it holds no token" : "its state could not be read"}.`,
+										{ status: 403 },
+									)
 								}
-								const opened = cipher.open(stored, repoTokenAad(sessionId, resourceId))
-								return opened.ok ? opened.value : { locked: true }
+								return runPromise(
+									vaultConnection(binding.vault_id)
+										.fetch(HttpServerRequest.fromWeb(request))
+										.pipe(
+											Effect.map((response) => HttpServerResponse.toWeb(response)),
+											Effect.orDie,
+										),
+								)
 							},
-							baseUrl,
-							fetch: (request) => fetch(request),
+							fetch: withRepositoryCredentials({
+								repositories: mounted,
+								token: (resourceId) => {
+									const stored = storage.kv.get<string>(tokenKey(resourceId))
+									if (stored === undefined) {
+										return undefined
+									}
+									const opened = cipher.open(stored, repoTokenAad(sessionId, resourceId))
+									return opened.ok ? opened.value : { locked: true }
+								},
+								baseUrl,
+								fetch: (request) => fetch(request),
+							}),
 						}),
 					}),
 				})
