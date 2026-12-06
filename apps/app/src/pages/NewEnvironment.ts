@@ -5,6 +5,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, space } from "@checkfu/ui/tokens.stylex"
 import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
+import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { Command, Component, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -46,10 +47,14 @@ const styles = stylex.create({
 	option: { display: "flex", alignItems: "center", gap: space.md },
 })
 const NetworkMode = Schema.Literals(["unrestricted", "limited"])
+const Execution = Schema.Literals(["cloud", "self_hosted"] satisfies ReadonlyArray<
+	EnvironmentConfig["type"]
+>)
 const PackageField = Schema.Literals(["apt", "npm", "pip", "script"])
 const Draft = Schema.Struct({
 	name: Schema.String,
 	description: Schema.String,
+	execution: Execution,
 	network: Schema.Struct({
 		type: NetworkMode,
 		hosts: Schema.Array(Schema.Struct({ key: Schema.Finite, value: Schema.String })),
@@ -66,6 +71,7 @@ const Draft = Schema.Struct({
 const emptyDraft: typeof Draft.Type = {
 	name: "",
 	description: "",
+	execution: "cloud",
 	network: networkDraft(DEFAULT_ENVIRONMENT_CONFIG.networking),
 	setup: EMPTY_SETUP,
 }
@@ -83,6 +89,7 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	Cancelled: {},
 	ChangedName: { name: Schema.String },
 	ChangedDescription: { description: Schema.String },
+	ChangedExecution: { execution: Execution },
 	ChangedNetwork: { type: NetworkMode },
 	AddedHost: {},
 	RemovedHost: { key: Schema.Finite },
@@ -115,7 +122,11 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 			const body = {
 				name: draft.name.trim(),
 				description: draft.description || null,
-				config: configInput(networkInput(draft.network), setupInput(draft.setup)),
+				config: configInput(
+					draft.execution === "cloud" ? networkInput(draft.network) : { type: "unrestricted" },
+					setupInput(draft.setup),
+					draft.execution,
+				),
 			}
 			const json = JSON.stringify(body)
 			const key = previous?.body === json ? previous.key : newIdempotencyKey()
@@ -182,7 +193,9 @@ export const NewEnvironment = Html.component({
 		subscriptions: ({ model, props }) => [
 			props.embedded !== true &&
 				!model.leaving &&
-				(model.saving || !sameEnvironmentDraft(model.draft, emptyDraft)) &&
+				(model.saving ||
+					model.draft.execution !== emptyDraft.execution ||
+					!sameEnvironmentDraft(model.draft, emptyDraft)) &&
 				Router.blocked("new-environment-draft", (attempt) =>
 					NewEnvironmentMessage.ReviewNavigation({ attempt }),
 				),
@@ -214,6 +227,8 @@ export const NewEnvironment = Html.component({
 			ChangedName: ($, { name }) => $.evolve({ draft: (draft) => ({ ...draft, name }) }),
 			ChangedDescription: ($, { description }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, description }) }),
+			ChangedExecution: ($, { execution }) =>
+				$.evolve({ draft: (draft) => ({ ...draft, execution }) }),
 			ChangedNetwork: ($, { type }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, network: { ...draft.network, type } }) }),
 			AddedHost: ($) =>
@@ -257,7 +272,7 @@ export const NewEnvironment = Html.component({
 					archived !== null ||
 					requiresSignIn ||
 					draft.name.trim() === "" ||
-					setupNetworkingProblem(draft) !== undefined
+					(draft.execution === "cloud" && setupNetworkingProblem(draft) !== undefined)
 					? $.model
 					: $.evolve({ saving: true, error: null, requiresSignIn: false })
 							.emit(Events.ChangedCreate({ pending: true }))
@@ -307,9 +322,9 @@ export const NewEnvironment = Html.component({
 					}),
 				)
 			}
-			const { network, setup } = draft
+			const { execution, network, setup } = draft
 			const blocked = saving || archived !== null
-			const setupProblem = setupNetworkingProblem(draft)
+			const setupProblem = execution === "cloud" ? setupNetworkingProblem(draft) : undefined
 			return frame.children(
 				draftReview,
 				archived === null
@@ -356,67 +371,92 @@ export const NewEnvironment = Html.component({
 											NewEnvironmentMessage.ChangedDescription({ description: value }),
 										),
 								]),
-								h.div.attrs(sx(styles.section)).children(
-									Field(h, { id: "network-access", label: "Network access" }, (attrs) => [
-										Select(h)
-											.attrs(attrs)
-											.value(network.type)
-											.on("change", ({ value }) =>
-												NewEnvironmentMessage.ChangedNetwork({
-													type: value === "limited" ? "limited" : "unrestricted",
-												}),
-											)
-											.children(
-												h.option.attr("value", "unrestricted").children("Unrestricted (default)"),
-												h.option.attr("value", "limited").children("Limited"),
-											),
-									]),
-									network.type === "limited"
-										? [
-												h.fieldset.attrs(sx(styles.hosts)).children(
-													h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
-													network.hosts.map(({ key, value }, index) =>
-														h.div
-															.key(String(key))
-															.attrs(sx(styles.host))
-															.children(
-																Textarea(h, { style: ui.code })
-																	.attrs({ "aria-label": `Allowed host ${index + 1}`, rows: "1" })
-																	.value(value)
-																	.on("input", ({ value }) =>
-																		NewEnvironmentMessage.ChangedHost({ key, value }),
-																	),
-																Button(h, { size: "sm", variant: "outline" })
-																	.attr("aria-label", `Remove allowed host ${index + 1}`)
-																	.on("click", NewEnvironmentMessage.RemovedHost({ key }))
-																	.children("Remove"),
-															),
+								Field(h, { id: "environment-execution", label: "Run machines on" }, (attrs) => [
+									Select(h)
+										.attrs(attrs)
+										.value(execution)
+										.on("change", ({ value }) =>
+											NewEnvironmentMessage.ChangedExecution({
+												execution: value === "self_hosted" ? "self_hosted" : "cloud",
+											}),
+										)
+										.children(
+											h.option.attr("value", "cloud").children("Managed (default)"),
+											h.option.attr("value", "self_hosted").children("Self-hosted runner"),
+										),
+								]),
+								execution === "self_hosted"
+									? h.p
+											.attrs(sx(ui.controlHint))
+											.children("Bring a Docker host. That host controls network access.")
+									: h.div.attrs(sx(styles.section)).children(
+											Field(h, { id: "network-access", label: "Network access" }, (attrs) => [
+												Select(h)
+													.attrs(attrs)
+													.value(network.type)
+													.on("change", ({ value }) =>
+														NewEnvironmentMessage.ChangedNetwork({
+															type: value === "limited" ? "limited" : "unrestricted",
+														}),
+													)
+													.children(
+														h.option
+															.attr("value", "unrestricted")
+															.children("Unrestricted (default)"),
+														h.option.attr("value", "limited").children("Limited"),
 													),
-													Button(h, { size: "sm", variant: "outline" })
-														.on("click", NewEnvironmentMessage.AddedHost())
-														.children("Add host"),
-												),
-												h.label.attrs(sx(styles.option, ui.body)).children(
-													h.input
-														.attr("type", "checkbox")
-														.checked(network.mcp)
-														.on("change", ({ checked }) =>
-															NewEnvironmentMessage.ToggledMcp({ allowed: checked }),
+											]),
+											network.type === "limited"
+												? [
+														h.fieldset.attrs(sx(styles.hosts)).children(
+															h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
+															network.hosts.map(({ key, value }, index) =>
+																h.div
+																	.key(String(key))
+																	.attrs(sx(styles.host))
+																	.children(
+																		Textarea(h, { style: ui.code })
+																			.attrs({
+																				"aria-label": `Allowed host ${index + 1}`,
+																				rows: "1",
+																			})
+																			.value(value)
+																			.on("input", ({ value }) =>
+																				NewEnvironmentMessage.ChangedHost({ key, value }),
+																			),
+																		Button(h, { size: "sm", variant: "outline" })
+																			.attr("aria-label", `Remove allowed host ${index + 1}`)
+																			.on("click", NewEnvironmentMessage.RemovedHost({ key }))
+																			.children("Remove"),
+																	),
+															),
+															Button(h, { size: "sm", variant: "outline" })
+																.on("click", NewEnvironmentMessage.AddedHost())
+																.children("Add host"),
 														),
-													"Allow MCP servers",
-												),
-												h.label.attrs(sx(styles.option, ui.body)).children(
-													h.input
-														.attr("type", "checkbox")
-														.checked(network.packageManagers)
-														.on("change", ({ checked }) =>
-															NewEnvironmentMessage.ToggledPackageManagers({ allowed: checked }),
+														h.label.attrs(sx(styles.option, ui.body)).children(
+															h.input
+																.attr("type", "checkbox")
+																.checked(network.mcp)
+																.on("change", ({ checked }) =>
+																	NewEnvironmentMessage.ToggledMcp({ allowed: checked }),
+																),
+															"Allow MCP servers",
 														),
-													"Allow package managers",
-												),
-											]
-										: null,
-								),
+														h.label.attrs(sx(styles.option, ui.body)).children(
+															h.input
+																.attr("type", "checkbox")
+																.checked(network.packageManagers)
+																.on("change", ({ checked }) =>
+																	NewEnvironmentMessage.ToggledPackageManagers({
+																		allowed: checked,
+																	}),
+																),
+															"Allow package managers",
+														),
+													]
+												: null,
+										),
 								EnvironmentSetupFields(h, {
 									idPrefix: "environment-setup",
 									setup,

@@ -43,6 +43,11 @@ import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 const SignIn = Component.lazy("EnvironmentEditSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
+const RunnerSetup = Component.lazy("EnvironmentRunnerSetup", () =>
+	import("./EnvironmentRunnerSetup.ts").then(
+		({ EnvironmentRunnerSetup }) => EnvironmentRunnerSetup,
+	),
+)
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -681,11 +686,20 @@ export const EnvironmentPage = Html.component({
 										Message.ClickedLink({ href }),
 									),
 							DescriptionList(h, [
+								...Description(h, "Machines", [
+									current.config.type === "self_hosted" ? "Self-hosted runner" : "Managed",
+								]),
 								...networkFacts(h, current),
 								...setupFacts(h, current),
 								...Description(h, "Version", [`v${current.version}`]),
 								...Description(h, "Created", [timeAgo(current.created_at)]),
 							]),
+							current.config.type === "self_hosted" && current.archived_at === null
+								? RunnerSetup(h, {
+										props: { id: current.id, hasKey: current.runner_key !== null },
+										fallback: () => h.p.attr("role", "status").children("Loading runner setup…"),
+									})
+								: null,
 						]
 					: editor(h, current, edit, blocked, model.error?.message ?? null),
 			)
@@ -701,6 +715,9 @@ export const EnvironmentPage = Html.component({
 	)
 
 function networkFacts(h: Html.H<Message>, current: Environment) {
+	if (current.config.type === "self_hosted") {
+		return Description(h, "Network", ["Controlled by the runner host"])
+	}
 	const network = current.config.networking
 	return [
 		...Description(h, "Network", [network.type]),
@@ -755,10 +772,12 @@ function editor(
 			h.fieldset
 				.attrs(sx(styles.fields))
 				.disabled(archived || blocked || review.setup.length > 0)
-				.children(fields(h, edit.draft)),
-			h.p
-				.attrs(sx(ui.controlHint))
-				.children("Sessions pick up network changes when their next turn starts."),
+				.children(fields(h, edit.draft, current.config.type === "self_hosted")),
+			current.config.type === "self_hosted"
+				? null
+				: h.p
+						.attrs(sx(ui.controlHint))
+						.children("Sessions pick up network changes when their next turn starts."),
 			error === null || reviewing ? null : Callout(h, "error", [error]),
 			h.div.attrs(sx(styles.actions)).children(
 				Button(h, { type: "submit" })
@@ -859,7 +878,7 @@ function reviewView(
 	])
 }
 
-function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
+function fields(h: Html.H<Message>, draft: EnvironmentDraft, selfHosted: boolean) {
 	const { network, setup } = draft
 	const change = (patch: Partial<EnvironmentDraft>) =>
 		Message.ChangeDraft({ draft: { ...draft, ...patch } })
@@ -878,75 +897,79 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 				.value(draft.description)
 				.on("input", ({ value }) => change({ description: value })),
 		]),
-		h.div.attrs(sx(styles.stack)).children(
-			Field(h, { id: "environment-edit-network", label: "Network access" }, (attrs) => [
-				Select(h)
-					.attrs(attrs)
-					.value(network.type)
-					.on("change", ({ value }) =>
-						change({
-							network: { ...network, type: value === "limited" ? "limited" : "unrestricted" },
-						}),
-					)
-					.children(
-						h.option.attr("value", "unrestricted").children("Unrestricted (default)"),
-						h.option.attr("value", "limited").children("Limited"),
-					),
-			]),
-			network.type === "limited"
-				? [
-						h.fieldset.attrs(sx(styles.hosts)).children(
-							h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
-							network.hosts.map(({ key, value }, index) =>
-								h.div
-									.key(String(key))
-									.attrs(sx(styles.row))
-									.children(
-										Textarea(h, { style: ui.code })
-											.attrs({ "aria-label": `Allowed host ${index + 1}`, rows: "1" })
-											.value(value)
-											.on("input", ({ value }) =>
-												hosts(
-													network.hosts.map((entry) =>
-														entry.key === key ? { key, value } : entry,
-													),
-												),
-											),
-										Button(h, { size: "sm", variant: "outline" })
-											.attr("aria-label", `Remove allowed host ${index + 1}`)
-											.on("click", hosts(network.hosts.filter((entry) => entry.key !== key)))
-											.children("Remove"),
-									),
+		selfHosted
+			? null
+			: h.div.attrs(sx(styles.stack)).children(
+					Field(h, { id: "environment-edit-network", label: "Network access" }, (attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(network.type)
+							.on("change", ({ value }) =>
+								change({
+									network: { ...network, type: value === "limited" ? "limited" : "unrestricted" },
+								}),
+							)
+							.children(
+								h.option.attr("value", "unrestricted").children("Unrestricted (default)"),
+								h.option.attr("value", "limited").children("Limited"),
 							),
-							Button(h, { size: "sm", variant: "outline" })
-								.on(
-									"click",
-									hosts([
-										...network.hosts,
-										{ key: (network.hosts.at(-1)?.key ?? -1) + 1, value: "" },
-									]),
-								)
-								.children("Add host"),
-						),
-						h.label.attrs(sx(styles.check, ui.body)).children(
-							h.input
-								.attr("type", "checkbox")
-								.checked(network.mcp)
-								.on("change", ({ checked }) => change({ network: { ...network, mcp: checked } })),
-							"Allow MCP servers",
-						),
-						h.label.attrs(sx(styles.check, ui.body)).children(
-							h.input
-								.attr("type", "checkbox")
-								.checked(network.packageManagers)
-								.on("change", ({ checked }) =>
-									change({ network: { ...network, packageManagers: checked } }),
+					]),
+					network.type === "limited"
+						? [
+								h.fieldset.attrs(sx(styles.hosts)).children(
+									h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
+									network.hosts.map(({ key, value }, index) =>
+										h.div
+											.key(String(key))
+											.attrs(sx(styles.row))
+											.children(
+												Textarea(h, { style: ui.code })
+													.attrs({ "aria-label": `Allowed host ${index + 1}`, rows: "1" })
+													.value(value)
+													.on("input", ({ value }) =>
+														hosts(
+															network.hosts.map((entry) =>
+																entry.key === key ? { key, value } : entry,
+															),
+														),
+													),
+												Button(h, { size: "sm", variant: "outline" })
+													.attr("aria-label", `Remove allowed host ${index + 1}`)
+													.on("click", hosts(network.hosts.filter((entry) => entry.key !== key)))
+													.children("Remove"),
+											),
+									),
+									Button(h, { size: "sm", variant: "outline" })
+										.on(
+											"click",
+											hosts([
+												...network.hosts,
+												{ key: (network.hosts.at(-1)?.key ?? -1) + 1, value: "" },
+											]),
+										)
+										.children("Add host"),
 								),
-							"Allow package managers",
-						),
-					]
-				: null,
-		),
+								h.label.attrs(sx(styles.check, ui.body)).children(
+									h.input
+										.attr("type", "checkbox")
+										.checked(network.mcp)
+										.on("change", ({ checked }) =>
+											change({ network: { ...network, mcp: checked } }),
+										),
+									"Allow MCP servers",
+								),
+								h.label.attrs(sx(styles.check, ui.body)).children(
+									h.input
+										.attr("type", "checkbox")
+										.checked(network.packageManagers)
+										.on("change", ({ checked }) =>
+											change({ network: { ...network, packageManagers: checked } }),
+										),
+									"Allow package managers",
+								),
+							]
+						: null,
+				),
 		...EnvironmentSetupFields(h, {
 			idPrefix: "environment-edit",
 			setup,
