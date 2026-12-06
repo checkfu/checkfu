@@ -1,8 +1,31 @@
-import { Command, Router } from "effect/ui"
+import { Command, Router, Subscription } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Context, Effect, Exit, Schema, Scope } from "effect"
 
 export const DraftDiscard = Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt]))
+
+// Apply the blocker with the form update so a quick navigation sees the edit.
+export const blockDraftNavigation = <Message>(
+	key: string,
+	toMessage: (attempt: Router.Attempt) => Message,
+) =>
+	Subscription.direct<typeof toMessage, Message, Router.Router>(
+		"dashboard/BlockDraftNavigation",
+		key,
+		toMessage,
+		(context, controls) => {
+			const router = Context.get(context, Router.Router)
+			const scope = Scope.makeUnsafe()
+			Effect.runSync(
+				Scope.provide(scope)(
+					router.block(key, (attempt) =>
+						controls.enter((latest) => controls.emit(latest(attempt))),
+					),
+				),
+			)
+			return () => Effect.runSync(Scope.close(scope, Exit.void))
+		},
+	)
 
 export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {
 	args: { href: Schema.String, replace: Schema.optionalKey(Schema.Boolean) },

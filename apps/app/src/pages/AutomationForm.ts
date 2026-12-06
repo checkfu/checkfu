@@ -17,7 +17,12 @@ import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { hrefWith, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import {
+	blockDraftNavigation,
+	hrefWith,
+	Navigate,
+	RetryDiscardedNavigation,
+} from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
 	ReloadWorkspaceCredentials,
@@ -406,7 +411,9 @@ export const AutomationForm = Html.component({
 			!model.discardingDraft &&
 				model.initialDraft !== null &&
 				(model.pending || model.uploadBlocked || model.initialDraft !== fingerprint(model)) &&
-				Router.blocked("automation-draft", (attempt) => Message.ReviewNavigation({ attempt })),
+				blockDraftNavigation("automation-draft", (attempt) =>
+					Message.ReviewNavigation({ attempt }),
+				),
 		],
 		update: {
 			ReviewNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),

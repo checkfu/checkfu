@@ -35,7 +35,7 @@ import {
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { blockDraftNavigation, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
@@ -440,7 +440,7 @@ export const AgentForm = Html.component({
 			return [
 				!saved &&
 					(dirty || pending) &&
-					Router.blocked(base.id, (attempt) => Message.ReviewNavigation({ attempt })),
+					blockDraftNavigation(base.id, (attempt) => Message.ReviewNavigation({ attempt })),
 				Subscription.make("agent-editor-changes", [dirty, pending] as const, ([dirty, pending]) =>
 					Stream.succeed(Message.ChangedEdit({ dirty, pending })),
 				),
