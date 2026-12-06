@@ -20,7 +20,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"preserves workspace policies and approves the exact tool call from an Automation run",
+	"edits workspace policies across harnesses and approves the exact Automation tool call",
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async () => {
 		assert.ok(chrome)
@@ -227,6 +227,31 @@ it.skipIf(!required && !chrome)(
 										expect(
 											(await client.agents.retrieve(agent.id, { version: saved.version })).tools,
 										).toEqual(saved.tools)
+
+										const managed = await client.agents.create({
+											name: "Managed visitor desk",
+											harness: "opencode",
+											model: "anthropic/claude-sonnet-5-5",
+										})
+										await send("Page.navigate", { url: `${origin}/agents/${managed.id}` })
+										await click("Edit")
+										await click("Workspace tools", "summary")
+										await choose("workspace-tool-choice", "write")
+										await choose("workspace-tool-write-approval", "always_ask")
+										await click("Save new version")
+										const updated = await until(async () => {
+											const latest = await client.agents.retrieve(managed.id)
+											return latest.version === managed.version + 1 ? latest : undefined
+										}, "the committed OpenCode policy")
+										expect(updated).toMatchObject({
+											harness: "opencode",
+											tools: [
+												{
+													type: "agent_toolset",
+													configs: [{ name: "write", permission_policy: { type: "always_ask" } }],
+												},
+											],
+										})
 									}),
 								TEST_API_KEY,
 							)
