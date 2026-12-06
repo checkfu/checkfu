@@ -1640,17 +1640,15 @@ export const NewSession = Html.component({
 							: artifactPin === false
 								? recoverSetup("artifact", setup)
 								: SessionForm(h, {
-										key: [
-											pin?.id,
-											pin?.version,
+										key: JSON.stringify([
+											pin,
 											search.environment,
 											search.mcp_accounts,
 											reused?.sessionId,
-											artifactPin?.id,
-											artifactPin?.version,
+											artifactPin,
 											artifact_use,
 											search.memory_store,
-										].join(":"),
+										]),
 										props: {
 											search,
 											reused:

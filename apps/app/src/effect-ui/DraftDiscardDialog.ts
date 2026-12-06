@@ -5,7 +5,28 @@ import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Html } from "effect/ui/html"
 import { UiSchema } from "effect/ui"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+
+// The browser may have restored the editor while the confirmation was open.
+export const waitForDraftLocation = ({
+	url,
+	hash,
+}: {
+	readonly url: string
+	readonly hash: string
+}) =>
+	Effect.callback<void>((resume) => {
+		const location = new URL(url + hash, window.location.href).href
+		const onRestore = () => {
+			if (window.location.href === location) {
+				window.removeEventListener("popstate", onRestore)
+				resume(Effect.void)
+			}
+		}
+		window.addEventListener("popstate", onRestore)
+		onRestore()
+		return Effect.sync(() => window.removeEventListener("popstate", onRestore))
+	})
 
 const styles = stylex.create({
 	dialog: {
