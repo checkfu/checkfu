@@ -86,6 +86,15 @@ export const ApiCalls = {
 		result: DataReply,
 		error: ArtifactVersionNotReady,
 	},
+	storeWorkBody: {
+		args: Schema.Tuple([Schema.Uint8Array]),
+		result: Schema.NullOr(Schema.String),
+	},
+	takeWorkBody: {
+		args: Schema.Tuple([Schema.String]),
+		result: Schema.NullOr(Schema.Uint8Array),
+	},
+	dropWorkBody: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	...SessionMemoryCalls,
 	...SessionArtifactCalls,
 	...SessionArtifactToolCalls,

@@ -341,7 +341,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 		}
 		if (resource.type === "file") {
 			const file = yield* files.get(resource.file_id)
-			if (file.status !== "ready") {
+			if (file.status !== "ready" || file.internal) {
 				return yield* reject(404, `File ${resource.file_id} not found.`)
 			}
 			const path = relativeFileMountPath(resource.file_id, resource.mount_path)

@@ -31,6 +31,7 @@ export const FileState = Schema.Struct({
 	open_reservation: NonNegativeInt,
 	created_at: NonNegativeInt,
 	expires_in_seconds: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+	internal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type FileState = typeof FileState.Type
 
@@ -57,6 +58,7 @@ export class File extends Domain.Aggregate("File", {
 		open_reservation: 0,
 		created_at: 0,
 		expires_in_seconds: 0,
+		internal: false,
 	},
 	commands: [ReserveFile, ExpireFileReservation, CreateFile, DeleteFile, ExpireFile],
 	keyOf: (cmd) => cmd.file_id,
@@ -108,6 +110,7 @@ export class File extends Domain.Aggregate("File", {
 					after.origin_turn === before.origin_turn,
 					after.origin_path === before.origin_path,
 					after.expires_in_seconds === before.expires_in_seconds,
+					after.internal === before.internal,
 				].every((ok) => ok),
 			].some((ok) => ok),
 		ReservationsAreNumberedInOrder: ({ before, after, command }) =>
@@ -168,12 +171,16 @@ export class File extends Domain.Aggregate("File", {
 					origin_turn: cmd.origin_turn,
 					origin_path: cmd.origin_path,
 					expires_in_seconds: cmd.expires_in_seconds,
+					internal: cmd.internal,
 				}),
 			]
 		},
 		DeleteFile: (state, _cmd, ctx) =>
-			state.status !== "ready" ? new FileNotFound({ file_id: ctx.id }) : [new FileDeleted()],
-		ExpireFile: (state) => (state.status === "ready" ? [new FileDeleted()] : []),
+			state.status !== "ready"
+				? new FileNotFound({ file_id: ctx.id })
+				: [new FileDeleted({ internal: state.internal })],
+		ExpireFile: (state) =>
+			state.status === "ready" ? [new FileDeleted({ internal: state.internal })] : [],
 	},
 	reply: {
 		ReserveFile: (state) => ({ reservation: state.reservations }),
@@ -200,6 +207,7 @@ export class File extends Domain.Aggregate("File", {
 						origin_path: e.origin_path,
 						created_at: DateTime.toEpochMillis(envelope.at),
 						expires_in_seconds: e.expires_in_seconds,
+						internal: e.internal,
 					}
 				: state,
 		"file.deleted": (state) =>

@@ -747,6 +747,10 @@ export const RunnerWorkItem = Schema.Struct({
 	stdin_base64: Schema.NullOr(Schema.String).annotate({
 		description: "Bytes to write to the command's stdin before closing it, base64-encoded, or null",
 	}),
+	stdin_file: Schema.NullOr(Schema.String).annotate({
+		description:
+			"Set instead of stdin_base64 when the input is over 1 MiB: download it from this item's stdin endpoint",
+	}),
 })
 export type RunnerWorkItem = typeof RunnerWorkItem.Type
 
@@ -754,6 +758,14 @@ export const RunnerWorkResult = Schema.Union([
 	Schema.Struct({
 		exit_code: Schema.Int,
 		stdout: Schema.String,
+		stderr: Schema.String,
+	}),
+	Schema.Struct({
+		exit_code: Schema.Int,
+		stdout_file: Schema.String.annotate({
+			description:
+				"For stdout over 1 MiB: the file_id the item's output endpoint returned for the uploaded stdout",
+		}),
 		stderr: Schema.String,
 	}),
 	Schema.Struct({

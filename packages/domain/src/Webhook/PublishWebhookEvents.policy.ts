@@ -223,6 +223,12 @@ export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 		const dispatch =
 			listing === undefined ? undefined : yield* makePlatformAutomationDispatch(listing)
 		return Effect.fn(function* (trigger) {
+			if (
+				(trigger.event._tag === "file.created" || trigger.event._tag === "file.deleted") &&
+				trigger.event.internal
+			) {
+				return
+			}
 			const notification = notificationOf(trigger)
 			if (notification === undefined) {
 				return

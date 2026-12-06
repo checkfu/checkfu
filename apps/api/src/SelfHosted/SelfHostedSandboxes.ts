@@ -8,10 +8,11 @@ import { makePlatformSandboxes } from "../Sandbox/PlatformSandboxes.ts"
 import type { Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { EnvironmentWork } from "./EnvironmentWork.do.ts"
 import { selfHostedPlatform } from "./SelfHostedPlatform.ts"
+import type { WorkBodyPort } from "./SelfHostedPlatform.ts"
 
 export class SelfHostedSandboxes extends Context.Service<
 	SelfHostedSandboxes,
-	(environmentId: string) => Effect.Effect<Sandboxes["Service"]>
+	(environmentId: string, bodies: WorkBodyPort) => Effect.Effect<Sandboxes["Service"]>
 >()("@checkfu/api/SelfHostedSandboxes") {}
 
 export const SelfHostedSandboxesLive = Layer.effect(
@@ -19,10 +20,13 @@ export const SelfHostedSandboxesLive = Layer.effect(
 	Effect.gen(function* () {
 		const work = placedStub(yield* EnvironmentWork, yield* Effect.orDie(placement))
 		const runtime = yield* Cloudflare.Worker
-		return (environmentId) =>
+		return (environmentId, bodies) =>
 			makePlatformSandboxes(
 				Effect.succeed(
-					selfHostedPlatform((request) => Effect.orDie(work(environmentId).submit(request))),
+					selfHostedPlatform(
+						(request) => Effect.orDie(work(environmentId).submit(request)),
+						bodies,
+					),
 				),
 			).pipe(Effect.provideService(RuntimeContext, runtime))
 	}),

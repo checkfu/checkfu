@@ -9,6 +9,7 @@ const denied = (role: ApiCaller) => {
 }
 
 const readOnly = { ok: false, code: "EROFS", message: "No memory store is mounted as role-probe." }
+const storedBody: unknown = expect.stringMatching(/^file_[0-9a-f]{24}$/u)
 const idle = { ok: false, message: "The turn is no longer running." }
 const expected = {
 	beginModelUsage: ["harness", { ok: false }],
@@ -49,6 +50,9 @@ const expected = {
 	sessionFileSave: ["harness", idle],
 	sessionArtifactSave: ["harness", idle],
 	sessionArtifactData: ["harness", idle],
+	storeWorkBody: ["harness", storedBody],
+	takeWorkBody: ["harness", null],
+	dropWorkBody: ["harness", undefined],
 } as const satisfies Record<keyof ApiShape, readonly [ApiCaller, unknown]>
 
 it(

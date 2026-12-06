@@ -7,6 +7,8 @@ import { makePlatformSandboxes } from "../src/Sandbox/PlatformSandboxes.ts"
 import { selfHostedPlatform } from "../src/SelfHosted/SelfHostedPlatform.ts"
 import { INLINE_WORK_BYTES, makeWorkQueue } from "../src/SelfHosted/WorkQueue.ts"
 import type { WorkItem, WorkQueue, WorkResult } from "../src/SelfHosted/WorkQueue.ts"
+import type { WorkBodyPort } from "../src/SelfHosted/SelfHostedPlatform.ts"
+import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
 
 const INCARNATION = "0123456789abcdef0123456789abcdef"
 const MARKER = "/root/.checkfu/incarnation"
@@ -20,7 +22,35 @@ interface Seen {
 	readonly stdin: string | null
 }
 
-const fakeRunner = (queue: WorkQueue, seen: Array<Seen>, answer: (item: Seen) => WorkResult) =>
+const memoryBodies = () => {
+	const held = new Map<string, Uint8Array>()
+	let next = 0
+	const port = {
+		store: (bytes: Uint8Array) =>
+			Effect.sync(() => {
+				next += 1
+				held.set(`file_${next}`, bytes)
+				return `file_${next}`
+			}),
+		take: (id: string) =>
+			Effect.sync(() => {
+				const bytes = held.get(id) ?? null
+				held.delete(id)
+				return bytes
+			}),
+		drop: (id: string) => Effect.sync(() => void held.delete(id)),
+	} satisfies WorkBodyPort
+	return { held, port }
+}
+
+type Bodies = ReturnType<typeof memoryBodies>
+
+const fakeRunner = (
+	queue: WorkQueue,
+	seen: Array<Seen>,
+	answer: (item: Seen) => WorkResult,
+	bodies: Bodies = memoryBodies(),
+) =>
 	Effect.forever(
 		Effect.gen(function* () {
 			for (const item of yield* queue.lease("fake", 16, "1 second")) {
@@ -28,9 +58,11 @@ const fakeRunner = (queue: WorkQueue, seen: Array<Seen>, answer: (item: Seen) =>
 				const marking = item.argv[2]?.includes("incarnation") === true && !guarded
 				const command = guarded ? item.argv.slice(6) : marking ? ["mark"] : item.argv
 				const stdin =
-					item.stdin_base64 === null
-						? null
-						: Result.getOrThrow(Base64.decodeString(item.stdin_base64))
+					item.stdin_base64 !== null
+						? Result.getOrThrow(Base64.decodeString(item.stdin_base64))
+						: item.stdin_file !== null
+							? new TextDecoder().decode(bodies.held.get(item.stdin_file))
+							: null
 				const call: Seen = {
 					op: item.op,
 					session: item.session_id,
@@ -40,19 +72,26 @@ const fakeRunner = (queue: WorkQueue, seen: Array<Seen>, answer: (item: Seen) =>
 					stdin,
 				}
 				seen.push(call)
+				const answered = answer(call)
+				const result: WorkResult =
+					"stdout" in answered && answered.stdout.length > INLINE_WORK_BYTES
+						? {
+								exit_code: answered.exit_code,
+								stdout_file: yield* bodies.port.store(new TextEncoder().encode(answered.stdout)),
+								stderr: answered.stderr,
+							}
+						: answered
 				yield* queue.result(
 					"fake",
 					item.id,
-					marking
-						? { exit_code: 0, stdout: `${INCARNATION}\n${MARKER}`, stderr: "" }
-						: answer(call),
+					marking ? { exit_code: 0, stdout: `${INCARNATION}\n${MARKER}`, stderr: "" } : result,
 				)
 			}
 		}),
 	)
 
-const sandboxesOver = (queue: WorkQueue) =>
-	makePlatformSandboxes(Effect.succeed(selfHostedPlatform(queue.submit))).pipe(
+const sandboxesOver = (queue: WorkQueue, bodies: Bodies = memoryBodies()) =>
+	makePlatformSandboxes(Effect.succeed(selfHostedPlatform(queue.submit, bodies.port))).pipe(
 		Effect.provideService(RuntimeContext, {} as RuntimeContext["Service"]),
 	)
 
@@ -113,21 +152,63 @@ describe("self-hosted platform", () => {
 		}),
 	)
 
-	it.live("refuses inputs over 1 MiB before queueing them", () =>
+	it.live("moves inputs and outputs over 1 MiB through stored bodies", () =>
 		Effect.gen(function* () {
 			const queue = yield* makeWorkQueue()
+			const bodies = memoryBodies()
 			const seen: Array<Seen> = []
 			yield* Effect.forkChild(
-				fakeRunner(queue, seen, () => ({ exit_code: 0, stdout: "", stderr: "" })),
+				fakeRunner(
+					queue,
+					seen,
+					(call) => ({ exit_code: 0, stdout: call.stdin ?? "", stderr: "" }),
+					bodies,
+				),
 			)
-			const sandbox = yield* Effect.flatMap(sandboxesOver(queue), (sandboxes) =>
+			const sandbox = yield* Effect.flatMap(sandboxesOver(queue, bodies), (sandboxes) =>
 				sandboxes.open("sesn_3"),
 			)
-			const failed = yield* Effect.flip(
-				sandbox.writeFile("/workspace/big", new Uint8Array(INLINE_WORK_BYTES + 1)),
+			const big = "x".repeat(3 * 1024 * 1024)
+			const ran = yield* sandbox.exec(["cat"], { stdin: big })
+			expect(ran.stdout.length).toBe(big.length)
+			expect(ran.stdout === big).toBe(true)
+			expect(seen.at(-1)?.stdin?.length).toBe(big.length)
+			expect(bodies.held.size).toBe(0)
+
+			const tooBig = yield* Effect.flip(
+				sandbox.writeFile("/workspace/big", new Uint8Array(MAX_WORK_BODY_BYTES + 1)),
 			)
-			expect(failed.message).toContain("over 1 MiB")
-			expect(seen.map(({ op }) => op)).toEqual(["start", "exec"])
+			expect(tooBig.message).toContain(`at most ${MAX_WORK_BODY_BYTES} bytes`)
+			expect(seen.map(({ op }) => op)).toEqual(["start", "exec", "exec"])
+		}),
+	)
+
+	it.live("fails clearly when a stored output is gone", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue()
+			const sandbox = yield* Effect.flatMap(sandboxesOver(queue), (sandboxes) =>
+				Effect.andThen(
+					Effect.forkChild(
+						Effect.forever(
+							Effect.gen(function* () {
+								for (const item of yield* queue.lease("fake", 16, "1 second")) {
+									const marking = item.argv[2]?.includes("incarnation") === true
+									yield* queue.result(
+										"fake",
+										item.id,
+										item.op === "exec" && !marking
+											? { exit_code: 0, stdout_file: "file_missing", stderr: "" }
+											: { exit_code: 0, stdout: `${INCARNATION}\n${MARKER}`, stderr: "" },
+									)
+								}
+							}),
+						),
+					),
+					sandboxes.open("sesn_4"),
+				),
+			)
+			const failed = yield* Effect.flip(sandbox.exec(["true"]))
+			expect(failed.message).toContain("expired before it was read")
 		}),
 	)
 })

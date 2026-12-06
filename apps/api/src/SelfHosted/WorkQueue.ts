@@ -82,6 +82,7 @@ export interface WorkQueue {
 		wait: Duration.Input,
 	) => Effect.Effect<ReadonlyArray<WorkItem>>
 	readonly heartbeat: (runner: string, leased: ReadonlyArray<string>) => Effect.Effect<Heartbeat>
+	readonly leased: (item: string) => Effect.Effect<WorkItem | null>
 	readonly result: (
 		runner: string,
 		item: string,
@@ -267,5 +268,12 @@ export const makeWorkQueue = (
 				return { _tag: "accepted", result: reported }
 			})
 
-		return { submit, lease, heartbeat, result } satisfies WorkQueue
+		const leased = (id: string) =>
+			Effect.map(now, (at) => {
+				sweep(at)
+				const entry = entries.get(id)
+				return entry?.state === "leased" ? entry.item : null
+			})
+
+		return { submit, lease, heartbeat, leased, result } satisfies WorkQueue
 	})

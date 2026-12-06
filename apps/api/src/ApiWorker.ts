@@ -42,6 +42,7 @@ import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
+import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
@@ -280,6 +281,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const { from, sessionMounts } = yield* makeApiWorkerCalls.pipe(Effect.provide(services))
 	const fromHarness = from("harness")
 	const fromContent = from("content")
+	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
 	return ApiWorker.of({
 		startMcpAuthorization: (request) =>
@@ -346,6 +348,9 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),
 		resolvePublication: (...args) => fromContent(resolvePublication(...args)),
 		...sessionMounts,
+		storeWorkBody: (bytes) => fromHarness(Effect.orDie(bodies.store(bytes))),
+		takeWorkBody: (fileId) => fromHarness(Effect.orDie(bodies.take(fileId))),
+		dropWorkBody: (fileId) => fromHarness(Effect.orDie(bodies.drop(fileId))),
 		sessionArtifactSourceCheck: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSourceCheck(...args))),
 		sessionFileSave: (...args) =>

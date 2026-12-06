@@ -51,6 +51,7 @@ import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
+	MAX_WORK_BODY_BYTES,
 } from "./Limits.ts"
 import {
 	AgentDescription,
@@ -3789,9 +3790,24 @@ export const WorkResultBody = Schema.Union([
 	}),
 	Schema.Struct({
 		runner_id: RunnerId,
+		exit_code: Schema.Int,
+		stdout_file: Schema.String.annotate({
+			description: "file_id the output endpoint returned for stdout over 1 MiB",
+		}),
+		stderr: Schema.String,
+	}),
+	Schema.Struct({
+		runner_id: RunnerId,
 		error: Schema.String.annotate({ description: "Why the runner could not do the work" }),
 	}),
 ])
+
+export const WorkOutputStored = Schema.Struct({
+	type: Schema.Literal("work_output"),
+	item_id: Schema.String,
+	file_id: Schema.String.annotate({ description: "Name this as stdout_file in the item's result" }),
+	size: Schema.Int,
+})
 
 export const WorkResultReceipt = Schema.Struct({
 	type: Schema.Literal("work_result"),
@@ -3843,9 +3859,40 @@ const Runner = HttpApiGroup.make("runner")
 			.annotate(OpenApi.Summary, "Report a work result")
 			.annotate(
 				OpenApi.Description,
-				"Send the result of a leased item. The first result wins and a repeat returns it; a result after the lease was lost is refused with 409. Output over 1 MiB is not accepted yet.",
+				"Send the result of a leased item. The first result wins and a repeat returns it; a result after the lease was lost is refused with 409. stdout and stderr together may be at most 1 MiB inline; upload a larger stdout to the item's output endpoint and name it as stdout_file.",
 			)
 			.annotate(OpenApi.Override, runnerEndpoint("reportWork")),
+	)
+	.add(
+		HttpApiEndpoint.get("workInput", "/v1/environments/:environment_id/work/:item_id/stdin", {
+			params: workItemParams,
+			success: Schema.Uint8Array.pipe(
+				HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+			),
+			error: RunnerErrors,
+		})
+			.annotate(OpenApi.Summary, "Download a work item's input")
+			.annotate(
+				OpenApi.Description,
+				"Download the stdin of a leased item whose stdin_file is set. Only the leased item's input is served; it expires an hour after the work was queued.",
+			)
+			.annotate(OpenApi.Override, runnerEndpoint("workInput")),
+	)
+	.add(
+		HttpApiEndpoint.put("workOutput", "/v1/environments/:environment_id/work/:item_id/output", {
+			params: workItemParams,
+			payload: Schema.Uint8Array.pipe(
+				HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+			),
+			success: WorkOutputStored,
+			error: RunnerErrors,
+		})
+			.annotate(OpenApi.Summary, "Upload a work item's output")
+			.annotate(
+				OpenApi.Description,
+				`Upload the stdout of a leased item when it is over 1 MiB, as a raw body with Content-Length (at most ${MAX_WORK_BODY_BYTES / 1024 / 1024} MiB), then send the result with stdout_file set to the returned file_id. Repeating the same upload returns the same file_id.`,
+			)
+			.annotate(OpenApi.Override, runnerEndpoint("workOutput")),
 	)
 	.annotate(
 		OpenApi.Description,
