@@ -34,6 +34,18 @@ Use `--release v1.2.3` to select a specific release. When updating an existing s
 
 A release can declare a verified code rollback to an earlier revision. Run `checkfu deploy --stage <name> --release <previous-tag> --rollback` to use that path if the target was previously verified on the same stage. The plan still checks for resource replacements and deletions. Rollback uses the current stored data.
 
+## Deploy from source
+
+```sh
+git clone https://github.com/checkfu/checkfu && cd checkfu
+bun install
+bun checkfu deploy
+```
+
+A source checkout deploys its checked-out code. Checkfu publishes the sandbox images built from `main`. When the checkout's image sources match a published image, the deploy copies it into your Cloudflare account instead of building it. Otherwise it prints `Building the sandbox images locally instead` and builds them with Docker.
+
+Behind a proxy that intercepts TLS, a local image build cannot reach its package mirrors. Deploy an unmodified checkout of the latest `main` so the deploy uses the published images.
+
 ## Call Checkfu from your own Worker
 
 A Worker in the same Cloudflare account cannot reach a `workers.dev` Checkfu with a plain `fetch`. Either add the `global_fetch_strictly_public` compatibility flag to that Worker, or bind the Checkfu API Worker as a service and pass the binding to the SDK's `fetch` option. See [Calling from a Cloudflare Worker](/reference/typescript-sdk#calling-from-a-cloudflare-worker).

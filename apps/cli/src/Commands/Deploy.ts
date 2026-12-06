@@ -1064,6 +1064,17 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 		if (checkout.dataRoot === undefined) {
 			yield* writePrivate(yield* selectedStagePath(checkout), `${stage}\n`)
 		}
+		if (!checkout.managed && target.image === undefined) {
+			yield* writeStderrLine("Looking for published sandbox images that match this checkout…")
+			const image = yield* ask(target, ImageAnswer, ["image"])
+			if (image.status === "found") {
+				target = { ...target, image: image.image, nativeImage: image.nativeImage }
+			} else {
+				yield* writeStderrLine(
+					`Building the sandbox images locally instead: ${image.message.replace(/\.+$/, "")}.`,
+				)
+			}
+		}
 		if (checkout.managed && target.image === undefined) {
 			yield* writeStderrLine("Preparing the agent sandbox in your Cloudflare account…")
 			const release = checkout.release

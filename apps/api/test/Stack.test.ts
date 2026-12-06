@@ -126,28 +126,36 @@ describe("Alchemy stack and worker entry", () => {
 			}),
 	)
 
-	it.effect("requires an image for a managed sandbox and builds locally in source mode", () =>
-		Effect.gen(function* () {
-			const props = (env: Record<string, string>) =>
-				sandboxMachineProps.pipe(
-					Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
-				)
-			expect(yield* props({})).toEqual({
-				schedulingPolicy: "durable_object",
-				context: expect.stringMatching(/\/image$/),
-			})
-			const managed = { CHECKFU_MANAGED_DEPLOYMENT: "1" }
-			expect(String(yield* Effect.flip(props(managed)))).toContain("CHECKFU_SANDBOX_IMAGE")
-			expect(
-				String(yield* Effect.flip(props({ ...managed, CHECKFU_SANDBOX_IMAGE: "" }))),
-			).toContain("CHECKFU_SANDBOX_IMAGE")
-			expect(
-				yield* props({ ...managed, CHECKFU_SANDBOX_IMAGE: "registry.example/sandbox:revision" }),
-			).toEqual({
-				schedulingPolicy: "durable_object",
-				image: "registry.example/sandbox:revision",
-			})
-		}),
+	it.effect(
+		"requires an image for a managed sandbox and builds locally in source mode unless one is published",
+		() =>
+			Effect.gen(function* () {
+				const props = (env: Record<string, string>) =>
+					sandboxMachineProps.pipe(
+						Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
+					)
+				expect(yield* props({})).toEqual({
+					schedulingPolicy: "durable_object",
+					context: expect.stringMatching(/\/image$/),
+				})
+				expect(
+					yield* props({ CHECKFU_SANDBOX_IMAGE: "registry.example/sandbox:published" }),
+				).toEqual({
+					schedulingPolicy: "durable_object",
+					image: "registry.example/sandbox:published",
+				})
+				const managed = { CHECKFU_MANAGED_DEPLOYMENT: "1" }
+				expect(String(yield* Effect.flip(props(managed)))).toContain("CHECKFU_SANDBOX_IMAGE")
+				expect(
+					String(yield* Effect.flip(props({ ...managed, CHECKFU_SANDBOX_IMAGE: "" }))),
+				).toContain("CHECKFU_SANDBOX_IMAGE")
+				expect(
+					yield* props({ ...managed, CHECKFU_SANDBOX_IMAGE: "registry.example/sandbox:revision" }),
+				).toEqual({
+					schedulingPolicy: "durable_object",
+					image: "registry.example/sandbox:revision",
+				})
+			}),
 	)
 
 	it.effect("keeps artifact bytes in the R2 jurisdiction the objects are placed in", () =>
