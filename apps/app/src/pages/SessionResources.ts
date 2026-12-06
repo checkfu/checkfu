@@ -272,7 +272,6 @@ function resourceList<M, const Controls extends View.Children<M>>(
 							.ref(ResourceSummary)
 							.attrs(sx(styles.summary))
 							.children(`Resources (${session.resources.length})`),
-						open ? fileActions.controls : null,
 						session.resources.length === 0
 							? null
 							: DescriptionList(
@@ -318,6 +317,7 @@ function resourceList<M, const Controls extends View.Children<M>>(
 										])
 									}),
 								),
+						open ? fileActions.controls : null,
 					),
 	)
 }
