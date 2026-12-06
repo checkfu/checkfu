@@ -94,6 +94,11 @@ const FileProps = Schema.Struct({
 const ArtifactSkill = Component.lazy("ArtifactSkill", () =>
 	import("./ArtifactSkill.ts").then((module) => module.ArtifactSkill),
 )
+const ArtifactVersionHistory = Component.lazy("ArtifactVersionHistory", () =>
+	import("./ArtifactVersionHistory.ts").then(
+		({ ArtifactVersionHistory }) => ArtifactVersionHistory,
+	),
+)
 const ArtifactVersionEditor = Component.lazy("ArtifactVersionEditor", () =>
 	import("./ArtifactVersionEditor.ts").then((module) => module.ArtifactVersionEditor),
 )
@@ -200,7 +205,11 @@ const Message = UiSchema.TaggedEnum({
 	ChangedVersion: { value: Schema.String },
 	ChangedSearch: { text: Schema.String },
 	Go: {},
-	SelectVersion: { version: Schema.optionalKey(Schema.Finite) },
+	SelectVersion: {
+		version: Schema.optionalKey(Schema.Finite),
+		keepFocus: Schema.optionalKey(Schema.Boolean),
+	},
+	ShowVersionHistory: { open: Schema.Boolean },
 	ClickedFile: { path: Schema.String },
 	NewVersion: {},
 	ClosedVersion: {},
@@ -230,6 +239,7 @@ export const ArtifactFiles = Html.component({
 		draft: Schema.NullOr(VersionDraft),
 		search: Schema.String,
 		editing: Schema.Boolean,
+		versionHistory: Schema.Boolean,
 		previewSignIn: Schema.NullOr(ArtifactFileKey),
 		focusSavedFile: Schema.NullOr(FileLocation),
 	}),
@@ -254,6 +264,7 @@ export const ArtifactFiles = Html.component({
 			draft: null,
 			search: "",
 			editing: false,
+			versionHistory: false,
 			previewSignIn: null,
 			focusSavedFile: null,
 		}),
@@ -268,15 +279,16 @@ export const ArtifactFiles = Html.component({
 					? $.model
 					: $.evolve({ draft: null }).run(patchArtifactSearch(artifact.id, selected, path))
 			},
-			SelectVersion: ($, { version }) => {
+			SelectVersion: ($, { version, keepFocus }) => {
 				const { artifact, path } = $.props
 				const selected = $.evolve({ draft: null }).run(
 					patchArtifactSearch(artifact.id, version, path),
 				)
-				return version === 1 || version === artifact.version
+				return !keepFocus && (version === 1 || version === artifact.version)
 					? selected.run(HtmlCommand.focus(VersionInput, () => Component.noop))
 					: selected
 			},
+			ShowVersionHistory: ($, { open }) => $.evolve({ versionHistory: open }),
 			ClickedFile: ($, { path }) =>
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
 			NewVersion: ($) => $.evolve({ editing: true }),
@@ -326,7 +338,7 @@ export const ArtifactFiles = Html.component({
 							.run(HtmlCommand.focus(SelectedFile, () => Component.noop))
 			},
 		},
-		view: (h, { draft, search, editing, previewSignIn, focusSavedFile }) => {
+		view: (h, { draft, search, editing, versionHistory, previewSignIn, focusSavedFile }) => {
 			const { artifact, path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
 			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
@@ -402,6 +414,37 @@ export const ArtifactFiles = Html.component({
 								.on("click", Message.NewVersion())
 								.children("New version"),
 				),
+				editing
+					? null
+					: h.details
+							.attrs({ id: "artifact-version-history", open: versionHistory ? "" : undefined })
+							.on("toggle", ({ open }) => Message.ShowVersionHistory({ open }))
+							.children(
+								h.summary.attrs(sx(ui.label)).children("Version history"),
+								versionHistory
+									? ArtifactVersionHistory(h, {
+											key: String(artifact.version),
+											props: {
+												id: artifact.id,
+												selected: version,
+												...(path === undefined ? {} : { path }),
+											},
+											onEmit: {
+												Selected: ({ version }) =>
+													Message.SelectVersion({ version, keepFocus: true }),
+												Unauthorized: () => Message.CheckedSession({ signedOut: true }),
+											},
+											fallback: (result) =>
+												h.p
+													.attr("role", "status")
+													.children(
+														result._tag === "Failure"
+															? "Could not load history."
+															: "Loading versions…",
+													),
+										})
+									: null,
+							),
 				files?.some(({ path }) => path === "SKILL.md") === true
 					? ArtifactSkill(h, {
 							key: String(version),
