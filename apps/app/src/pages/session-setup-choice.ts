@@ -7,3 +7,5 @@ export const SetupChoice = Schema.Struct({
 	version: Schema.Finite,
 	agent: Schema.optionalKey(Agent),
 })
+
+export const SetupDraft = Schema.Literals(["clean", "edited", "saving"])

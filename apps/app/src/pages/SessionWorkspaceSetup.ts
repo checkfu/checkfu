@@ -1,11 +1,13 @@
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
+import * as stylex from "@stylexjs/stylex"
 import { Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { CollectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
+import { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { signInSearch } from "../return-to.ts"
 
 export const FocusSetupHeading = Mount.make(
@@ -40,7 +42,161 @@ export const SessionSetupHeading = Html.component({
 			.children("Workspace"),
 })
 
+export const SessionPinnedAgent = Html.component({
+	name: "SessionPinnedAgent",
+	props: Schema.Struct({ id: Schema.String, version: Schema.Int, label: Schema.String }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) => {
+		const { id, version, label } = h.props
+		return h.p.attrs(sx(ui.hint)).children(
+			"Using ",
+			h.a
+				.attrs({
+					href: hrefWith(`/agents/${encodeURIComponent(id)}`, { version }),
+					target: "_blank",
+					rel: "noopener noreferrer",
+					"aria-label": `${label} (opens in a new tab)`,
+					...sx(ui.underlined),
+				})
+				.children(label),
+		)
+	},
+})
+
+export const SessionSourceMessageIssue = Html.component({
+	name: "SessionSourceMessageIssue",
+	props: Schema.Struct({ issue: Schema.Literals(["empty", "failed"]) }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) =>
+		h.span
+			.attrs({ role: "status", ...sx(ui.hint) })
+			.children(
+				h.props.issue === "empty"
+					? "The source Session has no saved user message."
+					: "Could not load the first message. Try again.",
+			),
+})
+
+const RevisionEvent = UiSchema.TaggedEnum({ ChangedRevision: { version: Schema.Int } })
+export const SessionRevisionPicker = Html.component({
+	name: "SessionRevisionPicker",
+	props: Schema.Struct({
+		original: Schema.Int,
+		selected: Schema.Int,
+		latest: Schema.NullOr(Schema.Int),
+		disabled: Schema.Boolean,
+	}),
+	model: Schema.Null,
+	message: RevisionEvent,
+	events: RevisionEvent,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) => {
+		const { original, selected, latest, disabled } = h.props
+		const revisions = [
+			...new Set(latest === null ? [original, selected] : [original, selected, latest]),
+		]
+		return Field(
+			h,
+			{
+				id: "session-agent-revision",
+				label: "Agent revision",
+				description: "Changing revisions keeps the mounts and clears the selected connections.",
+			},
+			(attrs) => [
+				Select(h)
+					.attrs(attrs)
+					.disabled(disabled)
+					.value(String(selected))
+					.on("change", ({ value }) => RevisionEvent.ChangedRevision({ version: Number(value) }))
+					.children(
+						revisions.map((version) =>
+							h.option
+								.attr("value", String(version))
+								.children(
+									`v${version}`,
+									version === original ? " (source)" : version === latest ? " (latest)" : "",
+								),
+						),
+					),
+			],
+		)
+	},
+})
+
 const Open = { href: Schema.String }
+const issueStyles = stylex.create({ list: { display: "contents" } })
+const IssueMessage = UiSchema.TaggedEnum({ RemoveUnavailableAccounts: {} })
+const IssueEvent = UiSchema.TaggedEnum({ Changed: { workspace: Workspace } })
+
+export const SessionWorkspaceIssues = Html.component({
+	name: "SessionWorkspaceIssues",
+	props: Schema.Struct({
+		error: Schema.NullOr(Schema.String),
+		workspace: Workspace,
+		gone: Schema.Boolean,
+		failed: Schema.Boolean,
+		unboundServers: Schema.Array(Schema.String),
+	}),
+	model: Schema.Null,
+	message: IssueMessage,
+	events: IssueEvent,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => {
+		const { workspace, unboundServers } = $.props
+		return $.emit(
+			IssueEvent.Changed({
+				workspace: {
+					...workspace,
+					explicit: Object.fromEntries(
+						Object.entries(workspace.explicit).filter(([name]) => !unboundServers.includes(name)),
+					),
+				},
+			}),
+		)
+	},
+	view: (h) => {
+		const { error, gone, failed, unboundServers } = h.props
+		return h.div
+			.attrs(sx(issueStyles.list))
+			.children(
+				error === null ? null : Callout(h, "error", [error]),
+				gone
+					? Callout(h, "error", [
+							"A vault or credential chosen above is no longer available. Remove or replace it to start the session.",
+						])
+					: null,
+				unboundServers.length === 0
+					? null
+					: Callout(h, "error", [
+							"A selected account’s server is missing from this Agent version.",
+							Button(h, { size: "sm", variant: "ghost" })
+								.on("click", IssueMessage.RemoveUnavailableAccounts())
+								.children("Remove unavailable account"),
+						]),
+				failed
+					? Callout(h, "error", [
+							"A vault or credential chosen above could not be checked. Retry it, or remove it, to start the session.",
+						])
+					: null,
+			)
+	},
+})
+
 const LinkMessage = UiSchema.TaggedEnum({ Open })
 const NoticeMessage = UiSchema.TaggedEnum({
 	Open,

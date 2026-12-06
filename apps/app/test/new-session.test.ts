@@ -383,7 +383,7 @@ it("keeps the selected Memory store, Artifact version and test account when remo
 			{ server: "github", vault_id: "vlt_work", credential_id: "vcrd_work" },
 		]),
 	}
-	const page = await mountView("/sessions/new", (container) =>
+	const page = await mountView("/sessions/new?" + new URLSearchParams(props), (container) =>
 		BrowserHost.mountEffect(NewSession, props, container),
 	)
 	try {

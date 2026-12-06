@@ -533,7 +533,7 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(
 							forward,
 							(origin) =>
-								withChrome(chrome, async ({ evaluate, send }) => {
+								withChrome(chrome, async ({ evaluate, send, onEvent }) => {
 									const click = (label: string) =>
 										until(
 											() =>
@@ -663,7 +663,18 @@ it.skipIf(!required && !chrome)(
 										"the refused store to disable Session creation",
 									)
 									const originalDocument = await evaluate<number>("performance.timeOrigin")
-									await send("Page.reload")
+									let beforeUnload: unknown
+									onEvent("Page.javascriptDialogOpening", (event) => {
+										beforeUnload = event
+									})
+									const reload = send("Page.reload")
+									expect(
+										await until(() => beforeUnload, "the unsaved Session warning"),
+									).toMatchObject({
+										type: "beforeunload",
+									})
+									await send("Page.handleJavaScriptDialog", { accept: true })
+									await reload
 									await until(
 										() =>
 											evaluate<boolean>(`performance.timeOrigin !== ${originalDocument} && (${archivedNotice}) &&
