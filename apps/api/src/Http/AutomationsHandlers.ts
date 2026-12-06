@@ -892,10 +892,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const waitForRun = Effect.fnUntraced(function* (
 			id: AutomationId,
 			run: number,
-			parallel: boolean,
+			outOfOrder: boolean,
 		) {
 			const timeout = yield* AutomationReadWaitTimeout
-			if (parallel) {
+			if (outOfOrder) {
 				const missing = new WaitTimeout({ view: AutomationRunView.viewName, key: id })
 				const entry = yield* automationRuns
 					.events(Automation.ref(id), { where: { run } })
@@ -964,9 +964,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (run > state.runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
-			const parallel = state.runs - state.reported > 1
+			const outOfOrder = state.reported_out_of_order || state.runs - state.reported > 1
 			if (!(yield* pendingRun(id, state, run))) {
-				return yield* waitForRun(id, run, parallel).pipe(
+				return yield* waitForRun(id, run, outOfOrder).pipe(
 					Effect.catchTag("WaitTimeout", () =>
 						reject(503, `Automation run ${raw} is still starting.`),
 					),
@@ -976,7 +976,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (pending !== null) {
 				return pending
 			}
-			return yield* waitForRun(id, run, parallel).pipe(
+			return yield* waitForRun(id, run, outOfOrder).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					Effect.gen(function* () {
 						const active = yield* activeRunResource(position, "all")
