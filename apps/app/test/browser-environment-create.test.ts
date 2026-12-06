@@ -277,9 +277,15 @@ it.skipIf(!required && !chrome)(
 										label,
 									)
 								}
-								expect(
-									await evaluate<boolean>(`document.documentElement.scrollWidth === innerWidth`),
-								).toBe(true)
+								// The layout viewport excludes the width reserved for a vertical scrollbar.
+								const { width, scrollWidth } = await evaluate<{
+									width: number
+									scrollWidth: number
+								}>(`
+									({ width: document.documentElement.getBoundingClientRect().width,
+										scrollWidth: document.documentElement.scrollWidth })
+								`)
+								expect(scrollWidth).toBeLessThanOrEqual(Math.ceil(width))
 								await click("Edit")
 								await until(
 									() =>
