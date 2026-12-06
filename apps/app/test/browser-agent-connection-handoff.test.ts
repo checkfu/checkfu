@@ -250,10 +250,7 @@ it.skipIf(!required && !chrome)(
 								await page.click("Tool permission rules", "summary")
 								await page.text("get_issue · Always run")
 								await page.text("create_issue · Ask first")
-								await page.fill(
-									'textarea[placeholder="Describe what you want the agent to do"]',
-									readPrompt,
-								)
+								await page.fill("#session-task", readPrompt)
 								await page.click("Start session")
 								const session = await until(
 									async () => {
@@ -408,10 +405,7 @@ it.skipIf(!required && !chrome)(
 									expect(JSON.stringify(savedAgent.body)).not.toContain(account.id)
 									expect(JSON.stringify(savedAgent.body)).not.toContain(vaultId)
 									await consent.choose("workspace-environment", secondEnvironment.id)
-									await consent.fill(
-										'textarea[placeholder="Describe what you want the agent to do"]',
-										prompt,
-									)
+									await consent.fill("#session-task", prompt)
 									const callsBefore = fixture.mcp.calls.length
 									await consent.click("Start session")
 									const reviewedSession = await until(
@@ -592,10 +586,7 @@ it.skipIf(!required && !chrome)(
 								).toBe("")
 								expect(fixture.mcp.calls).toHaveLength(callsBeforeMatch)
 								await consent.choose("workspace-environment", secondEnvironment.id)
-								await consent.fill(
-									'textarea[placeholder="Describe what you want the agent to do"]',
-									automaticPrompt,
-								)
+								await consent.fill("#session-task", automaticPrompt)
 								await consent.click("Start session")
 								const automaticSession = await until(
 									() =>

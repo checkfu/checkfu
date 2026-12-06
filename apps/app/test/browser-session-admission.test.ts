@@ -199,7 +199,7 @@ it.skipIf(!required && !chrome)(
 								await click("Memory store")
 								await choose("Store", "Shared notes")
 								await choose("Access", "Read only")
-								await fill("Instructions", instructions)
+								await fill("Memory instructions", instructions)
 								await click("Artifact files")
 								await choose("Artifact", "Source input (v1) · " + input.id)
 								await fill("Version", "1")
