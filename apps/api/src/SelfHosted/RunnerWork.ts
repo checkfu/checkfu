@@ -24,6 +24,10 @@ export interface RunnerWorkService {
 		runner: string,
 		leased: ReadonlyArray<string>,
 	) => Effect.Effect<Heartbeat, HarnessCallFailed>
+	readonly leased: (
+		environmentId: string,
+		item: string,
+	) => Effect.Effect<WorkItem | null, HarnessCallFailed>
 	readonly report: (
 		environmentId: string,
 		runner: string,
@@ -36,7 +40,12 @@ const unavailable = () =>
 	Effect.fail(new HarnessCallFailed({ cause: "Machine work is not wired in this runtime." }))
 
 export const RunnerWork = Context.Reference<RunnerWorkService>("@checkfu/api/RunnerWork", {
-	defaultValue: () => ({ lease: unavailable, heartbeat: unavailable, report: unavailable }),
+	defaultValue: () => ({
+		lease: unavailable,
+		heartbeat: unavailable,
+		leased: unavailable,
+		report: unavailable,
+	}),
 })
 
 export interface LocalRunnerWork {
@@ -62,6 +71,8 @@ export const makeLocalRunnerWork: Effect.Effect<LocalRunnerWork> = Effect.sync((
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.lease(runner, capacity, waitMs)),
 			heartbeat: (environmentId, runner, leased) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.heartbeat(runner, leased)),
+			leased: (environmentId, item) =>
+				Effect.flatMap(queueOf(environmentId), (queue) => queue.leased(item)),
 			report: (environmentId, runner, item, result) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.result(runner, item, result)),
 		},

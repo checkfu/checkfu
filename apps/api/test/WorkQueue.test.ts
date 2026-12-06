@@ -16,6 +16,7 @@ const request = (
 	cwd: null,
 	env: {},
 	stdin_base64: null,
+	stdin_file: null,
 })
 
 const ok = { exit_code: 0, stdout: "done", stderr: "" }

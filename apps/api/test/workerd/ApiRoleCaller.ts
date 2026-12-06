@@ -153,6 +153,9 @@ const probes: Record<
 				"",
 			),
 		),
+	storeWorkBody: (api) => probe(api.storeWorkBody(new Uint8Array())),
+	takeWorkBody: (api) => probe(api.takeWorkBody("file_00000000000000000000000000000000")),
+	dropWorkBody: (api) => probe(api.dropWorkBody("file_00000000000000000000000000000000")),
 	sessionArtifactData: (api, session) =>
 		probe(
 			api.sessionArtifactData(session, 1, "Probe", {

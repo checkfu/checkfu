@@ -41,6 +41,7 @@ export default SessionHostWorker.make(
 			discardWorkspace: unavailable,
 			leaseWork: unavailable,
 			heartbeatWork: unavailable,
+			leasedWork: unavailable,
 			reportWork: unavailable,
 			putSecret: unavailable,
 			putOAuthSecret: unavailable,

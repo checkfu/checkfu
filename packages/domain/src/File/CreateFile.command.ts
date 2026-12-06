@@ -24,6 +24,10 @@ const Described = {
 		Schema.withDecodingDefaultKey(Effect.succeed(0)),
 		Schema.withConstructorDefault(Effect.succeed(0)),
 	),
+	internal: Schema.Boolean.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(false)),
+		Schema.withConstructorDefault(Effect.succeed(false)),
+	),
 }
 
 export class FileCreated extends Domain.Event("file.created", Described) {}

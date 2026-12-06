@@ -308,7 +308,12 @@ export const ListingLive = Listing.toLayer(
 		const write = Effect.fnUntraced(function* (
 			batch: ReadonlyArray<Projection.InputOf<typeof Listing>>,
 		) {
-			const rows = batch.map(changeOf)
+			const rows = batch.flatMap((input) =>
+				(input.event._tag === "file.created" || input.event._tag === "file.deleted") &&
+				input.event.internal
+					? []
+					: [changeOf(input)],
+			)
 			const opening = batch.find(
 				({ event }) =>
 					event._tag === "automation_run.execution_queued" ||

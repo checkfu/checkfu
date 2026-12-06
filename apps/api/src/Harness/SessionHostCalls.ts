@@ -149,6 +149,10 @@ export const SessionHostCalls = {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Array(Schema.String)]),
 		result: Heartbeat,
 	},
+	leasedWork: {
+		args: Schema.Tuple([Schema.String, Schema.String]),
+		result: Schema.NullOr(WorkItem),
+	},
 	reportWork: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, WorkResult]),
 		result: ResultReceipt,

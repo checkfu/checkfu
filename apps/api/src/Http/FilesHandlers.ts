@@ -154,7 +154,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const requireReady = (id: FileId) =>
 			files.get(id).pipe(
 				Effect.filterOrElse(
-					(state) => state.status === "ready",
+					(state) => state.status === "ready" && !state.internal,
 					() => reject(404, `File ${id} not found.`),
 				),
 			)
@@ -273,7 +273,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				Effect.gen(function* () {
 					const id = params.file_id
 					const state = yield* files.get(id)
-					if (state.status === "") {
+					if (state.status === "" || state.internal) {
 						return yield* reject(404, `File ${id} not found.`)
 					}
 					if (state.status !== "deleted") {

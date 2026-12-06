@@ -144,6 +144,24 @@ describe("Files", () => {
 		)
 	})
 
+	it.effect("keeps an internal file internal through creation, expiry and deletion", () => {
+		const file = File.ref("file_internal")
+		const internal = { ...described, expires_in_seconds: 3600, internal: true }
+		return story(
+			Story.clock(t0),
+			Story.when(new ReserveFile({ file_id: file.id })),
+			Story.then(file, new FileReserved({ reservation: 1 })),
+			Story.when(new CreateFile({ file_id: file.id, ...internal, reservation: 1 })),
+			Story.then(file, new FileCreated(internal)),
+			Story.state(file, { status: "ready", internal: true }),
+			Story.advance("1 hour"),
+			Story.then(file, new FileDeleted({ internal: true })),
+			Story.call(FileBytes.purge, { file_id: file.id }),
+			Story.succeed(FileBytes.purge, undefined),
+			Story.state(file, { status: "deleted", internal: true }),
+		)
+	})
+
 	it.effect(
 		"creates only with the open reservation, and releases the bytes of one that lapsed",
 		() => {

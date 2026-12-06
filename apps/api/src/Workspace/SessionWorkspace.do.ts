@@ -16,6 +16,7 @@ import { CustodyCipher, rewrapCustodyValue } from "../Connection/CustodyCipher.t
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
+import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
 import type { MachineCredentialBinding } from "./MachineCredentials.ts"
@@ -203,6 +204,12 @@ export class SessionWorkspace extends Cloudflare.DurableObject<
 	SessionWorkspaceShape
 >()("SessionWorkspace") {}
 
+const bodyCall = <A>(run: () => Promise<A>) =>
+	Effect.tryPromise({
+		try: run,
+		catch: (cause) => new SelfHostedWorkFailed({ message: String(cause) }),
+	})
+
 export const SessionWorkspaceLive = SessionWorkspace.make(
 	Effect.map(
 		Effect.all({
@@ -265,7 +272,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const machines = Effect.suspend(() => {
 					const pinned = preparedEnvironment()
 					return pinned?.config?.type === "self_hosted" && pinned.environment_id !== undefined
-						? selfHosted(pinned.environment_id)
+						? selfHosted(pinned.environment_id, {
+								store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes))),
+								take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
+								drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
+							})
 						: Effect.succeed(cloud)
 				})
 				const sandboxes: Sandboxes["Service"] = {

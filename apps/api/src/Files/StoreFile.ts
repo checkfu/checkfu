@@ -22,6 +22,7 @@ export interface NewFile {
 	readonly body: Stream.Stream<Uint8Array, FileStoreError>
 	readonly size: number
 	readonly expires_in_seconds?: number
+	readonly internal?: boolean
 }
 
 export type StoreFileOutcome =
@@ -102,6 +103,7 @@ export const makeStoreFile = Effect.gen(function* () {
 						origin_turn: origin?.turn ?? 0,
 						origin_path: origin?.path ?? "",
 						expires_in_seconds: file.expires_in_seconds ?? 0,
+						internal: file.internal ?? false,
 						reservation,
 					}),
 					{ commandId: `create-file:${id}:${reservation}` },
@@ -125,7 +127,8 @@ export const makeStoreFile = Effect.gen(function* () {
 			state.sha256 !== bytes.sha256 ||
 			state.filename !== file.filename ||
 			state.content_type !== file.content_type ||
-			state.expires_in_seconds !== (file.expires_in_seconds ?? 0)
+			state.expires_in_seconds !== (file.expires_in_seconds ?? 0) ||
+			state.internal !== (file.internal ?? false)
 		) {
 			return taken
 		}

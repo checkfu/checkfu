@@ -4,6 +4,11 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as ByteSize from "effect/ByteSize"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Stream from "effect/Stream"
+import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
+import { FileStoreError } from "../Files/FileStore.ts"
+import { makeWorkBodies } from "../SelfHosted/WorkBodies.ts"
 import type { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { RunnerAuthentication, RunnerCredential, WorkBodyLimit } from "@checkfu/sdk/Api"
 import { CheckfuApi } from "./Api.ts"
@@ -13,13 +18,13 @@ import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { INLINE_WORK_BYTES } from "../SelfHosted/WorkQueue.ts"
 import type { WorkResult } from "../SelfHosted/WorkQueue.ts"
 
-const MAX_WORK_BODY_BYTES = 2 * INLINE_WORK_BYTES + 64 * 1024
+const MAX_WORK_JSON_BYTES = 2 * INLINE_WORK_BYTES + 64 * 1024
 
 export const WorkBodyLimitLive = Layer.succeed(WorkBodyLimit, (httpEffect) =>
 	Effect.provideService(
 		httpEffect,
 		HttpIncomingMessage.MaxBodySize,
-		ByteSize.bytes(MAX_WORK_BODY_BYTES),
+		ByteSize.bytes(MAX_WORK_JSON_BYTES),
 	),
 )
 
@@ -29,19 +34,30 @@ export const RunnerAuthenticationLive = Layer.succeed(RunnerAuthentication, {
 })
 
 const OUTPUT_TOO_LARGE =
-	"The command's output was over 1 MiB, which self-hosted runners cannot return yet."
+	"The command's output was over 1 MiB inline: upload stdout to the item's output endpoint and name it as stdout_file."
 
 const unavailable = () => reject(503, "Machine work is unavailable right now; retry.")
 
 const inline = (result: WorkResult): WorkResult =>
-	"exit_code" in result && result.stdout.length + result.stderr.length > INLINE_WORK_BYTES
-		? { error: OUTPUT_TOO_LARGE }
-		: result
+	"error" in result
+		? result
+		: ("stdout" in result ? result.stdout.length : 0) + result.stderr.length > INLINE_WORK_BYTES
+			? { error: OUTPUT_TOO_LARGE }
+			: result
+
+const stored = <A, E, R>(effect: Effect.Effect<A, E | FileStoreError, R>) =>
+	Effect.catchTag(effect, "FileStoreError", (error) =>
+		Effect.andThen(
+			Effect.logError("Work body storage failed", error),
+			reject(503, "Work body storage is unavailable; retry."),
+		),
+	)
 
 export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) =>
 	Effect.gen(function* () {
 		const verify = yield* RunnerKeyVerifier
 		const work = yield* RunnerWork
+		const bodies = yield* makeWorkBodies
 
 		const authorized = (environmentId: EnvironmentId) =>
 			Effect.gen(function* () {
@@ -55,6 +71,41 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 			(environmentId: EnvironmentId) =>
 			<A, E, R>(work: Effect.Effect<A, E, R>) =>
 				Effect.andThen(authorized(environmentId), work)
+
+		const leasedItem = (environmentId: EnvironmentId, itemId: string) =>
+			work.leased(environmentId, itemId).pipe(
+				Effect.catchTag("HarnessCallFailed", unavailable),
+				Effect.filterOrElse(
+					(item) => item !== null,
+					() => reject(404, `Work item ${itemId} is not leased to a runner of this environment.`),
+				),
+			)
+
+		const checkedOutput = (environmentId: EnvironmentId, itemId: string, result: WorkResult) =>
+			Effect.gen(function* () {
+				if (!("stdout_file" in result)) {
+					return result
+				}
+				if (result.stdout_file !== (yield* bodies.outputId(environmentId, itemId))) {
+					return yield* reject(
+						400,
+						"stdout_file must be the file_id this item's output upload returned.",
+					)
+				}
+				const held = yield* bodies.has(result.stdout_file)
+				const pending =
+					!held &&
+					(yield* work
+						.leased(environmentId, itemId)
+						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))) !== null
+				if (pending) {
+					return yield* reject(
+						404,
+						`The output of work item ${itemId} expired or was never uploaded; upload it again.`,
+					)
+				}
+				return result
+			})
 
 		return handlers
 			.handle("leaseWork", ({ params, payload }) =>
@@ -80,9 +131,14 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 			)
 			.handle("reportWork", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const { runner_id, ...result } = payload
+					const { runner_id, ...reported } = payload
+					const result = yield* checkedOutput(
+						params.environment_id,
+						params.item_id,
+						inline(reported),
+					)
 					const receipt = yield* work
-						.report(params.environment_id, runner_id, params.item_id, inline(result))
+						.report(params.environment_id, runner_id, params.item_id, result)
 						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))
 					if (receipt._tag === "unknown") {
 						return yield* reject(404, `Work item ${params.item_id} not found.`)
@@ -91,6 +147,69 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 						return yield* reject(409, receipt.message)
 					}
 					return { type: "work_result" as const, item_id: params.item_id, result: receipt.result }
+				}).pipe(handled, guarded(params.environment_id)),
+			)
+			.handleRaw("workInput", ({ params }) =>
+				Effect.gen(function* () {
+					const item = yield* leasedItem(params.environment_id, params.item_id)
+					if (item.stdin_file === null) {
+						return yield* reject(404, `Work item ${params.item_id} has no stored input.`)
+					}
+					const opened = yield* stored(bodies.open(item.stdin_file))
+					if (opened === null) {
+						return yield* reject(
+							404,
+							`The input of work item ${params.item_id} expired or was removed.`,
+						)
+					}
+					return HttpServerResponse.stream(opened.body, {
+						status: 200,
+						contentType: "application/octet-stream",
+						contentLength: opened.size,
+					})
+				}).pipe(handled, guarded(params.environment_id)),
+			)
+			.handleRaw("workOutput", ({ params, request }) =>
+				Effect.gen(function* () {
+					const size = Number(request.headers["content-length"] ?? Number.NaN)
+					if (!Number.isSafeInteger(size) || size < 0) {
+						return yield* reject(400, "Send the output with a Content-Length header.")
+					}
+					if (size > MAX_WORK_BODY_BYTES) {
+						return yield* reject(
+							413,
+							`A work output may be at most ${MAX_WORK_BODY_BYTES} bytes; report an error result instead.`,
+						)
+					}
+					yield* leasedItem(params.environment_id, params.item_id)
+					const id = yield* bodies.outputId(params.environment_id, params.item_id)
+					let received = 0
+					const body = request.stream.pipe(
+						Stream.takeUntil((chunk) => {
+							received += chunk.byteLength
+							return received > size
+						}),
+						Stream.mapError((cause) => new FileStoreError({ cause })),
+					)
+					const outcome = yield* stored(bodies.put(id, body, size))
+					if (outcome._tag === "Taken") {
+						return yield* reject(409, "A different output was already uploaded for this item.")
+					}
+					if (outcome._tag === "Busy") {
+						return yield* reject(503, "The upload took too long; retry it.")
+					}
+					if (outcome._tag === "SizeMismatch") {
+						return yield* reject(
+							400,
+							`The body was ${outcome.received} bytes, not the ${outcome.declared} its Content-Length declared.`,
+						)
+					}
+					return HttpServerResponse.jsonUnsafe({
+						type: "work_output",
+						item_id: params.item_id,
+						file_id: id,
+						size: outcome.state.size,
+					})
 				}).pipe(handled, guarded(params.environment_id)),
 			)
 	}),
