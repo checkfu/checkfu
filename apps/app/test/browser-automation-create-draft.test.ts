@@ -4,7 +4,13 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
+import {
+	enterDashboardKey,
+	goBackWithHeldRestore,
+	openDashboardLink,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -62,8 +68,9 @@ it.skipIf(!required && !chrome)(
 									await evaluate<string>(`document.querySelector('#automation-message')?.value`),
 								).toBe(task)
 								expect((await owner.automations.list()).data).toHaveLength(0)
-								await evaluate("history.back()")
+								const releaseHistory = await goBackWithHeldRestore(evaluate)
 								await click("Discard and leave")
+								await releaseHistory()
 								await until(
 									() => evaluate<boolean>("location.pathname === '/automations'"),
 									"the Automation list after discarding the draft",

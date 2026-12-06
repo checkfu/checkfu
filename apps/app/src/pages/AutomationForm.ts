@@ -4,7 +4,7 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Mount, Query, Router, UiSchema } from "effect/ui"
+import { Command, Component, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -17,7 +17,7 @@ import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { hrefWith, Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
 	ReloadWorkspaceCredentials,
@@ -275,12 +275,6 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 }
 
 // Let the navigation guard release and the dialog close before replaying history.
-const ResumeDiscardedNavigation = Mount.make(
-	"dashboard/ResumeDiscardedAutomationNavigation",
-	{ args: { attempt: Router.Attempt } },
-	(_element: HTMLElement, { attempt }) => Effect.succeed(Message.ResumeNavigation({ attempt })),
-)
-
 const submitForm = ({ fields }: Html.SubmitPayload) =>
 	Message.Submit({ confirmReview: fields["confirm-review"] === "yes" })
 
@@ -419,16 +413,14 @@ export const AutomationForm = Html.component({
 				const { navigation, pending, uploadBlocked } = $.model
 				return navigation === null || pending || uploadBlocked
 					? $.model
-					: $.evolve({ discardingDraft: true })
+					: $.evolve({ navigation: null, discardingDraft: true }).run(
+							RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
+								Command.map((outcome) =>
+									outcome === "blocked" ? Message.RetryBlocked() : Component.noop,
+								),
+							),
+						)
 			},
-			ResumeNavigation: ($, { attempt }) =>
-				$.evolve({ navigation: null }).run(
-					Router.Retry.make({ attempt }).pipe(
-						Command.map((outcome) =>
-							outcome === "blocked" ? Message.RetryBlocked() : Component.noop,
-						),
-					),
-				),
 			RetryBlocked: ($) => $.evolve({ discardingDraft: false }),
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
@@ -690,16 +682,9 @@ export const AutomationForm = Html.component({
 							keepEditing: Message.KeepEditing(),
 							confirm: Message.DiscardDraft(),
 						})
-			const resumeNavigation =
-				model.navigation === null || !model.discardingDraft
-					? null
-					: h.span
-							.attr("hidden", "")
-							.onMount(ResumeDiscardedNavigation({ attempt: model.navigation }))
 			if (model.setup !== null) {
 				return h.div.children(
 					reviewNavigation,
-					resumeNavigation,
 					WorkspaceSetup(h, {
 						props: { kind: model.setup, optional: true },
 						onEmit: (event) =>
@@ -858,7 +843,6 @@ export const AutomationForm = Html.component({
 				.on("submit", submitForm)
 			return h.div.attrs(sx(styles.form)).children(
 				reviewNavigation,
-				resumeNavigation,
 				needsSignIn ? recovery : null,
 				attachmentSignIn
 					? AttachmentSignIn(h, {
@@ -1131,7 +1115,7 @@ export const AutomationForm = Html.component({
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
 			Save.layer,
-			Router.Retry.layer,
+			RetryDiscardedNavigation.layer,
 		]),
 	)
 

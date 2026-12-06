@@ -60,7 +60,6 @@ export const Message = UiSchema.TaggedEnum({
 	ReviewNavigation: { attempt: Router.Attempt },
 	KeepEditing: {},
 	DiscardDraft: {},
-	ResumeNavigation: { attempt: Router.Attempt },
 	RetryBlocked: {},
 	Cancel: {},
 })
