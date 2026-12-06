@@ -9,7 +9,7 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import { EnvironmentId } from "@checkfu/sdk/Schemas"
-import { workspaceImageTag } from "../../scripts/Image.ts"
+import { workspaceImageTag } from "../SandboxImage.ts"
 import { isSendableApiKey, resolveBaseUrl } from "../Client.ts"
 import { configError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
@@ -40,8 +40,13 @@ const runnerKey = Effect.gen(function* () {
 	return Redacted.make(value)
 })
 
+declare const CHECKFU_RUNNER_SANDBOX_TAG: string | undefined
+
 const defaultImage = Effect.tryPromise({
-	try: () => workspaceImageTag(),
+	try: async () =>
+		typeof CHECKFU_RUNNER_SANDBOX_TAG === "string"
+			? CHECKFU_RUNNER_SANDBOX_TAG
+			: workspaceImageTag(),
 	catch: () => configError("This build of the CLI cannot name the sandbox image; pass --image."),
 }).pipe(Effect.map((tag) => `${SANDBOX_IMAGE_REPOSITORY}:${tag}`))
 

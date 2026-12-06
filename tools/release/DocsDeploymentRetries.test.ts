@@ -62,7 +62,7 @@ globalThis.fetch = async (input, init) => {
 		return Response.json({
 			...common, ...resources,
 			id: record.id, type: "automation", name: body.name, description: null, agent, metadata: {},
-			status: "active", revision: 1, pause_reason: null, custom_tools: "refuse",
+			status: "active", revision: 1, pause_reason: null, custom_tools: "refuse", approvals: "refuse",
 			vault_ids: [], initial_events: body.initial_events,
 			schedule: body.schedule ?? null, run_count: 0, last_run_at: null, upcoming_runs_at: [],
 		}, { status: 201 })

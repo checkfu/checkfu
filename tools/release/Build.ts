@@ -8,6 +8,7 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
+import { workspaceImageTag } from "../../apps/cli/src/SandboxImage.ts"
 import { prepareCandidateDirectory, validateCandidateDestination } from "./CandidateDirectory.ts"
 import {
 	checkoutReleaseSource,
@@ -127,6 +128,7 @@ export const buildCliPackage = async (
 	const directory = await prepare(root, "checkfu", source, sourceRoot)
 	const metafile = join(directory, "inputs.json")
 	await mkdir(join(directory, "bin"))
+	const sandboxTag = await workspaceImageTag(sourceRoot)
 	execFileSync(
 		"bun",
 		[
@@ -135,6 +137,8 @@ export const buildCliPackage = async (
 			"--packages=bundle",
 			"--define",
 			"CHECKFU_STANDALONE=true",
+			"--define",
+			`CHECKFU_RUNNER_SANDBOX_TAG=${JSON.stringify(sandboxTag)}`,
 			"--banner",
 			"#!/usr/bin/env node",
 			join(sourceRoot, source, "src/Node.ts"),

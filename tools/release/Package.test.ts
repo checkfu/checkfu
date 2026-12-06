@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
+import { workspaceImageTag } from "../../apps/cli/src/SandboxImage.ts"
 import { ProviderCredentialRegistry } from "../../apps/api/src/Connection/ProviderCredentialRegistry.ts"
 import { makeProviderCredentialTestStore } from "../../apps/api/test/helpers/ProviderCredentialTestStore.ts"
 import {
@@ -832,6 +833,63 @@ const withTestApi = (
 			yield* Effect.promise(() => use(url))
 		}).pipe(Effect.scoped),
 	)
+
+it("requests work with the installed runner's default sandbox image or an explicit override", async () => {
+	const environment = "env_runner_install"
+	const requests: Array<unknown> = []
+	const sandboxTag = await workspaceImageTag(repoRoot)
+	await withTestApi(
+		async (url) => {
+			const run = (flags: ReadonlyArray<string>) =>
+				execute(
+					consumerNode,
+					[
+						cli,
+						"runner",
+						"--environment",
+						environment,
+						"--base-url",
+						url,
+						"--runner-id",
+						"installed",
+						...flags,
+					],
+					{ cwd: consumer, env: env({ CHECKFU_RUNNER_KEY: "ckr_installed" }), timeout: 10_000 },
+				)
+			await expect(run([])).rejects.toMatchObject({
+				code: 6,
+				stderr: expect.stringContaining(`with ghcr.io/checkfu/sandbox:${sandboxTag}.`),
+			})
+			await expect(run(["--image", "test-registry/sandbox:explicit"])).rejects.toMatchObject({
+				code: 6,
+				stderr: expect.stringContaining("with test-registry/sandbox:explicit."),
+			})
+		},
+		async (request) => {
+			requests.push({
+				method: request.method,
+				path: new URL(request.url).pathname,
+				authorization: request.headers.get("authorization"),
+				body: await request.json(),
+			})
+			return Response.json(
+				{
+					type: "error",
+					error: { type: "authentication_error", message: "Fixture runner denied" },
+					request_id: "req_runner_install",
+				},
+				{ status: 401 },
+			)
+		},
+	)
+	const lease = {
+		method: "POST",
+		path: `/v1/environments/${environment}/work/lease`,
+		authorization: "Bearer ckr_installed",
+		body: { runner_id: "installed", capacity: 16, wait_seconds: 25 },
+	}
+	expect(requests).toEqual([lease, lease])
+}, 25_000)
 
 const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
 	withTestApi(use, undefined, makeRuntimeSelectionTestServer)
