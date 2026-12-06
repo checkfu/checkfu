@@ -19,8 +19,9 @@ export const sandboxMachineProps = Effect.gen(function* () {
 	const managed = yield* Config.Boolean("CHECKFU_MANAGED_DEPLOYMENT").pipe(
 		Config.withDefault(false),
 	)
-	if (managed) {
-		const image = yield* Config.NonEmptyString("CHECKFU_SANDBOX_IMAGE")
+	const published = Config.NonEmptyString("CHECKFU_SANDBOX_IMAGE")
+	if (managed || Option.isSome(yield* Config.option(published))) {
+		const image = yield* published
 		return { schedulingPolicy: "durable_object" as const, image }
 	}
 	return { schedulingPolicy: "durable_object" as const, context: `${import.meta.dirname}/image` }

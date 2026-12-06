@@ -59,6 +59,7 @@ const deployEnv = {
 
 const SHARED = ["--env-file", ENV_FILE, "--profile", "default"]
 const ASK_ACCOUNT = ["query", "account", "default", ENV_FILE]
+const ASK_IMAGE = ["query", "image", "default", ENV_FILE]
 const askOutput = (stage: string, profile = "default") => [
 	"query",
 	"output",
@@ -370,6 +371,7 @@ describe("checkfu deploy", () => {
 			expect(result.errorMessage).toBeUndefined()
 			expect(calls).toEqual([
 				ASK_ACCOUNT,
+				ASK_IMAGE,
 				["deploy", "--stage", "live", ...SHARED],
 				askOutput("live"),
 			])
@@ -404,6 +406,47 @@ describe("checkfu deploy", () => {
 			expect(withMcp.stderr).toContain("  MCP        https://checkfu-mcp.example.workers.dev/mcp\n")
 			expect(withMcp.stderr).toContain("  Dashboard  https://checkfu-app.example.workers.dev\n")
 		}),
+	)
+
+	it.live(
+		"deploys a checkout with its published sandbox images and builds them when none match",
+		() =>
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const deployEnvs: Array<unknown> = []
+				const spawn =
+					(options: { readonly imageError?: string }) =>
+					(args: ReadonlyArray<string>, env: unknown) => {
+						if (args[1] === "deploy") {
+							deployEnvs.push(env)
+						}
+						return fakeAlchemy([], options)(args)
+					}
+				const published = yield* cli.run(["deploy", "--yes"], {
+					env: deployEnv,
+					readyWithin: "5 seconds",
+					files: virtualFiles(checkout),
+					spawn: spawn({}),
+				})
+				expect(published.exitCode, published.errorMessage).toBe(0)
+				expect(deployEnvs[0]).toMatchObject({
+					CHECKFU_SANDBOX_IMAGE: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+					CHECKFU_NATIVE_HARNESS_IMAGE: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
+				})
+
+				const local = yield* cli.run(["deploy", "--yes"], {
+					env: deployEnv,
+					readyWithin: "5 seconds",
+					files: virtualFiles(checkout),
+					spawn: spawn({ imageError: "The public registry is missing the sandbox image." }),
+				})
+				expect(local.exitCode, local.errorMessage).toBe(0)
+				expect(local.stderr).toContain(
+					"Building the sandbox images locally instead: The public registry is missing the sandbox image.",
+				)
+				expect(deployEnvs[1]).not.toHaveProperty("CHECKFU_SANDBOX_IMAGE")
+				expect(deployEnvs[1]).not.toHaveProperty("CHECKFU_NATIVE_HARNESS_IMAGE")
+			}),
 	)
 
 	it.live("deploys without a provider key and directs the developer to the dashboard", () =>
@@ -674,6 +717,7 @@ describe("checkfu deploy", () => {
 				askWork,
 				["profile", "edit", "--add", "Cloudflare", ...work],
 				askWork,
+				["query", "image", "work", ENV_FILE],
 				["deploy", "--stage", "live", ...work],
 				askOutput("live", "work"),
 			])
@@ -717,8 +761,9 @@ describe("checkfu deploy", () => {
 				files,
 				spawn: fakeAlchemy(calls),
 			})
-			expect(calls.slice(0, 2)).toEqual([
+			expect(calls.slice(0, 3)).toEqual([
 				["query", "account", "work", ""],
+				["query", "image", "work", ENV_FILE],
 				["deploy", "--stage", "live", "--yes", "--env-file", ENV_FILE, "--profile", "work"],
 			])
 		}),
@@ -773,7 +818,7 @@ describe("checkfu deploy", () => {
 
 			const next: Array<ReadonlyArray<string>> = []
 			yield* cli.run(["deploy", "--yes"], { env: deployEnv, files, spawn: fakeAlchemy(next) })
-			expect(next[1]).toEqual(["deploy", "--stage", "staging", "--yes", ...SHARED])
+			expect(next[2]).toEqual(["deploy", "--stage", "staging", "--yes", ...SHARED])
 
 			const cleanup = yield* cli.run(["destroy", "--stage", "staging", "--yes"], {
 				env: deployEnv,
@@ -1926,7 +1971,7 @@ describe("checkfu destroy", () => {
 				spawn: fakeAlchemy(defaultCalls, { url: stagingUrl }),
 			})
 			expect(redeployed.exitCode).toBe(0)
-			expect(defaultCalls[1]).toEqual(["deploy", "--stage", "staging", "--yes", ...SHARED])
+			expect(defaultCalls[2]).toEqual(["deploy", "--stage", "staging", "--yes", ...SHARED])
 
 			const last = yield* cli.run(["destroy", "--yes", "--stage", "staging"], {
 				...options,
@@ -1936,7 +1981,7 @@ describe("checkfu destroy", () => {
 			expect(files[recordFile("staging")]).toBeUndefined()
 			defaultCalls.length = 0
 			yield* cli.run(["deploy", "--yes"], { ...options, spawn: fakeAlchemy(defaultCalls) })
-			expect(defaultCalls[1]).toEqual(["deploy", "--stage", "live", "--yes", ...SHARED])
+			expect(defaultCalls[2]).toEqual(["deploy", "--stage", "live", "--yes", ...SHARED])
 		}),
 	)
 
