@@ -16,8 +16,10 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarded"] as const)(
-	"approves one run from the narrow keyboard inbox with its reply %s",
+it
+	.skipIf(!required && !chrome)
+	.each(["received", "lost", "conflicting", "guarded", "detail"] as const)(
+	"approves one run on a narrow screen with its reply %s",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async (reply) => {
 		assert.ok(chrome, "Set CHROME_PATH to verify workflow approvals in Chrome")
@@ -25,6 +27,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 			Effect.scoped(
 				Effect.gen(function* () {
 					const guarded = reply === "guarded"
+					const detail = reply === "detail"
 					const release = Promise.withResolvers<void>()
 					const entered = Promise.withResolvers<void>()
 					let dispatched = 0
@@ -393,13 +396,28 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											5000,
 										)
 										expect(answers).toEqual([])
-										await evaluate("history.back()")
-										await until(
-											() => evaluate<boolean>(twoRows),
-											"the previous inbox after going back",
-										)
-										await tabTo(`document.activeElement.getAttribute('aria-label') === ${JSON.stringify(`Approve ${targetLabel}`)} &&
+										const documentStart = await evaluate<number>("performance.timeOrigin")
+										const panel = '[aria-label="Workflow approval"]'
+										if (detail) {
+											await until(
+												() =>
+													evaluate<boolean>(
+														`document.querySelector(${JSON.stringify(panel)})?.innerText.includes('Approve the catalog entry')`,
+													),
+												"the pending decision and its request on the Run page",
+											)
+											await tabTo(
+												`document.activeElement.closest(${JSON.stringify(panel)}) !== null && document.activeElement.textContent.trim() === 'Approve'`,
+											)
+										} else {
+											await evaluate("history.back()")
+											await until(
+												() => evaluate<boolean>(twoRows),
+												"the previous inbox after going back",
+											)
+											await tabTo(`document.activeElement.getAttribute('aria-label') === ${JSON.stringify(`Approve ${targetLabel}`)} &&
 											document.activeElement.closest('tr')?.querySelector('a')?.getAttribute('href') === ${JSON.stringify(path)}`)
+										}
 										await key("Enter")
 										const notice = '[aria-label="Approval recorded"]'
 										const expectedAnswers = [
@@ -435,13 +453,22 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 										}
 										await until(
 											() =>
-												evaluate<boolean>(`(() => {
+												evaluate<boolean>(
+													detail
+														? `(() => {
+													const receipt = document.querySelector(${JSON.stringify(`${panel} [role="status"]`)});
+													return receipt?.textContent.trim() === 'Approval recorded.' && document.activeElement === receipt &&
+														location.pathname === ${JSON.stringify(path)} && performance.timeOrigin === ${documentStart} &&
+														!document.querySelector(${JSON.stringify(`${panel} button`)}) && document.scrollingElement.scrollWidth <= innerWidth;
+												})()`
+														: `(() => {
 							const notice = document.querySelector(${JSON.stringify(notice)});
 							const link = notice?.querySelector('a');
 											return notice?.textContent.includes('Approved') && link?.getAttribute('href') === ${JSON.stringify(path)} &&
 														link.textContent.trim() === ${JSON.stringify(`View ${targetLabel}`)} &&
 								document.activeElement === link && document.scrollingElement.scrollWidth <= innerWidth;
-						})()`),
+						})()`,
+												),
 											"the accessible approval confirmation and exact focused run link",
 											6000,
 										)
@@ -476,16 +503,18 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 											status: "waiting",
 											wait: { node: "review" },
 										})
-										await until(
-											() =>
-												evaluate<boolean>(`(() => {
+										if (!detail) {
+											await until(
+												() =>
+													evaluate<boolean>(`(() => {
 												const links = [...document.querySelectorAll('main tbody a')];
 														return links.length === 1 && links[0].matches(${JSON.stringify(otherLink)}) &&
 													document.activeElement === document.querySelector(${JSON.stringify(`${notice} a`)});
 											})()`),
-											"only the other approval remains and the receipt keeps focus",
-										)
-										await key("Enter")
+												"only the other approval remains and the receipt keeps focus",
+											)
+											await key("Enter")
+										}
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
@@ -497,6 +526,15 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 						})()`),
 											"the exact result and workflow path after approval",
 										)
+										if (detail) {
+											await evaluate("history.back()")
+											await until(
+												() =>
+													evaluate<boolean>(`location.pathname === ${JSON.stringify(inbox)} &&
+													document.querySelectorAll('main tbody a').length === 1 && !!document.querySelector(${JSON.stringify(otherLink)})`),
+												"the inbox removes only the answered run after back navigation",
+											)
+										}
 									}),
 								TEST_API_KEY,
 							)
