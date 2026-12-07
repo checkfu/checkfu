@@ -54,7 +54,7 @@ Passing an Agent ID pins its latest version. To move to a newer version, update 
 
 ## Listing workflows with optional defaults
 
-The Dashboard, MCP, CLI 0.0.4 and SDK 0.0.4 include workflows with optional defaults when listing Automations and runs. When calling the HTTP API directly, send `X-Checkfu-Automation-Defaults: optional` on list requests to include them.
+The Dashboard, MCP, CLI 0.0.4 and SDK 0.0.4 include workflows with optional defaults when listing Automations and runs. When calling the HTTP API directly or through a standalone same-origin Fetch client, send `X-Checkfu-Automation-Defaults: optional` on list requests to include them.
 
 List requests without that header keep the earlier response contract. Automation lists contain entries with an Agent, Environment, and starting message. Run lists contain entries with a pinned Agent. Follow the returned page cursor even if a page is empty. Use CLI or SDK 0.0.4 to retrieve a workflow with missing defaults by ID.
 
