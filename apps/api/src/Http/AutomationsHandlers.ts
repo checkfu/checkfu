@@ -1760,6 +1760,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					id,
 					type: "automation",
 					workspace_id: WorkspaceId.make(state.workspace_id),
+					...(state.creator_session_id === undefined
+						? {}
+						: { creator_session_id: state.creator_session_id }),
 					agent_id: state.agent_id,
 					agent_version: state.agent_version,
 					environment_id: state.environment_id,

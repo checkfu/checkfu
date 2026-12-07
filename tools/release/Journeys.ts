@@ -83,6 +83,7 @@ export const groups = {
 	"harness-automations": workerd("acceptance", [
 		"HarnessAutomations",
 		"HarnessAutomationRecipes",
+		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
 		"ScheduleArming",
 		"WorkerRetirement",

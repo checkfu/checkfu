@@ -1827,6 +1827,9 @@ const AutomationEachNode = Schema.Struct({
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,
 	type: Schema.Literal("automation"),
+	creator_session_id: Schema.optionalKey(SessionId).annotate({
+		description: "The Session that created this scheduled follow-up.",
+	}),
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
 	agent_id: Schema.NullOr(ResourceId),

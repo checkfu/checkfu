@@ -331,6 +331,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"memoryStat",
 						"memoryWrite",
 						"sessionArtifactData",
+						"sessionAutomationMcp",
 						"sessionArtifactSave",
 						"sessionArtifactSourceCheck",
 						"sessionFileSave",

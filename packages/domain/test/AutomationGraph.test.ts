@@ -24,6 +24,67 @@ import {
 	triggerContext,
 	walkGraph,
 } from "../src/Automation/Graph.ts"
+import { sessionAutomationGraphProblems } from "../src/Automation/SessionAutomationGraph.ts"
+
+describe("Session-created workflows", () => {
+	const sessionId = "sess_follow_up"
+	const message = {
+		type: "message",
+		session_id: sessionId,
+		text: "CI needs attention.",
+		then: { out: "done", error: null },
+	} as const
+	const graph = {
+		start: "check",
+		nodes: {
+			check: { type: "code", script: "return true", then: { out: "changed", error: null } },
+			changed: {
+				type: "if",
+				cases: [
+					{
+						when: { all: [{ value: "{{nodes.check.output}}", op: "equals", to: true }] },
+						then: "message",
+					},
+				],
+				else: null,
+			},
+			message,
+			done: { type: "end" },
+		},
+	} satisfies AutomationGraph
+
+	it("accepts a script and condition that lead to a message for the creating Session", () => {
+		expect(sessionAutomationGraphProblems(graph, sessionId)).toEqual([])
+	})
+
+	it("refuses messages that could resolve to another Session", () => {
+		for (const target of ["sess_other", "{{trigger.body.session_id}}"]) {
+			expect(
+				sessionAutomationGraphProblems(
+					{ ...graph, nodes: { ...graph.nodes, message: { ...message, session_id: target } } },
+					sessionId,
+				),
+			).toContain("message: a follow-up must name the creating Session.")
+		}
+	})
+
+	it("refuses a guarded script and a workflow that could send two messages", () => {
+		const check = { ...graph.nodes.check, guard: { ask: "Does CI need attention?" } }
+		expect(
+			sessionAutomationGraphProblems(
+				{
+					...graph,
+					nodes: { ...graph.nodes, check, done: { ...message, then: { out: null, error: null } } },
+				},
+				sessionId,
+			),
+		).toEqual([
+			"check: Session-created scripts cannot use model guards.",
+			"message: a follow-up message can lead only to an end node.",
+			"A Session-created workflow needs exactly one message node.",
+		])
+	})
+})
 
 const issue = triggerContext({
 	trigger: "manual",

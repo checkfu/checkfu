@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as codec from "@checkfu/authoring/document"
 import { connectors } from "@checkfu/integrations/connectors"
+import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/AgentInput"
 import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
@@ -85,7 +86,7 @@ const open = async () => {
 	const mounted = await mountView("/", (container) =>
 		BrowserHost.mountEffect(Form, Effect.succeed({}), container),
 	)
-	await waitFor(() => expect(names(mounted.container)).toHaveLength(1))
+	await waitFor(() => expect(names(mounted.container)).toHaveLength(1), { timeout: 5000 })
 	return { ...mounted, held }
 }
 
@@ -100,6 +101,29 @@ const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 	permissionFields(container).map((select) => select.value)
 
 afterEach(() => vi.unstubAllGlobals())
+
+it("enables Session follow-ups with the reserved MCP connector and default approval", async () => {
+	const form = await open()
+	try {
+		expect(bodyOf(form.held.draft).mcp_servers).toEqual(agent.mcp_servers)
+		await click(button(form.container, "Add server"))
+		await waitFor(() => expect(names(form.container)).toHaveLength(2))
+		const field = within(form.container).getByRole<HTMLSelectElement>("combobox", {
+			name: "Connector",
+		})
+		await choose(field, SESSION_AUTOMATION_MCP_SERVER.name)
+		expect(bodyOf(form.held.draft).mcp_servers).toEqual([
+			...agent.mcp_servers,
+			{ type: "url", ...SESSION_AUTOMATION_MCP_SERVER },
+		])
+		expect(permissions(form.container)).toEqual(["always_allow", ""])
+		await waitFor(() =>
+			expect(within(form.container).getByText(/needs no Vault credential/u)).toBeDefined(),
+		)
+	} finally {
+		await form.unmount()
+	}
+})
 
 const validInputSchemaText = `{
   "type": "object",

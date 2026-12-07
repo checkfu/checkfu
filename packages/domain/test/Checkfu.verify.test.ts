@@ -73,6 +73,7 @@ import {
 	upcomingOccurrences,
 } from "../src/Automation/Schedule.ts"
 import { isUsableGraphText, isUsableGraphWithDefaults } from "../src/Automation/Graph.ts"
+import { isSessionAutomationGraphText } from "../src/Automation/SessionAutomationGraph.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -402,6 +403,8 @@ const STANDING = {
 	"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
+	"SessionAutomationSlots.ASessionKeepsAtMostThreeAutomationSlots": "proved",
+	"SessionAutomationSlots.ClosedSessionAutomationSlotsStayClosed": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
 	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
@@ -444,6 +447,9 @@ const STANDING = {
 	"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": "proved",
 	"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": "proved",
 	"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",
+	"AdmitSessionAutomation.AnOwnedAutomationUsesItsCreatingSessionWorkspace": "proved",
+	"AdmitSessionAutomation.AnOwnedAutomationUsesOneSlotInEachLimit": "proved",
+	"AdmitSessionAutomation.AnOwnedAutomationCanOnlySendItsCreatorAFollowUp": "proved",
 	"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": "proved",
 	"OpenAutomationSession.AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued": "proved",
 	"OpenAutomationSession.AnAutomationSessionPinsAVersionWithinTheAgentHead": "proved",
@@ -793,6 +799,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					fitsSessionCursorPositions,
 					isUsableGraphText,
 					isUsableGraphWithDefaults,
+					isSessionAutomationGraphText,
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,

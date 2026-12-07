@@ -61,6 +61,12 @@ import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/Ad
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { makeSessionAutomationMcp } from "../src/Workflow/SessionAutomationMcp.ts"
+import {
+	SESSION_AUTOMATION_MCP_NAME,
+	SESSION_AUTOMATION_MCP_URL,
+} from "../src/Workflow/SessionAutomationConnector.ts"
 import { makePlatformAutomationDispatch } from "@checkfu/domain/Automation/DispatchPlatformAutomations"
 import { LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingStore } from "@checkfu/domain/Listing/ListingStore"
@@ -258,6 +264,265 @@ const run = async <A>(
 		await closeAll()
 	}
 }
+
+const followUpIdOf = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
+)
+const followUpListOf = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+	),
+)
+
+it(
+	"limits scheduled follow-ups to the creating Session and archives them when it is deleted",
+	{ timeout: 60_000 },
+	() => {
+		const turnGate = Promise.withResolvers<void>()
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const responds = yield* makeSessionAutomationMcp
+					const sessions = yield* Session
+					const statusUrl = "https://status.example.com/mcp"
+					const token = "scoped-resolution-fixture"
+					const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+						display_name: "Follow-up status Vault",
+					})
+					const credential = yield* call<{ id: string }>(
+						apiFetch,
+						"POST",
+						`/v1/vaults/${vault.body.id}/credentials`,
+						{
+							display_name: "Status lookup",
+							auth: {
+								type: "static_secret",
+								token,
+								scope: { match: "exact", targets: [statusUrl] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						},
+					)
+					expect(credential.status).toBe(201)
+					const startSession = Effect.fn(function* (optIn: boolean, withCredential = false) {
+						const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+							name: "Follow-up author",
+							model: "gpt-4o-mini",
+							...(optIn
+								? {
+										mcp_servers: [
+											{
+												type: "url",
+												name: SESSION_AUTOMATION_MCP_NAME,
+												url: SESSION_AUTOMATION_MCP_URL,
+											},
+											{ type: "url", name: "status", url: statusUrl },
+										],
+										tools: [
+											{
+												type: "mcp_toolset",
+												mcp_server_name: "status",
+												default_config: { permission_policy: { type: "always_allow" } },
+												configs: [
+													{ name: "requires_review", permission_policy: { type: "always_ask" } },
+												],
+											},
+										],
+									}
+								: {}),
+						})
+						expect(agent.status).toBe(201)
+						const environment = yield* call<{ id: string }>(apiFetch, "POST", "/v1/environments", {
+							name: "Follow-up environment",
+						})
+						expect(environment.status).toBe(201)
+						const created = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+							agent: agent.body.id,
+							environment_id: environment.body.id,
+							...(withCredential
+								? {
+										vault_ids: [vault.body.id],
+										mcp_server_credentials: [
+											{ mcp_server_name: "status", credential_id: credential.body.id },
+										],
+									}
+								: {}),
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Check back on this." }] },
+							],
+						})
+						expect(created.status).toBe(201)
+						const id = SessionId.make(created.body.id)
+						const state = yield* sessions.get(id).pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced("20 millis"),
+								until: (session) => session._tag === "Running",
+								times: 200,
+							}),
+						)
+						if (state._tag !== "Running") {
+							return yield* Effect.die("Expected a running Session.")
+						}
+						return { id, turn: state.turn }
+					})
+					const first = yield* startSession(true, true)
+					const second = yield* startSession(true)
+					const disabled = yield* startSession(false)
+
+					const invoke = ({ id, turn }: typeof first, name: string, args: unknown = {}) =>
+						responds(
+							id,
+							turn,
+							JSON.stringify({
+								jsonrpc: "2.0",
+								id: 1,
+								method: "tools/call",
+								params: { name, arguments: args },
+							}),
+						).pipe(
+							Effect.map(
+								({ body }) =>
+									Schema.decodeUnknownSync(
+										Schema.fromJsonString(
+											Schema.Struct({
+												result: Schema.Struct({
+													isError: Schema.Boolean,
+													content: Schema.Tuple([Schema.Struct({ text: Schema.String })]),
+												}),
+											}),
+										),
+									)(body).result,
+							),
+						)
+					const definition = (key: string, target = first.id) => ({
+						idempotency_key: key,
+						name: "Follow up on CI",
+						schedule: { type: "cron", expression: "*/5 * * * *", timezone: "UTC" },
+						start: "check",
+						nodes: {
+							check: { type: "code", script: "return true", then: { out: "message", error: null } },
+							message: {
+								type: "message",
+								session_id: target,
+								text: "CI needs attention.",
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					})
+
+					expect((yield* invoke(disabled, "list_follow_ups")).content[0].text).toContain(
+						"has not enabled",
+					)
+					const toolRequest = { toolset: "status", name: "get_status" }
+					const resolved = yield* invoke(first, "resolve_follow_up_tool", toolRequest)
+					expect(resolved.isError, resolved.content[0].text).toBe(false)
+					expect(resolved.content[0].text).toBe(
+						JSON.stringify({
+							target: { type: "mcp", url: statusUrl, name: "get_status" },
+							vault_id: vault.body.id,
+							credential_id: credential.body.id,
+						}),
+					)
+					expect((yield* invoke(second, "resolve_follow_up_tool", toolRequest)).isError).toBe(true)
+					expect(
+						(yield* invoke(first, "resolve_follow_up_tool", {
+							...toolRequest,
+							name: "requires_review",
+						})).isError,
+					).toBe(true)
+					expect(
+						(yield* invoke(first, "create_follow_up", definition("wrong", second.id))).content[0]
+							.text,
+					).toContain("creating Session")
+					const recursive = definition("recursive")
+					const denied = yield* invoke(first, "create_follow_up", {
+						...recursive,
+						nodes: {
+							...recursive.nodes,
+							check: {
+								...recursive.nodes.check,
+								tools: {
+									create: {
+										target: {
+											type: "mcp",
+											url: SESSION_AUTOMATION_MCP_URL,
+											name: "create_follow_up",
+										},
+										vault_id: "vlt_unused",
+										credential_id: "vcrd_unused",
+									},
+								},
+							},
+						},
+					})
+					expect(denied.isError).toBe(true)
+					expect(denied.content[0].text).toContain("cannot access Automations")
+					const created = yield* invoke(first, "create_follow_up", definition("first"))
+					expect(created.isError, created.content[0].text).toBe(false)
+					const { id } = followUpIdOf(created.content[0].text)
+					const repeated = yield* invoke(first, "create_follow_up", definition("first"))
+					expect(repeated.isError).toBe(false)
+					expect(followUpIdOf(repeated.content[0].text).id).toBe(id)
+					for (const operation of ["get_follow_up", "archive_follow_up"]) {
+						const response = yield* invoke(second, operation, { automation_id: id })
+						expect(response.isError).toBe(true)
+						expect(response.content[0].text).toContain("did not create")
+					}
+					const attempts = yield* Effect.forEach(
+						["second", "third", "fourth"],
+						(key) => invoke(first, "create_follow_up", definition(key)),
+						{ concurrency: 3 },
+					)
+					expect(attempts.filter(({ isError }) => !isError)).toHaveLength(2)
+					expect(attempts.find(({ isError }) => isError)?.content[0].text).toContain("up to 3")
+					const listed = yield* invoke(first, "list_follow_ups")
+					expect(listed.isError, listed.content[0].text).toBe(false)
+					expect(followUpListOf(listed.content[0].text).data).toHaveLength(3)
+
+					const automation = yield* call(apiFetch, "GET", `/v1/automations/${id}`)
+					expect(automation.body).toMatchObject({
+						creator_session_id: first.id,
+						agent: null,
+						status: "active",
+					})
+					const archived = yield* invoke(first, "archive_follow_up", { automation_id: id })
+					expect(archived.isError, archived.content[0].text).toBe(false)
+					const replay = yield* invoke(first, "create_follow_up", definition("first"))
+					expect(replay.isError, replay.content[0].text).toBe(false)
+					expect(replay.content[0].text).toContain('"status":"archived"')
+					yield* Effect.sync(turnGate.resolve)
+					const idle = yield* sessions.get(first.id).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("20 millis"),
+							until: (session) => session._tag === "Idle",
+							times: 200,
+						}),
+					)
+					expect(idle._tag).toBe("Idle")
+					const removed = yield* call(apiFetch, "DELETE", `/v1/sessions/${first.id}`)
+					expect(removed.status, JSON.stringify(removed.body)).toBe(200)
+					for (const followUp of followUpListOf(listed.content[0].text).data) {
+						const after = yield* call(apiFetch, "GET", `/v1/automations/${followUp.id}`)
+						expect(after.body).toMatchObject({ status: "archived" })
+					}
+					const closed = yield* invoke(first, "create_follow_up", definition("after-delete"))
+					expect(closed.content[0].text).toContain("no longer running")
+				}).pipe(Effect.ensuring(Effect.sync(turnGate.resolve))),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				mcpTools: [],
+				respond: async (model, context) => {
+					await turnGate.promise
+					return makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 3, 1)
+				},
+			},
+		)
+	},
+)
 
 const workflow = {
 	start: "relevant",

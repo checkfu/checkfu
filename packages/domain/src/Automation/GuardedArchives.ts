@@ -238,11 +238,14 @@ export class ArchiveAutomationIfCurrentDecision extends Domain.Decision(
 			}
 			return [
 				automation.record(
-					new AutomationArchived(
-						automation.state.capacity_id === undefined
+					new AutomationArchived({
+						...(automation.state.capacity_id === undefined
 							? {}
-							: { capacity_id: automation.state.capacity_id },
-					),
+							: { capacity_id: automation.state.capacity_id }),
+						...(automation.state.creator_session_id === undefined
+							? {}
+							: { creator_session_id: automation.state.creator_session_id }),
+					}),
 				),
 			]
 		},
