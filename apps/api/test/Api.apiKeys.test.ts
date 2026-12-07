@@ -2,10 +2,18 @@ import { ApiKey } from "@checkfu/domain/ApiKeys/ApiKey.aggregate"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as HttpApi from "effect/http-api/HttpApi"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { makeApiHandler, makeHostedApiHandler } from "../src/Http/Router.ts"
-import { WorkspaceContext } from "../src/Http/WorkspaceContext.ts"
+import * as Struct from "effect/Struct"
+import { CheckfuApi } from "../src/Http/Api.ts"
+import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
+import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
+import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -158,16 +166,36 @@ describe("Named API keys", () => {
 		)
 	})
 
-	it("serves hosted project routes with the gateway key and no standalone API-key storage", async () => {
+	it("serves project routes with the root key when API-key storage is omitted", async () => {
 		const base = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		const { health, ...projectGroups } = Struct.omit(CheckfuApi.groups, [
+			"workspaces",
+			"api_keys",
+			"budgets",
+			"usage",
+			"audit",
+			"erasure_jobs",
+		])
+		const projectApi = HttpApi.make(CheckfuApi.identifier)
+			.add(health, ...Object.values(projectGroups))
+			.annotateMerge(CheckfuApi.annotations)
+		const makeProjectHandler = makeApiHandlerFor(
+			HttpApiBuilder.layer(projectApi).pipe(
+				Layer.provide(ProjectHandlersLive),
+				Layer.provide([
+					WorkspaceScopeLive,
+					AuthenticationLive.pipe(Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto])),
+				]),
+			),
 		)
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch } = yield* Effect.updateContext(
-						makeHostedApiHandler,
-						(context: Context.Context<Effect.Services<typeof makeHostedApiHandler>>) =>
+						makeProjectHandler,
+						(context: Context.Context<Effect.Services<typeof makeProjectHandler>>) =>
 							Context.omit(ApiKey)(context),
 					)
 					const accepted = yield* sendRequest(fetch, {
@@ -183,12 +211,12 @@ describe("Named API keys", () => {
 						headers: bearer(`cfk_${"A".repeat(43)}`),
 					})
 					expect(rejected.status).toBe(401)
-					const standalone = yield* sendRequest(fetch, {
+					const omitted = yield* sendRequest(fetch, {
 						method: "GET",
 						path: "/v1/api_keys",
 						headers: AUTH_HEADERS,
 					})
-					expect(standalone.status).toBe(404)
+					expect(omitted.status).toBe(404)
 				}).pipe(
 					Effect.provideService(WorkspaceContext, { workspaceId: DEFAULT_WORKSPACE_ID }),
 					Effect.scoped,

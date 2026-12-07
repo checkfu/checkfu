@@ -1872,9 +1872,7 @@ export const AutomationResource = Schema.Struct({
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }),
 	initial_events: AutomationInitialEvents,
 	...AutomationSessionInputs.fields,
-	approvals: AutomationApprovals.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed("refuse" as const)),
-	),
+	approvals: AutomationApprovals,
 	start: automationGraphFields.start.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.start)),
 	),

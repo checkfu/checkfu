@@ -8,7 +8,7 @@ interface MessageImageAccessService {
 	readonly admitUpload: (sessionId: SessionId, fileId: FileId) => Effect.Effect<boolean>
 }
 
-/** Multi-tenant hosts scope existing files and claim new files before any bytes are written. */
+/** Custom hosts can scope existing files and claim new files before any bytes are written. */
 export const MessageImageAccess = Context.Reference<MessageImageAccessService>(
 	"@checkfu/api/MessageImageAccess",
 	{

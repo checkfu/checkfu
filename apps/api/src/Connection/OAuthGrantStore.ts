@@ -55,7 +55,7 @@ export type OAuthTokenPair = typeof OAuthTokenPair.Type
 export const StoredOAuthGrant = Schema.Struct({
 	version: Schema.Literal(1),
 	lifecycle: OAuthLifecycle,
-	authorization: Schema.optionalKey(Schema.String),
+	authorization: Schema.NullOr(Schema.String),
 	profile: Schema.NullOr(OAuthProfile),
 	access_token: Schema.NullOr(PrivateText),
 	refresh_token: Schema.NullOr(PrivateText),
@@ -84,6 +84,7 @@ const encode = Schema.encodeOption(GrantJson)
 const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
 	version: 1,
 	lifecycle,
+	authorization: null,
 	profile: null,
 	access_token: null,
 	refresh_token: null,
@@ -132,7 +133,7 @@ const permitsAuthorization = ({ phase }: OAuthLifecycle) =>
 
 export const grantAuthorization = (read: ReadGrant | { readonly type: "unavailable" }) =>
 	read.type === "held" && permitsAuthorization(read.grant.lifecycle)
-		? (read.grant.authorization ?? null)
+		? read.grant.authorization
 		: null
 
 export const makeOAuthGrantStore = (
@@ -234,10 +235,9 @@ export const makeOAuthGrantStore = (
 				if (!permitsAuthorization(grant.lifecycle)) {
 					return null
 				}
-				if (grant.authorization !== undefined) {
+				if (grant.authorization !== null) {
 					return grant.authorization
 				}
-				// Give retained credentials an identity before ever recording a new approval.
 				const authorization = crypto.randomUUID()
 				write(credentialId, { ...grant, authorization })
 				return authorization
