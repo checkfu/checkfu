@@ -16,7 +16,7 @@ import { asIsoDateTimes, bytesAsIsoDateTimes } from "./Boundary.ts"
 import {
 	APIConnectionError,
 	APIUserAbortError,
-	BadRequestError,
+	CheckfuError,
 	PaginationCursorCycleError,
 	isCheckfuError,
 } from "./Errors.ts"
@@ -289,16 +289,19 @@ export class CursorPage<Item> implements AsyncIterable<Item> {
 		this.#requestedPage = requestedPage
 	}
 
+	getPaginatedItems(): ReadonlyArray<Item> {
+		return this.data
+	}
+
 	hasNextPage(): boolean {
 		return this.next_page !== null
 	}
 
 	async getNextPage(): Promise<CursorPage<Item>> {
 		if (this.next_page === null) {
-			throw new BadRequestError({
-				status: 400,
-				message: "No next page expected. Check `.hasNextPage()` before calling `.getNextPage()`.",
-			})
+			throw new CheckfuError(
+				"No next page expected. Check `.hasNextPage()` before calling `.getNextPage()`.",
+			)
 		}
 		return this.#fetchNext(this.next_page)
 	}

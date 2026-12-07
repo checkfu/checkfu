@@ -4,8 +4,14 @@ import { ERRORS } from "../src/Api.ts"
 import Checkfu from "../src/Checkfu.ts"
 import { ERROR_CODES } from "../src/ErrorCodes.ts"
 import {
+	APIConnectionError,
+	APIConnectionTimeoutError,
+	APIError,
+	APIUserAbortError,
 	AuthenticationError,
 	BadRequestError,
+	CheckfuConfigError,
+	CheckfuError,
 	ConflictError,
 	InternalServerError,
 	NotFoundError,
@@ -16,11 +22,77 @@ import {
 	UnexpectedStatusError,
 	UnprocessableEntityError,
 	UnsupportedMediaTypeError,
+	PaginationCursorCycleError,
 	decodeApiErrorEnvelope,
 	isAPIError,
+	isAPIStatusError,
 	isApiErrorEnvelope,
 	isCheckfuError,
 } from "../src/Errors.ts"
+
+describe("error hierarchy", () => {
+	it("makes connection, timeout and abort errors API errors without a status", () => {
+		const failures = [
+			new APIConnectionError({ message: "offline" }),
+			new APIConnectionTimeoutError({ message: "slow" }),
+			new APIUserAbortError({ message: "stopped" }),
+		]
+		for (const failure of failures) {
+			expect(failure).toBeInstanceOf(APIError)
+			expect(failure).toBeInstanceOf(CheckfuError)
+			expect(isAPIError(failure)).toBe(true)
+			expect(isAPIStatusError(failure)).toBe(false)
+			expect([failure.status, failure.headers, failure.requestId]).toEqual([
+				undefined,
+				undefined,
+				undefined,
+			])
+		}
+		expect(new APIConnectionTimeoutError({ message: "slow" })).toBeInstanceOf(APIConnectionError)
+		expect(new APIUserAbortError({ message: "stopped" })).not.toBeInstanceOf(APIConnectionError)
+		expect(new NotFoundError({ status: 404, message: "m" })).not.toBeInstanceOf(APIConnectionError)
+	})
+
+	it("keeps SDK-side failures outside APIError", () => {
+		const failures = [
+			new CheckfuConfigError({ message: "bad config" }),
+			new PaginationCursorCycleError({ message: "cycle" }),
+			new CheckfuError("no page"),
+		]
+		for (const failure of failures) {
+			expect(failure).toBeInstanceOf(CheckfuError)
+			expect(failure).not.toBeInstanceOf(APIError)
+		}
+		expect(new Error("other")).not.toBeInstanceOf(CheckfuError)
+	})
+
+	it("reads error response headers through a Headers object", async () => {
+		const client = new Checkfu({
+			apiKey: "ck_test_key",
+			maxRetries: 0,
+			fetch: async () =>
+				Response.json(
+					{ type: "error", error: { type: "not_found_error", message: "missing" } },
+					{ status: 404, headers: { "request-id": "req_404", "x-extra": "yes" } },
+				),
+		})
+		try {
+			const error: unknown = await client.agents.retrieve("agent_missing").then(
+				() => undefined,
+				(error_: unknown) => error_,
+			)
+			expect(error).toBeInstanceOf(NotFoundError)
+			if (!isAPIStatusError(error)) {
+				throw new Error("expected an HTTP error")
+			}
+			expect(error.headers).toBeInstanceOf(Headers)
+			expect(error.headers?.get("request-id")).toBe("req_404")
+			expect(error.headers?.get("X-Extra")).toBe("yes")
+		} finally {
+			await client.close()
+		}
+	})
+})
 
 describe("errors for a non-2xx response", () => {
 	const fields = { message: "m", requestId: "req_1", body: "raw body" }

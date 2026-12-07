@@ -1,5 +1,5 @@
 import type { Checkfu, JsonSessionEvent } from "./Checkfu.ts"
-import { APIError } from "./Errors.ts"
+import { isAPIStatusError } from "./Errors.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Schemas.ts"
 
 export type ApplicationToolOutcome =
@@ -244,7 +244,7 @@ async function resumeCall(
 		return { ...common, status: "submission_pending" }
 	} catch (submissionError: unknown) {
 		if (
-			submissionError instanceof APIError &&
+			isAPIStatusError(submissionError) &&
 			[400, 401, 403, 413, 422].includes(submissionError.status)
 		) {
 			return { ...common, status: "submission_pending", submissionError }

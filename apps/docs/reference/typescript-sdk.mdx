@@ -155,8 +155,11 @@ Use `client.sessions.usage.retrieve(sessionId)` for recorded model usage totals 
 for await (const agent of client.agents.list({ limit: 50 })) console.log(agent.id)
 
 const page = await client.agents.list({ limit: 50 })
+console.log(page.getPaginatedItems().length)
 if (page.hasNextPage()) await page.getNextPage()
 ```
+
+`getNextPage()` on the last page throws `CheckfuError`.
 
 In Effect, paginated `list` methods return one page, `listPages` returns a `Stream` of pages, and `listStream` returns a `Stream` of items. For `sessions.resources.list`, omitting `limit` returns all remaining resources.
 
@@ -171,7 +174,7 @@ const result = yield * client.agents.retrieve(agentId, undefined, { withResponse
 
 A JSON object result also carries the response's request ID as `_request_id`. It is not enumerable, so it stays out of `JSON.stringify` and `Object.keys`.
 
-Unary and paginated methods accept `headers`, `timeout`, `maxRetries`, and (in the Promise client) `signal`. Endpoints that support `Idempotency-Key` also accept `idempotencyKey`; passing `idempotencyKey` to an endpoint that does not support it throws `CheckfuConfigError`.
+Unary and paginated methods accept `headers` (a `Headers`, `[name, value]` pairs, or a record; a `null` record value removes a default header), `timeout`, `maxRetries`, and (in the Promise client) `signal`. Endpoints that support `Idempotency-Key` also accept `idempotencyKey`; passing `idempotencyKey` to an endpoint that does not support it throws `CheckfuConfigError`.
 
 Use `asResponse()` or `withResponse()` before closing the Promise client, even if you already awaited the call. Keep the returned `Response` if you need to inspect it after `close()`.
 

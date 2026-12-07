@@ -4,7 +4,7 @@ import type {
 	SessionEvent,
 	SessionStreamEvent as SessionStreamPayload,
 } from "@checkfu/sdk/Api"
-import { decodeApiErrorEnvelope, isAPIError, isApiErrorEnvelope } from "@checkfu/sdk/Errors"
+import { decodeApiErrorEnvelope, isAPIStatusError, isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import type { CheckfuSdkError } from "@checkfu/sdk/Errors"
 import {
 	streamApiSse as sdkStreamApiSse,
@@ -236,7 +236,7 @@ export interface CheckfuClient {
 }
 
 const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
-	if (isAPIError(err)) {
+	if (isAPIStatusError(err)) {
 		if (isApiErrorEnvelope(err.body)) {
 			return formatApiErrorEnvelope(err.body, err.status)
 		}

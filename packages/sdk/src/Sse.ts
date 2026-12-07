@@ -33,7 +33,7 @@ import {
 	parseRetryAfterMs,
 	streamResponseBody,
 } from "./Transport.ts"
-import type { HeaderMap } from "./Transport.ts"
+import type { HeaderMap, HeadersLike } from "./Transport.ts"
 
 const DEFAULT_MAX_SSE_RECONNECTS = 5
 const DEFAULT_SSE_RECONNECT_DELAY_MS = 250
@@ -59,7 +59,7 @@ export interface StreamSseOptions {
 	readonly healthyIdleDurationMs?: number | undefined
 	readonly openTimeoutMs?: number | undefined
 	readonly idleTimeoutMs?: number | undefined
-	readonly headers?: HeaderMap | undefined
+	readonly headers?: HeadersLike | undefined
 	readonly onOpen?:
 		| ((status: 200 | 204, response: HttpClientResponse.HttpClientResponse) => Effect.Effect<void>)
 		| undefined

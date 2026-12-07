@@ -82,6 +82,6 @@ Retry `429`, `500`, `503`, and network errors with backoff. Retry a write only w
 | `PaginationCursorCycleError` | Automatic pagination tried to follow a cursor it already used         | No                    |
 | `CheckfuConfigError`         | Bad client options, such as a missing API key or invalid option usage | No                    |
 
-API errors carry `status`, `errorType`, `message`, `requestId`, `headers`, and `body`.
+Every class is an instance of `CheckfuError`. The HTTP status classes and `APIConnectionError`, `APIConnectionTimeoutError` and `APIUserAbortError` are instances of `APIError`, and `APIConnectionTimeoutError` is an instance of `APIConnectionError`. HTTP errors carry `status`, `errorType`, `message`, `requestId`, `headers` (a Fetch `Headers`, so `error.headers.get("request-id")` works), and `body`; the connection, timeout and abort errors have no response, so their `status`, `requestId` and `headers` are `undefined`. `isAPIStatusError(error)` narrows to the HTTP errors.
 
 A failed [MCP](/reference/mcp#tools) tool call returns `isError: true` with the error envelope as text. The CLI maps failures to its [exit codes](/reference/cli#exit-codes).

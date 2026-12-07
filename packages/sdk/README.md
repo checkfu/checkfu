@@ -304,7 +304,7 @@ async function runRequest<T>(send: () => Promise<T>) {
 	try {
 		return { kind: "success", data: await send() } as const
 	} catch (error) {
-		if (error instanceof Checkfu.APIError) {
+		if (error instanceof Checkfu.APIError && error.status !== undefined) {
 			return { kind: "status_error", status: error.status, requestId: error.requestId } as const
 		}
 		if (error instanceof Checkfu.CheckfuError) {
@@ -317,6 +317,6 @@ async function runRequest<T>(send: () => Promise<T>) {
 
 For example, call `runRequest(() => client.agents.retrieve(agentId))` using an existing client and Agent ID.
 
-Check `Checkfu.APIError` first for status-bearing errors. It matches HTTP failures and request validation failures that carry status 400. A request ID is available when the API supplies one.
+`Checkfu.APIError` matches every failed request: HTTP failures, request validation failures that carry status 400, connection errors, timeouts and canceled requests. Only HTTP failures and validation failures have a `status`; a request ID and response `headers` (a Fetch `Headers`) are available when the API supplies them.
 
-`Checkfu.CheckfuError` also matches connection errors, timeouts, canceled requests, invalid client configuration, and pagination errors. The example rethrows exceptions outside the SDK error hierarchy.
+`Checkfu.CheckfuError` matches every SDK error, including invalid client configuration and pagination errors. The example rethrows exceptions outside the SDK error hierarchy.

@@ -58,7 +58,7 @@ try {
 	const unavailable = { headers: { range: "bytes=99-101" } }
 	const unsatisfiableRange = (error) => {
 		assert.equal(error.status, 416)
-		assert.equal(error.headers?.["content-range"], `bytes */${bytes.length}`)
+		assert.equal(error.headers?.get("content-range"), `bytes */${bytes.length}`)
 		return true
 	}
 	for (const method of ["content", "download"]) {

@@ -22,7 +22,7 @@ import {
 	CheckfuConfigError,
 	decodeApiErrorEnvelope,
 	fromApiErrorEnvelope,
-	isAPIError,
+	isAPIStatusError,
 	isApiErrorEnvelope,
 	makeApiStatusError,
 } from "./Errors.ts"
@@ -40,6 +40,30 @@ const MAX_RETRY_AFTER_MS = 60_000
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"])
 
 export type HeaderMap = Readonly<Record<string, string | null | undefined>>
+
+/** Request headers as a Fetch `Headers`, `[name, value]` pairs, or a record. A null record value removes a default header. */
+export type HeadersLike = Headers | ReadonlyArray<readonly [string, string]> | HeaderMap
+
+const isHeaderPairs = (headers: HeadersLike): headers is ReadonlyArray<readonly [string, string]> =>
+	Array.isArray(headers)
+
+const isFetchHeaders = (headers: HeadersLike): headers is Headers =>
+	Object.prototype.toString.call(headers) === "[object Headers]"
+
+export const toHeaderMap = (headers: HeadersLike | undefined): HeaderMap | undefined => {
+	if (headers === undefined) {
+		return undefined
+	}
+	if (isFetchHeaders(headers)) {
+		return Object.fromEntries(headers)
+	}
+	if (isHeaderPairs(headers)) {
+		return Object.fromEntries(
+			new Headers(headers.map(([name, value]): [string, string] => [name, value])),
+		)
+	}
+	return headers
+}
 
 export type FetchRequestOptions = Omit<
 	globalThis.RequestInit,
@@ -96,7 +120,7 @@ export type ReplayRequest = () => Effect.Effect<
 
 export interface PerRequestTransportMeta {
 	readonly scope?: Scope.Scope
-	readonly headers?: HeaderMap | undefined
+	readonly headers?: HeadersLike | undefined
 	readonly onReplay?: ((replay: ReplayRequest) => void) | undefined
 	readonly onResponse?: ((response: HttpClientResponse.HttpClientResponse) => void) | undefined
 }
@@ -499,7 +523,7 @@ export const resolveWorkspaceId = (
 }
 
 export const withWorkspaceHeader = (
-	headers: HeaderMap | undefined,
+	headers: HeadersLike | undefined,
 	workspace: string | undefined,
 ): HeaderMap | undefined =>
 	workspace === undefined
@@ -509,14 +533,15 @@ export const withWorkspaceHeader = (
 		: mergeHeaderMaps({ [WORKSPACE_HEADER]: workspace }, headers)
 
 export const lookupHeader = (
-	headers: HeaderMap | undefined,
+	headers: HeadersLike | undefined,
 	lowerName: string,
 ): string | null | undefined => {
-	if (headers === undefined) {
+	const map = toHeaderMap(headers)
+	if (map === undefined) {
 		return undefined
 	}
 	let found: string | null | undefined
-	for (const [key, value] of Object.entries(headers)) {
+	for (const [key, value] of Object.entries(map)) {
 		if (key.toLowerCase() === lowerName && value !== undefined) {
 			found = value
 		}
@@ -525,12 +550,14 @@ export const lookupHeader = (
 }
 
 interface KeyOptions {
-	readonly headers?: HeaderMap | undefined
+	readonly headers?: HeadersLike | undefined
 	readonly idempotencyKey?: string | undefined
 }
 
-export const snapshotHeaders = (headers: HeaderMap | undefined): HeaderMap | undefined =>
-	headers === undefined ? undefined : { ...headers }
+export const snapshotHeaders = (headers: HeadersLike | undefined): HeaderMap | undefined => {
+	const map = toHeaderMap(headers)
+	return map === undefined ? undefined : { ...map }
+}
 
 const hasRequestKey = (options: KeyOptions | undefined): boolean => {
 	const header = lookupHeader(options?.headers, "idempotency-key")
@@ -551,9 +578,11 @@ export const forbidIdempotencyKey = (
 		: Effect.void
 
 export const mergeHeaderMaps = (
-	base: HeaderMap | undefined,
-	override: HeaderMap | undefined,
+	baseHeaders: HeadersLike | undefined,
+	overrideHeaders: HeadersLike | undefined,
 ): HeaderMap | undefined => {
+	const base = toHeaderMap(baseHeaders)
+	const override = toHeaderMap(overrideHeaders)
 	if (base === undefined) {
 		return override
 	}
@@ -575,9 +604,9 @@ export const mergeHeaderMaps = (
 }
 
 export const resolveDefaultHeaders = (
-	headers: HeaderMap | undefined,
+	headers: HeadersLike | undefined,
 ): Result.Result<HeaderMap | undefined, CheckfuConfigError> => {
-	const defaults = headers === undefined ? undefined : { ...headers }
+	const defaults = snapshotHeaders(headers)
 	const key = lookupHeader(defaults, "idempotency-key")
 	if (key !== undefined && key !== null) {
 		return Result.fail(
@@ -592,13 +621,14 @@ export const resolveDefaultHeaders = (
 
 export const applyHeaders = (
 	request: HttpClientRequest.HttpClientRequest,
-	headers: HeaderMap | undefined,
+	headers: HeadersLike | undefined,
 ): HttpClientRequest.HttpClientRequest => {
-	if (headers === undefined) {
+	const map = toHeaderMap(headers)
+	if (map === undefined) {
 		return request
 	}
 	let next = request
-	for (const [key, value] of Object.entries(headers)) {
+	for (const [key, value] of Object.entries(map)) {
 		if (value === undefined) {
 			continue
 		}
@@ -612,7 +642,7 @@ export const applyHeaders = (
 }
 
 export interface MakeAuthorizedHttpClientOptions {
-	readonly defaultHeaders?: HeaderMap | undefined
+	readonly defaultHeaders?: HeadersLike | undefined
 	readonly existingRequestInit?: globalThis.RequestInit | undefined
 	readonly logger?: Logger | undefined
 	readonly redirectErrorMessage?: ((status: number) => string) | undefined
@@ -723,9 +753,9 @@ export type RetrySafety = "idempotent" | "pre-commit-only"
 export const shouldRetryError = (error: CheckfuSdkError, safety: RetrySafety): boolean => {
 	if (
 		safety === "idempotent" &&
-		isAPIError(error) &&
+		isAPIStatusError(error) &&
 		error.status !== 416 &&
-		error.headers?.["x-should-retry"]?.trim().toLowerCase() === "true"
+		error.headers?.get("x-should-retry")?.trim().toLowerCase() === "true"
 	) {
 		return true
 	}
@@ -744,7 +774,7 @@ export const shouldRetryError = (error: CheckfuSdkError, safety: RetrySafety): b
 	) {
 		return false
 	}
-	if (isAPIError(error)) {
+	if (isAPIStatusError(error)) {
 		if (error.status === 416) {
 			return false
 		}
@@ -754,7 +784,7 @@ export const shouldRetryError = (error: CheckfuSdkError, safety: RetrySafety): b
 		if (safety !== "idempotent" && hasPartialOrUnconfirmed) {
 			return false
 		}
-		const shouldRetryHeader = error.headers?.["x-should-retry"]?.trim().toLowerCase()
+		const shouldRetryHeader = error.headers?.get("x-should-retry")?.trim().toLowerCase()
 		if (shouldRetryHeader === "false") {
 			return false
 		}

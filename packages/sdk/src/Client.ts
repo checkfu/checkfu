@@ -36,6 +36,7 @@ import {
 	generateIdempotencyKey,
 	makeAuthorizedHttpClient,
 	mergeHeaderMaps,
+	toHeaderMap,
 	normalizeApiKey,
 	normalizeApiUrl,
 	resolveApiKey,
@@ -46,7 +47,7 @@ import {
 	resolveWorkspaceId,
 	withWorkspaceHeader,
 } from "./Transport.ts"
-import type { FetchRequestOptions, HeaderMap, LogLevel, Logger } from "./Transport.ts"
+import type { FetchRequestOptions, HeaderMap, HeadersLike, LogLevel, Logger } from "./Transport.ts"
 
 export type {
 	AnyRequestOptions,
@@ -75,7 +76,7 @@ export interface CheckfuClientConfig {
 	 * Headers applied to each request. Set Idempotency-Key to null to disable automatic keys.
 	 * Pass idempotencyKey in the options for an individual request.
 	 */
-	readonly defaultHeaders?: HeaderMap | undefined
+	readonly defaultHeaders?: HeadersLike | undefined
 	readonly fetchOptions?: FetchRequestOptions | undefined
 	readonly logLevel?: LogLevel | undefined
 	readonly logger?: Logger | undefined
@@ -96,7 +97,7 @@ export interface CheckfuClientEnvConfig {
 	 * Headers applied to each request. Set Idempotency-Key to null to disable automatic keys.
 	 * Pass idempotencyKey in the options for an individual request.
 	 */
-	readonly defaultHeaders?: HeaderMap | undefined
+	readonly defaultHeaders?: HeadersLike | undefined
 	readonly fetchOptions?: FetchRequestOptions | undefined
 	readonly logLevel?: LogLevel | undefined
 	readonly logger?: Logger | undefined
@@ -294,7 +295,7 @@ const makeCheckfuSdkClientInternal = (
 			allowInsecureHttp,
 			maxRetries,
 			timeout,
-			defaultHeaders: config.defaultHeaders,
+			defaultHeaders: toHeaderMap(config.defaultHeaders),
 			fetchOptions: config.fetchOptions,
 			logLevel: config.logLevel,
 			logger: config.logger,
