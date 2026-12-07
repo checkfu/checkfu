@@ -1,4 +1,5 @@
 import { toolResultFilePath } from "@checkfu/harnesses/workspace"
+import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
@@ -798,7 +799,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					) =>
 						saveFiles(token, `tool-result:${taskId}`, async (fs) => {
 							for (const { name, content } of files) {
-								if (!/^(?:[1-9][0-9]*\.(?:png|jpg|gif|webp)|structured\.json)$/u.test(name)) {
+								if (!isToolResultFileName(name)) {
 									throw new Error("Invalid tool result file name.")
 								}
 								await writeFileIn(fs, toolResultFilePath(token.turn, taskId, name), content)
