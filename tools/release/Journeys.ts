@@ -33,6 +33,12 @@ export const groups = {
 		].map((name) => `test/${name}.test.ts`),
 	},
 	browser: { cwd: "apps/app", script: "test", tag: "acceptance", files: ["test/browser-"] },
+	conformance: {
+		cwd: "apps/api",
+		script: "test",
+		tag: "acceptance",
+		files: ["test/Mcp.conformance.test.ts"],
+	},
 	mcp: {
 		cwd: "apps/mcp",
 		script: "test",

@@ -1,0 +1,17 @@
+client:
+  # bug: the harness MCP client does not reopen a stream with GET after a graceful SSE close (checkfu/harnesses)
+  - sse-retry
+  # not offered: the harness MCP client does not advertise elicitation; agents run without a person to answer
+  - elicitation-sep1034-client-defaults
+  # intended: Checkfu uses its own dashboard's client metadata document; the suite accepts only its fixed URL
+  - auth/basic-cimd
+  # intended: a tool call that needs more scope cannot open a browser; the person reconnects, keeping the old grant meanwhile
+  - auth/scope-step-up
+  # intended: the issuer must match the metadata URL (RFC 8414 section 3.3); this server's does not
+  - auth/2025-03-26-oauth-metadata-backcompat
+  # intended: a server that advertises no metadata gives no proof of PKCE, so Checkfu does not guess endpoints
+  - auth/2025-03-26-oauth-endpoint-fallback
+  # intended: Checkfu signs in only with the authorization code flow a person approves; no machine grants
+  - auth/client-credentials-jwt
+  - auth/client-credentials-basic
+  - auth/cross-app-access-complete-flow
