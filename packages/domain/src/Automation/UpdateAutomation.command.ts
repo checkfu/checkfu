@@ -70,7 +70,7 @@ export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
 		agent_id: BoundedAgentId,
 		environment_id: BoundedEnvironmentId,
 		content_changed: Schema.Boolean,
-		agent_version: Schema.NullOr(PositiveInt),
+		agent_version: NonNegativeInt,
 	},
 	events: [AutomationUpdated],
 	reply: { revision: PositiveInt },

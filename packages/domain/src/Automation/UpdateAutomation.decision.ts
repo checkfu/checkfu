@@ -51,7 +51,10 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		const agentId = hasAgent ? cmd.agent_id : ""
 		const hasEnvironment = cmd.environment_id !== unsetAutomationEnvironment
 		const environmentId = hasEnvironment ? cmd.environment_id : ""
-		const agentVersion = hasAgent ? (cmd.agent_version ?? agent.state.version) : 0
+		const agentVersion = cmd.agent_version
+		if (hasAgent === (agentVersion === 0)) {
+			return new AutomationGraphUnusable()
+		}
 		const agentChanged = Boolean.some([
 			agentId !== current.agent_id,
 			agentVersion !== current.agent_version,
@@ -140,12 +143,12 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				command.agent_id === unsetAutomationAgent,
 				Boolean.every([
 					command.agent_id === before.automation.agent_id,
-					(command.agent_version ?? before.agent.version) === before.automation.agent_version,
+					command.agent_version === before.automation.agent_version,
 				]),
 				Boolean.every([
 					before.agent.status === "active",
 					before.agent.workspace_id === before.automation.workspace_id,
-					(command.agent_version ?? before.agent.version) <= before.agent.version,
+					command.agent_version <= before.agent.version,
 				]),
 			]),
 		AChangedEnvironmentIsActive: ({ before, after, command }) =>

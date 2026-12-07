@@ -5,6 +5,7 @@ import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
 } from "@checkfu/domain/Automation/GuardedArchives"
+import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { AgentNotFound } from "@checkfu/domain/Agent/AgentNotFound.rejection"
 import { EnvironmentNotFound } from "@checkfu/domain/Environment/EnvironmentNotFound.rejection"
 import { AgentArchivedError } from "@checkfu/domain/Agent/AgentArchived.rejection"
@@ -802,6 +803,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 	Effect.gen(function* () {
 		const admission = yield* AdmitAutomationDecision
 		const updates = yield* UpdateAutomationDecision
+		const agents = yield* Agent
 		const automations = yield* Automation
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
@@ -2028,12 +2030,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					...(platform_triggers === undefined ? {} : { platform_triggers }),
 					...(polling === undefined ? {} : { polling }),
 				}
+				let agentVersion = next.agent_version ?? 0
+				if (next.agent_id !== null && next.agent_version === null) {
+					const head = yield* agents.get(next.agent_id)
+					if (head.workspace_id !== workspaceId || head.version === 0) {
+						return yield* rejectUnavailableReference(404, AgentNotFound.annotations.description)
+					}
+					agentVersion = head.version
+				}
+
 				const receipt = yield* updates.send(
 					new UpdateAutomation({
 						automation_id: id,
 						expected_revision: current.revision,
 						...next,
 						agent_id: next.agent_id ?? unsetAutomationAgent,
+						agent_version: agentVersion,
 						environment_id: next.environment_id ?? unsetAutomationEnvironment,
 						...stored,
 						...(metadata === current.metadata ? {} : { metadata }),
