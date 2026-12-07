@@ -482,3 +482,40 @@ it("names the Agent node that cannot resolve its defaults", () => {
 		),
 	).toEqual([])
 })
+
+it("bounds tool-free script deadlines and total calls in a repeated script step", () => {
+	const step = {
+		type: "code" as const,
+		script: "return true",
+		timeout: 60,
+		then: { out: "done", error: null },
+	}
+	const done = { type: "end" as const }
+	expect(graphProblems({ start: "script", nodes: { script: step, done } })).toEqual([
+		"script: set a script timeout of at most 30 seconds or declare a script tool.",
+	])
+	const script = {
+		...step,
+		tools: {
+			probe: {
+				target: { type: "mcp" as const, url: "https://tools.example.com/mcp", name: "probe" },
+				vault_id: "vault_fixture",
+				credential_id: "cred_fixture",
+			},
+		},
+	}
+	expect(graphProblems({ start: "script", nodes: { script, done } })).toEqual([])
+	const { then: _exits, ...action } = script
+	const each = {
+		type: "each" as const,
+		do: { ...action, max_calls: 16 },
+		items: "{{trigger.body.items}}",
+		then: { out: "done", error: null },
+	}
+	expect(graphProblems({ start: "each", nodes: { each, done } })).toEqual([
+		"each: lower the item limit or the per-script call limit to allow at most 400 calls in the step.",
+	])
+	expect(
+		graphProblems({ start: "each", nodes: { each: { ...each, max_items: 25 }, done } }),
+	).toEqual([])
+})

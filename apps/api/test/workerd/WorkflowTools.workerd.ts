@@ -1,18 +1,22 @@
-import { MAX_AUTOMATION_HTTP_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
 	"runs a scoped MCP step and keeps its credential out of workflow results",
-	{ timeout: 300_000, tags: ["acceptance"] },
+	{ timeout: 900_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const token = `workflow-tool-${crypto.randomUUID()}`
 		const origin = "https://tools.example.com"
 		const fetched: Array<{ url: string; token: string | undefined }> = []
 		const releaseHttp = Promise.withResolvers<void>()
+		let oversizedScriptResponse = false
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
 			get: async (url, token) => {
@@ -23,7 +27,10 @@ it(
 				if (url === `${origin}/large-http`) {
 					await releaseHttp.promise
 				}
-				return "é".repeat(MAX_AUTOMATION_HTTP_OUTPUT_BYTES) + token
+				const size = oversizedScriptResponse
+					? MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES
+					: MAX_AUTOMATION_HTTP_OUTPUT_BYTES
+				return "é".repeat(size) + token
 			},
 		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -31,6 +38,8 @@ it(
 			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
 				oauthProviderUrl: upstream.url,
 				signal,
+				waitForApply: true,
+				startupTimeoutMs: 720_000,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
@@ -225,6 +234,163 @@ it(
 				{ tool: "leak", arguments: {}, token },
 			])
 
+			const scripts = {
+				start: "summarize",
+				nodes: {
+					summarize: {
+						type: "code",
+						tools: {
+							first: {
+								target: { type: "mcp", url: toolUrl, name: "echo" },
+								vault_id: vault.id,
+								credential_id: credential.id,
+							},
+							second: {
+								target: { type: "mcp", url: toolUrl, name: "echo" },
+								vault_id: vault.id,
+								credential_id: credential.id,
+								idempotent: true,
+							},
+							details: {
+								vault_id: vault.id,
+								credential_id: credential.id,
+								idempotent: true,
+								target: {
+									type: "openapi",
+									url: origin,
+									operation: {
+										name: "readDetails",
+										description: "Read a larger response.",
+										method: "get",
+										path: "/large-openapi",
+										parameters: [],
+										input_schema: {},
+									},
+								},
+							},
+						},
+						script:
+							'const a = await tools.first({text:"one"}); const [b, details] = await Promise.all([tools.second({text:"two"}), tools.details({})]); return { output: a[0].text + " + " + b[0].text, fetch: typeof fetch, require: typeof require, scrubbed: details.body.includes("[redacted]") }',
+						then: { out: "finished", error: null },
+					},
+					finished: { type: "end", result: "{{nodes.summarize.output.output}}" },
+				},
+			}
+			const scriptPreview = await api.apiJson("/v1/automations/test", {
+				method: "POST",
+				body: { ...scripts, trigger: { body: {} } },
+			})
+			expect(scriptPreview).toMatchObject({ status: 200, body: { verdict: "waiting" } })
+			expect(upstream.calls).toHaveLength(2)
+			const toolCheck = await api.apiJson("/v1/automations/test_tools", {
+				method: "POST",
+				body: {
+					...scripts,
+					nodes: {
+						...scripts.nodes,
+						summarize: {
+							...scripts.nodes.summarize,
+							tools: {
+								...scripts.nodes.summarize.tools,
+								missing: {
+									vault_id: vault.id,
+									credential_id: credential.id,
+									target: { type: "mcp", url: toolUrl, name: "never_registered" },
+								},
+							},
+						},
+					},
+				},
+			})
+			expect(toolCheck).toMatchObject({
+				status: 200,
+				body: {
+					checked: 3,
+					problems: [
+						{ node: "summarize", problem: "missing: The selected MCP tool is unavailable." },
+					],
+				},
+			})
+			expect(upstream.calls).toHaveLength(2)
+			const runScript = async (
+				overrides: { script?: string; max_calls?: number; timeout?: number } = {},
+			) => {
+				const scriptAutomation = await api.createResource("/v1/automations", {
+					...scripts,
+					nodes: { ...scripts.nodes, summarize: { ...scripts.nodes.summarize, ...overrides } },
+					name: "Script with declared tools",
+				})
+				const scriptRun = await api.apiJson<{ readonly id: string }>(
+					`/v1/automations/${scriptAutomation.id}/run`,
+					{ method: "POST" },
+				)
+				expect(scriptRun.status).toBe(201)
+				return api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${scriptRun.body.id}`,
+					(resource) => !["queued", "running", "waiting"].includes(resource.status),
+					30_000,
+					signal,
+				)
+			}
+			const scriptResult = await runScript()
+			expect(scriptResult).toMatchObject({
+				status: "succeeded",
+				agent: null,
+				result: "echo:one + echo:two",
+				session_id: null,
+				steps: [
+					{
+						node: "summarize",
+						output: { fetch: "undefined", require: "undefined", scrubbed: true },
+						script_calls: [
+							{ tool: "first", call: 1 },
+							{ tool: "second", call: 2 },
+							{ tool: "details", call: 3 },
+						],
+					},
+					{ node: "finished" },
+				],
+			})
+			expect(JSON.stringify(scriptResult)).not.toContain(token)
+			expect(upstream.calls.slice(2)).toMatchObject([
+				{ tool: "echo", arguments: { text: "one" } },
+				{ tool: "echo", arguments: { text: "two" } },
+			])
+			const undeclared = await runScript({ script: "return await tools.undeclared({});" })
+			expect(undeclared).toMatchObject({
+				steps: [{ node: "summarize", exit: "error", error: { type: "code_failed" } }],
+			})
+			expect(upstream.calls).toHaveLength(4)
+			const capped = await runScript({ max_calls: 1 })
+			expect(capped).toMatchObject({
+				steps: [
+					{
+						node: "summarize",
+						exit: "error",
+						error: { type: "code_call_limit" },
+						script_calls: [{ tool: "first", call: 1 }],
+					},
+				],
+			})
+			expect(upstream.calls).toHaveLength(5)
+
+			oversizedScriptResponse = true
+			const oversized = await runScript({ script: "return await tools.details({});" })
+			expect(oversized).toMatchObject({
+				steps: [
+					{
+						node: "summarize",
+						exit: "error",
+						error: { type: "code_tool_result_too_large" },
+						script_calls: [{ tool: "details", call: 1, error_type: "tool_result_too_large" }],
+					},
+				],
+			})
+			const timedOut = await runScript({ timeout: 1, script: "while (true) {}" })
+			expect(timedOut).toMatchObject({
+				steps: [{ node: "summarize", exit: "error", error: { type: "code_timeout" } }],
+			})
+
 			const archived = await api.apiJson(
 				`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
 				{
@@ -247,7 +413,7 @@ it(
 			expect(refusedRun.steps).toMatchObject([
 				{ node: "echo", exit: "error", error: { type: "tool_credential_unavailable" } },
 			])
-			expect(upstream.calls).toHaveLength(2)
+			expect(upstream.calls).toHaveLength(5)
 			expect(upstream.lists).toHaveLength(listsBefore)
 		} finally {
 			releaseHttp.resolve()
@@ -257,10 +423,10 @@ it(
 	},
 )
 
-it(
-	"does not repeat an MCP write after the Worker crashes before its reply",
-	{ timeout: 540_000, tags: ["acceptance"] },
-	async ({ signal }) => {
+it.for(["tool", "script", "repeatable script"] as const)(
+	"handles dispatch during a Worker restart for a %s",
+	{ timeout: 1_620_000, tags: ["acceptance"] },
+	async (kind, { signal }) => {
 		const token = `workflow-write-${crypto.randomUUID()}`
 		const origin = "https://tools.example.com"
 		const release = Promise.withResolvers<void>()
@@ -268,6 +434,10 @@ it(
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
 			createIssue: async (title) => {
+				const existing = writes.indexOf(title)
+				if (kind === "repeatable script" && existing >= 0) {
+					return existing + 1
+				}
 				const issue = writes.push(title)
 				if (issue === 1) {
 					await release.promise
@@ -280,6 +450,7 @@ it(
 				oauthProviderUrl: upstream.url,
 				signal,
 				waitForApply: true,
+				startupTimeoutMs: 720_000,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
@@ -295,11 +466,9 @@ it(
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Connector fixture", model: "gpt-4o-mini" }),
-				api.createResource("/v1/environments", { name: "Connector workspace" }),
-				api.createResource("/v1/vaults", { display_name: "Connector credentials" }),
-			])
+			const vault = await api.createResource("/v1/vaults", {
+				display_name: "Connector credentials",
+			})
 			const toolUrl = `${origin}/mcp`
 			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
 				display_name: "Issue writer",
@@ -310,24 +479,32 @@ it(
 					token,
 				},
 			})
+			const tool = {
+				vault_id: vault.id,
+				credential_id: credential.id,
+				target: { type: "mcp", url: toolUrl, name: "create_issue" },
+			}
+			const action =
+				kind === "tool"
+					? {
+							type: "tool",
+							...tool,
+							arguments: { title: "{{trigger.body.title}}" },
+						}
+					: {
+							type: "code",
+							timeout: 60,
+							tools: { createIssue: { ...tool, idempotent: kind === "repeatable script" } },
+							script: "return await tools.createIssue({title: trigger.body.title});",
+						}
 			const saved = await api.apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
 				headers: { "idempotency-key": crypto.randomUUID() },
 				body: {
 					name: "Record one issue",
-					agent: agent.id,
-					environment_id: environment.id,
-					initial_events: [userMessage("Record the issue.")],
 					start: "write",
 					nodes: {
-						write: {
-							type: "tool",
-							vault_id: vault.id,
-							credential_id: credential.id,
-							target: { type: "mcp", url: toolUrl, name: "create_issue" },
-							arguments: { title: "{{trigger.body.title}}" },
-							then: { out: "saved", error: "review" },
-						},
+						write: { ...action, then: { out: "saved", error: "review" } },
 						saved: { type: "end", result: "{{nodes.write.output.0.text}}" },
 						review: { type: "end", result: "Check the issue tracker" },
 					},
@@ -357,7 +534,18 @@ it(
 				)
 
 			const interrupted = await run("Original issue")
-			await expect.poll(() => writes, { timeout: 20_000 }).toEqual(["Original issue"])
+			try {
+				await expect.poll(() => writes, { timeout: 75_000 }).toEqual(["Original issue"])
+			} catch (error) {
+				const { body } = await api.apiJson<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${interrupted}`,
+					{ signal },
+				)
+				throw new Error(
+					`The first write never arrived. Run status: ${body.status}. Step errors: ${(body.steps ?? []).map((step) => step.error?.type ?? step.exit).join(", ")}.`,
+					{ cause: error },
+				)
+			}
 			const stage = worker.stage
 			await worker.crash()
 			release.resolve()
@@ -365,15 +553,24 @@ it(
 
 			const recovered = await read(interrupted)
 			expect(writes).toEqual(["Original issue"])
-			expect(recovered).toMatchObject({
-				id: interrupted,
-				status: "succeeded",
-				result: "Check the issue tracker",
-				steps: [
-					{ node: "write", exit: "error", error: { type: "tool_outcome_unconfirmed" } },
-					{ node: "review" },
-				],
-			})
+			if (kind === "repeatable script") {
+				expect(recovered).toMatchObject({
+					id: interrupted,
+					status: "succeeded",
+					result: "Issue 1 created",
+					steps: [{ node: "write", exit: "out" }, { node: "saved" }],
+				})
+			} else {
+				expect(recovered).toMatchObject({
+					id: interrupted,
+					status: "succeeded",
+					result: "Check the issue tracker",
+					steps: [
+						{ node: "write", exit: "error", error: { type: "tool_outcome_unconfirmed" } },
+						{ node: "review" },
+					],
+				})
+			}
 			expect(JSON.stringify(recovered)).not.toContain(token)
 
 			const fresh = await run("New issue")
@@ -386,6 +583,9 @@ it(
 			expect(writes).toEqual(["Original issue", "New issue"])
 			expect(upstream.calls).toMatchObject([
 				{ tool: "create_issue", arguments: { title: "Original issue" }, token },
+				...(kind === "repeatable script"
+					? [{ tool: "create_issue", arguments: { title: "Original issue" }, token }]
+					: []),
 				{ tool: "create_issue", arguments: { title: "New issue" }, token },
 			])
 		} finally {

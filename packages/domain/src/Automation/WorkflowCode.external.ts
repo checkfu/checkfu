@@ -1,11 +1,18 @@
 import * as Domain from "@alchemy.run/domain"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Context from "effect/Context"
+import type * as Effect from "effect/Effect"
 import {
+	AutomationScriptCall,
+	AutomationScriptCallLimit,
+	AutomationScriptTools,
 	ErrorMessage,
 	ErrorType,
 	MAX_AUTOMATION_CODE_LENGTH,
-	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+	MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS,
 	PositiveInt,
 	ResourceId,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
@@ -14,8 +21,10 @@ export const WorkflowCodeRequest = Schema.Struct({
 		Schema.isMinLength(1),
 		Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
 	),
-	timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)),
+	timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS)),
 	input: Schema.JsonObject,
+	tools: Schema.optionalKey(AutomationScriptTools),
+	max_calls: Schema.optionalKey(AutomationScriptCallLimit),
 })
 export type WorkflowCodeRequest = typeof WorkflowCodeRequest.Type
 
@@ -23,13 +32,26 @@ export const WorkflowCodeRefused = Schema.TaggedStruct("WorkflowCodeRefused", {
 	error_type: ErrorType,
 	message: ErrorMessage,
 	unrecoverable: Schema.Boolean,
+	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
 })
 export type WorkflowCodeRefused = typeof WorkflowCodeRefused.Type
 
+export const WorkflowCodeOutput = Schema.Struct({
+	output: Schema.Json,
+	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
+})
+export type WorkflowCodeOutput = typeof WorkflowCodeOutput.Type
+
+// The saga owns dispatch claims. The adapter uses the bound functions during a script activity.
+export const WorkflowScriptDispatch = Context.Reference<{
+	readonly claimed: Effect.Effect<boolean, never, RuntimeContext>
+	readonly claim: Effect.Effect<boolean, never, RuntimeContext>
+} | null>("@checkfu/domain/WorkflowScriptDispatch", { defaultValue: () => null })
+
 export class WorkflowCode extends Domain.ExternalSystem("WorkflowCode", {
 	run: {
-		args: { call_id: ResourceId, request: WorkflowCodeRequest },
-		success: { output: Schema.Json },
+		args: { call_id: ResourceId, workspace_id: WorkspaceId, request: WorkflowCodeRequest },
+		success: WorkflowCodeOutput.fields,
 		error: [WorkflowCodeRefused],
 	},
 }) {}

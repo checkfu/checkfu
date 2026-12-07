@@ -1,3 +1,4 @@
+import * as Redacted from "effect/Redacted"
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
@@ -78,10 +79,29 @@ it.skipIf(!required && !chrome)(
 					"return { total: items.reduce((sum, quantity) => sum + quantity, 0) };",
 				].join("\n")
 				const result = "Total {{nodes.code_1.output.total}}"
+				const endpoint = "https://tools.example.com/mcp"
+				const vault = await client.vaults.create({ display_name: "Script connections" })
+				const credential = await client.vaults.credentials.create(vault.id, {
+					display_name: "Status tool credential",
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [endpoint] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: Redacted.make("fixture-script-token"),
+					},
+				})
 				const script = {
 					type: "code",
 					script: source,
 					timeout: 2,
+					tools: {
+						lookup: {
+							target: { type: "mcp", url: endpoint, name: "get_status" },
+							vault_id: vault.id,
+							credential_id: credential.id,
+							idempotent: true,
+						},
+					},
 					then: { out: "done", error: "invalid" },
 				} as const
 				const waitForResult = (id: string) =>
@@ -140,6 +160,15 @@ it.skipIf(!required && !chrome)(
 								),
 							).toBe(true)
 							await fill("#workflow-code_1-timeout", "2")
+							await click("Add MCP tool")
+							await fill("#workflow-code_1-script-tool-alias", "lookup")
+							await click("Choose Vault credential")
+							await choose("workflow-code_1-script-tool-vault", vault.id)
+							await choose("workflow-code_1-script-tool-credential", credential.id)
+							await fill("#workflow-code_1-script-tool-name", "get_status")
+							await choose("workflow-code_1-script-tool-repeatable", "yes")
+							await click("Save script tool")
+							await text("tools.lookup")
 							await choose("workflow-code_1-error", "invalid")
 							await selectStep("done")
 							await fill("#workflow-done-result", result)

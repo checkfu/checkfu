@@ -99,7 +99,31 @@ Use an `http` node to send a request to a public HTTPS endpoint. Attach a vault 
 
 Add `guard: { ask: "…" }` and wire `then.refused` to check an HTTP request, script, or tool call before it runs. The guard sends the rendered action and trigger to the judgment provider. A confident `run` proceeds. `review` and `unsure` wait for approval. `refuse`, a decline, or an approval timeout takes `refused`. The trace records the guard's probabilities and any approval outcome.
 
-Use a `code` node to transform data in a JavaScript sandbox. Its `script` can read `trigger` and earlier results in `nodes`. Return a JSON value to make it available as `{{nodes.<id>.output}}`. The sandbox provides no tools, network, or filesystem. Wire `then.out` and `then.error` to handle the result. `timeout` is how long the workflow waits for the script. The workflow takes `then.error` with `code_timeout` if it reaches that deadline or the script exceeds its computation budget.
+Use a `code` node to transform data in a JavaScript sandbox. Its `script` can read the delivery through `trigger` and earlier results through `nodes`. Return a JSON value to make it available as `{{nodes.<id>.output}}`. The sandbox has no `fetch` or filesystem access. Declare each script tool under `tools` with its MCP tool or OpenAPI operation and Vault credential. The script calls it with `await tools.<name>(args)`. Credentials stay in the Vault, and the same target and workspace checks apply as for a `tool` node.
+
+```yaml
+start: check
+nodes:
+  check:
+    type: code
+    tools:
+      lookup:
+        target: { type: mcp, url: https://status.example.com/mcp, name: get_status }
+        vault_id: vlt_example
+        credential_id: vcrd_example
+        idempotent: true
+    script: |
+      const status = await tools.lookup({ service: trigger.body.service })
+      return { status }
+    then: { out: finished, error: null }
+  finished:
+    type: end
+    result: "{{nodes.check.output.status}}"
+```
+
+A script can make eight calls by default. Set `max_calls` to allow up to 16. The trace lists the script tool, outcome, and duration of each call. Preview stops before running a script, and tool check lists declared MCP tools without invoking them. A workflow that requires approval for a script tool puts an `approve` node before the script. A `guard` applies to the whole script step.
+
+Set `idempotent: true` only for operations safe to repeat. Once a script attempt claims a non-idempotent call, a restarted attempt reports `tool_outcome_unconfirmed` so you can check the destination. Wire `then.out` and `then.error` for both outcomes. A script can run for five seconds by default. Set `timeout` up to 30 seconds for a script without tools, or up to 300 seconds when it declares a tool. Tool wait time counts toward that deadline.
 
 Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
 

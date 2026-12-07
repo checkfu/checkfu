@@ -34,6 +34,75 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("applies the documented workflow script with a declared Vault tool", async () => {
+		const guide = await readFile(
+			new URL("../../docs/concepts/automations.mdx", import.meta.url),
+			"utf8",
+		)
+		const example = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu)].find(([, text]) =>
+			text?.includes("credential_id: vcrd_example"),
+		)?.[1]
+		expect(example).toBeDefined()
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Status API"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								display_name: "Read status",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: "fixture-status-token",
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const graph = parseProjectDocument(
+						(example ?? "").replace("vlt_example", vaultId).replace("vcrd_example", credentialId),
+						"mapping",
+					).body
+					yield* fs.writeFileString(
+						path.join(root, "status.yaml"),
+						stringify({
+							type: "automation",
+							name: "Status summary",
+							...graph,
+						}),
+					)
+					const lock = path.join(root, "checkfu-lock.json")
+					const applied = plan(
+						yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
+							fileSystem: NodeFileSystem.layer,
+						}),
+					)
+					expect(applied).toEqual([
+						expect.objectContaining({ action: "create", file: "./status.yaml" }),
+					])
+					const retrieved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						applied[0]?.id ?? "",
+					])
+					expect(retrieved.exitCode, retrieved.stderr).toBe(0)
+					expect(JSON.parse(retrieved.stdout)).toMatchObject(graph)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("applies every published automation recipe and reads back the documented graph", async () => {
 		const guide = await readFile(
 			new URL("../../docs/guides/automation-workflow-recipes.mdx", import.meta.url),

@@ -32,6 +32,7 @@ import {
 	callWorkflowTool,
 	closeRunExecution,
 	executeWorkflowCode,
+	executeWorkflowScriptTools,
 	finishRunStep,
 	interruptWorkflowAgent,
 	openRunWait,
@@ -96,7 +97,12 @@ import {
 } from "./WorkflowActionDispatch.aggregate.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import type { WorkflowHttpRequest } from "./WorkflowHttp.external.ts"
-import { WorkflowCode, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
+import {
+	WorkflowCode,
+	WorkflowCodeRefused,
+	WorkflowScriptDispatch,
+} from "./WorkflowCode.external.ts"
+import type { WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import {
 	WorkflowTool,
 	WorkflowToolRefused,
@@ -207,22 +213,56 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					),
 				)
 			})
-		const dispatchOnce = <A, E, R>(
-			action_id: string,
-			effect: Effect.Effect<A, E, R>,
-			unconfirmed: E,
-		) =>
-			Effect.gen(function* () {
-				// Each execution attempt owns its receipt. A later attempt must win a new claim.
-				const commandId = yield* random.uuidV4()
-				const { events } = yield* dispatches
-					.send(new ClaimWorkflowActionDispatch({ action_id }), { commandId })
-					.pipe(Effect.catchTag("CommandIdReused", () => Effect.fail(unconfirmed)))
-				if (events.length === 0) {
-					return yield* Effect.fail(unconfirmed)
-				}
-				return yield* effect
-			})
+		const claimDispatch = Effect.fn(function* (action_id: string) {
+			// A replay has a fresh command identity and cannot reuse an earlier claim receipt.
+			const commandId = yield* random.uuidV4()
+			return yield* dispatches
+				.send(new ClaimWorkflowActionDispatch({ action_id }), { commandId })
+				.pipe(
+					Effect.map(({ events }) => events.length > 0),
+					Effect.catchTag("CommandIdReused", () => Effect.succeed(false)),
+				)
+		})
+		const dispatchOnce = <A, E, R>(key: string, effect: Effect.Effect<A, E, R>, unconfirmed: E) =>
+			Effect.flatMap(claimDispatch(key), (claimed) => (claimed ? effect : Effect.fail(unconfirmed)))
+
+		const runCode = (
+			key: string,
+			id: string,
+			workspace_id: WorkspaceId,
+			request: WorkflowCodeRequest,
+		) => {
+			const call_id = `${key}/${id}`
+			const operation =
+				code === undefined
+					? Effect.fail(
+							WorkflowCodeRefused.make({
+								error_type: "code_unavailable",
+								message: "The workflow script sandbox is unavailable.",
+								unrecoverable: false,
+							}),
+						)
+					: interruptibleAction(key, code.run({ call_id, workspace_id, request }), (failure) =>
+							WorkflowCodeRefused.make(failure),
+						)
+			if (Object.keys(request.tools ?? {}).length === 0) {
+				return executeWorkflowCode(
+					id,
+					Effect.map(operation, ({ output }) => output),
+				).pipe(Effect.map((output) => ({ output })))
+			}
+			const marker = `${call_id}/script-writes`
+			return executeWorkflowScriptTools(
+				id,
+				operation.pipe(
+					Effect.provideService(WorkflowScriptDispatch, {
+						claimed: Effect.map(dispatches.get(marker), ({ claimed }) => claimed),
+						claim: claimDispatch(marker),
+					}),
+				),
+			)
+		}
+
 		const runTool = (
 			key: string,
 			id: string,
@@ -723,26 +763,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 						),
 					tool: (id, request) =>
 						callWorkflowTool(id, runTool(key, id, snapshot.workspace_id, request)),
-					code: (id, request) =>
-						executeWorkflowCode(
-							id,
-							code === undefined
-								? Effect.fail(
-										WorkflowCodeRefused.make({
-											error_type: "code_unavailable",
-											message: "The workflow script sandbox is unavailable.",
-											unrecoverable: false,
-										}),
-									)
-								: Effect.map(
-										interruptibleAction(
-											key,
-											code.run({ call_id: `${key}/${id}`, request }),
-											(failure) => WorkflowCodeRefused.make(failure),
-										),
-										({ output }) => output,
-									),
-						),
+					code: (id, request) => runCode(key, id, snapshot.workspace_id, request),
 					http: (id, request) =>
 						sendWorkflowHttp(id, sendHttp(key, id, snapshot.workspace_id, request)),
 				},
