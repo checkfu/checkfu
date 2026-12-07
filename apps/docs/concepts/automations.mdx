@@ -198,6 +198,29 @@ Retrieve an automation to see its `triggers` summary, including any registered i
 
 A page with new items and an advanced cursor starts one run. Read `trigger.body.items` in an `each` step to process the items in order. The cursor stays available after request failures or firing limits. The dashboard shows the last check and any error. Pausing the automation suspends polls. Updating with `polling: null` removes the trigger.
 
+Set `kind: catalog` in an automation definition to use a curated poll with
+its own request and checkpoint rules. For example, this reads new and edited
+GitHub issue comments from one repository.
+
+```yaml
+polling:
+  kind: catalog
+  source: github
+  poll: updated_issue_comments
+  every_seconds: 300
+  inputs:
+    owner: example-org
+    repo: support
+  credential:
+    vault_id: vlt_example
+    credential_id: vcrd_example
+```
+
+Use a Vault credential scoped to the selected vendor endpoint. The initial
+check establishes the cursor without starting a run for pre-existing
+records. Later runs receive items with `id`, `occurredAt`, and `payload`.
+[Catalog polling recipes](https://github.com/checkfu/integrations#poll-for-changes)
+
 For a manual run with `trigger.body`, use `checkfu automations run-with-input --automation-id "$AUTOMATION_ID" --input '{"title":"Review this issue"}'` or call `client.automations.runWithInput(automationId, { input })`. Retry with the same key and input to recover the original run.
 
 Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Automation ID with the key.

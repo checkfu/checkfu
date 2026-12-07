@@ -30,6 +30,7 @@ import {
 	nextFiringKey,
 } from "../src/Automation/ArmAutomation.policy.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { CatalogPoll, CatalogPollFailed } from "../src/Automation/CatalogPoll.external.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import { RequestAutomationPoll } from "../src/Automation/AutomationPoll.command.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
@@ -51,6 +52,92 @@ class PollingAutomations extends Domain.Model("PollingAutomations", {
 }) {}
 
 describe("Automation alarms", () => {
+	it.effect("settles catalog polls with a retained cursor and skips repeat pages", () => {
+		const start = Date.parse("2026-01-01T08:00:00.000Z")
+		const minute = 60_000
+		let now = start
+		const platform = InMemory.make({ manual: true, now: () => now })
+		const id = AutomationId.make("auto_catalog_poll")
+		const firstCursor = "bootstrap_".repeat(80)
+		const nextCursor = "next"
+		const cursors: Array<string | null> = []
+		const input = {
+			kind: "catalog",
+			source: "github",
+			poll: "updated_issues",
+			inputs: { owner: "fixture", repo: "sample" },
+			every_seconds: 60,
+			credential: { vault_id: "vault_fixture", credential_id: "vcrd_fixture" },
+		} as const
+		const item = { id: "42", occurredAt: "2026-01-01T08:01:01.000Z", payload: { id: 42 } }
+		const catalog = CatalogPoll.toLayer(
+			Effect.succeed(
+				CatalogPoll.of({
+					read: ({ cursor, polling, workspace_id }) =>
+						Effect.suspend(() => {
+							expect(polling).toEqual(input)
+							expect(workspace_id).toBe(DEFAULT_WORKSPACE_ID)
+							cursors.push(cursor)
+							if (cursors.length === 4) {
+								return Effect.fail(CatalogPollFailed.make({}))
+							}
+							return Effect.succeed({
+								page:
+									cursor === null
+										? { items: [], cursor: firstCursor }
+										: { items: [item], cursor: nextCursor },
+							})
+						}),
+				}),
+			),
+		)
+		return Effect.gen(function* () {
+			const automations = yield* Automation
+			yield* automations.send(
+				new CreateAutomation({
+					automation_id: id,
+					name: "Catalog",
+					description: null,
+					agent_id: "agent_001",
+					agent_version: 1,
+					environment_id: "env_001",
+					text: "Read the issue.",
+					schedule: null,
+					polling: encodeAutomationPolling(input),
+				}),
+			)
+			now += minute
+			yield* automations.send(
+				new RequestAutomationPoll({
+					automation_id: id,
+					revision: 1,
+					activation: 0,
+					scheduled_at: now,
+				}),
+			)
+			yield* platform.control.drain
+			expect(yield* automations.get(id)).toMatchObject({ runs: 0, poll_cursor: firstCursor })
+			now += minute
+			yield* platform.control.drain
+			expect(yield* automations.get(id)).toMatchObject({ runs: 1, poll_cursor: nextCursor })
+			now += minute
+			yield* platform.control.drain
+			expect(yield* automations.get(id)).toMatchObject({ runs: 1, poll_cursor: nextCursor })
+			now += minute
+			yield* platform.control.drain
+			expect(yield* automations.get(id)).toMatchObject({ runs: 1, poll_cursor: nextCursor })
+			expect(cursors).toEqual([null, firstCursor, nextCursor, nextCursor])
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(
+				PollingAutomations.layer(RunAutomationPollLive).pipe(
+					Layer.provide(catalog),
+					Layer.provide(platform.layer),
+				),
+			),
+		)
+	})
+
 	it.effect("schedules from the commit time and honors a retained poll's next alarm", () => {
 		const requested = Date.parse("2026-01-01T08:01:00.000Z")
 		const committed = requested + 5000

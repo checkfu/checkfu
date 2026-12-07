@@ -35,6 +35,7 @@ export {
 export { InboundBindingId, AutomationIncomingTrigger } from "./AutomationTriggers.ts"
 export { GitHubWebhookEvents, LinearWebhookEvents, NotionWebhookEvents } from "./InboundSources.ts"
 export {
+	AutomationCatalogPolling,
 	AutomationPolling,
 	MAX_AUTOMATION_POLL_SECONDS,
 	MIN_AUTOMATION_POLL_SECONDS,

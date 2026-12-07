@@ -1,4 +1,8 @@
 import type { Connection } from "../Connection/Connection.do.ts"
+import type {
+	VaultCatalogPollAnswer,
+	VaultCatalogPollInput,
+} from "../Connection/VaultCatalogPoll.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
@@ -28,6 +32,12 @@ export type SessionHostShape = {
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 } & VaultToolCalls & {
+		readonly catalogPoll: (
+			vaultId: string,
+			credentialId: string,
+			input: VaultCatalogPollInput,
+			callId: string,
+		) => Effect.Effect<VaultCatalogPollAnswer>
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>
 		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>

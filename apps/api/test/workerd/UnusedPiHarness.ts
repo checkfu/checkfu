@@ -55,6 +55,7 @@ export default SessionHostWorker.make(
 			mcpCall: unavailable,
 			mcpCancel: unavailable,
 			apiCall: unavailable,
+			catalogPoll: unavailable,
 			watchPreviews: () => Stream.die(unexpectedCall()),
 			enterHarnessWorkspace: unavailable,
 			runHarnessWorkspaceTool: unavailable,

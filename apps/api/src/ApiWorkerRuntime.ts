@@ -61,6 +61,7 @@ import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
+import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
 import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import {
@@ -223,6 +224,7 @@ const CheckfuLive = Checkfu.layer(
 			),
 		),
 		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
+		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(AutomationCodeLive),
 		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(ArtifactBytesLive),

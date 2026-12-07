@@ -21,6 +21,8 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { gitHubAddress, githubBaseUrl } from "../Workspace/Repositories.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
+import { makeVaultCatalogPoll } from "./VaultCatalogPoll.ts"
+import type { VaultCatalogPollInput } from "./VaultCatalogPoll.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import { makeOAuthCredentials } from "./OAuthCredentials.ts"
@@ -189,6 +191,9 @@ const makeConnection = connectionInit.pipe(
 			))
 		let apiMade: ReturnType<typeof makeVaultApi> | undefined
 		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
+		let pollMade: ReturnType<typeof makeVaultCatalogPoll> | undefined
+		const poll = () =>
+			(pollMade ??= makeVaultCatalogPoll(custody(), network, credentials().resolve))
 		let providerStore: ReturnType<typeof makeProviderCredentials> | undefined
 		const providers = () => {
 			if (state.raw.id.name !== PROVIDER_CREDENTIAL_REGISTRY) {
@@ -357,6 +362,10 @@ const makeConnection = connectionInit.pipe(
 					mcp().withCall(callId, (signal) =>
 						api()(credentialId, request, signal, expectedAuthorization, responseLimit),
 					),
+				),
+			catalogPoll: (credentialId: string, input: VaultCatalogPollInput, callId: string) =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) => poll()(credentialId, input, signal)),
 				),
 		})
 	}),

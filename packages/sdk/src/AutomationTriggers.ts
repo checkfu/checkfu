@@ -41,9 +41,11 @@ export const AutomationPlatformTriggers = Schema.Array(AutomationPlatformTrigger
 	),
 )
 
-export const AutomationCredential = Schema.optionalKey(
-	Schema.Struct({ vault_id: ResourceId, credential_id: ResourceId }),
-)
+const AutomationCredentialReference = Schema.Struct({
+	vault_id: ResourceId,
+	credential_id: ResourceId,
+})
+export const AutomationCredential = Schema.optionalKey(AutomationCredentialReference)
 
 export {
 	EndpointWebhookSource,
@@ -59,9 +61,25 @@ export const AutomationIncomingTrigger = Schema.Struct({
 })
 
 // Accept changes with the polling codec, which adds the outbound URL policy and interval limits.
-export const AutomationPollingShape = Schema.Struct({
+export const AutomationHttpPollingShape = Schema.Struct({
 	url: Schema.String,
 	every_seconds: PositiveInt,
 	cursor_parameter: Schema.optionalKey(Schema.String),
 	credential: AutomationCredential,
 })
+
+const CatalogPollArgument = Schema.Record(Schema.String, Schema.String)
+export const AutomationCatalogPollingShape = Schema.Struct({
+	kind: Schema.Literal("catalog"),
+	source: Schema.String,
+	poll: Schema.String,
+	every_seconds: PositiveInt,
+	settings: Schema.optionalKey(CatalogPollArgument),
+	inputs: Schema.optionalKey(CatalogPollArgument),
+	credential: AutomationCredentialReference,
+})
+
+export const AutomationPollingShape = Schema.Union([
+	AutomationCatalogPollingShape,
+	AutomationHttpPollingShape,
+])
