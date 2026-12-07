@@ -97,7 +97,7 @@ export const productJourneyMountDescriptions = (repositoryCheckout = "default br
 	`- ${inputArtifactDirectory}: ${inputArtifactName} (version 1)`,
 ]
 
-interface Step {
+export interface Step {
 	readonly name: string
 	readonly input: Schema.JsonObject
 	readonly expected: string
@@ -366,9 +366,17 @@ const productJourneys = new Map<
 			[entry.prompt, { steps: repositoryPushSteps(entry), reply: repositoryPushReply }] as const,
 	),
 ])
-const productPrompts = [...productJourneys.keys()]
+export const addJourneys = (
+	journeys: Iterable<
+		readonly [string, { readonly steps: ReadonlyArray<Step>; readonly reply: string }]
+	>,
+) => {
+	for (const [prompt, journey] of journeys) {
+		productJourneys.set(prompt, journey)
+	}
+}
 export const productPrompt = (includes: (prompt: string) => boolean) =>
-	productPrompts.find(includes)
+	[...productJourneys.keys()].find(includes)
 
 export const productJourneyStep = (
 	resultFor: (

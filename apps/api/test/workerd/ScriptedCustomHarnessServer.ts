@@ -29,6 +29,7 @@ export const startScriptedCustomHarnessServer = async (
 		| undefined,
 ) => {
 	const calls: Array<CustomHarnessRequest> = []
+	const bodies = new Map<CustomHarnessRequest, number>()
 	const aborted = new Set<CustomHarnessRequest>()
 	const serve = async (request: IncomingMessage, response: ServerResponse) => {
 		if (
@@ -50,6 +51,7 @@ export const startScriptedCustomHarnessServer = async (
 			}
 			const step = decode(JSON.parse(body))
 			calls.push(step)
+			bodies.set(step, Buffer.byteLength(body))
 			if (step.input === "Do not keep this interrupted marker.") {
 				response.once("close", () => {
 					aborted.add(step)
@@ -151,6 +153,7 @@ export const startScriptedCustomHarnessServer = async (
 	return {
 		registration: { url: `http://127.0.0.1:${port}/step`, token: TOKEN },
 		calls,
+		bytes: (step: CustomHarnessRequest) => bodies.get(step) ?? 0,
 		aborted,
 		close: () =>
 			new Promise<void>((resolve, reject) => {

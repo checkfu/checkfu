@@ -15,6 +15,7 @@ export interface RecordedOpenAIRequest {
 	readonly headers: IncomingMessage["headers"]
 	readonly model: string | undefined
 	readonly body: JsonObject
+	readonly bytes: number
 	readonly messages: ReadonlyArray<OpenAIInputMessage>
 	readonly userTexts: ReadonlyArray<string>
 	readonly assistantTexts: ReadonlyArray<string>
@@ -400,6 +401,7 @@ export const startFakeOpenAIResponsesServer = async (
 				headers: req.headers,
 				model: typeof body.model === "string" ? body.model : undefined,
 				body,
+				bytes: Buffer.byteLength(raw),
 				messages,
 				userTexts,
 				assistantTexts,

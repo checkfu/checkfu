@@ -1,0 +1,262 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
+import type { Step } from "./HarnessProductJourney.ts"
+
+export type Route = "load" | "call"
+
+export const harnessTable: Record<
+	AgentHarness,
+	{
+		readonly shard: "core" | "native"
+		readonly route: Route
+		readonly argumentLimit?: number
+		readonly convertsArguments?: true
+	}
+> = {
+	pi: { shard: "core", route: "load", convertsArguments: true },
+	opencode: { shard: "core", route: "call" },
+	deepseek: { shard: "core", route: "call" },
+	custom: { shard: "core", route: "call", argumentLimit: 16_384 },
+	codex: { shard: "native", route: "call", argumentLimit: 16_384 },
+	"claude-code": { shard: "native", route: "call", argumentLimit: 16_384 },
+	antigravity: { shard: "native", route: "call", argumentLimit: 16_384 },
+	"grok-build": { shard: "native", route: "call", argumentLimit: 16_384 },
+}
+
+export const MODEL_REQUEST_LIMIT = 64 * 1024
+export const HUGE_RESULT_BYTES = 4 * 1024 * 1024 + 1024
+export const LONG_SCRIPT_LENGTH = 17_000
+const longScript = `const pad = "${"x".repeat(LONG_SCRIPT_LENGTH)}"; return pad.length`
+
+const textSchema = { type: "object", properties: { text: { type: "string" } }, required: ["text"] }
+const tool = (name: string, description: string, inputSchema: unknown = textSchema) => ({
+	name,
+	description,
+	inputSchema,
+})
+
+const nested = (depth: number): Schema.JsonObject =>
+	depth === 0
+		? { type: "string", description: "The innermost label of the filing." }
+		: {
+				type: "object",
+				description: `Filing section at depth ${depth}.`,
+				properties: { [`level_${depth}`]: nested(depth - 1) },
+				required: [`level_${depth}`],
+			}
+const wideSchema = {
+	type: "object",
+	properties: {
+		...Object.fromEntries(
+			Array.from({ length: 60 }, (_, index) => [
+				`field_${index}`,
+				{
+					type: "string",
+					description: `Optional filing field ${index} that the contract never fills in.`,
+				},
+			]),
+		),
+		filing: nested(6),
+	},
+	required: ["filing"],
+}
+export const wideArgument = (depth = 6): Schema.Json =>
+	depth === 0 ? "deep" : { [`level_${depth}`]: wideArgument(depth - 1) }
+const wideInput = { filing: wideArgument(6) }
+
+export const smallTools = ["lookup", "echo", "list_files", "status", "ping"].map((name) =>
+	tool(name, `Contract tool ${name}.`),
+)
+export const largeTargets = {
+	free: "contract_free_target",
+	ask: "contract_ask_target",
+	wide: "contract_wide_target",
+} as const
+export const largeTools = Array.from({ length: 500 }, (_, index) => {
+	const name =
+		index === 137
+			? largeTargets.free
+			: index === 311
+				? largeTargets.ask
+				: index === 449
+					? largeTargets.wide
+					: `inventory_${index}`
+	return tool(
+		name,
+		`${name === largeTargets.free ? "Reconcile the quarterly ledger." : name === largeTargets.ask ? "Close the quarterly ledger." : name === largeTargets.wide ? "File the quarterly ledger." : "Report on a warehouse shelf."} ${"Inventory detail. ".repeat(16)}`,
+		name === largeTargets.wide ? wideSchema : textSchema,
+	)
+})
+export const askTools = [tool("confirm", "Confirm the order.")]
+export const huge = [tool("huge", "Return the full table.")]
+export const slow = [tool("slow", "Wait for the batch to finish.")]
+
+export const serverName = (fixture: string) => `contract_${fixture}`
+const mcp = (fixture: string, name: string) => `mcp__${serverName(fixture)}__${name}`
+
+export type CaseName =
+	| "small"
+	| "large-free"
+	| "large-ask"
+	| "large-wide"
+	| "large-request-size"
+	| "ask-allow"
+	| "ask-deny"
+	| "ask-script"
+	| "unavailable"
+	| "huge"
+	| "slow"
+	| "slow-restart"
+	| "invalid-arguments"
+	| "large-no-codemode"
+	| "long-script"
+	| "result-limit"
+
+export const promptOf = (name: CaseName, harness: AgentHarness) =>
+	`Tool contract ${name} on ${harness}.`
+export const replyOf = (name: CaseName) => `The ${name} contract held.`
+
+const search = (query: string, expected: string): Step => ({
+	name: "tool_search",
+	input: { query },
+	expected,
+})
+const reach = (
+	harness: AgentHarness,
+	fixture: string,
+	name: string,
+	input: Schema.JsonObject,
+	expected: string,
+	isError?: true,
+): ReadonlyArray<Step> => {
+	const exact = mcp(fixture, name)
+	const call: Step =
+		harnessTable[harness].route === "load"
+			? { name: exact, input, expected, ...(isError ? { isError } : {}) }
+			: {
+					name: "mcp__call_tool",
+					input: { name: exact, arguments: input },
+					expected,
+					...(isError ? { isError } : {}),
+				}
+	return [
+		search(name, exact),
+		{ name: "mcp__describe_tool", input: { name: exact }, expected: exact },
+		call,
+	]
+}
+const direct = (
+	fixture: string,
+	name: string,
+	input: Schema.JsonObject,
+	expected: string,
+	isError?: true,
+): Step => ({ name: mcp(fixture, name), input, expected, ...(isError ? { isError } : {}) })
+const smallReach = (harness: AgentHarness, fixture: string, name: string): ReadonlyArray<Step> =>
+	harnessTable[harness].route === "load" ? [search(name, mcp(fixture, name))] : []
+const script = (code: string, expected: string, isError?: true): Step => ({
+	name: "codemode",
+	input: { code },
+	expected,
+	...(isError ? { isError } : {}),
+})
+
+export const contractSteps = (
+	harness: AgentHarness,
+): ReadonlyArray<readonly [CaseName, ReadonlyArray<Step>]> => [
+	[
+		"small",
+		[
+			...smallReach(harness, "small", "lookup"),
+			direct("small", "lookup", { text: "first" }, "echo:first"),
+		],
+	],
+	["large-free", reach(harness, "large", largeTargets.free, { text: "ledger" }, "echo:ledger")],
+	["large-ask", reach(harness, "large", largeTargets.ask, { text: "close" }, "echo:close")],
+	["large-request-size", reach(harness, "large", largeTargets.free, { text: "size" }, "echo:size")],
+	["large-wide", reach(harness, "large", largeTargets.wide, wideInput, "echo:")],
+	[
+		"ask-allow",
+		[
+			...smallReach(harness, "ask", "confirm"),
+			direct("ask", "confirm", { text: "yes" }, "echo:yes"),
+		],
+	],
+	[
+		"ask-deny",
+		[...smallReach(harness, "ask", "confirm"), direct("ask", "confirm", { text: "no" }, "", true)],
+	],
+	[
+		"ask-script",
+		[
+			script(
+				`try { await tools[${JSON.stringify(mcp("ask", "confirm"))}]({ text: "script" }); return "ran" } catch { return "refused" }`,
+				"refused",
+			),
+		],
+	],
+	[
+		"unavailable",
+		[
+			search(serverName("down"), serverName("down")),
+			search(serverName("signin"), serverName("signin")),
+			...smallReach(harness, "small", "echo"),
+			direct("small", "echo", { text: "still" }, "echo:still"),
+		],
+	],
+	[
+		"huge",
+		[
+			...smallReach(harness, "huge", "huge"),
+			direct("huge", "huge", { text: "all" }, "more than the 4194304 bytes", true),
+		],
+	],
+	[
+		"slow",
+		[...smallReach(harness, "slow", "slow"), direct("slow", "slow", { text: "wait" }, "", true)],
+	],
+	[
+		"slow-restart",
+		[
+			...smallReach(harness, "slow", "slow"),
+			direct("slow", "slow", { text: "restart" }, "The tool may have changed provider state", true),
+		],
+	],
+	[
+		"invalid-arguments",
+		[
+			...smallReach(harness, "small", "lookup"),
+			harnessTable[harness].convertsArguments === true
+				? direct("small", "lookup", { text: 5 }, "")
+				: direct("small", "lookup", { text: 5 }, "", true),
+		],
+	],
+	[
+		"large-no-codemode",
+		reach(harness, "large", largeTargets.free, { text: "plain" }, "echo:plain"),
+	],
+	[
+		"long-script",
+		[
+			harnessTable[harness].argumentLimit === undefined
+				? script(longScript, String(LONG_SCRIPT_LENGTH))
+				: script(longScript, `over ${harnessTable[harness].argumentLimit} characters`, true),
+			...smallReach(harness, "small", "echo"),
+			direct("small", "echo", { text: "after" }, "echo:after"),
+		],
+	],
+	[
+		"result-limit",
+		[
+			...smallReach(harness, "big", "huge"),
+			direct("big", "huge", { text: "cut" }, "a large table"),
+		],
+	],
+]
+
+export const contractJourneys = (harnesses: ReadonlyArray<AgentHarness>) =>
+	harnesses.flatMap((harness) =>
+		contractSteps(harness).map(
+			([name, steps]) => [promptOf(name, harness), { steps, reply: replyOf(name) }] as const,
+		),
+	)
