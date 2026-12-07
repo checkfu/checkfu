@@ -99,10 +99,16 @@ import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.co
 import {
 	AutomationRevisionConflict,
 	UpdateAutomation,
-	unsetAutomationAgent,
-	unsetAutomationEnvironment,
+	UpdateAutomationWithAgent,
+	UpdateAutomationWithEnvironment,
+	UpdateAutomationWithoutDefaults,
 } from "@checkfu/domain/Automation/UpdateAutomation.command"
-import { UpdateAutomationDecision } from "@checkfu/domain/Automation/UpdateAutomation.decision"
+import {
+	UpdateAutomationDecision,
+	UpdateAutomationWithAgentDecision,
+	UpdateAutomationWithEnvironmentDecision,
+	UpdateAutomationWithoutDefaultsDecision,
+} from "@checkfu/domain/Automation/UpdateAutomation.decision"
 import {
 	AgentVersionNotFound,
 	BoundedAgentId,
@@ -803,6 +809,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 	Effect.gen(function* () {
 		const admission = yield* AdmitAutomationDecision
 		const updates = yield* UpdateAutomationDecision
+		const updatesWithAgent = yield* UpdateAutomationWithAgentDecision
+		const updatesWithEnvironment = yield* UpdateAutomationWithEnvironmentDecision
+		const updatesWithoutDefaults = yield* UpdateAutomationWithoutDefaultsDecision
 		const agents = yield* Agent
 		const automations = yield* Automation
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
@@ -2039,19 +2048,43 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					agentVersion = head.version
 				}
 
-				const receipt = yield* updates.send(
-					new UpdateAutomation({
-						automation_id: id,
-						expected_revision: current.revision,
-						...next,
-						agent_id: next.agent_id ?? unsetAutomationAgent,
-						agent_version: agentVersion,
-						environment_id: next.environment_id ?? unsetAutomationEnvironment,
-						...stored,
-						...(metadata === current.metadata ? {} : { metadata }),
-						content_changed,
-					}),
-				)
+				const changes = {
+					automation_id: id,
+					expected_revision: current.revision,
+					name: next.name,
+					description: next.description,
+					text: next.text,
+					schedule: next.schedule,
+					...stored,
+					...(metadata === current.metadata ? {} : { metadata }),
+					content_changed,
+				}
+				const { agent_id, environment_id: nextEnvironment } = next
+				const receipt = yield* agent_id === null
+					? nextEnvironment === null
+						? updatesWithoutDefaults.send(new UpdateAutomationWithoutDefaults(changes))
+						: updatesWithEnvironment.send(
+								new UpdateAutomationWithEnvironment({
+									...changes,
+									environment_id: nextEnvironment,
+								}),
+							)
+					: nextEnvironment === null
+						? updatesWithAgent.send(
+								new UpdateAutomationWithAgent({
+									...changes,
+									agent_id,
+									agent_version: agentVersion,
+								}),
+							)
+						: updates.send(
+								new UpdateAutomation({
+									...changes,
+									agent_id,
+									agent_version: agentVersion,
+									environment_id: nextEnvironment,
+								}),
+							)
 				const revision = receipt.reply.revision
 				return {
 					commit: commitForStream(receipt.commits, `Automation/${id}`),

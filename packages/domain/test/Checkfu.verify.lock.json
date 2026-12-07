@@ -1040,27 +1040,27 @@
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.agent_id === unsetAutomationAgent,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t\tcommand.agent_version === before.automation.agent_version,\n\t\t\t\t]),\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\tbefore.agent.workspace_id === before.automation.workspace_id,\n\t\t\t\t\tcommand.agent_version <= before.agent.version,\n\t\t\t\t]),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tchangedAgentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.agent,\n\t\t\t\tcommand,\n\t\t\t)"
 			},
 			"UpdateAutomation.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.environment_id === unsetAutomationEnvironment,\n\t\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\t\tbefore.environment.workspace_id === before.automation.workspace_id,\n\t\t\t\t]),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tchangedEnvironmentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.environment,\n\t\t\t\tcommand.environment_id,\n\t\t\t)"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableAutomationSchedule(command.schedule),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableSchedule(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.schedule,\n\t\t\t)"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableGraphText(command.graph, command.text, {\n\t\t\t\t\tagent_id: command.agent_id === unsetAutomationAgent ? \"\" : command.agent_id,\n\t\t\t\t\tenvironment_id:\n\t\t\t\t\t\tcommand.environment_id === unsetAutomationEnvironment ? \"\" : command.environment_id,\n\t\t\t\t}),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\tagent_id: command.agent_id,\n\t\t\t\tagent_version: command.agent_version,\n\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t})"
 			},
 			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tcommand.expected_revision === before.automation.revision,\n\t\t\t\t\tBoolean.some([\n\t\t\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\t\t\tbefore.automation.status === \"paused\",\n\t\t\t\t\t]),\n\t\t\t\t\tafter.automation.revision === before.automation.revision + 1,\n\t\t\t\t\tafter.automation.status === before.automation.status,\n\t\t\t\t]),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tupdatesLiveRevision(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.expected_revision,\n\t\t\t)"
 			},
 			"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tconst restarts = Boolean.every([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tchangesSchedule(command.schedule, before.automation),\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t])\n\t\t\treturn Boolean.some([\n\t\t\t\tBoolean.every([restarts, after.automation.activation === before.automation.activation + 1]),\n\t\t\t\tBoolean.every([!restarts, after.automation.activation === before.automation.activation]),\n\t\t\t])\n\t\t}"
+				"source": "({ before, after, command }) =>\n\t\t\tactiveScheduleChangeRestarts(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.schedule,\n\t\t\t)"
 			},
 			"RequestToolAction.ARequestWaitsInItsOwnTurn": {
 				"kind": "transition",
@@ -1237,6 +1237,62 @@
 			"AdmitAutomation.AutomationDefaultsAreActiveAndBelongToItsWorkspace": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.every(\n\t\t\t\t\t(agent) => agent.status === \"active\" && agent.workspace_id === command.workspace_id,\n\t\t\t\t),\n\t\t\t\tbefore.environment.every(\n\t\t\t\t\t(environment) =>\n\t\t\t\t\t\tenvironment.status === \"active\" && environment.workspace_id === command.workspace_id,\n\t\t\t\t),\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t\tafter.automation.workspace_id === command.workspace_id,\n\t\t\t].every((ok) => ok)"
+			},
+			"UpdateAutomationWithAgent.AChangedAgentIsActiveAndHasThePinnedVersion": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tchangedAgentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.agent,\n\t\t\t\tcommand,\n\t\t\t)"
+			},
+			"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableSchedule": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableSchedule(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.schedule,\n\t\t\t)"
+			},
+			"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableGraph": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\tagent_id: command.agent_id,\n\t\t\t\tagent_version: command.agent_version,\n\t\t\t\tenvironment_id: \"\",\n\t\t\t})"
+			},
+			"UpdateAutomationWithAgent.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tupdatesLiveRevision(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.expected_revision,\n\t\t\t)"
+			},
+			"UpdateAutomationWithAgent.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tactiveScheduleChangeRestarts(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.schedule,\n\t\t\t)"
+			},
+			"UpdateAutomationWithEnvironment.AChangedEnvironmentIsActive": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tchangedEnvironmentIsAvailable(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tbefore.environment,\n\t\t\t\t\tcommand.environment_id,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableSchedule": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableSchedule(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableGraph": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\t\tagent_id: \"\",\n\t\t\t\t\tagent_version: 0,\n\t\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t\t})"
+			},
+			"UpdateAutomationWithEnvironment.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tupdatesLiveRevision(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.expected_revision,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithEnvironment.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tactiveScheduleChangeRestarts(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableSchedule": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableSchedule(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableGraph": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand,\n\t\t\t\t\twithoutDefaults,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithoutDefaults.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tupdatesLiveRevision(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.expected_revision,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithoutDefaults.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tactiveScheduleChangeRestarts(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
 			}
 		}
 	}

@@ -52,7 +52,12 @@ import {
 } from "./Automation/SignalAutomationRunWait.policy.ts"
 import { capacityOf } from "./Automation/AutomationCapacity.id.ts"
 import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.ts"
-import { UpdateAutomationDecision } from "./Automation/UpdateAutomation.decision.ts"
+import {
+	UpdateAutomationDecision,
+	UpdateAutomationWithAgentDecision,
+	UpdateAutomationWithEnvironmentDecision,
+	UpdateAutomationWithoutDefaultsDecision,
+} from "./Automation/UpdateAutomation.decision.ts"
 import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSession.decision.ts"
 import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
 import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
@@ -171,6 +176,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		StartWorkflowChildDecision,
 		StartWorkflowAgentRevisionDecision,
 		UpdateAutomationDecision,
+		UpdateAutomationWithAgentDecision,
+		UpdateAutomationWithEnvironmentDecision,
+		UpdateAutomationWithoutDefaultsDecision,
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,
 		SendSystemMessageDecision,

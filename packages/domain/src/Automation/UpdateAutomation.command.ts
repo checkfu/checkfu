@@ -27,10 +27,6 @@ import { AutomationGraphSetting } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 import { AutomationPollingSetting } from "./Polling.ts"
 
-// These reserved lookup keys have no generated resource ID.
-export const unsetAutomationAgent = BoundedAgentId.make("automation-default-unset")
-export const unsetAutomationEnvironment = BoundedEnvironmentId.make("automation-default-unset")
-
 const AutomationConfiguration = {
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
@@ -62,28 +58,54 @@ export class AutomationRevisionConflict extends Domain.Rejection(
 	},
 ) {}
 
-export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
-	input: {
-		automation_id: AutomationId,
-		expected_revision: PositiveInt,
-		...AutomationConfiguration,
-		agent_id: BoundedAgentId,
-		environment_id: BoundedEnvironmentId,
-		content_changed: Schema.Boolean,
-		agent_version: NonNegativeInt,
-	},
+const updateFields = {
+	automation_id: AutomationId,
+	expected_revision: PositiveInt,
+	...AutomationConfiguration,
+	content_changed: Schema.Boolean,
+}
+const updateAgentFields = { agent_id: BoundedAgentId, agent_version: PositiveInt }
+const updateEnvironmentFields = { environment_id: BoundedEnvironmentId }
+const changes = {
 	events: [AutomationUpdated],
 	reply: { revision: PositiveInt },
-	rejects: [
-		AutomationNotFound,
-		AutomationArchivedError,
-		AutomationRevisionConflict,
-		AutomationScheduleUnusable,
-		AutomationGraphUnusable,
-		AgentNotFound,
-		AgentArchivedError,
-		AgentVersionNotFound,
-		EnvironmentNotFound,
-		EnvironmentArchivedError,
-	],
+} as const
+const updateRejects = [
+	AutomationNotFound,
+	AutomationArchivedError,
+	AutomationRevisionConflict,
+	AutomationScheduleUnusable,
+	AutomationGraphUnusable,
+] as const
+const agentRejects = [AgentNotFound, AgentArchivedError, AgentVersionNotFound] as const
+const environmentRejects = [EnvironmentNotFound, EnvironmentArchivedError] as const
+
+export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
+	...changes,
+	input: { ...updateFields, ...updateAgentFields, ...updateEnvironmentFields },
+	rejects: [...updateRejects, ...agentRejects, ...environmentRejects],
 }) {}
+
+export class UpdateAutomationWithAgent extends Domain.Command("UpdateAutomationWithAgent", {
+	...changes,
+	input: { ...updateFields, ...updateAgentFields },
+	rejects: [...updateRejects, ...agentRejects],
+}) {}
+
+export class UpdateAutomationWithEnvironment extends Domain.Command(
+	"UpdateAutomationWithEnvironment",
+	{
+		...changes,
+		input: { ...updateFields, ...updateEnvironmentFields },
+		rejects: [...updateRejects, ...environmentRejects],
+	},
+) {}
+
+export class UpdateAutomationWithoutDefaults extends Domain.Command(
+	"UpdateAutomationWithoutDefaults",
+	{
+		...changes,
+		input: updateFields,
+		rejects: updateRejects,
+	},
+) {}
