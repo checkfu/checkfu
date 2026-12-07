@@ -200,7 +200,7 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
-								const { click, fill } = connectionControls(browser)
+								const { click, fill, text } = connectionControls(browser)
 								await send("Page.navigate", { url: origin + "/automations" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
@@ -261,6 +261,15 @@ it.skipIf(!required && !chrome)(
 								}, "the saved model-free workflow run")
 								expect(run.result).toBe(result)
 								expect(run.steps?.map(({ node }) => node)).toEqual(["finish"])
+								await text(result)
+								await click("Automations", 'nav[aria-label="Breadcrumb"] a')
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === "/automations" && document.querySelector('main tbody a[href^="/automations/${row.id}"]')?.textContent.trim() === "Model-free starter"`,
+										),
+									"the model-free row in the Automation catalog",
+								)
 								expect((await owner.agents.list()).data).toEqual([])
 								expect((await owner.environments.list()).data).toEqual([])
 							}),
