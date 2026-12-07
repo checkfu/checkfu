@@ -122,6 +122,24 @@ A Discord binding uses the same delivery route and returns a Discord interaction
 
 Checkfu edits the deferred response when a workflow requests approval and again when the workflow or its first terminal agent turn finishes. Answer workflow requests in **Workflow approvals** in Checkfu. Continue any action requested by an agent in its session. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
+## Bind a Slack direct message to an agent
+
+Add your Slack app’s bot token to a Checkfu Vault as a Slack credential. The app needs the `im:history` bot scope to receive `message.im` events and `chat:write` to reply. Use a direct conversation with the installed bot in its own workspace.
+
+Send an authenticated `POST /v1/inbound_channels` with the following JSON fields. The CLI accepts the same body on standard input with `checkfu inbound-channels create`.
+
+| Field                                             | Value                                                      |
+| :------------------------------------------------ | :--------------------------------------------------------- |
+| `type`                                            | `slack`                                                    |
+| `agent_id`, `environment_id`                      | The Checkfu agent and environment for the conversation     |
+| `application_id`, `team_id`, `space`              | The Slack app ID, workspace ID, and direct conversation ID |
+| `credential.vault_id`, `credential.credential_id` | The Vault and Slack bot credential IDs                     |
+| `signing_secret`                                  | The signing secret in the Slack app settings               |
+
+Append the returned `path` to your Checkfu API URL. Use that URL in the app’s **Event Subscriptions** settings and subscribe to the `message.im` bot event. A signed message in the bound conversation starts a Session. Replies go to the original thread, and a retry of the same delivery joins the existing delivery record.
+
+Read or revoke a binding with `checkfu inbound-channels retrieve --channel-id <id>` or `checkfu inbound-channels revoke --channel-id <id>`. Revoking the binding or replacing its bot credential stops new messages and replies through that binding.
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.

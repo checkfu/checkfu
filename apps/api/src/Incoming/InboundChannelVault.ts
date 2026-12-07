@@ -1,0 +1,167 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { ApiAnswer } from "@checkfu/harnesses/openapi"
+import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import {
+	channelCredentialCheckRequest,
+	channelReplyRequest,
+	readChannelCredentialCheck,
+	readChannelReply,
+} from "@checkfu/integrations/channel-messages"
+import type { ChannelAddress } from "@checkfu/integrations/channel-messages"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
+import type {
+	WorkspaceCredential,
+	WorkspaceCredentialCheck,
+} from "../Connection/WorkspaceCredentials.ts"
+import { harnessCall } from "../HarnessCall.ts"
+import type { HarnessCallFailed } from "../HarnessCall.ts"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
+
+interface Scope {
+	readonly workspaceId: string
+	readonly credential: WorkspaceCredential
+}
+
+interface BoundScope extends Scope {
+	readonly authorization: string
+}
+
+interface ChannelTransport {
+	readonly hasCredential: WorkspaceCredentialCheck
+	readonly authorization: (
+		credential: WorkspaceCredential,
+	) => Effect.Effect<string | null, HarnessCallFailed>
+	readonly send: (
+		credential: WorkspaceCredential,
+		request: ApiRequest,
+		callId: string,
+		authorization: string,
+	) => Effect.Effect<Schema.Json, HarnessCallFailed>
+}
+
+const decode = Schema.decodeUnknownOption(ApiAnswer)
+const authorized = (input: ApiAnswer) =>
+	input.ok && input.status === 200 ? new Response(input.body, { status: input.status }) : null
+
+export const makeInboundChannelVault = (transport: ChannelTransport) => {
+	const revision = Effect.fnUntraced(function* ({ workspaceId, credential }: Scope) {
+		if (!(yield* transport.hasCredential(workspaceId, credential))) {
+			return { state: "ended" } as const
+		}
+		const checked = yield* transport.authorization(credential).pipe(Effect.option)
+		if (Option.isNone(checked)) {
+			return { state: "unavailable" } as const
+		}
+		return checked.value === null
+			? ({ state: "ended" } as const)
+			: ({ state: "held", authorization: checked.value } as const)
+	})
+	const active = (scope: BoundScope) =>
+		Effect.map(revision(scope), (current) =>
+			current.state === "unavailable"
+				? ("unavailable" as const)
+				: current.state === "held" && current.authorization === scope.authorization
+					? ("active" as const)
+					: ("ended" as const),
+		)
+	const send = Effect.fnUntraced(function* (scope: BoundScope, request: Request, callId: string) {
+		if (parsePublicHttpsWebhookUrl(request.url) === null) {
+			return null
+		}
+		if ((yield* active(scope)) !== "active") {
+			return null
+		}
+		const body = request.body === null ? undefined : yield* Effect.promise(() => request.text())
+		const wire = yield* transport
+			.send(
+				scope.credential,
+				{
+					url: request.url,
+					method: request.method,
+					headers: [...request.headers],
+					...(body === undefined ? {} : { body }),
+				},
+				callId,
+				scope.authorization,
+			)
+			.pipe(Effect.option)
+		if (Option.isNone(wire)) {
+			return null
+		}
+		const parsed = Option.getOrNull(decode(wire.value))
+		return parsed === null ? null : authorized(parsed)
+	})
+
+	return {
+		check: Effect.fnUntraced(function* (scope: Scope, source: string, callId: string) {
+			const prepared = channelCredentialCheckRequest(source)
+			if (prepared === null) {
+				return null
+			}
+			const current = yield* revision(scope)
+			if (current.state !== "held") {
+				return null
+			}
+			const { authorization } = current
+			const response = yield* send({ ...scope, authorization }, prepared.request, callId)
+			if (response === null) {
+				return null
+			}
+			const installation = yield* Effect.promise(() => readChannelCredentialCheck(source, response))
+			if (installation === null || (yield* active({ ...scope, authorization })) !== "active") {
+				return null
+			}
+			return { installation, authorization }
+		}),
+		active,
+		reply: Effect.fnUntraced(function* (
+			scope: BoundScope,
+			source: string,
+			address: ChannelAddress,
+			text: string,
+			callId: string,
+		) {
+			const prepared = yield* Effect.try({
+				try: () => channelReplyRequest(source, address, text),
+				catch: () => "invalid_reply" as const,
+			}).pipe(Effect.option)
+			if (Option.isNone(prepared)) {
+				return false
+			}
+			const response = yield* send(scope, prepared.value.request, callId)
+			if (response === null) {
+				return false
+			}
+			return (yield* Effect.promise(() => readChannelReply(source, response))).ok
+		}),
+	}
+}
+
+export class InboundChannelVault extends Context.Service<
+	InboundChannelVault,
+	ReturnType<typeof makeInboundChannelVault>
+>()("@checkfu/api/Incoming/InboundChannelVault") {}
+
+export const InboundChannelVaultLive = Layer.effect(
+	InboundChannelVault,
+	Effect.gen(function* () {
+		const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		return makeInboundChannelVault({
+			hasCredential: yield* makeWorkspaceCredentialCheck,
+			authorization: ({ vault_id, credential_id }) =>
+				harnessCall(Effect.suspend(() => host.toolAuthorization(vault_id, credential_id))),
+			send: ({ vault_id, credential_id }, request, callId, revision) =>
+				harnessCall(
+					Effect.suspend(() =>
+						host.apiCall(vault_id, credential_id, request, callId, revision, 16 * 1024),
+					),
+				),
+		})
+	}),
+)

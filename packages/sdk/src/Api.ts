@@ -3238,6 +3238,84 @@ const InboundSigningSecret = secretText([
 	},
 ])
 
+export const InboundChannelId = Schema.String.check(Schema.isPattern(/^inc_[0-9a-f]{24}$/u))
+const channelCoordinate = Schema.String.check(
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u),
+)
+const inboundChannelTarget = {
+	type: Schema.Literal("slack"),
+	agent_id: AgentId,
+	environment_id: EnvironmentId,
+	application_id: channelCoordinate,
+	team_id: channelCoordinate,
+	space: channelCoordinate,
+}
+export const CreateInboundChannel = Schema.Struct({
+	...inboundChannelTarget,
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
+	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
+	signing_secret: InboundSigningSecret,
+})
+export type CreateInboundChannel = typeof CreateInboundChannel.Type
+export const InboundChannel = Schema.Struct({
+	id: InboundChannelId,
+	...inboundChannelTarget,
+	bot_user_id: channelCoordinate,
+	path: Schema.String,
+})
+export type InboundChannel = typeof InboundChannel.Type
+const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
+
+const InboundChannels = HttpApiGroup.make("inbound_channels")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/inbound_channels", {
+			payload: CreateInboundChannel,
+			success: InboundChannel.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Bind an agent to a Slack direct-message conversation")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/inbound_channels/:channel_id", {
+			params: InboundChannelParams,
+			success: InboundChannel,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a bound incoming channel")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "get" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("revoke", "/v1/inbound_channels/:channel_id", {
+			params: InboundChannelParams,
+			success: Schema.Struct({
+				id: InboundChannelId,
+				type: Schema.Literal("inbound_channel_deleted"),
+			}),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a bound incoming channel")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "revoke",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "revoke" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 const InboundBindingMetadata = Schema.optionalKey(
 	ResourceMetadata.annotate({ description: "Key-value metadata for the incoming endpoint." }),
 )
@@ -3510,7 +3588,7 @@ const incomingRun = {
 const incomingStatus = {
 	type: "object",
 	required: ["status"],
-	properties: { status: { enum: ["ignored", "awaiting_confirmation"] } },
+	properties: { status: { enum: ["ignored", "awaiting_confirmation", "accepted"] } },
 }
 const discordAck = (type: 1 | 4 | 5, data?: JsonSchema) => ({
 	type: "object",
@@ -3521,11 +3599,14 @@ const discordReplyFlags = { const: 64 }
 
 const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
-		params: InboundBindingParams,
+		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
 		success: Schema.JsonObject,
 		error: BodyErrors,
 	})
-		.annotate(OpenApi.Summary, "Receive a signed webhook or Discord interaction")
+		.annotate(
+			OpenApi.Summary,
+			"Receive a signed webhook, Discord interaction, or Slack channel delivery",
+		)
 		.annotate(OpenApi.Override, {
 			"x-forge-skip": true,
 			description: [
@@ -3535,6 +3616,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 				"Linear uses `linear-signature` and the signed body supplies the event timestamp.",
 				"Notion uses `x-notion-signature` after the initial verification challenge.",
 				"Discord uses `x-signature-ed25519` and `x-signature-timestamp`.",
+				"Slack channel endpoints answer signed setup challenges as text and acknowledge accepted direct messages as JSON.",
 			].join("\n\n"),
 			requestBody: {
 				required: false,
@@ -3546,37 +3628,47 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 				},
 			},
 			responses: {
-				200: incomingJsonResponse("Run receipt, provider status, or Discord acknowledgement.", {
-					anyOf: [
-						incomingRun,
-						incomingStatus,
-						discordAck(1),
-						discordAck(4, {
-							type: "object",
-							required: ["content", "flags", "allowed_mentions"],
-							properties: {
-								content: incomingString,
-								flags: discordReplyFlags,
-								allowed_mentions: {
-									type: "object",
-									required: ["parse"],
-									properties: { parse: { type: "array", maxItems: 0 } },
-								},
+				200: {
+					description:
+						"Run receipt, provider status, Discord acknowledgement, or signed Slack challenge.",
+					content: {
+						"text/plain": { schema: incomingString },
+						"application/json": {
+							schema: {
+								anyOf: [
+									incomingRun,
+									incomingStatus,
+									discordAck(1),
+									discordAck(4, {
+										type: "object",
+										required: ["content", "flags", "allowed_mentions"],
+										properties: {
+											content: incomingString,
+											flags: discordReplyFlags,
+											allowed_mentions: {
+												type: "object",
+												required: ["parse"],
+												properties: { parse: { type: "array", maxItems: 0 } },
+											},
+										},
+									}),
+									discordAck(5, {
+										type: "object",
+										required: ["flags"],
+										properties: { flags: discordReplyFlags },
+									}),
+								],
 							},
-						}),
-						discordAck(5, {
-							type: "object",
-							required: ["flags"],
-							properties: { flags: discordReplyFlags },
-						}),
-					],
-				}),
+						},
+					},
+				},
 				400: incomingJsonResponse("Invalid request or endpoint ID.", incomingApiError(400)),
 				401: incomingJsonResponse("Missing, invalid, or expired signature.", incomingFailure),
 				404: incomingJsonResponse("The endpoint or destination is unavailable.", incomingFailure),
 				413: incomingJsonResponse("The body exceeds 65,536 bytes.", {
 					anyOf: [incomingFailure, incomingApiError(413)],
 				}),
+				429: incomingJsonResponse("The channel has too many pending messages.", incomingFailure),
 				500: incomingJsonResponse(
 					"The server could not handle the delivery.",
 					incomingApiError(500),
@@ -7301,6 +7393,7 @@ type CheckfuApiGroup =
 	| typeof Models
 	| typeof ProviderCredentials
 	| typeof InboundBindings
+	| typeof InboundChannels
 	| typeof InboundDeliveries
 	| typeof Environments
 	| typeof Sessions
@@ -7330,6 +7423,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Models,
 		ProviderCredentials,
 		InboundBindings,
+		InboundChannels,
 		InboundDeliveries,
 		Environments,
 		Sessions,

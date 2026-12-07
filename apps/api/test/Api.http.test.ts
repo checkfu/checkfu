@@ -850,6 +850,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/inbound_bindings/{binding_id}/setup",
 						"/v1/inbound_bindings/{binding_id}/signing_secret",
 						"/v1/inbound_bindings/{binding_id}/subscription",
+						"/v1/inbound_channels",
+						"/v1/inbound_channels/{channel_id}",
 						"/v1/incoming/{binding_id}",
 						"/v1/memory_stores",
 						"/v1/memory_stores/{memory_store_id}",

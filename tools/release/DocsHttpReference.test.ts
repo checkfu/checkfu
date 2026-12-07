@@ -108,7 +108,7 @@ it("describes the raw provider route separately from endpoint management", () =>
 	expect(responseVariants).toHaveLength(5)
 	expect(responseVariants).toMatchObject([
 		{ required: ["run_id", "session_id"] },
-		{ properties: { status: { enum: ["ignored", "awaiting_confirmation"] } } },
+		{ properties: { status: { enum: ["ignored", "awaiting_confirmation", "accepted"] } } },
 		{ required: ["type"], properties: { type: { const: 1 } } },
 		{
 			required: ["type", "data"],
@@ -156,6 +156,9 @@ it("describes the raw provider route separately from endpoint management", () =>
 	const management = post("/v1/inbound_bindings")
 	expect(management["security"]).not.toEqual([])
 	expect(schemaAt(management, 400)).toMatchObject({ properties: { error: { type: "object" } } })
+	const channel = post("/v1/inbound_channels")
+	expect(channel["security"]).not.toEqual([])
+	expect(schemaAt(channel, 201)).toMatchObject({ required: expect.arrayContaining(["id", "path"]) })
 	expect(http).toContain(path)
 	expect(error).toContain('{ "error": "Invalid or expired signature." }')
 	expect(read("apps/docs/reference/limits.mdx")).toMatch(

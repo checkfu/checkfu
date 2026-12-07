@@ -5535,6 +5535,194 @@ const inboundBindingsUpdateCommand = CommandMake(
 	),
 )
 
+const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels create",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "type",
+			flagName: "type",
+			wireName: "type",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "applicationId",
+			flagName: "application-id",
+			wireName: "application_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "teamId",
+			flagName: "team-id",
+			wireName: "team_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "space",
+			flagName: "space",
+			wireName: "space",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credential",
+			flagName: "credential",
+			wireName: "credential",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServerCredentials",
+			flagName: "mcp-server-credentials",
+			wireName: "mcp_server_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsCreateCommand = CommandMake(
+	"create",
+	{
+		type: FlagLiterals("type", ["slack"]).pipe(
+			FlagWithDescription("Body field type"),
+			FlagOptional,
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field agent_id"),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field environment_id"),
+			FlagOptional,
+		),
+		applicationId: FlagString("application-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field application_id"),
+			FlagOptional,
+		),
+		teamId: FlagString("team-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field team_id"),
+			FlagOptional,
+		),
+		space: FlagString("space").pipe(FlagWithDescription("Body field space"), FlagOptional),
+		credential: FlagString("credential").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field vault_ids (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field mcp_server_credentials (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Bind an agent to a Slack direct-message conversation (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+	),
+)
+
+const inboundChannelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels retrieve",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundChannelsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a bound incoming channel"))
+
+const inboundChannelsRevokeCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels revoke",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "revoke",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundChannelsRevokeCommand = CommandMake(
+	"revoke",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsRevokeCommandSpec, flags),
+).pipe(CommandWithDescription("Revoke a bound incoming channel"))
+
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
 	apiGroup: "memory_stores",
@@ -9617,6 +9805,7 @@ export const buildGeneratedResourceCommands = <
 	const ErasureJobsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -9649,6 +9838,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "erasure-jobs"?: ErasureJobsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
+	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
@@ -9845,6 +10035,15 @@ export const buildGeneratedResourceCommands = <
 				inboundBindingsSetupCommand,
 				inboundBindingsUpdateCommand,
 				...(extras?.["inbound-bindings"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("inbound-channels").pipe(
+			CommandWithDescription("Manage inbound-channels"),
+			CommandWithSubcommands([
+				inboundChannelsCreateCommand,
+				inboundChannelsRetrieveCommand,
+				inboundChannelsRevokeCommand,
+				...(extras?.["inbound-channels"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("memory-stores").pipe(
