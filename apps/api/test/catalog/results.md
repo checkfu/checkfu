@@ -36,6 +36,7 @@
 | google-sheets | needs a pre-registered client |
 | google-slides | needs a pre-registered client |
 | google-tasks | needs a pre-registered client |
+| gravity-forms | skipped: address has a placeholder |
 | helpscout | dynamic registration |
 | highlevel | dynamic registration |
 | hubspot | needs a pre-registered client |
@@ -43,6 +44,7 @@
 | hunter | dynamic registration |
 | incidentio | client-ID document (none) |
 | intercom | skipped: address has a placeholder |
+| jina-ai | refused: The server does not advertise authorization code support with PKCE. |
 | jira | client-ID document (none) |
 | jotform | dynamic registration |
 | klaviyo | client-ID document (none) |
@@ -63,6 +65,7 @@
 | posthog | client-ID document (none) |
 | render | needs a pre-registered client |
 | resend | client-ID document (none) |
+| ringcentral | dynamic registration |
 | salesforce | skipped: address has a placeholder |
 | sanity | dynamic registration |
 | sentry | client-ID document (none) |

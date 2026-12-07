@@ -102,11 +102,17 @@ const Message = UiSchema.TaggedEnum({
 })
 
 function setupAction(
-	id: string,
-	name: string,
+	{ id, name, apiTools }: CatalogRow,
 	surface: CatalogSurface,
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
+	if (surface === "api" && apiTools === true) {
+		return {
+			href: hrefWith("/agents/new", { api: id }),
+			label: "Add as tools",
+			accessibleName: `Add ${name} as tools`,
+		}
+	}
 	if (surface === "inference" && isProvider(id)) {
 		return {
 			href: hrefWith("/vaults", { provider: id }) + "#provider-credentials",
@@ -214,7 +220,7 @@ export const IntegrationCatalog = Html.component({
 						.filter((capability) => kind === "all" || capability.kind === kind)
 						.map(({ surface, supported }) => ({
 							surface,
-							action: supported ? setupAction(entry.id, entry.name, surface, h.props) : undefined,
+							action: supported ? setupAction(entry, surface, h.props) : undefined,
 						}))
 					return { ...entry, rows, hasSetup: rows.some(({ action }) => action !== undefined) }
 				})

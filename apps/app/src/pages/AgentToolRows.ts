@@ -315,8 +315,8 @@ export const AgentServerRow = Html.component({
 	name: "AgentMcpServerRow",
 	props: Schema.Struct({
 		server: ServerDraftSchema,
-		problem: Schema.optionalKey(Schema.String),
-		testAccount: Schema.optionalKey(AgentTestAccount),
+		problem: Schema.optional(Schema.String),
+		testAccount: Schema.optional(AgentTestAccount),
 	}),
 	model: Schema.Null,
 	message: ServerMessage,
@@ -344,7 +344,7 @@ export const AgentCustomToolRow = Html.component({
 	props: Schema.Struct({
 		tool: CustomDraftSchema,
 		index: Schema.Finite,
-		problem: Schema.optionalKey(
+		problem: Schema.optional(
 			Schema.Struct({
 				field: Schema.Literals(["name", "description", "schema"]),
 				message: Schema.String,

@@ -372,8 +372,9 @@ export const AgentForm = Html.component({
 	props: Schema.Struct({
 		current: Schema.NullOr(Agent),
 		bindingSetup: Schema.optionalKey(BindingSetup),
-		retainCreateDraft: Schema.optionalKey(Schema.Boolean),
-		initialServer: Schema.optionalKey(Schema.String),
+		create: Schema.optionalKey(Schema.Boolean),
+		server: Schema.optional(Schema.String),
+		api: Schema.optional(Schema.String),
 	}),
 	model: FormModel,
 	message: Message,
@@ -405,8 +406,9 @@ export const AgentForm = Html.component({
 	.make({
 		init: ($) => {
 			const { props } = $
-			const openingDraft = props.retainCreateDraft === true
-			const server = URL.parse(props.initialServer ?? "")
+			const openingDraft =
+				props.create === true && props.server === undefined && props.api === undefined
+			const server = URL.parse(props.server ?? "")
 			const initialDraft =
 				server?.protocol === "https:" && !server.username && !server.password && !server.hash
 					? { ...emptyDraft, servers: [{ ...newServer(), name: "mcp", url: server.href }] }
@@ -417,7 +419,7 @@ export const AgentForm = Html.component({
 					props.bindingSetup?.draft ??
 					(props.current === null ? initialDraft : draftOf(props.current)),
 				showYaml: false,
-				showOpenApi: false,
+				showOpenApi: props.api !== undefined,
 				source: null,
 				loadingYaml: false,
 				yamlError: null,
@@ -971,7 +973,11 @@ export const AgentForm = Html.component({
 													accounts: model.testAccounts,
 													choose: (row, account) => Message.ChangedTestAccount({ row, account }),
 												},
-												{ visible: model.showOpenApi, toggle: Message.ToggledOpenApi() },
+												{
+													visible: model.showOpenApi,
+													toggle: Message.ToggledOpenApi(),
+													service: h.props.api,
+												},
 											),
 										),
 									),
