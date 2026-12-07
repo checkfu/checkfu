@@ -172,9 +172,9 @@ const boundAccount = (binding: NativeBinding): string | null =>
 
 interface Stamps {
 	readonly workspace_id?: WorkspaceId
-	readonly metadata: InboundBinding["metadata"]
-	readonly created_at: number
-	readonly updated_at: number
+	readonly metadata?: InboundBinding["metadata"]
+	readonly created_at?: number
+	readonly updated_at?: number
 }
 
 const bindingWorkspaceOf = (binding: Stamps): WorkspaceId =>
@@ -392,9 +392,9 @@ const inboundObject = Effect.gen(function* () {
 					id,
 					path: `/v1/incoming/${id}`,
 					type: binding.type,
-					metadata: binding.metadata,
-					created_at: binding.created_at,
-					updated_at: binding.updated_at,
+					metadata: binding.metadata ?? {},
+					created_at: binding.created_at ?? null,
+					updated_at: binding.updated_at ?? null,
 				}
 				if (binding.type === "webhook" || binding.type === "discord") {
 					return { ...base, automation_id: targetAutomationId(binding) }
@@ -761,7 +761,7 @@ const inboundObject = Effect.gen(function* () {
 						if (patch === undefined) {
 							return yield* summarize(id, current)
 						}
-						const metadata = new Map(Object.entries(patch === null ? {} : current.metadata))
+						const metadata = new Map(Object.entries(patch === null ? {} : (current.metadata ?? {})))
 						for (const [key, value] of Object.entries(patch ?? {})) {
 							if (value === null) {
 								metadata.delete(key)

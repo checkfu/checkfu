@@ -37,6 +37,7 @@ const callbackHost = Effect.gen(function* () {
 		waitUntil: (effect) => Effect.asVoid(Effect.forkDetach(effect)),
 	})
 	return {
+		storage,
 		fire: callbacks.fire,
 		layer: Layer.succeed(ObjectHost, {
 			declare: (_name, implementation) =>
@@ -134,20 +135,45 @@ it(
 			})
 			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
 			const createdAt = now
+			const releasedBinding = {
+				type: "discord",
+				automation_id,
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+			}
 			const binding = yield* created<{ readonly id: string; readonly path: string }>(
 				"/v1/inbound_bindings",
-				{
-					type: "discord",
-					automation_id,
-					application_id: "123",
-					guild_id: "456",
-					channel_id: "789",
-					public_key: publicKey
-						.export({ type: "spki", format: "der" })
-						.subarray(-32)
-						.toString("hex"),
-				},
+				releasedBinding,
 			)
+			const bindingUrl = `/v1/inbound_bindings/${binding.id}`
+			const stamp = DateTime.formatIso(DateTime.makeUnsafe(createdAt))
+			const bindingResource = {
+				id: binding.id,
+				type: "discord",
+				automation_id,
+				path: binding.path,
+				metadata: {},
+			}
+			expect(yield* request("GET", bindingUrl)).toEqual({
+				status: 200,
+				body: { ...bindingResource, created_at: stamp, updated_at: stamp },
+			})
+			// Released bindings stored the input directly, before workspace metadata or timestamps.
+			yield* host.storage.put(`binding:${binding.id}`, releasedBinding)
+			expect(yield* request("GET", "/v1/inbound_bindings")).toEqual({
+				status: 200,
+				body: {
+					data: [{ ...bindingResource, created_at: null, updated_at: null }],
+					next_page: null,
+				},
+			})
+			expect(yield* request("GET", bindingUrl)).toEqual({
+				status: 200,
+				body: { ...bindingResource, created_at: null, updated_at: null },
+			})
+
 			const summary = yield* request("GET", `/v1/automations/${automation_id}`)
 			expect(summary).toMatchObject({
 				status: 200,
@@ -214,25 +240,17 @@ it(
 			expect(delivery.body).toMatchObject({ source: "discord", event: "checkfu" })
 			expect(JSON.stringify(delivery.body)).not.toContain(command.token)
 
-			const bindingUrl = `/v1/inbound_bindings/${binding.id}`
-			const stamp = DateTime.formatIso(DateTime.makeUnsafe(createdAt))
-			expect(yield* request("GET", bindingUrl)).toEqual({
+			const updated = yield* request("POST", bindingUrl, { metadata: { team: "core" } })
+			expect(updated).toEqual({
 				status: 200,
 				body: {
-					id: binding.id,
-					type: "discord",
-					automation_id,
-					path: binding.path,
-					metadata: {},
-					created_at: stamp,
-					updated_at: stamp,
+					...bindingResource,
+					metadata: { team: "core" },
+					created_at: null,
+					updated_at: DateTime.formatIso(DateTime.makeUnsafe(now)),
 				},
 			})
-			const updated = yield* request("POST", bindingUrl, { metadata: { team: "core" } })
-			expect(updated).toMatchObject({
-				status: 200,
-				body: { metadata: { team: "core" }, created_at: stamp },
-			})
+
 			expect(
 				(yield* request("POST", bindingUrl, {
 					metadata: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, "v"])),

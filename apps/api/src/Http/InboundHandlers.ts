@@ -22,8 +22,8 @@ const service = Effect.gen(function* () {
 
 const resource = <A extends InboundBindingRecord>(record: A) => ({
 	...record,
-	created_at: DateTime.makeUnsafe(record.created_at),
-	updated_at: DateTime.makeUnsafe(record.updated_at),
+	created_at: record.created_at === null ? null : DateTime.makeUnsafe(record.created_at),
+	updated_at: record.updated_at === null ? null : DateTime.makeUnsafe(record.updated_at),
 })
 
 const found = <A extends InboundBindingRecord>(record: A | null) =>

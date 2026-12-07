@@ -28040,21 +28040,29 @@
 														"maxProperties": 16
 													},
 													"created_at": {
-														"type": "string"
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Creation time, when recorded by the server."
 													},
 													"updated_at": {
-														"type": "string"
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Last update time, when recorded by the server."
 													}
 												},
-												"required": [
-													"id",
-													"type",
-													"automation_id",
-													"path",
-													"metadata",
-													"created_at",
-													"updated_at"
-												],
+												"required": ["id", "type", "automation_id", "path"],
 												"additionalProperties": false
 											}
 										},
@@ -28541,25 +28549,33 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										},
 										"signing_secret": {
 											"type": "string",
 											"format": "password"
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -29375,21 +29391,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -29871,21 +29895,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -31384,21 +31416,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -31996,21 +32036,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
