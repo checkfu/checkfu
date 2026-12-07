@@ -4485,6 +4485,118 @@ const parkRestartApproval = async (
 
 type ParkedRestartApproval = Awaited<ReturnType<typeof parkRestartApproval>>
 
+it(
+	"keeps an interrupted DeepSeek approval closed across a Worker crash and the next turn",
+	{ tags: ["acceptance"], timeout: 300_000 },
+	async () => {
+		const token = `reading-${crypto.randomUUID()}`
+		const mcp = await startFakeMcpServer([token], { modern: true })
+		const release = Promise.withResolvers<void>()
+		try {
+			const { createResource, apiJson, listAllEvents, replyAfterTurn, waitForSession } = helpers()
+			const vault = await createResource("/v1/vaults", { display_name: "Reading notes" })
+			const credential = await createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [mcp.url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const agent = await createResource("/v1/agents", {
+				name: "Reading assistant",
+				harness: "deepseek",
+				model: productModels.deepseek,
+				mcp_servers: [{ type: "url", name: "restart", url: mcp.url }],
+				tools: [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "restart",
+						default_config: { permission_policy: { type: "always_ask" } },
+					},
+				],
+			})
+			const environment = await createResource("/v1/environments", { name: "Reading workspace" })
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+				vault_ids: [vault.id],
+				mcp_server_credentials: [{ mcp_server_name: "restart", credential_id: credential.id }],
+			})
+			const earlier = "Check history after the failure."
+			expect(await replyAfterTurn(session.id, earlier, 1)).toBe("History checked.")
+			const approval = await parkRestartApproval("deepseek", session.id)
+			const post = (event: Schema.JsonObject) =>
+				apiJson(approval.path, { method: "POST", body: { events: [event] } })
+			const interrupted = () =>
+				vi.waitFor(
+					async () => {
+						const events = await listAllEvents(session.id)
+						expect(events.findLast(({ type }) => type === "session.status_idle")).toMatchObject({
+							turn: 2,
+							stop_reason: { type: "end_turn" },
+							cancelled_event_ids: [approval.action],
+						})
+						return events.filter(({ type }) => type === "user.interrupt")
+					},
+					{ timeout: 30_000, interval: 150 },
+				)
+			expect(mcp.calls).toEqual([])
+			expect((await post({ type: "user.interrupt" })).status).toBe(200)
+			const stopped = await interrupted()
+			expect(stopped).toHaveLength(1)
+			const stage = worker.stage
+			await worker.crash()
+			worker = await startHarnesses(stage)
+			expect(await interrupted()).toEqual(stopped)
+
+			const nextRequest = provider.calls.length
+			usageInterruptRelease = release.promise
+			expect((await post(userMessage(usageInterruptPrompt))).status).toBe(200)
+			const wire = await vi.waitFor(
+				() => {
+					const request = provider.calls
+						.slice(nextRequest)
+						.find(({ body }) => body.includes(usageInterruptPrompt))
+					assert.ok(request)
+					return request.body
+				},
+				{ timeout: 30_000, interval: 150 },
+			)
+			expect(wire).toContain(earlier)
+			expect(wire).toContain("History checked.")
+			expect(wire).not.toContain(restartedApprovalPrompt("deepseek"))
+			expect(wire).not.toContain(restartedApprovalCall)
+			expect(
+				(
+					await post({
+						type: "user.tool_confirmation",
+						tool_use_id: approval.action,
+						result: "allow",
+					})
+				).status,
+			).toBe(409)
+			release.resolve()
+			await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 3)
+			await vi.waitFor(
+				async () => {
+					const events = await listAllEvents(session.id)
+					expect(events.findLast(({ type }) => type === "agent.message")?.content).toEqual([
+						{ type: "text", text: `${usageInterruptPartial}The rest would follow.` },
+					])
+					expect(events.filter(({ type }) => type === "agent.mcp_tool_result")).toEqual([])
+				},
+				{ timeout: 30_000, interval: 150 },
+			)
+			expect(provider.calls.slice(nextRequest)).toHaveLength(1)
+			expect(mcp.calls).toEqual([])
+		} finally {
+			release.resolve()
+			await mcp.close()
+		}
+	},
+)
+
 it.for(AGENT_HARNESSES)(
 	"parks a built-in workspace write before saving an Artifact using %s",
 	{ tags: ["acceptance"], timeout: 180_000 },
