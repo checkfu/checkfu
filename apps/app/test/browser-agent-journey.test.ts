@@ -2486,6 +2486,33 @@ it.skipIf(!required && !chrome)(
 											document.querySelector("#session-setup-agent")?.getClientRects().length > 0`),
 									"first-run workspace setup with optional Session settings closed",
 								)
+								const { data: starterModels } = await owner.models.list({ harness: "pi", limit: 3 })
+								const [starterModel] = starterModels
+								assert.ok(starterModel)
+								modelId = starterModel.id
+								const starters = '[aria-label="Suggested models"] button'
+								const actualStarters = await until(
+									() =>
+										evaluate<Array<string> | undefined>(`(() => {
+										const buttons = [...document.querySelectorAll(${JSON.stringify(starters)})];
+										return buttons.length > 0 && buttons.every(button => button.getClientRects().length > 0)
+											? buttons.map(button => button.textContent.trim()) : undefined;
+									})()`),
+									"a short list of available model choices on the first Agent form",
+								)
+								expect(actualStarters).toEqual(starterModels.map(({ id }) => id))
+								expect(
+									await evaluate<string>("document.getElementById('session-setup-model').value"),
+								).toBe("")
+								expect(agentWrites).toEqual([])
+								await submitWithKeyboard(modelId)
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.id === 'session-setup-model' &&
+										document.activeElement.value === ${JSON.stringify(modelId)} &&
+										!document.querySelector(${JSON.stringify(starters)})`),
+									"the explicitly selected model and focus on its input",
+								)
 								await toggleOptions()
 								await fill("session-title", title)
 								await fill("session-task", prompt)
@@ -2500,9 +2527,6 @@ it.skipIf(!required && !chrome)(
 									"an unmatched model ID that stays editable",
 								)
 								expect(await owner.agents.list().then(({ data }) => data)).toEqual([])
-								const [catalogModel] = (await owner.models.list({ limit: 1 })).data
-								assert.ok(catalogModel)
-								modelId = catalogModel.id
 								await fill("session-setup-model", modelId.slice(0, -1))
 								await click(modelId)
 								await until(
