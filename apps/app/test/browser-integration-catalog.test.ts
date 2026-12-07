@@ -301,25 +301,20 @@ it.skipIf(!required && !chrome)(
 								const firstAction = [...setup.querySelectorAll('a')].find(link => link.matches('[href^="/"]'))
 								return setup.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING &&
 									firstAction?.getBoundingClientRect().bottom <= innerHeight &&
-									!reference.querySelector('a[href^="/"]') &&
-									!!reference.querySelector('a[target="_blank"]')
+									reference.querySelector('li') !== null && !reference.querySelector('a')
 							})()`),
 						"the setup actions come before the reference entries and an action is visible immediately",
 					)
 					await send("Emulation.clearDeviceMetricsOverride")
 
 					await find("Providers", "gemini")
-					await until(
-						() =>
-							evaluate<boolean>(`(() => {
+					const hasProviderReference = () =>
+						evaluate<boolean>(`(() => {
 								const row = [...document.querySelectorAll('[aria-labelledby="integration-reference-results"] li')]
 									.find(entry => entry.querySelector("h3")?.textContent === "Google Gemini API");
-								return row?.textContent.includes("Catalog only") &&
-									row.querySelector('a[href$="/catalog/providers/google-gemini.yaml"]') !== null &&
-									row.querySelectorAll("a").length === 1;
-							})()`),
-						"the imported provider and its source",
-					)
+								return row?.textContent.includes("Catalog only") && !row.querySelector("a");
+							})()`)
+					await until(hasProviderReference, "the catalog-only provider without a setup action")
 					await click("Setup available", "button")
 					await until(
 						() =>
@@ -331,10 +326,7 @@ it.skipIf(!required && !chrome)(
 					await click("Show catalog matches", "button")
 					await filters("gemini", "Providers", false)
 					await until(
-						() =>
-							evaluate<boolean>(
-								`!!document.querySelector('[aria-labelledby="integration-reference-results"] a[href$="/catalog/providers/google-gemini.yaml"]')`,
-							),
+						hasProviderReference,
 						"the exact reference result returns with the same category and search",
 					)
 					expect(writes).toBe(0)
