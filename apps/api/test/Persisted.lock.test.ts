@@ -26,7 +26,12 @@ import {
 	shipBlockers,
 	viewProblems,
 } from "./persisted/Lock.ts"
-import { persistedShapes, registryProblems, viewShapeId } from "./persisted/Shapes.ts"
+import {
+	hostedPersistedShapes,
+	persistedShapes,
+	registryProblems,
+	viewShapeId,
+} from "./persisted/Shapes.ts"
 import type { PersistedShape } from "./persisted/Shapes.ts"
 
 const storedSamples = (
@@ -69,9 +74,20 @@ it("lets a view change shape only when its version increased", () => {
 	])
 })
 
+it("exports the shapes of the shared hosted runtime", () => {
+	const modelNames = hostedPersistedShapes
+		.filter(({ kind }) => kind === "state")
+		.map(({ id }) => id.slice("state:".length).split(".")[0])
+	expect(new Set(modelNames)).toEqual(new Set(["Checkfu", "Vaults"]))
+	expect(hostedPersistedShapes).toEqual(expect.arrayContaining(harnessStorageManifest))
+	for (const kind of ["webhook-record", "webhook-callback", "api-call"]) {
+		expect(hostedPersistedShapes.some((shape) => shape.kind === kind)).toBe(false)
+	}
+})
+
 it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes", (it) => {
 	it.effect(
-		"finds every event, state, view, saga, and Pi document shape the hosted models declare",
+		"finds every persisted event, state, view, saga, and Pi document shape Checkfu Server deploys",
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
