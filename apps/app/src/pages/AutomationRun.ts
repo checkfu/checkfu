@@ -9,12 +9,11 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { firingLabel } from "../automation-firing-label.ts"
+import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
 import {
-	automationPath,
 	automationRunHistoryAnchor,
-	automationRunPath,
 	automationRunStepAnchor,
 	readAutomationRunNumber,
 } from "../automation-run-path.ts"
@@ -246,6 +245,7 @@ export const AutomationRun = Html.component({
 		run: Schema.String,
 		runs: Schema.optionalKey(Schema.String),
 		page: Schema.optionalKey(Schema.String),
+		from: Schema.optionalKey(Schema.String),
 	}),
 	model: Model,
 	message: Message,
@@ -391,6 +391,7 @@ export const AutomationRun = Html.component({
 		},
 		view: (h, { taskOpen, live, approval }) => {
 			const { id, runs, page } = h.props
+			const links = automationLinks(id, h.props.from)
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
 			const automation = valueOf(h.queries.automation)
@@ -402,7 +403,8 @@ export const AutomationRun = Html.component({
 			const statusError = errorOf(h.queries.sessionStatus)
 			const problem = errorOf(h.queries.run)
 			const toolOutcomeError = errorOf(h.queries.toolOutcome)
-			const history = automationPath(id, filter, page)
+			const history = links.detail(filter, page)
+			const runHref = (run: number) => links.run(run, filter, page)
 			const returnToRun =
 				run === undefined ? history : withAnchor(history, automationRunHistoryAnchor(run.run))
 			const go = (href: string) => Message.Link({ href })
@@ -412,7 +414,7 @@ export const AutomationRun = Html.component({
 			const session =
 				run?.status === "started" && run.session_id !== null
 					? sessionPath(run.session_id, {
-							from: automationRunPath(id, run.run, filter, page),
+							from: runHref(run.run),
 							review,
 						})
 					: undefined
@@ -424,7 +426,7 @@ export const AutomationRun = Html.component({
 					return null
 				}
 				const anchor = automationRunStepAnchor(run.steps.length - 1)
-				const href = withAnchor(automationRunPath(id, run.run, filter, page), anchor)
+				const href = withAnchor(runHref(run.run), anchor)
 				return routeLink(h, href, Message.OpenStep({ href, anchor }))
 					.attrs(sx(ui.underlined))
 					.children("Show failed step")
@@ -444,7 +446,7 @@ export const AutomationRun = Html.component({
 				run?.status === "started" &&
 				run.session_id !== null
 					? sessionPath(run.session_id, {
-							from: automationRunPath(id, run.run, filter, page),
+							from: runHref(run.run),
 							turn: issue.turn,
 						})
 					: undefined
@@ -494,13 +496,7 @@ export const AutomationRun = Html.component({
 							: Callout(h, "error", [
 									error.message,
 									error.signedOut
-										? link(
-												hrefWith(
-													"/sign-in",
-													signInSearch(automationRunPath(id, run.run, filter, page)),
-												),
-												"Sign in",
-											)
+										? link(hrefWith("/sign-in", signInSearch(runHref(run.run))), "Sign in")
 										: null,
 								]),
 						controls
@@ -525,7 +521,7 @@ export const AutomationRun = Html.component({
 					title: args === undefined ? "Automation run" : `Run #${args.run}`,
 					focus: true,
 					breadcrumb: [
-						link("/automations", "Automations"),
+						link(links.catalog, "Automations"),
 						h.span.attr("aria-hidden", "true").children(" / "),
 						link(returnToRun, automation?.name ?? "Run history"),
 					],
@@ -569,13 +565,7 @@ export const AutomationRun = Html.component({
 									problem.unavailable ? "This run could not be found." : problem.message,
 									" ",
 									problem.signedOut
-										? link(
-												hrefWith(
-													"/sign-in",
-													signInSearch(automationRunPath(id, args.run, filter, page)),
-												),
-												"Sign in",
-											)
+										? link(hrefWith("/sign-in", signInSearch(runHref(args.run))), "Sign in")
 										: problem.unavailable
 											? null
 											: Button(h, { size: "sm", variant: "outline" })
@@ -610,10 +600,7 @@ export const AutomationRun = Html.component({
 												"Could not verify tool outcomes. Check the provider before rerunning. ",
 												toolOutcomeError.signedOut
 													? link(
-															hrefWith(
-																"/sign-in",
-																signInSearch(automationRunPath(id, run.run, filter, page)),
-															),
+															hrefWith("/sign-in", signInSearch(runHref(run.run))),
 															"Sign in to retry",
 														)
 													: Button(h, { size: "sm", variant: "outline" })
@@ -626,7 +613,7 @@ export const AutomationRun = Html.component({
 											props: {
 												reply: { sessionId: run.session_id, endSeq: run.first_turn.event_seq },
 												turnHref: sessionPath(run.session_id, {
-													from: automationRunPath(id, run.run, filter, page),
+													from: runHref(run.run),
 													turn: 1,
 												}),
 											},
@@ -700,7 +687,7 @@ export const AutomationRun = Html.component({
 										: Description(h, "First turn", [
 												link(
 													sessionPath(run.session_id, {
-														from: automationRunPath(id, run.run, filter, page),
+														from: runHref(run.run),
 														turn: 1,
 													}),
 													failure,
@@ -774,7 +761,7 @@ export const AutomationRun = Html.component({
 											props: {
 												automation: id,
 												run: run.id,
-												runHref: automationRunPath(id, run.run, filter, page),
+												runHref: runHref(run.run),
 												sessionId: run.session_id,
 												steps: run.steps,
 											},

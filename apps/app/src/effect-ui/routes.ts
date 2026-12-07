@@ -16,7 +16,7 @@ export const automationMountSearch = {
 }
 const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
-const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey }
+const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
 	status: optionalText,
