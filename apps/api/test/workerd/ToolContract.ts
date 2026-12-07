@@ -198,7 +198,13 @@ export const contractSteps = (
 			direct("small", "echo", { text: "still" }, "echo:still"),
 		],
 	],
-	["huge", [...smallReach(harness, "huge", "huge"), direct("huge", "huge", { text: "all" }, "")]],
+	[
+		"huge",
+		[
+			...smallReach(harness, "huge", "huge"),
+			direct("huge", "huge", { text: "all" }, "more than the 4194304 bytes", true),
+		],
+	],
 	[
 		"slow",
 		[...smallReach(harness, "slow", "slow"), direct("slow", "slow", { text: "wait" }, "", true)],

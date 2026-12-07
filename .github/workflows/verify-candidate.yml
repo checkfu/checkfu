@@ -119,7 +119,7 @@ jobs:
     needs: packages
     runs-on: ubuntu-latest
     # Keep time for cold dependency setup outside the journey limit.
-    timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || matrix.group == 'harnesses' && 55 || 40 }}
+    timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || (matrix.group == 'harnesses' || matrix.group == 'tool-contract') && 55 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +152,7 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Run the journey group
         # Allow the provider suite to complete even when the container image cache is cold.
-        timeout-minutes: ${{ matrix.group == 'harnesses' && 42 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'harness-automations' && 24 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
+        timeout-minutes: ${{ (matrix.group == 'harnesses' || matrix.group == 'tool-contract') && 42 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'harness-automations' && 24 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
