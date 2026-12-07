@@ -844,6 +844,7 @@ export class Session extends Domain.Aggregate("Session", {
 							...(call.evaluated_permission === undefined
 								? {}
 								: { evaluated_permission: call.evaluated_permission }),
+							...call.display,
 						}),
 						new AgentMcpToolResult(result),
 					]

@@ -4083,6 +4083,7 @@ describe("Sessions", () => {
 				tool_use_id: toolUseId(1, 1),
 				name: "read",
 				input: { path: "/workspace/a.md" },
+				display: {},
 				content: [{ type: "text", text: "# A" }],
 				is_error: false,
 				result_truncated: true,
@@ -4404,6 +4405,100 @@ describe("Sessions", () => {
 			"span.model_request_end",
 			"session.status_idle",
 		])
+	})
+
+	it("carries the server's tool title, hints and permission source onto the public MCP tool use", async () => {
+		const memory = InMemory.make({ manual: true })
+		const handlers = Layer.mergeAll(
+			StartTurnNoopLayer,
+			RunTurn.toLayer(Effect.succeed(() => Effect.succeed({ status: "completed" as const }))),
+		)
+		const session = Session.ref("sess_tool_display")
+		const shown = toolUseId(1, 2)
+		const plain = toolUseId(1, 3)
+		const resultOf = (id: string) =>
+			({ type: "tool_result", tool_use_id: id, content: [], is_error: false, mcp: true }) as const
+		const uses = await Effect.runPromise(
+			Effect.gen(function* () {
+				const sessions = yield* Session
+				const views = yield* SessionView
+				yield* sessions.send(
+					new CreateSession({
+						session_id: session.id,
+						agent_id: "agent_001",
+						agent_version: 1,
+						environment_id: "env_001",
+						title: null,
+					}),
+				)
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Go") }),
+				)
+				yield* sessions.send(
+					new RecordModelRequestStart({
+						session_id: session.id,
+						turn: 1,
+						request_seq: 1,
+						model_request_start_id: `${turnKey(session.id, 1)}:req:1`,
+					}),
+				)
+				yield* recordToolEvents({
+					segment: 1,
+					session_id: session.id,
+					turn: 1,
+					events: [
+						{
+							type: "tool_use",
+							tool_use_id: shown,
+							name: "list_issues",
+							input: {},
+							mcp_server_name: "github",
+							tool_title: "List issues",
+							tool_annotations: { read_only: true, destructive: false, idempotent: true },
+							permission_source: "annotation",
+							evaluated_permission: "allow",
+						},
+						resultOf(shown),
+						{
+							type: "tool_use",
+							tool_use_id: plain,
+							name: "search",
+							input: {},
+							mcp_server_name: "github",
+							evaluated_permission: "allow",
+						},
+						resultOf(plain),
+					],
+				})
+				yield* memory.control.drain
+				const page = yield* views.list(session)
+				return page.entries.flatMap(({ event }) =>
+					event._tag === "agent.mcp_tool_use" ? [event] : [],
+				)
+			}).pipe(
+				Effect.provide(
+					Sessions.layer(handlers).pipe(
+						Layer.provide(Layer.mergeAll(memory.layer, HarnessNoopLayer)),
+					),
+				),
+			),
+		)
+		expect(uses).toMatchObject([
+			{
+				tool_use_id: shown,
+				mcp_server_name: "github",
+				name: "list_issues",
+				input: {},
+				evaluated_permission: "allow",
+				tool_title: "List issues",
+				tool_annotations: { read_only: true, destructive: false, idempotent: true },
+				permission_source: "annotation",
+			},
+			{ tool_use_id: plain, name: "search" },
+		])
+		for (const key of ["tool_title", "tool_annotations", "permission_source"]) {
+			expect(uses[1]).not.toHaveProperty(key)
+		}
 	})
 
 	it("keeps every recorded call whole when the request closes at any point of a settlement", async () => {

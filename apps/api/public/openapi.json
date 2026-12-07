@@ -123230,6 +123230,31 @@
 								"enum": ["allow", "ask"],
 								"description": "allow: the call ran without asking. ask: it waited for a confirmation."
 							},
+							"tool_title": {
+								"type": "string",
+								"description": "The tool's display title as the MCP server gives it, at most 120 characters. Not verified."
+							},
+							"tool_annotations": {
+								"type": "object",
+								"properties": {
+									"read_only": {
+										"type": "boolean"
+									},
+									"destructive": {
+										"type": "boolean"
+									},
+									"idempotent": {
+										"type": "boolean"
+									}
+								},
+								"additionalProperties": false,
+								"description": "Hints the MCP server gives about the tool. They come from the server and are not verified."
+							},
+							"permission_source": {
+								"type": "string",
+								"enum": ["configured", "default", "annotation", "method"],
+								"description": "Why the call was allowed or asked. configured: set on this tool. default: the toolset default. annotation: the server's read-only hint. method: the HTTP method of an OpenAPI operation."
+							},
 							"truncated": {
 								"type": "boolean",
 								"enum": [true]

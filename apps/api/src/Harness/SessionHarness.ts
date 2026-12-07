@@ -462,6 +462,15 @@ export const SessionHarnessLive = boundedHarness(
 							input: call.input,
 							awaits: call.awaits,
 							mcp_server_name: call.mcp_server_name,
+							display: {
+								...(call.tool_title === undefined ? {} : { tool_title: call.tool_title }),
+								...(call.tool_annotations === undefined
+									? {}
+									: { tool_annotations: call.tool_annotations }),
+								...(call.permission_source === undefined
+									? {}
+									: { permission_source: call.permission_source }),
+							},
 							...(call.subagent_id === undefined ? {} : { subagent_id: call.subagent_id }),
 						}),
 					)

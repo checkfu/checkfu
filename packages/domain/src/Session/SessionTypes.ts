@@ -14,7 +14,7 @@ export {
 	ToolEvent,
 	Unattended,
 } from "@checkfu/harnesses/session-protocol"
-import { McpServerName, ResourceId, ToolRejection } from "@checkfu/sdk/Schemas"
+import { McpServerName, ResourceId, ToolDisplay, ToolRejection } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
@@ -73,6 +73,7 @@ export const ToolCall = Schema.Struct({
 	input_truncated: Schema.optionalKey(Schema.Literal(true)),
 	mcp_server_name: Schema.optionalKey(McpServerName),
 	evaluated_permission: Schema.optionalKey(Schema.Literal("allow")),
+	display: ToolDisplay,
 	content: ToolResult.fields.content,
 	is_error: Schema.Boolean,
 	result_truncated: Schema.optionalKey(Schema.Literal(true)),

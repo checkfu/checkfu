@@ -1,5 +1,5 @@
 import type { SessionEvent } from "./Api.ts"
-import type { ToolRejection } from "./Schemas.ts"
+import type { PermissionSource, ToolAnnotations, ToolRejection } from "./Schemas.ts"
 
 type Body<E> = E extends unknown
 	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details"> &
@@ -47,6 +47,10 @@ export interface ToolCall {
 	readonly kind: "tool" | "mcp" | "custom"
 	readonly name: string
 	readonly server: string | undefined
+	readonly title: string | undefined
+	readonly annotations: ToolAnnotations | undefined
+	readonly permissionSource: PermissionSource | undefined
+	readonly ranWithoutAsking: boolean
 	readonly subagentId: string | undefined
 	readonly input: Use["input"]
 	readonly inputTruncated: boolean
@@ -252,6 +256,12 @@ export const foldSessionEvents = (
 								: "tool",
 					name: event.name,
 					server: event.type === "agent.mcp_tool_use" ? event.mcp_server_name : undefined,
+					title: event.type === "agent.mcp_tool_use" ? event.tool_title : undefined,
+					annotations: event.type === "agent.mcp_tool_use" ? event.tool_annotations : undefined,
+					permissionSource:
+						event.type === "agent.mcp_tool_use" ? event.permission_source : undefined,
+					ranWithoutAsking:
+						event.type === "agent.mcp_tool_use" && event.evaluated_permission === "allow",
 					subagentId: event.subagent_id,
 					input: event.input,
 					inputTruncated: "truncated" in event && event.truncated === true,

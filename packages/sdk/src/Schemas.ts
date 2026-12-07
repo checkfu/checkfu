@@ -911,6 +911,47 @@ export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384
 export const EvaluatedPermission = Schema.Literals(["allow", "ask"])
 export type EvaluatedPermission = typeof EvaluatedPermission.Type
 
+const withinCharacters = (max: number) => (text: string) => Array.from(text).length <= max
+
+export const MAX_TOOL_TITLE_LENGTH = 120
+
+export const ToolTitle = Schema.String.annotate({
+	description: `The tool's display title as the MCP server gives it, at most ${MAX_TOOL_TITLE_LENGTH} characters. Not verified.`,
+}).check(
+	Schema.makeFilter(withinCharacters(MAX_TOOL_TITLE_LENGTH), {
+		expected: `at most ${MAX_TOOL_TITLE_LENGTH} characters`,
+	}),
+)
+export type ToolTitle = typeof ToolTitle.Type
+
+export const ToolAnnotations = Schema.Struct({
+	read_only: Schema.optionalKey(Schema.Boolean),
+	destructive: Schema.optionalKey(Schema.Boolean),
+	idempotent: Schema.optionalKey(Schema.Boolean),
+}).annotate({
+	description:
+		"Hints the MCP server gives about the tool. They come from the server and are not verified.",
+})
+export type ToolAnnotations = typeof ToolAnnotations.Type
+
+export const PermissionSource = Schema.Literals([
+	"configured",
+	"default",
+	"annotation",
+	"method",
+]).annotate({
+	description:
+		"Why the call was allowed or asked. configured: set on this tool. default: the toolset default. annotation: the server's read-only hint. method: the HTTP method of an OpenAPI operation.",
+})
+export type PermissionSource = typeof PermissionSource.Type
+
+export const ToolDisplay = Schema.Struct({
+	tool_title: Schema.optionalKey(ToolTitle),
+	tool_annotations: Schema.optionalKey(ToolAnnotations),
+	permission_source: Schema.optionalKey(PermissionSource),
+})
+export type ToolDisplay = typeof ToolDisplay.Type
+
 export const ToolConfirmationResult = Schema.Literals(["allow", "deny"])
 export type ToolConfirmationResult = typeof ToolConfirmationResult.Type
 
@@ -1058,6 +1099,7 @@ export const SessionEventFields = {
 				description: "allow: the call ran without asking. ask: it waited for a confirmation.",
 			}),
 		),
+		...ToolDisplay.fields,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
 		subagent_id: SubagentId,
 	},
@@ -1276,7 +1318,6 @@ export const MAX_SKILL_DESCRIPTION_LENGTH = 1024
 export const MAX_SKILL_FILE_BYTES = 256 * 1024
 export const SKILL_MOUNT_ROOT = "/mnt/skills"
 
-const withinCharacters = (max: number) => (text: string) => Array.from(text).length <= max
 const SKILL_NAME_PARTS = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u
 const isSkillName = (name: string) =>
 	name.length > 0 &&
