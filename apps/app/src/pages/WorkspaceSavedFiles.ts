@@ -83,7 +83,11 @@ export const WorkspaceSavedFiles = Html.component({
 					if ((names.get(name) ?? 0) <= 1) {
 						return { id, label }
 					}
-					const saved = new Date(created_at).toLocaleString(undefined, {
+					const time = new Date(created_at)
+					if (!Number.isFinite(time.getTime())) {
+						return { id, label: `${label} · ${id}` }
+					}
+					const saved = time.toLocaleString(undefined, {
 						dateStyle: "medium",
 						timeStyle: "medium",
 					})
