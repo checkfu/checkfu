@@ -20,23 +20,32 @@ export const exportSavedAutomation = async (id: string): Promise<void> => {
 		throw new Error("Archived automations cannot be exported.")
 	}
 	const pin = automation.agent
-	const agentMessage = `Agent ${pin.id} version ${pin.version} is unavailable.`
-	const environmentMessage = `Environment ${automation.environment_id} is unavailable.`
-	const [agent, environment] = await Promise.all([
-		requireExportDependency(
-			checkfu.agents.retrieve(pin.id, { version: pin.version }),
-			agentMessage,
-		),
-		requireExportDependency(
-			checkfu.environments.retrieve(automation.environment_id),
-			environmentMessage,
-		),
+	const environmentId = automation.environment_id
+	await Promise.all([
+		pin === null
+			? undefined
+			: (async () => {
+					const message = `Agent ${pin.id} version ${pin.version} is unavailable.`
+					const agent = await requireExportDependency(
+						checkfu.agents.retrieve(pin.id, { version: pin.version }),
+						message,
+					)
+					if (agent.id !== pin.id || agent.version !== pin.version || agent.archived_at !== null) {
+						throw new Error(message)
+					}
+				})(),
+		environmentId === null
+			? undefined
+			: (async () => {
+					const message = `Environment ${environmentId} is unavailable.`
+					const environment = await requireExportDependency(
+						checkfu.environments.retrieve(environmentId),
+						message,
+					)
+					if (environment.id !== environmentId || environment.archived_at !== null) {
+						throw new Error(message)
+					}
+				})(),
 	])
-	if (agent.id !== pin.id || agent.version !== pin.version || agent.archived_at !== null) {
-		throw new Error(agentMessage)
-	}
-	if (environment.id !== automation.environment_id || environment.archived_at !== null) {
-		throw new Error(environmentMessage)
-	}
 	downloadProject(archiveProject(await automationProjectFiles(automation, apiUrl)))
 }

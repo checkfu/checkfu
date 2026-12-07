@@ -61,7 +61,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 20,
+	version: 21,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -88,9 +88,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 						workspace_id: e.workspace_id,
 						name: e.name,
 						description: e.description,
-						agent_id: e.agent_id,
-						agent_version: e.agent_version,
-						environment_id: e.environment_id,
+						agent_id: e.agent_id === "" ? null : e.agent_id,
+						agent_version: e.agent_version === 0 ? null : e.agent_version,
+						environment_id: e.environment_id === "" ? null : e.environment_id,
 						text: e.text,
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
@@ -145,19 +145,17 @@ export class AutomationView extends Domain.View("AutomationView", {
 						...(e.polling === (state.polling ?? "") && state.last_poll !== undefined
 							? { last_poll: state.last_poll }
 							: {}),
-						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
+						...(e.session_inputs === "" ? {} : { session_inputs: e.session_inputs }),
 						...(e.graph === "" ? {} : { graph: e.graph }),
-						...(e.platform_triggers === undefined
-							? {}
-							: { platform_triggers: e.platform_triggers }),
+						...(e.platform_triggers === "" ? {} : { platform_triggers: e.platform_triggers }),
 						name: e.name,
 						description: e.description,
-						agent_id: e.agent_id,
-						agent_version: e.agent_version,
-						environment_id: e.environment_id,
-						text: e.text,
+						agent_id: e.agent_id === "" ? null : e.agent_id,
+						agent_version: e.agent_version === 0 ? null : e.agent_version,
+						environment_id: e.environment_id === "" ? null : e.environment_id,
+						text: e.text === "" ? null : e.text,
 						schedule: e.schedule,
-						metadata: e.metadata ?? state.metadata,
+						metadata: e.metadata === "" ? state.metadata : e.metadata,
 						activation: e.activation,
 						revision: e.revision,
 						...(e.rescheduled && state.upcoming[0] !== undefined

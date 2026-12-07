@@ -24,8 +24,8 @@ import { AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 const AutomationReference = Schema.Struct({
 	id: AutomationId,
 	revision: PositiveInt,
-	agent_id: AgentId,
-	environment_id: EnvironmentId,
+	agent_id: Schema.NullOr(AgentId),
+	environment_id: Schema.NullOr(EnvironmentId),
 	graph_uses_resource: Schema.optionalKey(Schema.Boolean),
 })
 export type AutomationReference = typeof AutomationReference.Type
@@ -77,8 +77,8 @@ const referenceConflict = (
 					(entry) =>
 						entry.id === id &&
 						entry.revision === state.revision &&
-						entry.agent_id === state.agent_id &&
-						entry.environment_id === state.environment_id,
+						(entry.agent_id ?? "") === state.agent_id &&
+						(entry.environment_id ?? "") === state.environment_id,
 				),
 		)
 	) {

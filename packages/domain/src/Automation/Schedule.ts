@@ -98,12 +98,25 @@ export const changesSchedule = (
 		readonly schedule_timezone: string
 		readonly schedule_once_at: number
 	},
+): boolean =>
+	differsFromScheduleFields(
+		schedule,
+		current.schedule_expression,
+		current.schedule_timezone,
+		current.schedule_once_at,
+	)
+
+export const differsFromScheduleFields = (
+	schedule: AutomationSchedule | null,
+	expression: string,
+	timezone: string,
+	onceAt: number,
 ): boolean => {
 	const fields = automationScheduleFields(schedule)
 	return Boolean.some([
-		fields.schedule_expression !== current.schedule_expression,
-		fields.schedule_timezone !== current.schedule_timezone,
-		fields.schedule_once_at !== current.schedule_once_at,
+		fields.schedule_expression !== expression,
+		fields.schedule_timezone !== timezone,
+		fields.schedule_once_at !== onceAt,
 	])
 }
 

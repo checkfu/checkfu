@@ -67,24 +67,25 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 			return id === undefined ? undefined : { id }
 		}
 		const binding = pending.dependencies[field]
-		return binding.path === target ? binding : undefined
+		return binding?.path === target ? binding : undefined
 	}
 	if (source.references.some((reference) => lookup(reference) === undefined)) {
 		return undefined
 	}
 	const definition = desiredBody(withReferenceIds(source, lookup))
+	const savedAgent = pending.kind === "automation" ? pending.dependencies.agent : undefined
 	const resolved =
 		definition.kind === "automation" &&
-		pending.kind === "automation" &&
-		definition.body.agent === pending.dependencies.agent.id
+		savedAgent !== undefined &&
+		definition.body.agent === savedAgent.id
 			? {
 					...definition,
 					body: {
 						...definition.body,
 						agent: {
 							type: "agent" as const,
-							id: pending.dependencies.agent.id,
-							version: pending.dependencies.agent.version,
+							id: savedAgent.id,
+							version: savedAgent.version,
 						},
 					},
 				}
@@ -336,11 +337,12 @@ export const planProject = (
 			}
 			for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
 				if (!selected.has(file) && pending.kind === "automation") {
-					const { agent, environment_id, attachments } = pending.dependencies
+					const { agent, environment_id, attachments, node_agents } = pending.dependencies
 					checkDependencies(file, [
-						agent.id,
-						environment_id.id,
+						...(agent === undefined ? [] : [agent.id]),
+						...(environment_id === undefined ? [] : [environment_id.id]),
 						...Object.values(attachments ?? {}),
+						...Object.values(node_agents ?? {}).map(({ id }) => id),
 					])
 				}
 			}
@@ -424,7 +426,10 @@ export const detailedPlan = (plan: ProjectPlan) => [
 		const deferred = new Set(deferredReferences.map(({ field }) => field))
 		if (row.action === "create") {
 			const configuration =
-				pending === undefined && desired.kind === "automation" && !deferred.has("agent")
+				pending === undefined &&
+				desired.kind === "automation" &&
+				desired.body.agent !== undefined &&
+				!deferred.has("agent")
 					? Object.fromEntries([...Object.entries(source.document), ["agent", desired.body.agent]])
 					: source.document
 			const recovery = automationRecovery(resource)

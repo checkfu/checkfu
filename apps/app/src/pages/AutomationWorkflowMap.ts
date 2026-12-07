@@ -437,7 +437,7 @@ function selectedStep<M>(
 	h: Html.H<M>,
 	id: string,
 	raw: Schema.JsonObject | undefined,
-	defaultAgent: typeof WorkflowAgentIdentity.Type,
+	defaultAgent: typeof WorkflowAgentIdentity.Type | null,
 ) {
 	if (raw === undefined) {
 		return null
@@ -457,7 +457,9 @@ function selectedStep<M>(
 			heading,
 			DescriptionList(h, [
 				...Description(h, node.agent === undefined ? "Workflow Agent" : "Pinned Agent", [
-					WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
+					agent === null
+						? "Choose an Agent"
+						: WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
 				]),
 				...Description(h, "Step task", [
 					node.prompt === undefined
@@ -694,7 +696,7 @@ export const AutomationWorkflowPreviewMap = Html.component({
 	props: Schema.Struct({
 		selected: Schema.String,
 		definition: WorkflowOverview.fields.definition,
-		agent: WorkflowAgentIdentity,
+		agent: Schema.NullOr(WorkflowAgentIdentity),
 	}),
 	model: Schema.Null,
 	message: PreviewMessage,

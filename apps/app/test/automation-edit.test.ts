@@ -33,7 +33,7 @@ import {
 
 const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
 
-const automation: JsonAutomation = {
+const automation = {
 	id: "auto_1",
 	type: "automation",
 	metadata: {},
@@ -62,7 +62,7 @@ const automation: JsonAutomation = {
 	created_at: "2026-01-05T12:00:00.000Z",
 	updated_at: "2026-01-05T12:00:00.000Z",
 	archived_at: null,
-}
+} satisfies JsonAutomation
 
 const endpoint = "/v1/automations/auto_1"
 const scopeFixture = {
@@ -240,7 +240,9 @@ const editor = async ({
 			}
 			advance({
 				agent:
-					typeof body.agent === "object" && body.agent.id === current.agent.id
+					typeof body.agent === "object" &&
+					body.agent !== null &&
+					body.agent.id === current.agent?.id
 						? { id: body.agent.id, version: body.agent.version ?? latestAgentVersion }
 						: current.agent,
 				name: body.name ?? current.name,
@@ -297,7 +299,7 @@ const editor = async ({
 							{
 								id: "agent_peer",
 								name: "Reporter",
-								version: initial.agent.version,
+								version: initial.agent?.version ?? latestAgentVersion,
 								archived_at: null,
 								model: { id: "model" },
 							},
@@ -980,7 +982,7 @@ it("refuses to archive an automation when the API omits its revision", async () 
 
 it("refuses to archive a changed automation until the operator sees its new revision", async () => {
 	const archive = `${endpoint}/archive`
-	let current = { ...automation, name: "Review the new schedule", revision: 2 }
+	let current: JsonAutomation = { ...automation, name: "Review the new schedule", revision: 2 }
 	let updated = false
 	const sent = stubApi(({ method, path }) => {
 		if (method === "POST" && path.startsWith(archive)) {

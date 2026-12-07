@@ -854,7 +854,9 @@ it.skipIf(!required && !chrome)(
 									name: "Review new workspace files",
 									agent: agent.id,
 									environment_id: environment.id,
-									initial_events: saved.initial_events,
+									...(saved.initial_events === null
+										? {}
+										: { initial_events: saved.initial_events }),
 									platform_triggers: [{ event: "file.created" }],
 									polling: { url: "https://feed.example.com/files", every_seconds: 86_400 },
 								})

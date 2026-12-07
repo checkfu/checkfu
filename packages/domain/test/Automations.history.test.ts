@@ -1,4 +1,4 @@
-import { MAX_AUTOMATION_FIRINGS_PER_MINUTE } from "@checkfu/sdk/Schemas"
+import { MAX_AUTOMATION_FIRINGS_PER_MINUTE, MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
@@ -25,12 +25,18 @@ const createdBeforeDescriptions = {
 }
 
 describe("automation event decoding", () => {
-	it("requires the description and pinned version when decoding a creation", () => {
+	it("reads both older pins and explicitly absent defaults in a creation", () => {
 		const decode = Schema.decodeUnknownSync(AutomationCreated)
 		expect(() => decode(createdBeforeDescriptions)).toThrow()
-		expect(() =>
-			decode({ ...createdBeforeDescriptions, description: null, agent_version: null }),
-		).toThrow()
+		const withoutDefaults = {
+			agent_id: "",
+			agent_version: 0,
+			environment_id: "",
+			text: null,
+		}
+		expect(
+			decode({ ...createdBeforeDescriptions, description: null, ...withoutDefaults }),
+		).toMatchObject(withoutDefaults)
 		expect(decode({ ...createdBeforeDescriptions, description: null }).agent_version).toBe(1)
 	})
 
@@ -59,8 +65,34 @@ describe("automation event decoding", () => {
 			revision: 2,
 			graph: "",
 			polling: "",
+			session_inputs: "",
+			platform_triggers: "",
 			schedule: saved.schedule,
 		})
+	})
+
+	it("decodes historical updates with omitted metadata and with Session and platform settings", () => {
+		const { metadata: _metadata, ...saved } = createdBeforeDescriptions
+		const decode = Schema.decodeUnknownSync(AutomationUpdated)
+		const update = {
+			...saved,
+			_tag: "automation.updated",
+			description: null,
+			revision: 2,
+			activation: 0,
+			rescheduled: false,
+		}
+		expect(decode(update)).toMatchObject({
+			metadata: "",
+			session_inputs: "",
+			platform_triggers: "",
+		})
+		const configured = {
+			metadata: '{"source":"fixture"}',
+			session_inputs: '{"approvals":"wait"}',
+			platform_triggers: '[{"event":"session.status_idled"}]',
+		}
+		expect(decode({ ...update, ...configured })).toMatchObject(configured)
 	})
 
 	it("restores v0.0.2 snapshots with their firing limit, pending report and poll cursor", () => {
@@ -130,7 +162,9 @@ describe("automation event decoding", () => {
 		const state = {
 			...Automation.definition.initial,
 			status: "active" as const,
+			agent_id: "agent_1",
 			agent_version: 1,
+			environment_id: "env_1",
 			schedule_once_at: 20_000,
 			polling: '{"url":"https://example.com/items","interval_seconds":60}',
 			poll_cursor: "next-page",
@@ -141,7 +175,41 @@ describe("automation event decoding", () => {
 		expect(decode(encode(state))).toEqual(state)
 	})
 
-	it("requires the pinned agent when decoding a run outcome", () => {
+	it("preserves retained resource IDs from a decoded snapshot in update events", () => {
+		const decode = Schema.decodeUnknownSync(AutomationStateSnapshot)
+		const encode = Schema.encodeSync(AutomationStateSnapshot)
+		const suffix = "x".repeat(MAX_IDENTIFIER_LENGTH)
+		const restored = decode(
+			encode({
+				...Automation.definition.initial,
+				status: "active",
+				revision: 1,
+				agent_id: `agent_${suffix}`,
+				agent_version: 1,
+				environment_id: `env_${suffix}`,
+			}),
+		)
+		const { _tag: _createdTag, ...saved } = createdBeforeDescriptions
+		const updated = new AutomationUpdated({
+			...saved,
+			description: null,
+			schedule: null,
+			revision: 2,
+			activation: 0,
+			rescheduled: false,
+			agent_id: restored.agent_id,
+			agent_version: restored.agent_version,
+			environment_id: restored.environment_id,
+		})
+		const decodeUpdate = Schema.decodeUnknownSync(AutomationUpdated)
+		expect(decodeUpdate(Schema.encodeSync(AutomationUpdated)(updated))).toMatchObject({
+			agent_id: restored.agent_id,
+			agent_version: restored.agent_version,
+			environment_id: restored.environment_id,
+		})
+	})
+
+	it("reads older run outcomes and explicitly absent Agent pins", () => {
 		const fields = { run: 1, trigger: "manual", scheduled_at: null }
 		const started = { ...fields, _tag: "automation.run_started", session_id: "sess_auto_1_1" }
 		const failed = {
@@ -151,5 +219,12 @@ describe("automation event decoding", () => {
 		}
 		expect(() => Schema.decodeUnknownSync(AutomationRunStarted)(started)).toThrow()
 		expect(() => Schema.decodeUnknownSync(AutomationRunFailed)(failed)).toThrow()
+		expect(
+			Schema.decodeUnknownSync(AutomationRunFailed)({
+				...failed,
+				agent_id: null,
+				agent_version: null,
+			}),
+		).toMatchObject({ agent_id: null, agent_version: null })
 	})
 })

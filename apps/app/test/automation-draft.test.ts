@@ -20,7 +20,7 @@ const schedule = {
 	timezone: "America/New_York",
 }
 
-const automation: JsonAutomation = {
+const automation = {
 	id: "auto_1",
 	type: "automation",
 	metadata: {},
@@ -49,9 +49,9 @@ const automation: JsonAutomation = {
 	created_at: "2026-01-05T12:00:00.000Z",
 	updated_at: "2026-01-05T12:00:00.000Z",
 	archived_at: null,
-}
+} satisfies JsonAutomation
 
-const contextual: JsonAutomation = {
+const contextual = {
 	...automation,
 	resources: [
 		{ type: "file", file_id: "file_input", mount_path: "input.ts" },
@@ -72,7 +72,7 @@ const contextual: JsonAutomation = {
 	mcp_server_credentials: [{ mcp_server_name: "tools", credential_id: "cred_saved" }],
 	custom_tools: "wait",
 	approvals: "wait",
-}
+} satisfies JsonAutomation
 
 it("keeps saved context and the agent pin out of an unrelated name edit", () => {
 	const opened = draftOf(contextual)

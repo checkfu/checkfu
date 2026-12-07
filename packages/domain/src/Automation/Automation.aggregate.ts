@@ -298,7 +298,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				[s.status === "", s.workspace_id === "", s.revision === 0].every((ok) => ok),
 				[s.status !== "", s.workspace_id !== "", s.revision > 0].every((ok) => ok),
 			].some((ok) => ok),
-		PinsAnAgentVersionOnceCreated: (s) => [s.status === "", s.agent_version > 0].some((ok) => ok),
+		ADefaultAgentIsAlwaysPinnedToAVersion: (s) => (s.agent_id === "") === (s.agent_version === 0),
 	},
 	transitions: {
 		WorkspaceImmutable: ({ before, after }) =>

@@ -33,12 +33,12 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		automation: Automation,
 	},
 	keyOf: (cmd) => ({
-		agent: cmd.agent_id,
-		environment: cmd.environment_id,
+		agent: cmd.agent_id === null ? [] : [cmd.agent_id],
+		environment: cmd.environment_id === null ? [] : [cmd.environment_id],
 		capacity: cmd.capacity_id,
 		automation: cmd.automation_id,
 	}),
-	decide: ({ agent, environment, capacity, automation }, cmd) => {
+	decide: ({ agent: [agent], environment: [environment], capacity, automation }, cmd) => {
 		if (automation.state.status !== "") {
 			return new AutomationAlreadyExists({ automation_id: automation.id })
 		}
@@ -49,29 +49,40 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 				timezone: fields.schedule_timezone,
 			})
 		}
-		if (!isUsableGraphText(cmd.graph, cmd.text)) {
+		if (
+			!isUsableGraphText(cmd.graph, cmd.text, {
+				agent_id: cmd.agent_id,
+				environment_id: cmd.environment_id,
+			})
+		) {
 			return new AutomationGraphUnusable()
 		}
-		if (Boolean.some([agent.state.status === "", agent.state.workspace_id !== cmd.workspace_id])) {
-			return new AgentNotFound({ agent_id: agent.id })
+		if (agent !== undefined) {
+			if (
+				Boolean.some([agent.state.status === "", agent.state.workspace_id !== cmd.workspace_id])
+			) {
+				return new AgentNotFound({ agent_id: agent.id })
+			}
+			if (agent.state.status !== "active") {
+				return new AgentArchivedError({ agent_id: agent.id })
+			}
+			if (cmd.agent_version !== null && cmd.agent_version > agent.state.version) {
+				return new AgentVersionNotFound({ agent_id: agent.id, version: cmd.agent_version })
+			}
 		}
-		if (agent.state.status !== "active") {
-			return new AgentArchivedError({ agent_id: agent.id })
-		}
-		if (cmd.agent_version !== null && cmd.agent_version > agent.state.version) {
-			return new AgentVersionNotFound({ agent_id: agent.id, version: cmd.agent_version })
-		}
-		if (
-			Boolean.some([
-				environment.state.status === "",
-				environment.state.status === "deleted",
-				environment.state.workspace_id !== cmd.workspace_id,
-			])
-		) {
-			return new EnvironmentNotFound({ environment_id: environment.id })
-		}
-		if (environment.state.status !== "active") {
-			return new EnvironmentArchivedError({ environment_id: environment.id })
+		if (environment !== undefined) {
+			if (
+				Boolean.some([
+					environment.state.status === "",
+					environment.state.status === "deleted",
+					environment.state.workspace_id !== cmd.workspace_id,
+				])
+			) {
+				return new EnvironmentNotFound({ environment_id: environment.id })
+			}
+			if (environment.state.status !== "active") {
+				return new EnvironmentArchivedError({ environment_id: environment.id })
+			}
 		}
 		if (capacity.state.reserved >= MAX_LIVE_AUTOMATIONS) {
 			return new AutomationLimitReached({ limit: MAX_LIVE_AUTOMATIONS })
@@ -84,9 +95,9 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 					...(capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id }),
 					...creation,
 					metadata: creation.metadata ?? EMPTY_RESOURCE_METADATA,
-					agent_id: agent.id,
-					agent_version: creation.agent_version ?? agent.state.version,
-					environment_id: environment.id,
+					agent_id: cmd.agent_id ?? "",
+					agent_version: agent === undefined ? 0 : (creation.agent_version ?? agent.state.version),
+					environment_id: cmd.environment_id ?? "",
 				}),
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),
@@ -96,30 +107,42 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
 			isUsableAutomationSchedule(command.schedule),
 		AnAdmittedAutomationHasAUsableGraph: ({ command }) =>
-			isUsableGraphText(command.graph, command.text),
-		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after, command }) =>
+			isUsableGraphText(command.graph, command.text, {
+				agent_id: command.agent_id,
+				environment_id: command.environment_id,
+			}),
+		AutomationDefaultsAreActiveAndBelongToItsWorkspace: ({ before, after, command }) =>
 			[
-				before.agent.status === "active",
-				before.environment.status === "active",
-				before.agent.workspace_id === command.workspace_id,
-				before.environment.workspace_id === command.workspace_id,
+				before.agent.every(
+					(agent) => agent.status === "active" && agent.workspace_id === command.workspace_id,
+				),
+				before.environment.every(
+					(environment) =>
+						environment.status === "active" && environment.workspace_id === command.workspace_id,
+				),
 				before.automation.status === "",
 				after.automation.status === "active",
 				after.automation.workspace_id === command.workspace_id,
 			].every((ok) => ok),
 		PinnedVersionWithinAgentHead: ({ before, command }) =>
-			command.agent_version === null || command.agent_version <= before.agent.version,
+			before.agent.every(
+				(agent) => command.agent_version === null || command.agent_version <= agent.version,
+			),
 		AdmissionTakesOneSlotWithinTheLimit: ({ before, after }) =>
 			[
 				before.capacity.reserved < MAX_LIVE_AUTOMATIONS,
 				after.capacity.reserved === before.capacity.reserved + 1,
 			].every((ok) => ok),
 		AdmissionLeavesAgentAndEnvironmentUnchanged: ({ before, after }) =>
-			[
-				after.agent.status === before.agent.status,
-				after.agent.version === before.agent.version,
-				after.environment.status === before.environment.status,
-				after.environment.version === before.environment.version,
-			].every((ok) => ok),
+			before.agent.every(
+				(agent, index) =>
+					after.agent[index]?.status === agent.status &&
+					after.agent[index]?.version === agent.version,
+			) &&
+			before.environment.every(
+				(environment, index) =>
+					after.environment[index]?.status === environment.status &&
+					after.environment[index]?.version === environment.version,
+			),
 	},
 }) {}

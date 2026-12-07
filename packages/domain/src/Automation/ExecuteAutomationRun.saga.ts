@@ -64,6 +64,8 @@ import {
 } from "./AutomationRunWait.command.ts"
 import {
 	evaluateAutomationRun,
+	AGENT_UNAVAILABLE,
+	AGENT_UNAVAILABLE_MESSAGE,
 	automationAgentPin,
 	makeAutomationRunExecution,
 	resolveAutomationRunJudgment,
@@ -471,6 +473,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			steps: ReadonlyArray<AutomationRunStep>,
 			visit: number,
 		) {
+			const agent = automationAgentPin(trigger.state, node)
+			if (agent === null) {
+				return {
+					exit: "error",
+					error: { type: AGENT_UNAVAILABLE, message: AGENT_UNAVAILABLE_MESSAGE },
+				} satisfies AutomationAgentResult
+			}
 			const activity = nodeVisitKey(id, visit)
 			const position = steps.length + 1
 			const session_id = SessionId.make(
@@ -505,7 +514,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					error: { type: open.error_type, message: open.message },
 				} satisfies AutomationAgentResult
 			}
-			const admitted = { session_id, agent: automationAgentPin(trigger.state, node) }
+			const admitted = { session_id, agent }
 			const criteria = node.criteria
 			const trace: Array<NonNullable<AutomationRunStep["criteria"]>[number]> = []
 			let turn = 1

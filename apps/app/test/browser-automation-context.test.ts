@@ -249,7 +249,7 @@ it.skipIf(!required && !chrome)(
 													binding.mcp_server_name === "docs" &&
 													binding.credential_id === credentialId,
 											) &&
-											current.initial_events.some(
+											current.initial_events?.some(
 												(event) =>
 													event.type === "user.message" &&
 													event.content.some((block) => block.text === message),
