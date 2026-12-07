@@ -161,7 +161,7 @@ export const ListState = Schema.Struct({
 	failed: Schema.NullOr(Schema.String),
 })
 const Choice = Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite })
-const SessionLink = (id: string) => `/sessions/${encodeURIComponent(id)}`
+const filesOrigin = (from: string | undefined) => (from?.startsWith("/files?") ? from : undefined)
 const sessionHref = (search: Search) => hrefWith("/sessions/new", search)
 const UserMessage = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -1052,7 +1052,11 @@ const SessionForm = Html.component({
 			},
 			Saved: ($, { id }) =>
 				$.evolve({ saving: false, navigation: null, leaving: true }).run(
-					Navigate.make({ href: SessionLink(id) }),
+					Navigate.make({
+						href: hrefWith(`/sessions/${encodeURIComponent(id)}`, {
+							from: filesOrigin($.props.search.from),
+						}),
+					}),
 				),
 			Authenticated: ($) => {
 				if ($.model.sourceMessageStatus === "signed-out") {
@@ -1561,7 +1565,6 @@ export function renderSessionDraft<Message>(
 }
 
 const PageMessage = UiSchema.TaggedEnum({
-	Sessions: {},
 	Open: { href: Schema.String },
 	More: { kind: Kind },
 	Retry: { kind: Kind },
@@ -1580,7 +1583,6 @@ export const NewSession = Html.component({
 	.make({
 		init: () => null,
 		update: {
-			Sessions: ($) => $.run(Navigate.make({ href: "/sessions" })),
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
 			Retry: ($, { kind }) => {
@@ -1605,10 +1607,16 @@ export const NewSession = Html.component({
 			}
 			const lists = { agents: list(h.queries.agents), environments: list(h.queries.environments) }
 			const source = h.props.from_session
+			const fromFiles = filesOrigin(h.props.from)
+			const back = fromFiles ?? "/sessions"
 			return h.div.children(
 				PageHeader(h, {
 					title: "New session",
-					breadcrumb: [routeLink(h, "/sessions", PageMessage.Sessions()).children("Sessions")],
+					breadcrumb: [
+						routeLink(h, back, PageMessage.Open({ href: back })).children(
+							fromFiles === undefined ? "Sessions" : "Files",
+						),
+					],
 				}),
 				source
 					? SessionDraftFromWorkspace(h, {
