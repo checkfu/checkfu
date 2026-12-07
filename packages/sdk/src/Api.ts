@@ -1847,6 +1847,10 @@ export const UpdateSessionResourceBody = Schema.Struct({
 
 export const SessionResource = Schema.Struct({
 	...Struct.omit(SessionSnapshot.fields, ["agent_id", "agent_version", "resources"]),
+	vault_ids: SessionSnapshot.fields.vault_ids.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed([])),
+	),
+	metadata: SessionSnapshot.fields.metadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 	agent: Schema.Struct({
 		...Struct.pick(AgentResource.fields, [
 			"id",
