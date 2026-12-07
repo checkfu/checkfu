@@ -7,6 +7,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { AgentCredentials, ListModels } from "../effect-ui/AgentData.ts"
 import { catalogQueries } from "../effect-ui/catalog-queries.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import {
@@ -64,6 +65,8 @@ class ListCredentials extends Query.Service<ListCredentials>()(
 	)
 }
 
+const providerCredentialReads = [ListCredentials, AgentCredentials, ListModels]
+
 const Message = UiSchema.TaggedEnum({
 	ClickedRefresh: {},
 	RequestedRevoke: { credential: Credential },
@@ -76,7 +79,7 @@ const Message = UiSchema.TaggedEnum({
 class Revoke extends Command.Service<Revoke>()("dashboard/RevokeProviderCredential", {
 	args: { id: Schema.String },
 	success: Message,
-	invalidates: () => [ListCredentials.entry({})],
+	invalidates: () => providerCredentialReads,
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
@@ -92,7 +95,7 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeProviderCredenti
 }
 
 class Refresh extends Command.Service<Refresh>()("dashboard/RefreshProviderCredentials", {
-	invalidates: () => [ListCredentials.entry({})],
+	invalidates: () => providerCredentialReads,
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
