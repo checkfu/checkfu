@@ -283,6 +283,7 @@ it.each([
 			await waitFor(() =>
 				expect(button(usage, "Save spend limit").disabled).toBe(prior === 1_000_000),
 			)
+			await waitFor(() => expect(button(usage, "Refresh usage").disabled).toBe(false))
 			const before = reads()
 			limit = saved
 			button(usage, "Refresh usage").click()
@@ -304,6 +305,7 @@ it.each([
 			if (expanded) {
 				limit = undefined
 				refuseSession = true
+				await waitFor(() => expect(button(usage, "Refresh usage").disabled).toBe(false))
 				const beforeFailure = reads()
 				button(usage, "Refresh usage").click()
 				await waitFor(() => expect(reads().session).toBe(beforeFailure.session + 1))
