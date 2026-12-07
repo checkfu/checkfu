@@ -1,0 +1,52 @@
+---
+title: Check CI every five minutes and wake an Agent on a new failure
+description: Read CI through an MCP tool, remember the last failure, and open a Session when a different run fails.
+---
+
+Use a scheduled workflow to check CI with a script. The script uses a read-only MCP tool through a Vault credential. Only a new failure reaches the Agent step and incurs model usage.
+
+Save the following as `ci-watch.yaml`. Replace the example Agent and Environment IDs, the MCP URL, and the Vault and credential IDs. The credential must belong to the Automation's workspace and cover the MCP URL. Use an MCP tool that lists recent workflow runs with `id`, `conclusion`, `name`, and `html_url`, newest first. Adjust the tool arguments and field names to fit your server.
+
+```yaml
+type: automation
+name: Wake the fixer when CI breaks
+schedule: { type: cron, expression: "*/5 * * * *", timezone: UTC }
+start: check
+nodes:
+  check:
+    type: code
+    tools:
+      runs:
+        target: { type: mcp, url: https://mcp.example.com/mcp, name: list_workflow_runs }
+        vault_id: vlt_example
+        credential_id: vcrd_example
+        idempotent: true
+        retry: { max_attempts: 2, backoff_seconds: 1 }
+    script: |
+      const last = load("last_failed_run");
+      const { workflow_runs } = await tools.runs({ repo: "acme/api", branch: "main" });
+      const latest = workflow_runs.find(run => run.conclusion != null);
+      if (!latest || latest.conclusion !== "failure" || latest.id === last) {
+        return { broken: false };
+      }
+      store("last_failed_run", latest.id);
+      return { broken: true, name: latest.name, url: latest.html_url };
+    then: { out: broken, error: null }
+  broken:
+    type: if
+    cases:
+      - when: { all: [{ value: "{{nodes.check.output.broken}}", op: equals, to: true }] }
+        then: fix
+    else: null
+  fix:
+    type: agent
+    agent: { type: agent, id: agent_example, version: 1 }
+    environment_id: env_example
+    prompt: "CI is failing on main ({{nodes.check.output.name}}). Investigate {{nodes.check.output.url}}."
+```
+
+Run `checkfu apply ./ci-watch.yaml`. Under **Automations**, open the saved workflow. Use **Run now** to check CI immediately. The run shows the script calls and retries. A green result or an already recorded failure ends as **Skipped** with no Session. A new failure opens a Session for the `fix` step. If two runs see the same new failure concurrently, only the run that commits the state can continue to `fix`.
+
+The script commits the failure ID before the Agent step. If the Agent cannot open a Session, the run records the failure and later schedule firings continue. To check the same CI failure again, clear the saved state and run the workflow.
+
+[Automations](../concepts/automations)

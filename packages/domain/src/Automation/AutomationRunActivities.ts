@@ -23,6 +23,13 @@ export const AutomationAgentCompletion = Schema.Struct({
 	error: Schema.optionalKey(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
 
+const StatefulCodeOutput = Schema.Struct({
+	output: Schema.Json,
+	script_calls: WorkflowCodeOutput.fields.script_calls,
+	commit: Schema.optionalKey(Schema.Struct({ revision: NonNegativeInt, values: Schema.String })),
+})
+export type StatefulCodeOutput = typeof StatefulCodeOutput.Type
+
 const AgentOpening = Schema.Union([
 	Schema.Struct({ opened: Schema.Literal(true) }),
 	Schema.Struct({
@@ -50,6 +57,12 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 		success: WorkflowCodeOutput,
 		error: WorkflowCodeRefused,
 	},
+	runStatefulCode: {
+		name: "execute-code-with-state",
+		success: StatefulCodeOutput,
+		error: WorkflowCodeRefused,
+	},
+	commitState: { name: "commit-script-state", success: Schema.Void, error: WorkflowCodeRefused },
 	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
 	openWait: { name: "open-wait", success: Schema.Void },
 	openAgent: { name: "open-agent", success: AgentOpening },
@@ -158,6 +171,26 @@ export const executeWorkflowScriptTools = <R>(
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.runScriptTools,
 		name: `execute-code-tools/${node}`,
+		execute,
+	})
+
+export const executeStatefulCode = <R>(
+	node: string,
+	execute: Effect.Effect<StatefulCodeOutput, WorkflowCodeRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.runStatefulCode,
+		name: `execute-code-with-state/${node}`,
+		execute,
+	})
+
+export const commitScriptState = <R>(
+	node: string,
+	execute: Effect.Effect<void, WorkflowCodeRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.commitState,
+		name: `commit-script-state/${node}`,
 		execute,
 	})
 

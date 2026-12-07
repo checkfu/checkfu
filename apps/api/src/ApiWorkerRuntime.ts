@@ -209,6 +209,11 @@ const VaultsLive = Vaults.layer(
 	Layer.provide(PlacedDurableObjects),
 )
 
+const WorkflowCodeLive = AutomationCodeLive.pipe(
+	Layer.provide(VaultsLive),
+	Layer.provide(PlacedDurableObjects),
+)
+
 const CheckfuLive = Checkfu.layer(
 	CheckfuHandlersLive.pipe(
 		Layer.provide(SessionHarnessLive.pipe(Layer.provide(VaultsLive))),
@@ -222,7 +227,7 @@ const CheckfuLive = Checkfu.layer(
 			),
 		),
 		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
-		Layer.provide(AutomationCodeLive.pipe(Layer.provide(VaultsLive))),
+		Layer.provide(WorkflowCodeLive),
 		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
@@ -279,6 +284,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ProviderCredentialRegistryLive,
 	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
+	WorkflowCodeLive,
 	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),

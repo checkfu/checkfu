@@ -11,6 +11,11 @@ import { Schema } from "effect"
 import { OpenApiSourceKind, PreviewOpenApi } from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+import {
+	ToolRetryFields,
+	workflowRetrySettings,
+	workflowToolRetryFields,
+} from "./WorkflowRetryFields.ts"
 
 const Target = Schema.Struct({
 	type: Schema.Literal("openapi"),
@@ -22,6 +27,7 @@ type ToolNode = typeof AutomationToolNode.Encoded
 export type OpenApiNode = Omit<ToolNode, "target"> & { readonly target: Target }
 
 export const OpenApiDraft = Schema.Struct({
+	...ToolRetryFields,
 	target: Schema.NullOr(Target),
 	credential: Schema.NullOr(
 		Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
@@ -32,6 +38,7 @@ type OpenApiDraft = typeof OpenApiDraft.Type
 export const emptyOpenApiDraft: OpenApiDraft = { target: null, credential: null, arguments: "{}" }
 
 export const openApiDraftOf = (node: OpenApiNode): OpenApiDraft => ({
+	...workflowRetrySettings(node),
 	target: node.target,
 	credential: { vault_id: node.vault_id, credential_id: node.credential_id },
 	arguments: JSON.stringify(node.arguments, null, 2),
@@ -51,6 +58,7 @@ export function openApiNodeOf(draft: OpenApiDraft): OpenApiNode | undefined {
 		target,
 		...credential,
 		arguments: args.value,
+		...workflowRetrySettings(draft),
 		then: { out: null, error: null },
 	} as const
 	return validNode(node) ? node : undefined
@@ -284,5 +292,15 @@ export function workflowOpenApiFields<M>(
 					],
 				)
 			: null,
+		...(showArguments
+			? workflowToolRetryFields(
+					h,
+					field,
+					draft,
+					busy,
+					({ idempotent: _repeatable, retry: _retry, ...other }, settings) =>
+						edit({ ...other, ...settings }),
+				)
+			: []),
 	]
 }

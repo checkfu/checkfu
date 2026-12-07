@@ -24,6 +24,7 @@ import type {
 	AutomationNode,
 	AutomationQuestion,
 	AutomationScriptCall,
+	AutomationActionAttempt,
 	SessionId,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -592,10 +593,13 @@ const scriptProblems = (id: string, node: AutomationNode): ReadonlyArray<string>
 	if (script.type !== "code") {
 		return []
 	}
-	if (Object.keys(script.tools ?? {}).length > 0) {
+	const tools = Object.values(script.tools ?? {})
+	if (tools.length > 0) {
+		const attempts = Math.max(1, ...tools.map((tool) => tool.retry?.max_attempts ?? 1))
 		return node.type === "each" &&
 			(node.max_items ?? MAX_AUTOMATION_EACH_ITEMS) *
-				(script.max_calls ?? DEFAULT_AUTOMATION_SCRIPT_CALLS) >
+				(script.max_calls ?? DEFAULT_AUTOMATION_SCRIPT_CALLS) *
+				attempts >
 				MAX_AUTOMATION_EACH_SCRIPT_CALLS
 			? [
 					`${id}: lower the item limit or the per-script call limit to allow at most ${MAX_AUTOMATION_EACH_SCRIPT_CALLS} calls in the step.`,
@@ -612,6 +616,28 @@ const scriptProblems = (id: string, node: AutomationNode): ReadonlyArray<string>
 			? []
 			: [`${id}: declare a script tool before setting max_calls.`]),
 	]
+}
+
+const retryProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	const action = node.type === "each" ? node.do : node
+	switch (action.type) {
+		case "http":
+			return action.retry === undefined || action.method === "GET" || action.method === "HEAD"
+				? []
+				: [`${id}: only GET and HEAD requests can retry.`]
+		case "tool":
+			return action.retry === undefined || action.idempotent === true
+				? []
+				: [`${id}: declare the tool idempotent before enabling retries.`]
+		case "code":
+			return Object.entries(action.tools ?? {}).flatMap(([name, tool]) =>
+				tool.retry === undefined || tool.idempotent === true
+					? []
+					: [`${id}: declare the script tool ${name} idempotent before enabling retries.`],
+			)
+		default:
+			return []
+	}
 }
 
 const guardProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
@@ -729,6 +755,7 @@ export const graphProblems = (
 			...httpProblems(id, node),
 			...eachProblems(id, node),
 			...scriptProblems(id, node),
+			...retryProblems(id, node),
 			...guardProblems(id, node),
 			...agentProblems(id, node),
 			...(defaults === undefined ? [] : agentDefaultProblems(id, node, defaults, startingMessage)),
@@ -910,7 +937,7 @@ export interface JudgmentAnswer {
 
 export type RenderedAutomationHttp = Pick<
 	AutomationHttpNode,
-	"method" | "credential" | "body" | "url"
+	"method" | "credential" | "body" | "url" | "retry"
 > & {
 	readonly headers: ReadonlyArray<readonly [string, string]>
 }
@@ -957,7 +984,7 @@ export interface AutomationEffects<R> {
 	readonly http: (
 		id: string,
 		request: RenderedAutomationHttp,
-	) => Effect.Effect<Json, JudgmentFailure, R>
+	) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R>
 	readonly code: (
 		id: string,
 		request: WorkflowCodeRequest,
@@ -965,7 +992,7 @@ export interface AutomationEffects<R> {
 	readonly tool: (
 		id: string,
 		request: WorkflowToolRequest,
-	) => Effect.Effect<Json, JudgmentFailure, R>
+	) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R>
 	readonly child: (
 		id: string,
 		request: RenderedAutomationChild,
@@ -1067,12 +1094,17 @@ const checkGuard = <R>(
 		}
 	})
 
-type WorkflowActionFailure = JudgmentFailure & Pick<WorkflowCodeOutput, "script_calls">
+type WorkflowActionFailure = JudgmentFailure & Pick<WorkflowCodeOutput, "script_calls" | "attempts">
 
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
 	readonly execute: Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R> | undefined
 }
+
+export type WorkflowCodePreview<R> = (
+	id: string,
+	request: WorkflowCodeRequest,
+) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R> | undefined
 
 const renderAction = <R>(
 	id: string,
@@ -1080,6 +1112,7 @@ const renderAction = <R>(
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
+	previewCode?: WorkflowCodePreview<R>,
 ): RenderedAutomationAction<R> => {
 	if (node.type === "http") {
 		const render = (template: string) => renderTemplate(template, context, steps)
@@ -1094,10 +1127,11 @@ const renderAction = <R>(
 		const request: RenderedAutomationHttp = {
 			...summary,
 			...(node.credential === undefined ? {} : { credential: node.credential }),
+			...(node.retry === undefined ? {} : { retry: node.retry }),
 		}
 		return {
 			summary,
-			execute: effects?.http(id, request).pipe(Effect.map((output) => ({ output }))),
+			execute: effects?.http(id, request),
 		}
 	}
 	if (node.type === "tool") {
@@ -1109,14 +1143,14 @@ const renderAction = <R>(
 				name: target.type === "mcp" ? target.name : target.operation.name,
 				arguments: args,
 			},
-			execute: effects
-				?.tool(id, {
-					target,
-					vault_id: node.vault_id,
-					credential_id: node.credential_id,
-					arguments: args,
-				})
-				.pipe(Effect.map((output) => ({ output }))),
+			execute: effects?.tool(id, {
+				target,
+				vault_id: node.vault_id,
+				credential_id: node.credential_id,
+				arguments: args,
+				...(node.idempotent === undefined ? {} : { idempotent: node.idempotent }),
+				...(node.retry === undefined ? {} : { retry: node.retry }),
+			}),
 		}
 	}
 	const request: WorkflowCodeRequest = {
@@ -1140,7 +1174,7 @@ const renderAction = <R>(
 	}
 	return {
 		summary: { script: request.script, nodes: request.input["nodes"] ?? {} },
-		execute: effects?.code(id, request),
+		execute: effects?.code(id, request) ?? previewCode?.(id, request),
 	}
 }
 
@@ -1176,19 +1210,27 @@ const runEach = <R>(
 		)
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
+		const attempts: Array<AutomationActionAttempt> = []
 		let failure: WorkflowActionFailure | undefined
 		for (const [item_index, result] of results.entries()) {
 			const scriptCalls = Result.isFailure(result)
 				? result.failure.script_calls
 				: result.success.script_calls
 			calls.push(...(scriptCalls ?? []).map((call) => ({ ...call, item_index })))
+			const itemAttempts = Result.isFailure(result)
+				? result.failure.attempts
+				: result.success.attempts
+			attempts.push(...(itemAttempts ?? []).map((attempt) => ({ ...attempt, item_index })))
 			if (Result.isFailure(result)) {
 				failure ??= result.failure
 			} else {
 				outputs.push(result.success.output)
 			}
 		}
-		const trace = calls.length === 0 ? {} : { script_calls: calls }
+		const trace = {
+			...(calls.length === 0 ? {} : { script_calls: calls }),
+			...(attempts.length === 0 ? {} : { attempts }),
+		}
 		if (failure !== undefined) {
 			return yield* Effect.fail({ ...failure, ...trace })
 		}
@@ -1264,6 +1306,7 @@ export const walkGraph = <R>(
 	judge: Judge<R>,
 	effects?: AutomationEffects<R>,
 	waitForTerminalAgent = false,
+	previewCode?: WorkflowCodePreview<R>,
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
 		let loadedContext: AutomationTriggerContext | undefined
@@ -1454,6 +1497,7 @@ export const walkGraph = <R>(
 					type: "each",
 					exit: "error",
 					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
+					...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
 					error: { type: failure.error_type, message: failure.message },
 				})
 				if (node.then.error === null) {
@@ -1507,7 +1551,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {
-				const action = renderAction<R>(activity, node, context(), steps, effects)
+				const action = renderAction<R>(activity, node, context(), steps, effects, previewCode)
 				const guarded = yield* Effect.result(
 					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)
@@ -1548,6 +1592,7 @@ export const walkGraph = <R>(
 					yield* append({
 						...trace,
 						...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
+						...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
 						exit: "error",
 						error: { type: failure.error_type, message: failure.message },
 					})

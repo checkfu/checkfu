@@ -3,6 +3,7 @@ import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import {
+	AutomationActionAttempt,
 	AutomationScriptCall,
 	AutomationScriptCallLimit,
 	AutomationScriptTools,
@@ -23,6 +24,7 @@ export const WorkflowCodeRequest = Schema.Struct({
 	),
 	timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS)),
 	input: Schema.JsonObject,
+	state: Schema.optionalKey(Schema.JsonObject),
 	tools: Schema.optionalKey(AutomationScriptTools),
 	max_calls: Schema.optionalKey(AutomationScriptCallLimit),
 })
@@ -36,9 +38,17 @@ export const WorkflowCodeRefused = Schema.TaggedStruct("WorkflowCodeRefused", {
 })
 export type WorkflowCodeRefused = typeof WorkflowCodeRefused.Type
 
+export const WorkflowStateWrites = Schema.Struct({
+	set: Schema.JsonObject,
+	delete: Schema.Array(Schema.String),
+})
+export type WorkflowStateWrites = typeof WorkflowStateWrites.Type
+
 export const WorkflowCodeOutput = Schema.Struct({
 	output: Schema.Json,
+	attempts: Schema.optionalKey(Schema.Array(AutomationActionAttempt)),
 	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
+	state_writes: Schema.optionalKey(WorkflowStateWrites),
 })
 export type WorkflowCodeOutput = typeof WorkflowCodeOutput.Type
 

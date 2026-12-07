@@ -175,7 +175,7 @@
 					"type": "null"
 				}
 			],
-			"description": "Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled."
+			"description": "Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled."
 		},
 		"resources": {
 			"type": "array",
@@ -617,6 +617,23 @@
 			"required": ["checks"],
 			"additionalProperties": false
 		},
+		"AutomationActionRetry": {
+			"type": "object",
+			"properties": {
+				"max_attempts": {
+					"type": "integer",
+					"minimum": 2,
+					"maximum": 3
+				},
+				"backoff_seconds": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 30
+				}
+			},
+			"required": ["max_attempts", "backoff_seconds"],
+			"additionalProperties": false
+		},
 		"AutomationHttpNode": {
 			"type": "object",
 			"properties": {
@@ -662,6 +679,9 @@
 					},
 					"required": ["vault_id", "credential_id"],
 					"additionalProperties": false
+				},
+				"retry": {
+					"$ref": "#/$defs/AutomationActionRetry"
 				},
 				"guard": {
 					"type": "object",
@@ -877,6 +897,12 @@
 				"arguments": {
 					"type": "object"
 				},
+				"idempotent": {
+					"type": "boolean"
+				},
+				"retry": {
+					"$ref": "#/$defs/AutomationActionRetry"
+				},
 				"guard": {
 					"type": "object",
 					"properties": {
@@ -1014,6 +1040,9 @@
 									"required": ["vault_id", "credential_id"],
 									"additionalProperties": false
 								},
+								"retry": {
+									"$ref": "#/$defs/AutomationActionRetry"
+								},
 								"guard": {
 									"not": {}
 								},
@@ -1046,6 +1075,12 @@
 								},
 								"arguments": {
 									"type": "object"
+								},
+								"idempotent": {
+									"type": "boolean"
+								},
+								"retry": {
+									"$ref": "#/$defs/AutomationActionRetry"
 								},
 								"guard": {
 									"not": {}
@@ -1096,6 +1131,9 @@
 												"idempotent": {
 													"type": "boolean",
 													"description": "Allow repeating the call only if the operation is safe to repeat."
+												},
+												"retry": {
+													"$ref": "#/$defs/AutomationActionRetry"
 												}
 											},
 											"required": ["target", "vault_id", "credential_id"],
@@ -1773,6 +1811,9 @@
 										"idempotent": {
 											"type": "boolean",
 											"description": "Allow repeating the call only if the operation is safe to repeat."
+										},
+										"retry": {
+											"$ref": "#/$defs/AutomationActionRetry"
 										}
 									},
 									"required": ["target", "vault_id", "credential_id"],

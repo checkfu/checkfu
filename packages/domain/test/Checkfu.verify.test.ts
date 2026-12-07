@@ -50,6 +50,7 @@ import { CreateAgentDecision } from "../src/Agent/CreateAgent.decision.ts"
 import { UpdateAgent } from "../src/Agent/UpdateAgent.command.ts"
 import { UpdateAgentDecision } from "../src/Agent/UpdateAgent.decision.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { fitsAutomationState } from "../src/Automation/AutomationState.aggregate.ts"
 import { ArchiveAutomation } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AdmitAutomation } from "../src/Automation/AdmitAutomation.command.ts"
 import { AdmitAutomationDecision } from "../src/Automation/AdmitAutomation.decision.ts"
@@ -383,6 +384,12 @@ const STANDING = {
 	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
 	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
+	"AutomationState.StateStaysWithinItsKeyAndByteBudget": "proved",
+	"AutomationState.SealedStateIsEmpty": "proved",
+	"AutomationState.OnlyACommitResetOrSealChangesState": "proved",
+	"AutomationState.AnOversizedCommitChangesNothing": "proved",
+	"AutomationState.OnlyACurrentRevisionCanCommitState": "proved",
+	"AutomationState.SealedStateStaysSealed": "proved",
 	"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": "proved",
 	"WorkflowActionDispatch.ClaimedActionsStayClaimed": "proved",
 	"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": "proved",
@@ -776,6 +783,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					sessionIdOfNextRun,
 					isUsableAutomationSchedule,
 					differsFromScheduleFields,
+					fitsAutomationState,
 					isUsableGraphText,
 					isUsableGraphWithDefaults,
 					upcomingOccurrences,

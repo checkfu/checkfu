@@ -37,6 +37,7 @@ const failed = refusal(
 	"tool_failed",
 	"The tool call did not complete. Check the tool before retrying.",
 )
+const networkFailure = WorkflowToolRefused.make({ ...failed, retryable: true })
 
 type McpTarget = Extract<AutomationToolNode["target"], { type: "mcp" }>
 type ToolCredential = Pick<WorkflowToolRequest, "vault_id" | "credential_id">
@@ -60,7 +61,7 @@ export const readAutomationToolCatalog = (harness: Pick<SessionHostShape, "mcpLi
 				MAX_TOOL_LIST_BYTES,
 				`${callId}/list`,
 			),
-		).pipe(Effect.mapError(() => failed))
+		).pipe(Effect.mapError(() => networkFailure))
 		const catalog = Option.getOrUndefined(decodeTools(listing))
 		return catalog?.ok === true ? (catalog.tools ?? []) : yield* Effect.fail(unavailable)
 	})
@@ -203,14 +204,19 @@ export const makeAutomationTool = (
 				undefined,
 				outputLimit,
 			),
-		).pipe(Effect.mapError(() => failed))
+		).pipe(Effect.mapError(() => networkFailure))
 		const answer = Option.getOrUndefined(decodeOpenApi(response))
 		if (answer?.ok !== true) {
 			return yield* Effect.fail(answer?.too_large === true ? oversized(outputLimit) : failed)
 		}
 		if (answer.status < 200 || answer.status >= 300) {
 			return yield* Effect.fail(
-				refusal("tool_status_refused", `The operation returned HTTP ${answer.status}.`),
+				WorkflowToolRefused.make({
+					error_type: "tool_status_refused",
+					message: `The operation returned HTTP ${answer.status}.`,
+					unrecoverable: false,
+					http_status: answer.status,
+				}),
 			)
 		}
 		return {

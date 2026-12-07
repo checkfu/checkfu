@@ -31,6 +31,7 @@ export {
 	AutomationNodeId,
 	AutomationRunStep,
 	AutomationScriptCall,
+	AutomationActionAttempt,
 	AutomationRunFirstTurnStatus,
 	AutomationRunOutcome,
 	AutomationRunStatus,
@@ -1669,6 +1670,12 @@ const AutomationActionExits = Schema.Struct({
 	refused: Schema.optionalKey(AutomationTarget),
 })
 
+export const AutomationActionRetry = Schema.Struct({
+	max_attempts: PositiveInt.check(Schema.isBetween({ minimum: 2, maximum: 3 })),
+	backoff_seconds: PositiveInt.check(Schema.isLessThanOrEqualTo(30)),
+}).annotate({ identifier: "AutomationActionRetry" })
+export type AutomationActionRetry = typeof AutomationActionRetry.Type
+
 export const AutomationHttpNode = Schema.Struct({
 	type: Schema.Literal("http"),
 	method: AutomationHttpMethod,
@@ -1681,6 +1688,7 @@ export const AutomationHttpNode = Schema.Struct({
 	),
 	body: Schema.optionalKey(AutomationTemplate),
 	credential: AutomationCredential,
+	retry: Schema.optionalKey(AutomationActionRetry),
 	guard: Schema.optionalKey(AutomationGuard),
 	then: AutomationActionExits,
 }).annotate({ identifier: "AutomationHttpNode" })
@@ -1705,6 +1713,8 @@ export const AutomationToolNode = Schema.Struct({
 	vault_id: ResourceId,
 	credential_id: ResourceId,
 	arguments: Schema.JsonObject,
+	idempotent: Schema.optionalKey(Schema.Boolean),
+	retry: Schema.optionalKey(AutomationActionRetry),
 	guard: Schema.optionalKey(AutomationGuard),
 	then: AutomationActionExits,
 }).annotate({ identifier: "AutomationToolNode" })
@@ -1719,6 +1729,7 @@ const AutomationScriptTool = Schema.Struct({
 			description: "Allow repeating the call only if the operation is safe to repeat.",
 		}),
 	),
+	retry: Schema.optionalKey(AutomationActionRetry),
 })
 
 export const AutomationScriptTools = Schema.Record(

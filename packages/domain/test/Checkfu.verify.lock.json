@@ -956,7 +956,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule)"
+				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule, command.graph)"
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
 				"kind": "transition",
@@ -1048,7 +1048,7 @@
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableSchedule(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.schedule,\n\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableSchedule({ before: before.automation, after: after.automation }, command)"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
@@ -1244,7 +1244,7 @@
 			},
 			"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableSchedule(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tcommand.schedule,\n\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableSchedule({ before: before.automation, after: after.automation }, command)"
 			},
 			"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
@@ -1264,7 +1264,7 @@
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableSchedule(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableSchedule({ before: before.automation, after: after.automation }, command)"
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
@@ -1280,7 +1280,7 @@
 			},
 			"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableSchedule(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableSchedule({ before: before.automation, after: after.automation }, command)"
 			},
 			"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
@@ -1297,6 +1297,30 @@
 			"UpdateAutomationWithEnvironment.AnEnvironmentUpdateOnlyRetainsOrClearsTheAgent": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t\tBoolean.some([\n\t\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\t\tretainsOrClearsAgent(before.automation, after.automation),\n\t\t\t\t])"
+			},
+			"AutomationState.StateStaysWithinItsKeyAndByteBudget": {
+				"kind": "invariant",
+				"source": "({ values }) => fitsAutomationState(values)"
+			},
+			"AutomationState.SealedStateIsEmpty": {
+				"kind": "invariant",
+				"source": "({ sealed, values }) => !sealed || values === \"{}\""
+			},
+			"AutomationState.OnlyACommitResetOrSealChangesState": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.length === 0\n\t\t\t\t? after.revision === before.revision\n\t\t\t\t: after.revision === before.revision + 1"
+			},
+			"AutomationState.AnOversizedCommitChangesNothing": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"CommitAutomationState\" ||\n\t\t\tfitsAutomationState(command.values) ||\n\t\t\tafter.revision === before.revision"
+			},
+			"AutomationState.OnlyACurrentRevisionCanCommitState": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"CommitAutomationState\" ||\n\t\t\tafter.revision === before.revision ||\n\t\t\t(!before.sealed && command.expected_revision === before.revision)"
+			},
+			"AutomationState.SealedStateStaysSealed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.sealed || after.sealed"
 			}
 		}
 	}

@@ -4,8 +4,10 @@ import {
 	WorkflowScriptDispatch,
 } from "@checkfu/domain/Automation/WorkflowCode.external"
 import type { WorkflowCodeRequest } from "@checkfu/domain/Automation/WorkflowCode.external"
+import { retryWorkflowAction } from "@checkfu/domain/Automation/WorkflowRetry"
 import { workflowToolOutcomeUnconfirmed } from "@checkfu/domain/Automation/WorkflowTool.external"
 import {
+	AutomationActionAttempt,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
 	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
@@ -28,6 +30,7 @@ import { makeAutomationTool } from "./AutomationTool.ts"
 
 const utf8 = new TextEncoder()
 const isArguments = Schema.is(Schema.JsonObject)
+const isAttemptTrace = Schema.is(Schema.Array(AutomationActionAttempt))
 
 const messages = {
 	code_input_too_large: "The script input exceeds 64 KiB.",
@@ -35,6 +38,7 @@ const messages = {
 	code_timeout: "The workflow script timed out.",
 	code_failed: "The workflow script could not complete.",
 	code_result_invalid: "The script must return a JSON value.",
+	code_state_invalid: "The script must store JSON values under string keys.",
 	code_result_too_large: "The script result exceeds 2 KiB.",
 	code_call_limit: "The script exceeded its tool call limit.",
 	code_tool_result_too_large: "The script tool result exceeds 256 KiB.",
@@ -85,16 +89,25 @@ const makeScriptCalls = Effect.fnUntraced(function* (
 		if (tool.idempotent !== true && !(yield* mayWrite)) {
 			return yield* Effect.fail(refusal("tool_outcome_unconfirmed"))
 		}
-		return yield* toolAdapter.call({
-			call_id: `${call_id}/${call}`,
-			workspace_id,
-			request: {
-				target: tool.target,
-				vault_id: tool.vault_id,
-				credential_id: tool.credential_id,
-				arguments: args,
-			},
-		})
+		const send = (callId: string) =>
+			toolAdapter.call({
+				call_id: callId,
+				workspace_id,
+				request: {
+					target: tool.target,
+					vault_id: tool.vault_id,
+					credential_id: tool.credential_id,
+					arguments: args,
+				},
+			})
+		const callId = `${call_id}/${call}`
+		return yield* tool.retry === undefined || tool.idempotent !== true
+			? send(callId)
+			: retryWorkflowAction(
+					tool.retry,
+					(attempt) => Effect.map(send(`${callId}/attempt-${attempt}`), ({ output }) => output),
+					(_attempt, seconds) => Effect.sleep(seconds * 1000),
+				)
 	})
 	const invoke = Effect.fnUntraced(function* (tool: string, args: unknown, call: number) {
 		if (!Number.isSafeInteger(call) || call < 1 || call > maxCalls || dispatched.has(call)) {
@@ -107,14 +120,28 @@ const makeScriptCalls = Effect.fnUntraced(function* (
 		const result = yield* Effect.result(callTool(tool, args, call))
 		const duration_ms = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
 		if (Result.isSuccess(result)) {
-			trace.set(call, { tool, call, duration_ms })
+			const attempts =
+				"attempts" in result.success && isAttemptTrace(result.success.attempts)
+					? result.success.attempts
+					: undefined
+			trace.set(call, { tool, call, duration_ms, ...(attempts === undefined ? {} : { attempts }) })
 			return { ok: true as const, value: result.success.output }
 		}
 		const { error_type, message } = result.failure
 		if (error_type === "tool_result_too_large") {
 			limit ??= "code_tool_result_too_large"
 		}
-		trace.set(call, { tool, call, duration_ms, error_type })
+		const attempts =
+			"attempts" in result.failure && isAttemptTrace(result.failure.attempts)
+				? result.failure.attempts
+				: undefined
+		trace.set(call, {
+			tool,
+			call,
+			duration_ms,
+			error_type,
+			...(attempts === undefined ? {} : { attempts }),
+		})
 		return { ok: false as const, message }
 	})
 	const run = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
@@ -156,6 +183,7 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 							script: request.script,
 							timeout: request.timeout,
 							...(calls === undefined ? {} : { tools }),
+							...(request.state === undefined ? {} : { state: request.state }),
 						},
 						calls?.call,
 					)
@@ -171,12 +199,19 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 				if (limit !== undefined) {
 					return yield* Effect.fail(refusal(limit, script_calls))
 				}
-				if (calls !== undefined && outcome.script_tools_supported !== true) {
+				if (
+					(calls !== undefined && outcome.script_tools_supported !== true) ||
+					(request.state !== undefined && outcome.automation_state_supported !== true)
+				) {
 					return yield* Effect.fail(refusal("code_unavailable", script_calls))
 				}
 				return "error" in outcome
 					? yield* Effect.fail(refusal(outcome.error, script_calls))
-					: { output: outcome.output, ...(script_calls.length === 0 ? {} : { script_calls }) }
+					: {
+							output: outcome.output,
+							...(script_calls.length === 0 ? {} : { script_calls }),
+							...(outcome.state_writes === undefined ? {} : { state_writes: outcome.state_writes }),
+						}
 			}, Effect.scoped),
 		}
 	}),

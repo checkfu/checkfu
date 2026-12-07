@@ -42,6 +42,8 @@ const readBody = async (request: IncomingMessage): Promise<string> => {
 	return Buffer.concat(chunks).toString("utf8")
 }
 
+type GetResponse = string | { readonly body: string; readonly status: number } | undefined
+
 export const startFakeMcpServer = async (
 	accepted: ReadonlyArray<string> | null,
 	options: {
@@ -57,10 +59,7 @@ export const startFakeMcpServer = async (
 		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool> | undefined
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
-		readonly get?: (
-			url: string,
-			token: string | undefined,
-		) => string | undefined | Promise<string | undefined>
+		readonly get?: (url: string, token: string | undefined) => GetResponse | Promise<GetResponse>
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -224,8 +223,10 @@ export const startFakeMcpServer = async (
 			if (options.get !== undefined && request.method === "GET" && typeof target === "string") {
 				const body = await options.get(target, token)
 				if (body !== undefined) {
-					response.writeHead(200, { "content-type": "text/plain; charset=utf-8" })
-					response.write(body)
+					response.writeHead(typeof body === "string" ? 200 : body.status, {
+						"content-type": "text/plain; charset=utf-8",
+					})
+					response.write(typeof body === "string" ? body : body.body)
 					response.end()
 					return
 				}

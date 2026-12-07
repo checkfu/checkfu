@@ -447,7 +447,10 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						return Message.Decoded({ graph: config })
 					}
 					if (action === "test") {
-						const result = await workflowApi.test({ ...config, text: prompt, trigger }, signal)
+						const result = await workflowApi.test(
+							{ ...config, automation_id: id, text: prompt, trigger },
+							signal,
+						)
 						return Message.Tested({ result })
 					}
 					if (action === "testTools") {
@@ -1898,10 +1901,15 @@ const AutomationWorkflow = Html.component({
 					return $.model
 				}
 				const { body: parked, ...draft } = httpDrafts[id] ?? {}
-				const { body: active, ...request } = node
+				const { body: active, retry, ...request } = node
 				const body = active ?? parked
 				const sendBody = allowsHttpBody(method)
-				const next = { ...request, method, ...(!sendBody || body === undefined ? {} : { body }) }
+				const next = {
+					...request,
+					method,
+					...(!sendBody || body === undefined ? {} : { body }),
+					...(sendBody || retry === undefined ? {} : { retry }),
+				}
 				return $.evolve({
 					graph: { ...graph, nodes: { ...graph.nodes, [id]: next } },
 					httpDrafts: {

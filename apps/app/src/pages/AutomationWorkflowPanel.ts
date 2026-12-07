@@ -20,6 +20,12 @@ const PreviewMap = Component.lazy("AutomationWorkflowPreviewMap", () =>
 	),
 )
 
+const StateControls = Component.lazy("AutomationStateControls", () =>
+	import("./AutomationStateControls.ts").then(
+		({ AutomationStateControls }) => AutomationStateControls,
+	),
+)
+
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
@@ -136,6 +142,9 @@ export const AutomationWorkflowPanel = Html.component({
 											)
 							}),
 						),
+			nodes.some(({ type }) => type === "code" || type === "each")
+				? StateControls(h, { props: { id: props.id, archived: props.archived } })
+				: null,
 		)
 	},
 })

@@ -121,9 +121,17 @@ nodes:
     result: "{{nodes.check.output.status}}"
 ```
 
-A script can make eight calls by default. Set `max_calls` to allow up to 16. The trace lists the script tool, outcome, and duration of each call. Preview stops before running a script, and tool check lists declared MCP tools without invoking them. A workflow that requires approval for a script tool puts an `approve` node before the script. A `guard` applies to the whole script step.
+A script can make eight calls by default. Set `max_calls` to allow up to 16. The trace lists the script tool, outcome, and duration of each call. Preview stops before running a script with declared tools. Tool check lists declared MCP tools without invoking them. A workflow that requires approval for a script tool puts an `approve` node before the script. A `guard` applies to the whole script step.
 
 Set `idempotent: true` only for operations safe to repeat. Once a script attempt claims a non-idempotent call, a restarted attempt reports `tool_outcome_unconfirmed` so you can check the destination. Wire `then.out` and `then.error` for both outcomes. A script can run for five seconds by default. Set `timeout` up to 30 seconds for a script without tools, or up to 300 seconds when it declares a tool. Tool wait time counts toward that deadline.
+
+Scripts can remember JSON values between runs. `load(key)` reads Automation state and `store(key, value)` changes it. `store(key, undefined)` removes a key. State is shared by every script step on that Automation. Keys may contain up to 128 characters and names beginning with `$checkfu:` are reserved. A script commits only on `out`. If another script commits or someone resets state after a script reads it, that script takes the `error` exit with `code_state_conflict`. Use `concurrency: 1` for an `each` action whose scripts write to the same Automation state.
+
+In the Dashboard, Preview reads the saved Automation state for scripts without declared tools and discards changes. Use `checkfu automations retrieve-state --automation-id ID` to inspect state and `checkfu automations reset-state --automation-id ID` to clear it. Workspace erasure clears the saved state and its event history.
+
+A `GET` or `HEAD` request can retry. `tool` nodes and script tools can retry when you declare `idempotent: true`. Set `retry: { max_attempts: 3, backoff_seconds: 5 }` to allow up to three total attempts, spaced five seconds apart. Transient transport failures and HTTP 408, 429, 502, 503 and 504 can be retried. The trace shows every attempt.
+
+See the [scheduled CI example](../guides/wake-agent-on-ci-change) for a workflow that combines tools, state, and a five-minute schedule.
 
 Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
 

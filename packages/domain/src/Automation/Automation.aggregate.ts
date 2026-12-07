@@ -175,6 +175,7 @@ const fired = (
 		session_id: sessionIdOfNextRun(automationId, state.runs),
 		trigger,
 		scheduled_at: scheduledAt,
+		stateful_scripts: true,
 	})
 
 export const manualAutomationFired = (
