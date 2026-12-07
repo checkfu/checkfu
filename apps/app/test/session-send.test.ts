@@ -271,7 +271,12 @@ it.each([
 			},
 		})
 		try {
-			const usage = await within(page.container).findByRole("region", { name: "Model usage" })
+			const usage = await within(page.container).findByRole(
+				"region",
+				{ name: "Model usage" },
+				{ timeout: 5000 },
+			)
+			await within(usage).findByText(/Cost unavailable/u)
 			const field = () => within(usage).getByLabelText<HTMLInputElement>("Model spend limit (USD)")
 			const reads = () => ({
 				session: page.sessionReads(),
@@ -293,6 +298,7 @@ it.each([
 			await waitFor(() =>
 				expect(button(usage, "Save spend limit").disabled).toBe(prior === 1_000_000),
 			)
+			await waitFor(() => expect(button(usage, "Refresh usage").disabled).toBe(false))
 			const before = reads()
 			limit = saved
 			button(usage, "Refresh usage").click()
@@ -314,6 +320,7 @@ it.each([
 			if (expanded) {
 				limit = undefined
 				refuseSession = true
+				await waitFor(() => expect(button(usage, "Refresh usage").disabled).toBe(false))
 				const beforeFailure = reads()
 				button(usage, "Refresh usage").click()
 				await waitFor(() => expect(reads().session).toBe(beforeFailure.session + 1))
@@ -357,7 +364,11 @@ it("polls only the usage summary with request history open", { timeout: 12_000 }
 		},
 	})
 	try {
-		const usage = await within(page.container).findByRole("region", { name: "Model usage" })
+		const usage = await within(page.container).findByRole(
+			"region",
+			{ name: "Model usage" },
+			{ timeout: 5000 },
+		)
 		button(usage, "Show requests").click()
 		await within(usage).findByText("No metered requests.")
 		const summaries = () => page.requests.filter(({ path }) => path === usagePath)

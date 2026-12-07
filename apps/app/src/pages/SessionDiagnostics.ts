@@ -34,6 +34,7 @@ import { SessionDeletion } from "./SessionDeletion.ts"
 
 const styles = stylex.create({
 	section: {
+		minWidth: 0,
 		display: "flex",
 		flexDirection: "column",
 		rowGap: space.lg,
@@ -56,6 +57,22 @@ const styles = stylex.create({
 	eventPanel: { borderTop: `1px solid ${color.border}`, padding: space.lg },
 	instructions: { overflowWrap: "anywhere" },
 	eventRows: { display: "grid", gap: space.half },
+	eventButton: {
+		width: "100%",
+		minWidth: 0,
+		height: "auto",
+		flexDirection: "column",
+		alignItems: "start",
+		gap: space.half,
+		paddingBlock: space.sm,
+		textAlign: "start",
+	},
+	eventText: {
+		maxWidth: "100%",
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+		whiteSpace: "nowrap",
+	},
 	eventPayload: {
 		maxHeight: "20rem",
 		overflow: "auto",
@@ -375,6 +392,14 @@ class RefreshDetails extends Command.Service<RefreshDetails>()(
 const EventMessage = UiSchema.TaggedEnum({
 	Select: { id: Schema.String },
 })
+const eventPreview = (event: JsonSessionEvent) => {
+	if (event.type !== "user.message" && event.type !== "agent.message") {
+		return ""
+	}
+	const block = event.content.find(({ type }) => type === "text")
+	return block?.type === "text" ? block.text.trim().replace(/^(.{120}).+$/su, "$1…") : ""
+}
+
 const EventRows = Html.component({
 	name: "DiagnosticEventRows",
 	props: Schema.Struct({ events: Schema.Array(LiveEvent) }),
@@ -391,11 +416,21 @@ const EventRows = Html.component({
 			: h.ol.attrs({ "aria-label": "Matching events", ...sx(styles.eventRows) }).children(
 					rows.map((event) => {
 						const selected = event.id === selectedId
+						const preview = eventPreview(event)
 						return h.li.key(event.id).children(
-							Button(h, { size: "sm", variant: selected ? "outline" : "ghost" })
+							Button(h, {
+								size: "sm",
+								variant: selected ? "outline" : "ghost",
+								style: styles.eventButton,
+							})
 								.attr("aria-expanded", selected ? "true" : "false")
 								.on("click", EventMessage.Select({ id: event.id }))
-								.children(`#${event.seq} ${event.type}`),
+								.children(
+									h.span.attrs(sx(styles.eventText)).children(`#${event.seq} ${event.type}`),
+									preview === ""
+										? null
+										: h.span.attrs(sx(ui.controlHint, styles.eventText)).children(preview),
+								),
 							selected
 								? h.pre
 										.attrs({
@@ -515,6 +550,7 @@ export const SessionDiagnostics = Html.component({
 		session: SessionSnapshot,
 		canChange: Schema.Boolean,
 		returnHref: Schema.String,
+		eventView: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
 		filter: EventFilter,
@@ -580,119 +616,65 @@ export const SessionDiagnostics = Html.component({
 			const harness = runtime.harness
 			const model = sessionModelId(session)
 			const { effort, system } = session.overrides ?? {}
-			return h.section.attrs({ "aria-label": "Session details", ...sx(styles.section) }).children(
-				h.div.attrs(sx(styles.toolbar)).children(
-					h.h2.attrs(sx(ui.label)).children("Session details"),
-					h.div.attrs(sx(styles.row)).children(
-						Button(h, { size: "sm", variant: "outline" })
-							.disabled(h.queries.events.waiting)
-							.on("click", Message.Refresh())
-							.children("Refresh details"),
-						Button(h, { size: "sm", variant: "outline" })
-							.disabled(exporting)
-							.on("click", Message.Export())
-							.children(exporting ? "Exporting trace…" : "Export trace"),
-					),
-				),
-				DescriptionList(h, [
-					...Description(h, "Harness", [harnessLabel(harness)]),
-					...Description(h, "Model", [model]),
-					...(effort === undefined
-						? []
-						: Description(h, "Session reasoning effort", [agentEffortLabels[effort]])),
-					...(system === null ? Description(h, "Session instructions", ["None"]) : []),
-					...Description(h, "Agent version", [String(session.agent.version)]),
-					...Description(h, "Input tokens", [usage.input_tokens.toLocaleString()]),
-					...Description(h, "Output tokens", [usage.output_tokens.toLocaleString()]),
-					...Description(h, "Cache read tokens", [
-						(usage.cache_read_input_tokens ?? 0).toLocaleString(),
-					]),
-					...Description(h, "Cache write tokens", [
-						(usage.cache_creation_input_tokens ?? 0).toLocaleString(),
-					]),
-				]),
-				system === undefined || system === null
-					? null
-					: h.details
-							.attrs(sx(styles.events))
+			const recordedEvents = h.section
+				.attrs({
+					"aria-label": "Recorded events",
+					...sx(styles.stack, !h.props.eventView && styles.eventPanel),
+				})
+				.children(
+					Field(h, { id: "session-recorded-event-type", label: "Event type" }, (attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(filter)
+							.on("change", ({ value }) =>
+								Schema.is(EventFilter)(value) ? Message.Filter({ value }) : undefined,
+							)
 							.children(
-								h.summary.attrs(sx(styles.eventSummary)).children("Session instructions"),
-								h.p
-									.attrs(sx(styles.eventPanel, ui.body, ui.preserveLines, styles.instructions))
-									.children(system),
+								h.option.attr("value", "").children("All event types"),
+								h.option.attr("value", "tools").children("Tool activity"),
+								h.option.attr("value", "model").children("Model request spans"),
+								eventTypes.map((type) => h.option.key(type).attr("value", type).children(type)),
 							),
-				session.archived_at !== null || session.status === "terminated" || !isAgentHarness(harness)
-					? null
-					: RuntimeSettings(h, {
-							key: `${harness}/${model}`,
-							props: {
-								sessionId: session.id,
-								harness,
-								model,
-								available: h.props.canChange,
-								usesSavedCredential: (session.agent.model.provider_credential_id ?? "") !== "",
-							},
-						}),
-				exportError === null ? null : Callout(h, "error", [exportError]),
-				SessionDeletion(h, { props: { sessionId: session.id, returnHref: h.props.returnHref } }),
-				h.details.attrs(sx(styles.events)).children(
-					h.summary.attrs(sx(ui.body, styles.eventSummary)).children("Recorded events"),
-					h.section
-						.attrs({ "aria-label": "Recorded events", ...sx(styles.stack, styles.eventPanel) })
-						.children(
-							Field(h, { id: "session-recorded-event-type", label: "Event type" }, (attrs) => [
-								Select(h)
-									.attrs(attrs)
-									.value(filter)
-									.on("change", ({ value }) =>
-										Schema.is(EventFilter)(value) ? Message.Filter({ value }) : undefined,
+					]),
+					h.queries.events.waiting
+						? h.p.attr("role", "status").children("Loading recorded events…")
+						: null,
+					problem === undefined
+						? null
+						: [
+								Callout(h, "error", [problem.message]),
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.Retry())
+									.children("Retry events"),
+							],
+					result === undefined
+						? null
+						: EventRows(h, {
+								key: JSON.stringify([filter, cursors.at(-1)]),
+								props: { events: [...events].reverse() },
+							}),
+					blocked
+						? Callout(h, "error", [
+								"The event history repeated a page. Refresh details to start again.",
+							])
+						: null,
+					cursors.length === 0 && (next === undefined || next === null)
+						? null
+						: h.div.attrs(sx(styles.row)).children(
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(cursors.length === 0)
+									.on("click", Message.Newer())
+									.children("Newer events"),
+								h.span.attrs(sx(ui.body)).children(`Page ${cursors.length + 1}`),
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(
+										h.queries.events.waiting || next === undefined || next === null || blocked,
 									)
-									.children(
-										h.option.attr("value", "").children("All event types"),
-										h.option.attr("value", "tools").children("Tool activity"),
-										h.option.attr("value", "model").children("Model request spans"),
-										eventTypes.map((type) => h.option.key(type).attr("value", type).children(type)),
-									),
-							]),
-							h.queries.events.waiting
-								? h.p.attr("role", "status").children("Loading recorded events…")
-								: null,
-							problem === undefined
-								? null
-								: [
-										Callout(h, "error", [problem.message]),
-										Button(h, { size: "sm", variant: "outline" })
-											.on("click", Message.Retry())
-											.children("Retry events"),
-									],
-							result === undefined
-								? null
-								: EventRows(h, {
-										key: JSON.stringify([filter, cursors.at(-1)]),
-										props: { events: [...events].reverse() },
-									}),
-							blocked
-								? Callout(h, "error", [
-										"The event history repeated a page. Refresh details to start again.",
-									])
-								: null,
-							cursors.length === 0 && (next === undefined || next === null)
-								? null
-								: h.div.attrs(sx(styles.row)).children(
-										Button(h, { size: "sm", variant: "outline" })
-											.disabled(cursors.length === 0)
-											.on("click", Message.Newer())
-											.children("Newer events"),
-										h.span.attrs(sx(ui.body)).children(`Page ${cursors.length + 1}`),
-										Button(h, { size: "sm", variant: "outline" })
-											.disabled(
-												h.queries.events.waiting || next === undefined || next === null || blocked,
-											)
-											.on("click", Message.Older())
-											.children("Older events"),
-									),
-						),
-				),
+									.on("click", Message.Older())
+									.children("Older events"),
+							),
+				)
+			const activity =
 				result === undefined
 					? null
 					: [
@@ -741,7 +723,82 @@ export const SessionDiagnostics = Html.component({
 												),
 										),
 									),
-						],
+						]
+			const toolbar = h.div.attrs(sx(styles.toolbar)).children(
+				h.h2
+					.attrs(sx(ui.label))
+					.children(h.props.eventView ? "Recorded events" : "Session details"),
+				h.div.attrs(sx(styles.row)).children(
+					Button(h, { size: "sm", variant: "outline" })
+						.disabled(h.queries.events.waiting)
+						.on("click", Message.Refresh())
+						.children(h.props.eventView ? "Refresh events" : "Refresh details"),
+					Button(h, { size: "sm", variant: "outline" })
+						.disabled(exporting)
+						.on("click", Message.Export())
+						.children(exporting ? "Exporting trace…" : "Export trace"),
+				),
+			)
+			if (h.props.eventView) {
+				return h.section
+					.attrs({ "aria-label": "Session activity", ...sx(styles.section) })
+					.children(
+						toolbar,
+						exportError === null ? null : Callout(h, "error", [exportError]),
+						recordedEvents,
+						activity,
+					)
+			}
+			return h.section.attrs({ "aria-label": "Session details", ...sx(styles.section) }).children(
+				toolbar,
+				DescriptionList(h, [
+					...Description(h, "Harness", [harnessLabel(harness)]),
+					...Description(h, "Model", [model]),
+					...(effort === undefined
+						? []
+						: Description(h, "Session reasoning effort", [agentEffortLabels[effort]])),
+					...(system === null ? Description(h, "Session instructions", ["None"]) : []),
+					...Description(h, "Agent version", [String(session.agent.version)]),
+					...Description(h, "Input tokens", [usage.input_tokens.toLocaleString()]),
+					...Description(h, "Output tokens", [usage.output_tokens.toLocaleString()]),
+					...Description(h, "Cache read tokens", [
+						(usage.cache_read_input_tokens ?? 0).toLocaleString(),
+					]),
+					...Description(h, "Cache write tokens", [
+						(usage.cache_creation_input_tokens ?? 0).toLocaleString(),
+					]),
+				]),
+				system === undefined || system === null
+					? null
+					: h.details
+							.attrs(sx(styles.events))
+							.children(
+								h.summary.attrs(sx(styles.eventSummary)).children("Session instructions"),
+								h.p
+									.attrs(sx(styles.eventPanel, ui.body, ui.preserveLines, styles.instructions))
+									.children(system),
+							),
+				session.archived_at !== null || session.status === "terminated" || !isAgentHarness(harness)
+					? null
+					: RuntimeSettings(h, {
+							key: `${harness}/${model}`,
+							props: {
+								sessionId: session.id,
+								harness,
+								model,
+								available: h.props.canChange,
+								usesSavedCredential: (session.agent.model.provider_credential_id ?? "") !== "",
+							},
+						}),
+				exportError === null ? null : Callout(h, "error", [exportError]),
+				SessionDeletion(h, { props: { sessionId: session.id, returnHref: h.props.returnHref } }),
+				h.details
+					.attrs(sx(styles.events))
+					.children(
+						h.summary.attrs(sx(ui.body, styles.eventSummary)).children("Recorded events"),
+						recordedEvents,
+					),
+				activity,
 			)
 		},
 	})

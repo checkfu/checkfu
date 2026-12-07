@@ -323,11 +323,7 @@ export const renderCoreRoute = <M>(
 		case "SessionDetail":
 			return SessionDetail(h, {
 				key: route.params.sessionId,
-				props: {
-					...route.params,
-					...route.search,
-					details: route.search.details === "true",
-				},
+				props: { ...route.params, ...route.search },
 				fallback,
 			})
 		case "Sessions":
