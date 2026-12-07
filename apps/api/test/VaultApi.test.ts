@@ -4,6 +4,7 @@ import type { CredentialAuth, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
+import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
@@ -354,5 +355,64 @@ describe("an API operation called with a vault credential", () => {
 		} finally {
 			cleanup.resolve()
 		}
+	})
+})
+
+describe("a catalog poll called with a vault credential", () => {
+	it("builds a bounded page through the vault, redacts the payload, and keeps pagination on the catalog URL", async () => {
+		const repoHolding = custodyOf({
+			vcrd_1: {
+				auth: {
+					...auth,
+					scope: { match: "prefix", targets: ["https://api.github.com/repos/fixture/sample/"] },
+				},
+				token: TOKEN,
+			},
+		})
+		let count = 0
+		const { sent, fetch } = recording(() => {
+			count++
+			return Response.json(
+				count === 1 ? [] : [{ id: 42, updated_at: "2026-12-07T12:00:01Z", body: TOKEN }],
+				{
+					headers: count === 2 ? { link: '<https://outside.example/path?page=2>; rel="next"' } : {},
+				},
+			)
+		})
+		const poll = makeVaultCatalogPoll(repoHolding, fetch)
+		const options = {
+			source: "github",
+			poll: "updated_issues",
+			inputs: { owner: "fixture", repo: "sample" },
+			settings: {},
+			cursor: null,
+			nowMs: Date.parse("2026-12-07T12:00:00Z"),
+		}
+		const initial = await poll("vcrd_1", options)
+		expect(initial).toMatchObject({ ok: true, items: [] })
+		if (!initial.ok) {
+			throw new Error("Could not initialize the fixture poll.")
+		}
+		const page = await poll("vcrd_1", { ...options, cursor: initial.cursor })
+		expect(page).toMatchObject({ ok: true, items: [{ id: "42", payload: { body: "[redacted]" } }] })
+		if (!page.ok) {
+			throw new Error("Could not read the fixture poll page.")
+		}
+		expect(JSON.stringify(page)).not.toContain(TOKEN)
+		await poll("vcrd_1", { ...options, cursor: page.cursor })
+		expect(sent).toHaveLength(3)
+		expect(
+			sent.every((request) => request.headers.get("authorization") === `Bearer ${TOKEN}`),
+		).toBe(true)
+		expect(sent[2]?.redirect).toBe("manual")
+		const next = new URL(sent[2]!.url)
+		expect(next.origin).toBe("https://api.github.com")
+		expect(next.pathname).toBe("/repos/fixture/sample/issues")
+		expect(next.searchParams.get("page")).toBe("2")
+		expect(next.searchParams.get("per_page")).toBe("50")
+		expect(
+			await poll("vcrd_1", { ...options, inputs: { owner: "unrelated", repo: "sample" } }),
+		).toMatchObject({ ok: false })
+		expect(sent).toHaveLength(3)
 	})
 })

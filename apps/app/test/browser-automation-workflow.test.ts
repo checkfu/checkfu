@@ -829,12 +829,59 @@ it.skipIf(!required && !chrome)(
 								return (
 									saved.platform_triggers?.[0]?.event === "memory_store.created" &&
 									saved.polling?.every_seconds === 86_400 &&
+									"cursor_parameter" in saved.polling &&
 									saved.polling.cursor_parameter === "offset"
 								)
 							}, "saving the event and polling triggers")
 							await send("Page.reload")
 							await see("memory_store.created")
 							await see("Every 86400 seconds")
+							const beforeCatalog = await client.automations.retrieve(automation.id)
+							assert.ok(beforeCatalog.revision !== undefined)
+							const pollCredential = await client.vaults.credentials.create(vault.id, {
+								display_name: "Issue poll account",
+								auth: {
+									type: "static_secret",
+									scope: {
+										match: "prefix",
+										targets: ["https://api.github.com/repos/fixture/sample/issues"],
+									},
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("catalog-poll-browser-fixture"),
+								},
+							})
+							const catalogPoll = {
+								kind: "catalog",
+								source: "github",
+								poll: "updated_issues",
+								inputs: { owner: "fixture", repo: "sample" },
+								credential: { vault_id: vault.id, credential_id: pollCredential.id },
+								every_seconds: 86_400,
+							} as const
+							await client.automations.update(automation.id, {
+								revision: beforeCatalog.revision,
+								polling: catalogPoll,
+							})
+							await send("Page.reload")
+							await click("Edit triggers")
+							await see("github · updated_issues")
+							await fill("poll-interval", "7200")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return saved.polling?.every_seconds === 7200
+							}, "saving the Dashboard catalog poll interval")
+							expect((await client.automations.retrieve(automation.id)).polling).toEqual({
+								...catalogPoll,
+								every_seconds: 7200,
+							})
+							await click("Edit triggers")
+							await click("Remove catalog poll")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return saved.polling === undefined
+							}, "removing the catalog poll")
 							await see("Edit triggers")
 							const review = await client.automations.create(
 								{

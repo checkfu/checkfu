@@ -8,9 +8,11 @@ export const AutomationPollingSetting = AutomationPollingText.pipe(
 	Schema.withDecodingDefaultKey(Effect.succeed("")),
 	Schema.withConstructorDefault(Effect.succeed("")),
 )
+const CustomPollCursor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
+export const MAX_CATALOG_POLL_CURSOR_LENGTH = 32 * 1024
 export const AutomationPollCursor = Schema.String.check(
 	Schema.isMinLength(1),
-	Schema.isMaxLength(512),
+	Schema.isMaxLength(MAX_CATALOG_POLL_CURSOR_LENGTH),
 )
 
 const pollingJson = Schema.fromJsonString(AutomationPolling)
@@ -21,7 +23,14 @@ export const decodeAutomationPolling = (value: string | undefined) =>
 
 const PollPage = Schema.Struct({
 	items: Schema.Array(Schema.Json).check(Schema.isMaxLength(MAX_AUTOMATION_EACH_ITEMS)),
-	cursor: Schema.NullOr(AutomationPollCursor),
+	cursor: Schema.NullOr(CustomPollCursor),
+})
+
+export const CatalogPollPage = Schema.Struct({
+	items: Schema.Array(
+		Schema.Struct({ id: Schema.String, occurredAt: Schema.String, payload: Schema.Json }),
+	).check(Schema.isMaxLength(MAX_AUTOMATION_EACH_ITEMS)),
+	cursor: AutomationPollCursor,
 })
 
 export const decodeAutomationPollPage = Schema.decodeUnknownOption(PollPage)

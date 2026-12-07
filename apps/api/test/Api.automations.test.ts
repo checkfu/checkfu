@@ -3880,6 +3880,72 @@ it(
 	},
 )
 
+it("admits a catalog polling recipe with a scoped Vault credential", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+				display_name: "Issue polls",
+			})
+			expect(vault.status).toBe(201)
+			const credential = yield* call<{ id: string }>(
+				apiFetch,
+				"POST",
+				`/v1/vaults/${vault.body.id}/credentials`,
+				{
+					auth: {
+						type: "static_secret",
+						token: "catalog-poll-fixture",
+						scope: { match: "prefix", targets: ["https://api.github.com/repos/fixture/sample/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
+				},
+			)
+			expect(credential.status).toBe(201)
+			const automation = {
+				name: "Issue updates",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Read changed issues."),
+			}
+			const polling = {
+				kind: "catalog",
+				source: "github",
+				poll: "updated_issues",
+				every_seconds: 60,
+				inputs: { owner: "fixture", repo: "sample" },
+				credential: { vault_id: vault.body.id, credential_id: credential.body.id },
+			}
+			for (const invalid of [
+				{ ...polling, poll: "unknown" },
+				{ ...polling, inputs: { repo: "sample" } },
+				{ ...polling, inputs: { ...polling.inputs, other: "unexpected" } },
+				{
+					...polling,
+					source: "gitlab",
+					inputs: { project_id: "1" },
+					settings: { host: "localhost" },
+				},
+			]) {
+				expect(
+					(yield* call(apiFetch, "POST", "/v1/automations", { ...automation, polling: invalid }))
+						.status,
+				).toBe(400)
+			}
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...automation,
+				polling,
+			})
+			expect(saved.status).toBe(201)
+			expect(saved.body).toMatchObject({ polling, triggers: { polling: true } })
+			const path = `/v1/automations/${saved.body.id}`
+			expect(
+				(yield* call(apiFetch, "POST", path, { polling: { ...polling, poll: "unknown" } })).status,
+			).toBe(400)
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ polling })
+		}),
+	))
+
 it("fires a one-time schedule once and retires its alarm", { timeout: 60_000 }, () => {
 	let now = Date.parse(NOW)
 	const platform = InMemory.make({ now: () => now })
