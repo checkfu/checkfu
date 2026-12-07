@@ -18,14 +18,11 @@ import type { CheckfuHttpApiClient } from "./Api.ts"
 import type { CheckfuConfigError, CheckfuSdkError } from "./Errors.ts"
 import { EffectResources } from "./generated/Resources.ts"
 import { platformHeaders } from "./Platform.ts"
-import type { Op } from "./generated/Resources.ts"
 import { executeRequestEffect, normalizeMaxRetries, resolveTimeout } from "./Runtime.ts"
 import type {
 	APIRequest,
 	AnyRequestOptions,
-	BodyOf,
 	EffectSdkRuntime,
-	QueryOf,
 	RequestOptions,
 	SessionEventsStreamOptions,
 	WithResponse,
@@ -65,15 +62,6 @@ export type {
 	WithResponse,
 	WithResponseRequestOptions,
 }
-
-export type AgentCreateParams = BodyOf<Op<"agents.create">>
-export type AgentUpdateParams = BodyOf<Op<"agents.update">>
-export type EnvironmentCreateParams = BodyOf<Op<"environments.create">>
-export type EnvironmentUpdateParams = BodyOf<Op<"environments.update">>
-export type SessionCreateParams = BodyOf<Op<"sessions.create">>
-export type SessionEventsSendParams = BodyOf<Op<"sessions.events.send">>
-export type SessionEventsListParams = QueryOf<Op<"sessions.events.list">>
-export type SessionEventsStreamParams = QueryOf<Op<"sessions.events.stream">>
 
 export interface CheckfuClientConfig {
 	/** The API key, or a function called before every request that returns the current key. */

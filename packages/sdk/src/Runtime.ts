@@ -45,11 +45,7 @@ import {
 import type { CheckfuSdkError } from "./Errors.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { snapshotSessionStreamOptions, streamApiSse, streamSessionEvents } from "./Sse.ts"
-import type {
-	AnySessionEventsStreamOptions,
-	StreamSessionEventsOptions,
-	StreamSessionEventsParams,
-} from "./Sse.ts"
+import type { AnySessionEventsStreamOptions, StreamSessionEventsOptions } from "./Sse.ts"
 import {
 	CurrentRequestTransportMeta,
 	forbidIdempotencyKey,
@@ -258,7 +254,7 @@ export interface WithResponse<A> {
 }
 
 export type SessionEventsStreamOptions = StreamSessionEventsOptions
-export type SessionEventsStreamParams = StreamSessionEventsParams
+export type { StreamSessionEventsParams } from "./Sse.ts"
 export type { AnySessionEventsStreamOptions } from "./Sse.ts"
 
 export interface EffectSdkRuntime {
