@@ -36,7 +36,7 @@ export class AutomationScheduleUnusable extends Domain.Rejection(
 	{
 		httpApiStatus: 400,
 		description:
-			"The schedule must be a cron expression that names a single minute, so it fires at most once per clock hour, on a date that exists, read in an IANA time zone name such as America/New_York. A one-time schedule must use a UTC timestamp on a date that exists.",
+			"Use a cron expression with at most one firing per minute, a date that exists and an IANA time zone name such as America/New_York. An Automation that starts with an Agent step fires at most once per clock hour. Start with another step to schedule it more often. A one-time schedule must use a UTC timestamp on a date that exists.",
 	},
 ) {}
 

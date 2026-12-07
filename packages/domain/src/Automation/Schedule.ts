@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { AutomationSchedule } from "./AutomationTypes.ts"
+import { decodeGraph } from "./Graph.ts"
 
 const OptionalSchedule = Schema.NullOr(AutomationSchedule)
 
@@ -78,7 +79,7 @@ const parseInZone = (
 				Option.map((cron) => [cron, zone] as const),
 			),
 		),
-		Option.filter(([cron]) => cron.minutes.size === 1 && cron.seconds.size === 1),
+		Option.filter(([cron]) => cron.seconds.size === 1),
 		Option.filter(() => hasADate(expression)),
 	)
 
@@ -87,9 +88,6 @@ export const automationScheduleFields = (schedule: AutomationSchedule | null) =>
 	schedule_timezone: schedule?.type === "cron" ? schedule.timezone : "",
 	schedule_once_at: schedule?.type === "once" ? schedule.at : 0,
 })
-
-export const sameSchedule = (a: AutomationSchedule | null, b: AutomationSchedule | null): boolean =>
-	a?.type === b?.type && !changesSchedule(a, automationScheduleFields(b))
 
 export const changesSchedule = (
 	schedule: AutomationSchedule | null,
@@ -120,14 +118,26 @@ export const differsFromScheduleFields = (
 	])
 }
 
-export const isUsableSchedule = (expression: string, timezone: string): boolean =>
-	Option.isSome(parseInZone(expression, timezone))
+const workflowCanFireEveryMinute = (text: string | undefined): boolean =>
+	Option.exists(decodeGraph(text), (graph) => {
+		const first = graph.nodes[graph.start]
+		return first !== undefined && first.type !== "agent"
+	})
 
-export const isUsableAutomationSchedule = (schedule: AutomationSchedule | null): boolean =>
+export const isUsableSchedule = (expression: string, timezone: string, graph?: string): boolean =>
+	Option.exists(
+		parseInZone(expression, timezone),
+		([cron]) => cron.minutes.size === 1 || workflowCanFireEveryMinute(graph),
+	)
+
+export const isUsableAutomationSchedule = (
+	schedule: AutomationSchedule | null,
+	graph?: string,
+): boolean =>
 	schedule === null ||
 	(schedule.type === "once"
 		? schedule.at > 0
-		: isUsableSchedule(schedule.expression, schedule.timezone))
+		: isUsableSchedule(schedule.expression, schedule.timezone, graph))
 
 export const upcomingOccurrences = (
 	expression: string,

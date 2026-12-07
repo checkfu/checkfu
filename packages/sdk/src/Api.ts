@@ -1377,7 +1377,7 @@ export const CreateAutomationBody = Schema.Struct({
 	schedule: Schema.optionalKey(
 		Schema.NullOr(AutomationSchedule).annotate({
 			description:
-				"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled.",
+				"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled.",
 		}),
 	),
 	resources: Schema.optionalKey(automationSessionFields.resources),

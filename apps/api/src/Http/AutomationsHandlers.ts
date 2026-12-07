@@ -94,7 +94,6 @@ import {
 	firingsAhead,
 	isUsableAutomationSchedule,
 	publicSchedule,
-	sameSchedule,
 	scheduleFromPublic,
 	upcomingOccurrences,
 } from "@checkfu/domain/Automation/Schedule"
@@ -671,7 +670,7 @@ const requireJudgment = (graph: AutomationGraph, workspaceId: WorkspaceId) =>
 
 const storedGraph = (graph: AutomationGraph) => {
 	if (isDefaultGraph(graph)) {
-		return Effect.succeed({})
+		return Effect.succeed<{ readonly graph?: string }>({})
 	}
 	const text = encodeGraph(graph)
 	return text === undefined
@@ -1940,7 +1939,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.pipe(
 					Effect.catchTags({
 						AutomationAlreadyExists: () =>
-							isUsableAutomationSchedule(command.schedule) ? reusedKey : rejectUnusableSchedule(),
+							isUsableAutomationSchedule(command.schedule, command.graph)
+								? reusedKey
+								: rejectUnusableSchedule(),
 						AutomationScheduleUnusable: rejectUnusableSchedule,
 						AutomationGraphUnusable: rejectUnusableGraph,
 						AgentNotFound: () =>
@@ -2051,11 +2052,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					schedule,
 				}
 				yield* validateGraph(graph, next.text, next)
-				if (
-					schedule !== null &&
-					!sameSchedule(schedule, current.schedule) &&
-					!isUsableAutomationSchedule(schedule)
-				) {
+				const graphFields = yield* storedGraph(graph)
+				if (!isUsableAutomationSchedule(schedule, graphFields.graph)) {
 					return yield* rejectUnusableSchedule()
 				}
 				const metadata =
@@ -2082,7 +2080,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				].includes(true)
 				const stored = {
 					...(yield* storedSessionInputs(inputs)),
-					...(yield* storedGraph(graph)),
+					...graphFields,
 					...(platform_triggers === undefined ? {} : { platform_triggers }),
 					...(polling === undefined ? {} : { polling }),
 				}

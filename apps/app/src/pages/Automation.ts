@@ -1106,6 +1106,9 @@ export const Automation = Html.component({
 									initial: model.edit,
 									seed: null,
 									workflow: !automation.workflow.agentOnly,
+									frequentSchedule: automation.workflow.nodes.some(
+										(node) => node.id === automation.workflow.start && node.type !== "agent",
+									),
 								},
 								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
 								fallback: () => h.p.attr("role", "status").children("Loading automation editor…"),

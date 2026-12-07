@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
-import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import type { AutomationNode } from "@checkfu/sdk/Schemas"
+import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
 
 const chain = (next: (from: number) => number | undefined, from: string, count: number) => {
 	const found: Array<string> = []
@@ -18,6 +19,21 @@ const chain = (next: (from: number) => number | undefined, from: string, count: 
 }
 
 describe("schedule firings", () => {
+	it("allows five-minute schedules only when the workflow starts outside an Agent step", () => {
+		const schedule = { type: "cron", expression: "*/5 * * * *", timezone: "UTC" } as const
+		const graph = (node: AutomationNode) =>
+			JSON.stringify({ start: "first", nodes: { first: node } })
+		const code = graph({ type: "code", script: "return 1", then: { out: null, error: null } })
+		expect(isUsableAutomationSchedule(schedule, code)).toBe(true)
+		expect(isUsableAutomationSchedule(schedule, graph({ type: "agent" }))).toBe(false)
+		expect(isUsableAutomationSchedule(schedule)).toBe(false)
+		expect(isUsableAutomationSchedule({ ...schedule, expression: "*/30 * * * * *" }, code)).toBe(
+			false,
+		)
+		const times = upcomingOccurrences(schedule.expression, schedule.timezone, 0, 3)
+		expect(times).toEqual([300_000, 600_000, 900_000])
+	})
+
 	it("match Effect's own search in the zone, across daylight-saving changes of an hour, half an hour and 45 minutes", () => {
 		const zones = ["America/New_York", "Australia/Lord_Howe", "Pacific/Chatham", "Europe/London"]
 		const expressions = ["15 2 * * *", "30 1 * * *", "45 * * * *", "0 2 * 3 0", "0 9 * * 1-5"]

@@ -42,7 +42,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (automation.state.status !== "") {
 			return new AutomationAlreadyExists({ automation_id: automation.id })
 		}
-		if (!isUsableAutomationSchedule(cmd.schedule)) {
+		if (!isUsableAutomationSchedule(cmd.schedule, cmd.graph)) {
 			const fields = automationScheduleFields(cmd.schedule)
 			return new AutomationScheduleUnusable({
 				expression: fields.schedule_expression,
@@ -105,7 +105,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 	},
 	transitions: {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
-			isUsableAutomationSchedule(command.schedule),
+			isUsableAutomationSchedule(command.schedule, command.graph),
 		AnAdmittedAutomationHasAUsableGraph: ({ command }) =>
 			isUsableGraphText(command.graph, command.text, {
 				agent_id: command.agent_id,
