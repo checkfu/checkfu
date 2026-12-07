@@ -147,20 +147,29 @@ export const makeProviderCredentials = (
 	now: () => number,
 	encryption: CustodyEncryption = defaultCustodyEncryption,
 ) => {
-	sql.exec(PROVIDER_CREDENTIALS_TABLE)
-	sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
-	const existingColumns = Array.from(sql.exec("PRAGMA table_info(provider_credentials)"))
-	if (
-		!existingColumns.some(
-			(col) =>
-				typeof col === "object" && col !== null && "name" in col && col.name === "workspace_id",
-		)
-	) {
-		sql.exec(
-			"ALTER TABLE provider_credentials ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'ws_default'",
-		)
-	}
-	sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
+	sql.transaction(() => {
+		sql.exec(PROVIDER_CREDENTIALS_TABLE)
+		const columns = Array.from(sql.exec("PRAGMA table_info(provider_credentials)"))
+		const hasColumn = (name: string) =>
+			columns.some((column) => "name" in column && column.name === name)
+		if (!hasColumn("workspace_id")) {
+			sql.exec(
+				"ALTER TABLE provider_credentials ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'ws_default'",
+			)
+		}
+		if (!hasColumn("metadata")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'")
+		}
+		if (!hasColumn("updated_at")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+			sql.exec("UPDATE provider_credentials SET updated_at = created_at")
+		}
+		if (!hasColumn("request_fingerprint")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN request_fingerprint TEXT")
+		}
+		sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
+		sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
+	})
 	const { cipher, scope } = encryption
 	const aad = (id: string) => `provider_credential:${scope}:${id}`
 
