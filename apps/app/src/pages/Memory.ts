@@ -317,6 +317,9 @@ const value = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
 	Option.getOrUndefined(AsyncResult.value(result))
 const errorOf = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
 	Option.getOrUndefined(AsyncResult.error(result))
+const missingEntryTitle = "Memory entry unavailable"
+const entryUnavailable = (result: AsyncResult.AsyncResult<unknown, typeof CollectionError.Type>) =>
+	!result.waiting && errorOf(result)?.unavailable === true
 const observed = (result: AsyncResult.AsyncResult<unknown, typeof CollectionError.Type>) =>
 	MemoryMessage.ChangedDetails({
 		signedOut: !result.waiting && errorOf(result)?.signedOut === true,
@@ -391,6 +394,9 @@ const Memory = Html.component({
 			}
 			if (props.id === undefined) {
 				return [Head.title(`${store.name} · Checkfu`)]
+			}
+			if (entry === undefined && entryUnavailable(queries.entry)) {
+				return [Head.title(`${missingEntryTitle} · Checkfu`)]
 			}
 			return entry === undefined || errorOf(queries.entry)?.signedOut === true
 				? []
@@ -608,6 +614,26 @@ const Memory = Html.component({
 			const folderDraft = model.folderDraft ?? h.props.folder ?? ""
 			const badFolder = directoryOf(folderDraft) === null
 			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
+			if (
+				store !== undefined &&
+				id !== undefined &&
+				memory === undefined &&
+				entryUnavailable(h.queries.entry)
+			) {
+				const href = storePath(store.id, folder)
+				return frame.children(
+					reviewExit,
+					PageHeader(h, {
+						title: missingEntryTitle,
+						breadcrumb: [memoryLink(h, "/memory-stores").children("Memory")],
+						actions: [
+							actionLink(h, href, MemoryMessage.ClickedLink({ href }), "default").children(
+								"Back to store",
+							),
+						],
+					}),
+				)
+			}
 			if (store === undefined || (id !== undefined && memory === undefined)) {
 				return frame.children(
 					reviewExit,

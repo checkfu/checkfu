@@ -483,11 +483,10 @@ it.skipIf(!required && !chrome)(
 									})
 									return data.find(({ path }) => path === addedPath)
 								}, "the new memory listed in the selected folder")
-								expect(
-									await client.memoryStores.memories.retrieve(addedId, {
-										memory_store_id: store.id,
-									}),
-								).toMatchObject({
+								const added = await client.memoryStores.memories.retrieve(addedId, {
+									memory_store_id: store.id,
+								})
+								expect(added).toMatchObject({
 									path: addedPath,
 									content: contents,
 									version: 1,
@@ -500,6 +499,28 @@ it.skipIf(!required && !chrome)(
 								expect(
 									new URLSearchParams(await evaluate<string>("location.search")).get("folder"),
 								).toBe(folder)
+								await client.memoryStores.memories.delete(store.id, addedId, {
+									expected_content_sha256: added.content_sha256,
+								})
+								await expect(
+									client.memoryStores.memories.retrieve(addedId, { memory_store_id: store.id }),
+								).rejects.toMatchObject({ status: 404 })
+								const folderSearch = new URLSearchParams({ folder })
+								await send("Page.navigate", {
+									url: `${origin}/memory-stores/${store.id}/memories/${addedId}?${folderSearch}`,
+								})
+								await hasText("Memory entry unavailable")
+								expect(await evaluate<string>("document.title")).toBe(
+									"Memory entry unavailable · Checkfu",
+								)
+								await follow("Back to store")
+								await hasText(referencesPath)
+								expect(await evaluate<string>("location.pathname + location.search")).toBe(
+									`/memory-stores/${store.id}?${folderSearch}`,
+								)
+								expect(
+									await evaluate<string>("document.querySelector('tbody')?.textContent"),
+								).not.toContain(addedPath)
 								process.stdout.write(
 									JSON.stringify({ browser, memoryId: saved.id, version: saved.version }) + "\n",
 								)
