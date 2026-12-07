@@ -452,7 +452,7 @@ export const FileLibrary = Html.component({
 							label: `Session · Turn ${file.origin.turn}`,
 						}
 					: undefined
-			const openSession = hrefWith("/sessions/new", { file: id })
+			const openSession = hrefWith("/sessions/new", { file: id, from: libraryHref(h.props, id) })
 			const openAutomation = hrefWith("/automations/new", { file: id })
 			const createArtifact = hrefWith("/artifacts/new", { file: id })
 			const preview = valueOf(h.queries.preview)
