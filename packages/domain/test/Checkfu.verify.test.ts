@@ -875,6 +875,8 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				"SignalAutomationRunWait",
 				"SignalAutomationParent",
 				"FreeAutomationSlot",
+				"ArchiveSessionAutomations",
+				"FreeSessionAutomationSlot",
 				"ExpireArtifactReservations",
 				"ReleaseArtifactBytes",
 				"ExpireFileReservations",
