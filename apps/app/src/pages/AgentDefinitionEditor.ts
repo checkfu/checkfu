@@ -9,7 +9,9 @@ import { draftOf } from "../agent-draft.ts"
 import type { AgentDraft } from "../agent-draft.ts"
 import { bodyOf, editSourceBody } from "../agent-draft-write.ts"
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
-import { agentStyles, sourceStyles } from "../agent-styles.ts"
+import { agentStyles } from "../agent-styles.ts"
+import { color, font } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
 
 export const formYaml = async (draft: AgentDraft, editing: boolean) =>
 	(await loadAgentSource()).agentDefinitionYaml(editing ? editSourceBody(draft) : bodyOf(draft))
@@ -21,6 +23,20 @@ export const parseFormYaml = async (text: string) => {
 		error: reading.error ?? null,
 	}
 }
+
+const styles = stylex.create({
+	editorField: { position: "relative" },
+	editorCopy: { position: "absolute", insetInlineEnd: 0, insetBlockStart: 0 },
+	editor: {
+		maxHeight: "32rem",
+		minHeight: "16rem",
+		resize: "vertical",
+		backgroundColor: `color-mix(in oklab, ${color.muted} 25%, transparent)`,
+		fontFamily: font.mono,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+})
 
 const Message = UiSchema.TaggedEnum({
 	Changed: { text: Schema.String },
@@ -44,7 +60,7 @@ export const AgentDefinitionEditor = Html.component({
 	view: (h) => {
 		const { text, error } = h.props
 		return h.div.attrs(sx(agentStyles.fields)).children(
-			h.div.attrs(sx(sourceStyles.editorField)).children(
+			h.div.attrs(sx(styles.editorField)).children(
 				Field(
 					h,
 					{
@@ -54,7 +70,7 @@ export const AgentDefinitionEditor = Html.component({
 						...(error === null ? {} : { error }),
 					},
 					(attrs) => [
-						Textarea(h, { style: sourceStyles.editor, invalid: error !== null })
+						Textarea(h, { style: styles.editor, invalid: error !== null })
 							.attrs({ ...attrs, rows: "12", spellcheck: "false", autocapitalize: "off" })
 							.value(text)
 							.on("input", ({ value }) => Message.Changed({ text: value })),
@@ -62,7 +78,7 @@ export const AgentDefinitionEditor = Html.component({
 				),
 				h.props.copyable
 					? h.div
-							.attrs({ title: "Copy draft definition", ...sx(sourceStyles.editorCopy) })
+							.attrs({ title: "Copy draft definition", ...sx(styles.editorCopy) })
 							.children(CopyButton(h, { props: { value: text, label: "Copy draft definition" } }))
 					: null,
 			),

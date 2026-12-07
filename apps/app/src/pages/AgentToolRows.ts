@@ -8,7 +8,7 @@ import { Schema } from "effect"
 import { isPolicy } from "../agent-draft.ts"
 import type { CustomToolDraft, CustomToolProblem, Policy, ServerDraft } from "../agent-draft.ts"
 import { AgentTestAccount } from "../agent-test-setup.ts"
-import { toolStyles as styles } from "../agent-styles.ts"
+import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
 import {
 	CustomToolDraft as CustomDraftSchema,

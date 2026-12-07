@@ -11,7 +11,7 @@ import { Schema } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { LiveEvent } from "../effect-ui/SessionData.ts"
 import { sessionPath, sessionRequestAnchor } from "../session-navigation.ts"
-import { modelRequestsOf } from "../session-timing.ts"
+import { modelRequestsOf } from "../session-model-requests.ts"
 
 const styles = stylex.create({
 	panel: {
