@@ -43,6 +43,7 @@ import {
 	productOpenAIAnswer,
 	productVendorAnswer,
 	readVendorRequest,
+	vendorOffers,
 	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
@@ -4216,10 +4217,7 @@ it(
 			).toHaveLength(6)
 			const vendorDispatches = provider.calls.flatMap(({ body, path }) => {
 				const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
-				return request?.prompt.task === prompt &&
-					request.prompt.tools.some(({ name }) => name === tool)
-					? [request]
-					: []
+				return request?.prompt.task === prompt && vendorOffers(request, tool) ? [request] : []
 			})
 			for (const grok of [false, true]) {
 				expect(

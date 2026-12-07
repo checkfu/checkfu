@@ -117,7 +117,6 @@ const decodeVendorPrompt = Schema.decodeUnknownResult(
 			history: Schema.Array(
 				Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String }),
 			),
-			tools: Schema.Array(Schema.Struct({ name: Schema.String })),
 			completed_tool_calls: Schema.Array(
 				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
 			),
@@ -167,10 +166,12 @@ export const readVendorRequest = (body: string) => {
 		}
 		const prompt = decodeVendorPrompt(raw)
 		if (Result.isSuccess(prompt)) {
+			const toolNames = tools?.map((tool) => tool.function.name) ?? []
 			return {
 				prompt: prompt.success,
 				system,
-				grok: tools?.some((tool) => tool.function.name === "CallMcpTool") === true,
+				toolNames,
+				grok: toolNames.includes("CallMcpTool"),
 				discovered: messages.some((item) => item["tool_call_id"] === "fixture-discovery"),
 			}
 		}
@@ -179,6 +180,9 @@ export const readVendorRequest = (body: string) => {
 }
 
 type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
+
+export const vendorOffers = ({ grok, toolNames }: VendorRequest, name: string) =>
+	grok || toolNames.includes(`mcp_checkfu_${name}`)
 
 export const vendorToolAnswer = (
 	{ grok, discovered }: VendorRequest,
@@ -218,7 +222,7 @@ export const productVendorAnswer = (request: VendorRequest) => {
 				const result = request.prompt.completed_tool_calls[index]
 				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
 			},
-			(name) => request.prompt.tools.some((tool) => tool.name === name),
+			(name) => vendorOffers(request, name),
 			request.prompt.task,
 		),
 	)

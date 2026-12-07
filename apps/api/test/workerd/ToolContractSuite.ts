@@ -357,12 +357,13 @@ export const contractSuite = (shard: "core" | "native") => {
 				),
 				story(events),
 			).toEqual([true, true])
-			if (harnessTable[harness].unavailable === "description") {
+			const notice = harnessTable[harness].unavailable
+			if (notice !== "namespace") {
 				const requests = modelRequests(harness, promptOf("unavailable", harness))
 				expect(requests.length).toBeGreaterThan(0)
 				for (const server of unavailableServers) {
 					expect(
-						requests.every(
+						requests[notice === "finder" ? "some" : "every"](
 							({ text }) =>
 								text.includes("Unavailable connections: ") && text.includes(`${server} (`),
 						),

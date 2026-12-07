@@ -3,7 +3,7 @@ import type * as Schema from "effect/Schema"
 import type { Step } from "./HarnessProductJourney.ts"
 
 export type Route = "load" | "call" | "declared"
-export type UnavailableNotice = "namespace" | "description"
+export type UnavailableNotice = "namespace" | "description" | "finder"
 
 export const harnessTable: Record<
 	AgentHarness,
@@ -35,7 +35,7 @@ export const harnessTable: Record<
 	"grok-build": {
 		shard: "native",
 		route: "declared",
-		unavailable: "description",
+		unavailable: "finder",
 		argumentLimit: 16_384,
 	},
 }
@@ -176,15 +176,18 @@ const direct = (
 ): Step => ({ name: mcp(fixture, name), input, expected, ...(isError ? { isError } : {}) })
 const smallReach = (harness: AgentHarness, fixture: string, name: string): ReadonlyArray<Step> =>
 	harnessTable[harness].route === "load" ? [search(name, mcp(fixture, name))] : []
-const unavailableReach = (harness: AgentHarness): ReadonlyArray<Step> =>
-	harnessTable[harness].unavailable === "namespace"
-		? unavailableServers.map((server) =>
-				script(
-					`return JSON.stringify(await describeNamespace(${JSON.stringify(server)}))`,
-					"Its tools are not available",
-				),
-			)
-		: []
+const unavailableReach = (harness: AgentHarness): ReadonlyArray<Step> => {
+	const notice = harnessTable[harness].unavailable
+	if (notice === "namespace") {
+		return unavailableServers.map((server) =>
+			script(
+				`return JSON.stringify(await describeNamespace(${JSON.stringify(server)}))`,
+				"Its tools are not available",
+			),
+		)
+	}
+	return notice === "finder" ? [script(`return "found"`, "found")] : []
+}
 
 export const contractSteps = (
 	harness: AgentHarness,
