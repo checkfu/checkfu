@@ -51,10 +51,24 @@ const RunDelivery = Component.lazy("AutomationRunDelivery", () =>
 	import("./AutomationRunDelivery.ts").then(({ AutomationRunDelivery }) => AutomationRunDelivery),
 )
 
+const CopyResult = Component.lazy("CopyRunResult", () =>
+	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
+)
+
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
 	issue: { flexBasis: "100%" },
+	resultPanel: {
+		display: "grid",
+		gap: space.md,
+		minWidth: 0,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
+		borderRadius: radius.lg,
+		padding: space.xl,
+	},
+	resultHeader: { justifyContent: "space-between" },
+	resultText: { maxBlockSize: "24rem", overflowY: "auto", overflowWrap: "anywhere" },
 	disclosure: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
 	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
 	disclosureBody: { paddingTop: space.lg },
@@ -496,6 +510,24 @@ export const AutomationRun = Html.component({
 														)
 													: null,
 											),
+								run.result === undefined
+									? null
+									: h.section.attrs({ "aria-label": "Result", ...sx(styles.resultPanel) }).children(
+											h.div.attrs(sx(styles.status, styles.resultHeader)).children(
+												h.h2.attrs(sx(ui.medium)).children("Result"),
+												run.result === ""
+													? null
+													: CopyResult(h, {
+															props: { value: run.result, label: "Copy result" },
+														}),
+											),
+											h.p
+												.attrs({
+													tabindex: "0",
+													...sx(ui.body, ui.preserveLines, styles.resultText),
+												})
+												.children(run.result === "" ? "Empty result." : run.result),
+										),
 								DescriptionList(h, [
 									...Description(
 										h,
@@ -557,7 +589,6 @@ export const AutomationRun = Html.component({
 												...(run.wait.message === null ? [] : [h.p.children(run.wait.message)]),
 												h.p.children("Expires ", time(run.wait.expires_at)),
 											])),
-									...(run.result === undefined ? [] : Description(h, "Result", [run.result])),
 									...Description(h, "Agent", [
 										link(
 											hrefWith(`/agents/${encodeURIComponent(run.agent.id)}`, {
