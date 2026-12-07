@@ -18,6 +18,8 @@ import {
 	WEBHOOK_LOCAL_RUNTIME_VALUE,
 } from "../Webhooks/WebhookEgressConfig.ts"
 import * as Config from "effect/Config"
+import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
+import type { WorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 
 export const AutomationHttpNetwork = Context.Reference<typeof fetch>(
 	"@checkfu/api/Workflow/AutomationHttpNetwork",
@@ -45,19 +47,20 @@ const oversized = (method: string) =>
 		uncertainApiAnswer(method, "The HTTP response exceeds the workflow output limit.").message,
 	)
 
-export const makeAutomationHttp = Effect.fnUntraced(function* (
-	credentialed?: (
+export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
+	readonly hasCredential: WorkspaceCredentialCheck
+	readonly send: (
 		vault: string,
 		id: string,
 		request: typeof WorkflowHttpRequest.Type,
 		callId: string,
-	) => Effect.Effect<Schema.Json, never>,
-) {
+	) => Effect.Effect<Schema.Json>
+}) {
 	const network = yield* AutomationHttpNetwork
 	const local = yield* Config.option(Config.String(WEBHOOK_LOCAL_RUNTIME_ENV)).pipe(Effect.orDie)
 	const isLocal = Option.getOrUndefined(local) === WEBHOOK_LOCAL_RUNTIME_VALUE
 	return WorkflowHttp.of({
-		send: Effect.fn(function* ({ call_id, request }) {
+		send: Effect.fn(function* ({ call_id, workspace_id, request }) {
 			const url = parsePublicHttpsWebhookUrl(request.url)
 			if (url === null) {
 				return yield* Effect.fail(
@@ -74,9 +77,19 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (
 				if (credentialed === undefined) {
 					return yield* Effect.fail(notAvailable)
 				}
+				if (!(yield* credentialed.hasCredential(workspace_id, request.credential))) {
+					return yield* Effect.fail(
+						refuse(
+							"http_credential_unavailable",
+							"Choose an available workspace vault credential.",
+						),
+					)
+				}
 				const { vault_id, credential_id } = request.credential
 				const reply = yield* harnessCall(
-					Effect.suspend(() => credentialed(vault_id, credential_id, { ...request, url }, call_id)),
+					Effect.suspend(() =>
+						credentialed.send(vault_id, credential_id, { ...request, url }, call_id),
+					),
 				).pipe(Effect.mapError(() => networkFailure))
 				const decoded = decodeAnswer(reply)
 				if (Option.isNone(decoded)) {
@@ -136,16 +149,19 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (
 export const AutomationHttpLive = WorkflowHttp.toLayer(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		return yield* makeAutomationHttp((vault, id, request, callId) => {
-			const { credential: _credential, ...apiRequest } = request
-			return harness.apiCall(
-				vault,
-				id,
-				apiRequest,
-				callId,
-				undefined,
-				MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
-			)
+		return yield* makeAutomationHttp({
+			hasCredential: yield* makeWorkspaceCredentialCheck,
+			send: (vault, id, request, callId) => {
+				const { credential: _credential, ...apiRequest } = request
+				return harness.apiCall(
+					vault,
+					id,
+					apiRequest,
+					callId,
+					undefined,
+					MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+				)
+			},
 		})
 	}),
 )

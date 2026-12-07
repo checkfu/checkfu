@@ -86,6 +86,7 @@ import {
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
 import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -146,19 +147,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const vaults = yield* Vault
 	const credentials = yield* Credential
 	const urlClaims = yield* CredentialUrlClaim
+	const readWorkspaceCredential = yield* makeWorkspaceCredentialReader
 
 	const placeOf = (credentialId: string, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
-			const credential = yield* credentials.get(CredentialId.make(credentialId))
-			if (
-				credential.status !== "active" ||
-				credential.workspace_id !== workspaceId ||
-				credential.auth === ""
-			) {
-				return { vault_id: null, match: "exact" as const, targets: null }
-			}
-			const vault = yield* vaults.get(VaultId.make(credential.vault_id))
-			if (vault.status !== "active" || vault.workspace_id !== workspaceId) {
+			const credential = yield* readWorkspaceCredential(workspaceId, credentialId)
+			if (credential === null) {
 				return { vault_id: null, match: "exact" as const, targets: null }
 			}
 			const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))

@@ -1,5 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationToolNode, ErrorMessage, ErrorType, ResourceId } from "@checkfu/sdk/Schemas"
+import {
+	AutomationToolNode,
+	ErrorMessage,
+	ErrorType,
+	ResourceId,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export const WorkflowToolRequest = Schema.Struct({
@@ -25,7 +31,7 @@ export const workflowToolOutcomeUnconfirmed = WorkflowToolRefused.make({
 
 export class WorkflowTool extends Domain.ExternalSystem("WorkflowTool", {
 	call: {
-		args: { call_id: ResourceId, request: WorkflowToolRequest },
+		args: { call_id: ResourceId, workspace_id: WorkspaceId, request: WorkflowToolRequest },
 		success: { output: Schema.Json },
 		error: [WorkflowToolRefused],
 	},
