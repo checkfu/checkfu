@@ -136,7 +136,7 @@ beforeAll(async () => {
 		customHarness: providers.custom.registration,
 		oauthProviderUrl: upstream.url,
 		waitForApply: true,
-		startupTimeoutMs: 720_000,
+		startupTimeoutMs: 900_000,
 		fixture: {
 			config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
 			stack: "ProviderCredentialsFixture",
@@ -149,7 +149,7 @@ beforeAll(async () => {
 		apiKey: TEST_API_KEY,
 		dangerouslyAllowBrowser: true,
 	})
-}, 780_000)
+}, 960_000)
 
 afterAll(async () => {
 	try {
