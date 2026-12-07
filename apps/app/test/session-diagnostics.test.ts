@@ -238,9 +238,13 @@ it(
 			const summary = await within(container).findByText("Recorded events")
 			summary.click()
 			const panel = within(container).getByRole("region", { name: "Recorded events" })
-			const first = await within(panel).findByRole("button", { name: "#22 agent.message" })
+			const first = await within(panel).findByRole("button", {
+				name: "#22 agent.message Saved reply",
+			})
 			expect(requests).toEqual([[null, []]])
 			const selected = () => panel.querySelector("pre")
+			expect(first.getAttribute("aria-expanded")).toBe("false")
+			expect(selected()).toBeNull()
 			first.focus()
 			first.click()
 			await waitFor(() => expect(first.getAttribute("aria-expanded")).toBe("true"))
@@ -255,7 +259,7 @@ it(
 			button(panel, "Older events").click()
 			const retry = await within(panel).findByRole("button", { name: "Retry events" })
 			retry.click()
-			await within(panel).findByRole("button", { name: "#1 user.message" })
+			await within(panel).findByRole("button", { name: "#1 user.message Message 1" })
 			expect(requests).toEqual([
 				[null, []],
 				["older", []],
@@ -263,7 +267,7 @@ it(
 			])
 			expect(button(panel, "Older events").disabled).toBe(true)
 			button(panel, "Newer events").click()
-			await within(panel).findByRole("button", { name: "#22 agent.message" })
+			await within(panel).findByRole("button", { name: "#22 agent.message Saved reply" })
 			expect(selected()).toBeNull()
 
 			fireEvent.change(within(panel).getByLabelText("Event type"), {
@@ -272,7 +276,7 @@ it(
 			await within(panel).findByText("No matching events.")
 			expect(requests.at(-1)).toEqual([null, ["agent.message"]])
 			button(panel, "Older events").click()
-			await within(panel).findByRole("button", { name: "#22 agent.message" })
+			await within(panel).findByRole("button", { name: "#22 agent.message Saved reply" })
 			expect(requests.at(-1)).toEqual(["matching", ["agent.message"]])
 			expect(button(panel, "Older events").disabled).toBe(true)
 			await within(panel).findByText(/repeated a page/u)
