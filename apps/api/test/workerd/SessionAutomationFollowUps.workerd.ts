@@ -210,6 +210,7 @@ const followUpJourney = async (harness: AgentHarness) => {
 		nodes: {
 			check: {
 				type: "code",
+				timeout: 60,
 				script: `
 						const { workflow_runs } = await tools.runs({ repo: "acme/api", branch: "main" })
 						const failed = workflow_runs.find((run) => run.conclusion === "failure")
