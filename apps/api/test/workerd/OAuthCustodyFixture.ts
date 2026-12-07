@@ -42,6 +42,11 @@ class OAuthCustodyProbe extends Cloudflare.DurableObject<OAuthCustodyProbe>()(
 					storage.kv.put("provider-calls", calls() + 1)
 					switch (body.get("refresh_token")) {
 						case "fixture-refresh-lost":
+							if (storage.kv.get<boolean>("lost-sent") === true) {
+								// The provider rotated this token when it was first sent.
+								return Response.json({ error: "invalid_grant" }, { status: 400 })
+							}
+							storage.kv.put("lost-sent", true)
 							dispatched.resolve()
 							// The driver kills this Worker before a token reply is delivered.
 							return new Promise<Response>(() => {})
