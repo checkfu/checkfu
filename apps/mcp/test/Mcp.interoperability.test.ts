@@ -363,8 +363,6 @@ describe("independent MCP SDK interoperability", () => {
 						expect(names).toContain("automationRuns_resolveApproval")
 						expect(names).not.toContain("automationRuns_signalToken")
 						expect(names).not.toContain("automationRuns_resume")
-						const agent = await sdk.agents.create({ name: "Reviewer", model: "gpt-6.2-sol" })
-						const environment = await sdk.environments.create({ name: "Workflows" })
 						const created = decodeAutomation(
 							await callOk(client, {
 								name: "automations_createAutomation",
@@ -372,14 +370,6 @@ describe("independent MCP SDK interoperability", () => {
 									idempotency_key: "workflow-operations",
 									body: {
 										name: "Review and release",
-										agent: agent.id,
-										environment_id: environment.id,
-										initial_events: [
-											{
-												type: "user.message",
-												content: [{ type: "text", text: "Review the item." }],
-											},
-										],
 										start: "gate",
 										nodes: {
 											gate: {
@@ -404,6 +394,14 @@ describe("independent MCP SDK interoperability", () => {
 								},
 							}),
 						)
+						expect(created).toMatchObject({
+							agent: null,
+							environment_id: null,
+							initial_events: null,
+						})
+						await expect
+							.poll(() => callOk(client, { name: "automations_listAutomations", arguments: {} }))
+							.toMatchObject({ data: [{ id: created.id, agent: null }] })
 						const input = { item: "report" }
 						const run = decodeQueuedRun(
 							await callOk(client, {
@@ -455,6 +453,20 @@ describe("independent MCP SDK interoperability", () => {
 							status: "succeeded",
 							result: "Released report",
 						})
+						const history = { automation_id: created.id }
+						const recordedResult = {
+							id: run.id,
+							agent: null,
+							result: "Released report",
+						}
+						await expect
+							.poll(() =>
+								callOk(client, { name: "automationRuns_list", arguments: { query: history } }),
+							)
+							.toMatchObject({ data: [recordedResult] })
+						expect(
+							await callOk(client, { name: "automations_listRuns", arguments: { path: history } }),
+						).toMatchObject({ data: [recordedResult] })
 						await expect(resumeRun()).rejects.toMatchObject({ status: 409 })
 						const persisted = await callOk(client, {
 							name: "automationRuns_retrieve",
