@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import { FileId } from "@checkfu/sdk/Schemas"
+import { shortId } from "@checkfu/ui/format"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
@@ -849,7 +850,7 @@ it.skipIf(!required && !chrome)(
 								expect(Buffer.from(await owner.files.bytes(target.id))).toEqual(bytes)
 								expect((await owner.files.list()).data).toHaveLength(26)
 
-								const decoyBytes = Buffer.from("newer copy with different contents\n")
+								const decoyBytes = Buffer.from("revision,verified\n2,café\n")
 								const decoy = await upload("Café %_!.csv", decoyBytes)
 								expect(decoy.id).not.toBe(target.id)
 								expect(Buffer.from(await owner.files.bytes(decoy.id))).toEqual(decoyBytes)
@@ -923,13 +924,49 @@ it.skipIf(!required && !chrome)(
 										),
 									"both same-name Files in the filtered results",
 								)
-								await evaluate(`(${rowFor(target.id)}).focus()`)
+								const [older, newer] = await Promise.all([
+									owner.files.retrieve(target.id),
+									owner.files.retrieve(decoy.id),
+								])
+								expect(older.size).toBe(newer.size)
+								const expectedRows = [newer, older].map(({ id, created_at }) => ({
+									label: shortId(id),
+									id,
+									saved: created_at,
+								}))
+								expect(
+									await evaluate(`(${rows}).map(link => {
+									const idLabel = document.getElementById(link.getAttribute('aria-describedby'));
+									return { label: idLabel?.innerText, id: idLabel?.title, saved: link.closest('tr').querySelector('time')?.dateTime };
+								})`),
+								).toEqual(expectedRows)
+								await evaluate(`(${rows}).find(link => {
+									const idLabel = document.getElementById(link.getAttribute('aria-describedby'));
+									return idLabel?.innerText === ${JSON.stringify(shortId(target.id))};
+								}).focus()`)
 								await press("Enter", 13)
 								await until(
 									() =>
 										evaluate<boolean>(`document.activeElement === document.querySelector('[aria-label="File details"] h2') &&
 										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())}`),
 									"the original File opens with focus in its preview",
+								)
+								expect(
+									await evaluate<string>(
+										`Array.from(document.querySelectorAll('[aria-label="File details"] dt')).find(term => term.textContent === 'Saved')?.nextElementSibling?.querySelector('time')?.dateTime`,
+									),
+								).toBe(older.created_at)
+								await send("Browser.grantPermissions", {
+									origin,
+									permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+								})
+								await connectionControls(browser).click("Copy file ID")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`navigator.clipboard.readText().then(text => text === ${JSON.stringify(target.id)})`,
+										),
+									"the exact File ID copied to the clipboard",
 								)
 								await press("Escape", 27)
 								await until(
@@ -1215,7 +1252,7 @@ it.skipIf(!required && !chrome)(
 												evaluate<boolean>(`new URLSearchParams(location.search).get("file") ===
 										${JSON.stringify(saved.id)} &&
 										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())} &&
-										document.querySelector('[aria-label="File details"] time')?.dateTime === ${JSON.stringify(saved.expires_at)}`),
+										Array.from(document.querySelectorAll('[aria-label="File details"] dt')).find(term => term.textContent === 'Expires')?.nextElementSibling?.querySelector('time')?.dateTime === ${JSON.stringify(saved.expires_at)}`),
 											"the originally saved File with its exact preview and expiration",
 										)
 										expect(uploads).toHaveLength(3)

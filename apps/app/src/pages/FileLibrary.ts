@@ -1,6 +1,7 @@
 import { MAX_FILE_NAME_LENGTH } from "@checkfu/sdk/Limits"
 import { DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -33,6 +34,10 @@ const FileDeleteReview = Component.lazy("FileDeleteReview", () =>
 	import("./FileDeleteReview.ts").then((module) => module.FileDeleteReview),
 )
 
+const CopyFileId = Component.lazy("CopySavedFileId", () =>
+	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
+)
+
 const styles = stylex.create({
 	searchBar: { alignItems: "flex-end" },
 	panelHeader: { justifyContent: "space-between" },
@@ -62,6 +67,8 @@ const styles = stylex.create({
 	},
 	name: { overflowWrap: "anywhere", whiteSpace: "normal" },
 	selected: { fontWeight: 600 },
+	fileName: { display: "flex", flexDirection: "column", alignItems: "start", gap: space.xs },
+	saved: { whiteSpace: "normal" },
 	preview: {
 		backgroundColor: color.muted,
 		borderRadius: radius.md,
@@ -83,6 +90,7 @@ const FilePreviewInput = Schema.Struct({
 const FileEntry = Schema.Struct({
 	...FilePreviewInput.fields,
 	filename: Schema.String,
+	created_at: Schema.String,
 	expires_at: Schema.NullOr(Schema.String),
 	origin: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("upload") }),
@@ -466,6 +474,18 @@ export const FileLibrary = Html.component({
 										.on("click", retry)
 										.children("Try again"),
 						])
+			const rows = files?.items.filter(({ id }) => id !== deleted?.id) ?? []
+			const nameCounts = new Map<string, number>()
+			for (const { name } of rows) {
+				nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
+			}
+			const savedAt = (iso: string) =>
+				h.time.attr("datetime", iso).children(
+					new Date(iso).toLocaleString(undefined, {
+						dateStyle: "medium",
+						timeStyle: "medium",
+					}),
+				)
 			const list = h.div.attrs(sx(styles.stack, styles.list)).children(
 				listError === undefined ? null : errorNotice(listError, Message.RetryList()),
 				files === undefined && listError === undefined
@@ -476,8 +496,7 @@ export const FileLibrary = Html.component({
 					: DataTable(h, {
 							label: "Saved Files",
 							stackOnSmall: true,
-							rows:
-								deleted === null ? files.items : files.items.filter(({ id }) => id !== deleted.id),
+							rows,
 							rowKey: ({ id }) => id,
 							empty:
 								filename !== ""
@@ -489,13 +508,24 @@ export const FileLibrary = Html.component({
 								{
 									key: "name",
 									heading: "Name",
-									cell: (row) =>
-										link(libraryHref(h.props, row.id), row.name)
-											.ref(FileRowLink.at(row.id))
-											.attrs({
-												...(row.id === id ? { "aria-current": "true" } : {}),
-												...sx(styles.name, row.id === id && styles.selected),
-											}),
+									cell: (row) => {
+										const idLabel =
+											(nameCounts.get(row.name) ?? 0) > 1 ? `saved-file-${row.id}` : undefined
+										return h.div.attrs(sx(styles.fileName)).children(
+											link(libraryHref(h.props, row.id), row.name)
+												.ref(FileRowLink.at(row.id))
+												.attrs({
+													...(row.id === id ? { "aria-current": "true" } : {}),
+													"aria-describedby": idLabel,
+													...sx(styles.name, row.id === id && styles.selected),
+												}),
+											idLabel === undefined
+												? null
+												: h.span
+														.attrs({ id: idLabel, title: row.id, ...sx(ui.codeMuted) })
+														.children(shortId(row.id)),
+										)
+									},
 								},
 								{
 									key: "origin",
@@ -504,6 +534,12 @@ export const FileLibrary = Html.component({
 										session === undefined || row.turn === undefined ? row.origin : String(row.turn),
 								},
 								{ key: "size", heading: "Size", cell: (row) => `${row.size.toLocaleString()} B` },
+								{
+									key: "saved",
+									heading: "Saved",
+									style: styles.saved,
+									cell: (row) => savedAt(row.created_at),
+								},
 							],
 						}),
 				files?.more._tag === "Failed" ? errorNotice(files.more.error, Message.More()) : null,
@@ -603,6 +639,17 @@ export const FileLibrary = Html.component({
 														),
 												currentDownload?.issue ? downloadProblem(h, currentDownload.issue) : null,
 												DescriptionList(h, [
+													...Description(h, "File ID", [
+														h.div
+															.attrs(sx(styles.row))
+															.children(
+																h.span
+																	.attrs({ title: file.id, ...sx(ui.codeMuted) })
+																	.children(shortId(file.id)),
+																CopyFileId(h, { props: { label: "Copy file ID", value: file.id } }),
+															),
+													]),
+													...Description(h, "Saved", [savedAt(file.created_at)]),
 													...Description(h, "Size", [`${file.size.toLocaleString()} bytes`]),
 													...Description(
 														h,
