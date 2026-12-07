@@ -31,6 +31,10 @@ const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
 	import("./WorkspaceSwitcher.ts").then(({ WorkspaceSwitcher }) => WorkspaceSwitcher),
 )
 
+const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
+	import("./DashboardPageFinder.ts").then(({ DashboardPageFinder }) => DashboardPageFinder),
+)
+
 const Theme = Schema.Literals(["light", "dark"])
 const SessionCheck = Schema.Struct({ visit: Schema.Int, signedIn: Schema.Boolean })
 const NavigationToggle = Html.ref("Dashboard.navigationToggle", "button")
@@ -356,6 +360,14 @@ export const Dashboard = Html.component({
 							h.a
 								.attrs({ href: "/sessions", "aria-label": "Checkfu home" })
 								.children(Logo(h, styles.logo)),
+							ready
+								? DashboardPageFinder(h, {
+										props: {},
+										onEmit: {
+											Selected: ({ href }) => DashboardMessage.SelectedNavigation({ href }),
+										},
+									})
+								: null,
 							Button(h, { size: "sm", variant: "outline", style: shellStyles.navigationToggle })
 								.ref(NavigationToggle)
 								.attrs({

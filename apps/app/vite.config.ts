@@ -15,13 +15,13 @@ if (
 }
 const styleCompiler: Plugin = { ...compiler, name: compiler.name }
 
-// Consolidate the browser libraries and dashboard bootstrap. Credential helpers
-// and authoring codecs load with the features that use them.
+// Consolidate the browser libraries and dashboard bootstrap. Credential helpers,
+// authoring codecs, and document shortcuts load with the features that use them.
 const browserRuntime = (id: string) => {
 	const path = id.replaceAll("\\", "/")
 	return (
 		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
-			!/node_modules\/effect\/dist\/http-api\//u.test(path)) ||
+			!/node_modules\/effect\/dist\/(?:http-api\/|ui\/html\/HtmlSubscription\.js$)/u.test(path)) ||
 		/\/src\/(?:agent-create-draft|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
