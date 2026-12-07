@@ -183,25 +183,12 @@ export const IntegrationCatalog = Html.component({
 					: h.section.attrs({ "aria-labelledby": id, ...sx(styles.group) }).children(
 							h.h2.attr("id", id).attrs(sx(ui.label)).children(heading),
 							h.ul.attrs(sx(styles.results)).children(
-								entries.map(({ id, name, source, rows }) =>
+								entries.map(({ id, name, rows }) =>
 									h.li
 										.key(id)
 										.attrs(sx(styles.entry))
 										.children(
-											h.div.attrs(sx(styles.row)).children(
-												h.h3.attrs(sx(ui.label)).children(name),
-												source === undefined
-													? null
-													: h.a
-															.attrs({
-																href: source,
-																target: "_blank",
-																rel: "noreferrer",
-																"aria-label": `${name} source YAML`,
-																...sx(ui.link),
-															})
-															.children("Source YAML"),
-											),
+											h.div.attrs(sx(styles.row)).children(h.h3.attrs(sx(ui.label)).children(name)),
 											h.ul.attrs(sx(styles.capabilities)).children(
 												rows.map(({ surface, action }) =>
 													h.li
