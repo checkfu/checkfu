@@ -76,30 +76,30 @@ describe("Automation alarms", () => {
 				Effect.succeed(
 					CatalogPoll.of({
 						read: ({ cursor, polling, workspace_id }) =>
-							Effect.suspend(() => {
+							Effect.gen(function* () {
 								expect(polling).toEqual(input)
 								expect(workspace_id).toBe(DEFAULT_WORKSPACE_ID)
 								cursors.push(cursor)
 								if (cursors.length === 4) {
-									return Effect.fail(CatalogPollFailed.make({}))
+									return yield* Effect.fail(CatalogPollFailed.make({}))
 								}
 								if (cursors.length === 5) {
-									return Effect.succeed({
+									return {
 										page: {
 											items: [{ ...item, payload: "é".repeat(33_000) }],
 											cursor: "oversized",
 										},
-									})
+									}
 								}
 								if (cursors.length === 6) {
-									return Effect.succeed({ page: { items: [item], cursor: "recovered" } })
+									return { page: { items: [item], cursor: "recovered" } }
 								}
-								return Effect.succeed({
+								return {
 									page:
 										cursor === null
 											? { items: [], cursor: firstCursor }
 											: { items: [item], cursor: nextCursor },
-								})
+								}
 							}),
 					}),
 				),
