@@ -66,6 +66,7 @@ import {
 	WorkflowOutputObjectsLive,
 	WorkflowOutputsR2,
 } from "./Workflow/WorkflowOutputObjects.do.ts"
+import { AutomationResourcesLive } from "./Workflow/AutomationResources.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
 import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import {
@@ -241,6 +242,16 @@ const CheckfuLive = Checkfu.layer(
 		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(WorkflowCodeLive),
 		Layer.provide(WorkflowOutputsLive),
+		Layer.provide(
+			AutomationResourcesLive.pipe(
+				Layer.provide([
+					FileStoreLive,
+					ArtifactStoreLive,
+					ListingLive,
+					ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+				]),
+			),
+		),
 		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),

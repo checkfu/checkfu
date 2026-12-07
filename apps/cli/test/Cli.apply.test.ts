@@ -222,6 +222,86 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("resolves Memory and Sessions steps from local project files", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const workflow = path.join(root, "record.yaml")
+					const options = { fileSystem: NodeFileSystem.layer }
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"type: agent\nname: Reviewer\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(
+						path.join(root, "notes.yaml"),
+						"type: memory_store\nname: Notes\n",
+					)
+					yield* fs.writeFileString(
+						workflow,
+						stringify({
+							type: "automation",
+							name: "Record recent Sessions",
+							start: "recent",
+							nodes: {
+								recent: {
+									type: "sessions",
+									agent_id: "./agent.yaml",
+									limit: 2,
+									then: { out: "record", none: null, error: null },
+								},
+								record: {
+									type: "memory",
+									action: "write",
+									memory_store_id: "./notes.yaml",
+									path: "/recent.md",
+									content: "{{nodes.recent.output.sessions.0.transcript}}",
+									precondition: { type: "absent" },
+									then: { out: "done", conflict: null, error: null },
+								},
+								done: { type: "end" },
+							},
+						}),
+					)
+					const apply = (flag: string) =>
+						cli.run(["apply", "--lock-file", lock, flag, workflow], options)
+					const applied = plan(yield* apply("--yes"))
+					const created = new Map(applied.map((entry) => [entry.file, entry]))
+					expect(applied.at(-1)).toMatchObject({ action: "create", file: "./record.yaml" })
+					const record = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						created.get("./record.yaml")?.id ?? "",
+					])
+					expect(record.exitCode, record.stderr).toBe(0)
+					expect(JSON.parse(record.stdout)).toMatchObject({
+						nodes: {
+							recent: { type: "sessions", agent_id: expect.stringMatching(/^agent_/u) },
+							record: {
+								type: "memory",
+								memory_store_id: expect.stringMatching(/^(?:ms|mst|mstore|memstore)_/u),
+							},
+						},
+					})
+					expect(JSON.parse(record.stdout)).toMatchObject({
+						nodes: {
+							recent: { agent_id: created.get("./agent.yaml")?.id },
+							record: { memory_store_id: created.get("./notes.yaml")?.id },
+						},
+					})
+					expect(
+						plan(yield* apply("--dry-run")).every(({ action }) => action === "unchanged"),
+					).toBe(true)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("replays the original workflow agent file pins and applies the new Agent head", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

@@ -2589,12 +2589,107 @@ export const AutomationAgentNode = Schema.Struct({
 	),
 })
 
+const AutomationResourceExits = {
+	out: AutomationTarget,
+	error: AutomationTarget,
+}
+
+const AutomationMemoryNode = {
+	type: Schema.Literal("memory"),
+	memory_store_id: ResourceId,
+	path: AutomationTemplate,
+}
+const AutomationMemoryPrecondition = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("absent") }),
+	Schema.Struct({ type: Schema.Literal("content_sha256"), content_sha256: AutomationTemplate }),
+])
+
+const AutomationArtifactNode = {
+	type: Schema.Literal("artifact"),
+	artifact_id: ResourceId,
+}
+
+export const AutomationResourceNode = Schema.Union([
+	Schema.Struct({
+		...AutomationMemoryNode,
+		action: Schema.Literal("read"),
+		then: Schema.Struct({ ...AutomationResourceExits, missing: AutomationTarget }),
+	}),
+	Schema.Struct({
+		...AutomationMemoryNode,
+		action: Schema.Literal("write"),
+		content: MemoryContent,
+		precondition: AutomationMemoryPrecondition,
+		then: Schema.Struct({ ...AutomationResourceExits, conflict: AutomationTarget }),
+	}),
+	Schema.Struct({
+		...AutomationMemoryNode,
+		action: Schema.Literal("delete"),
+		expected_content_sha256: AutomationTemplate,
+		then: Schema.Struct({ ...AutomationResourceExits, conflict: AutomationTarget }),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("file"),
+		action: Schema.Literal("read"),
+		file_id: ResourceId,
+		then: Schema.Struct(AutomationResourceExits),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("file"),
+		action: Schema.Literal("write"),
+		name: AutomationTemplate,
+		mime_type: AutomationTemplate,
+		content: Schema.String.check(
+			Schema.isMaxLength(MAX_AUTOMATION_STORED_OUTPUT_BYTES),
+			isWellFormedText,
+		),
+		then: Schema.Struct(AutomationResourceExits),
+	}),
+	Schema.Struct({
+		...AutomationArtifactNode,
+		action: Schema.Literal("read"),
+		version: Schema.optionalKey(PositiveInt),
+		path: AutomationTemplate,
+		then: Schema.Struct({ ...AutomationResourceExits, missing: AutomationTarget }),
+	}),
+	Schema.Struct({
+		...AutomationArtifactNode,
+		action: Schema.Literal("save"),
+		expected_version: PositiveInt,
+		files: Schema.Array(
+			Schema.Struct({
+				path: AutomationTemplate,
+				content: Schema.String.check(
+					Schema.isMaxLength(MAX_AUTOMATION_STORED_OUTPUT_BYTES),
+					isWellFormedText,
+				),
+			}),
+		).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+		then: Schema.Struct({ ...AutomationResourceExits, conflict: AutomationTarget }),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("sessions"),
+		agent_id: ResourceId,
+		limit: PositiveInt.check(Schema.isLessThanOrEqualTo(50)),
+		status: Schema.optionalKey(SessionStatus),
+		then: Schema.Struct({ ...AutomationResourceExits, none: AutomationTarget }),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("message"),
+		session_id: ResourceId,
+		text: MessageText,
+		then: Schema.Struct(AutomationResourceExits),
+	}),
+])
+export type AutomationResourceNode = typeof AutomationResourceNode.Type
+
 export const AutomationNode = Schema.Union([
 	AutomationAgentNode,
 	AutomationHttpNode,
 	AutomationToolNode,
 	AutomationCodeNode,
 	AutomationEachNode,
+	...AutomationResourceNode.members,
 	Schema.Struct({
 		type: Schema.Literal("run"),
 		automation_id: AutomationId,

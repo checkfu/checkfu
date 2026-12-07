@@ -15,6 +15,11 @@ import {
 	SealAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
 import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
+import {
+	AutomationSessionCursors,
+	EraseAutomationSessionCursors,
+	SealAutomationSessionCursors,
+} from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
 import { ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
@@ -110,6 +115,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const environments = yield* Environment
 	const automations = yield* Automation
 	const automationStates = yield* AutomationState
+	const sessionCursors = yield* AutomationSessionCursors
 	const workflowOutputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 	const artifacts = yield* Artifact
 	const files = yield* File
@@ -331,6 +337,13 @@ export const makeErasureExecutor = Effect.gen(function* () {
 							},
 						)
 						yield* automationStates.rewritten(receipt)
+						yield* sessionCursors.send(new SealAutomationSessionCursors({ automation_id }))
+						const cursors = yield* sessionCursors.rewrite(
+							automation_id,
+							new EraseAutomationSessionCursors(),
+							{ rewriteId: `workspace-erasure/${erasureJobId}` },
+						)
+						yield* sessionCursors.rewritten(cursors)
 						storagePurged += 1
 					}
 					for (const id of artifactIds) {
