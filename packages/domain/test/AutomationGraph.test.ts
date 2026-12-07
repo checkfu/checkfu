@@ -67,6 +67,83 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it("accepts Memory, File, Artifact, Session listing and message steps with explicit exits", () => {
+		const graph = {
+			start: "memory",
+			nodes: {
+				memory: {
+					type: "memory",
+					action: "read",
+					memory_store_id: "mst_lessons",
+					path: "/lessons.md",
+					then: { out: "file", missing: null, error: null },
+				},
+				file: {
+					type: "file",
+					action: "write",
+					name: "notes.txt",
+					mime_type: "text/plain",
+					content: "{{nodes.memory.output.content}}",
+					then: { out: "artifact", error: null },
+				},
+				artifact: {
+					type: "artifact",
+					action: "read",
+					artifact_id: "art_skill",
+					path: "SKILL.md",
+					then: { out: "sessions", missing: null, error: null },
+				},
+				sessions: {
+					type: "sessions",
+					agent_id: "agent_support",
+					limit: 10,
+					then: { out: "message", none: null, error: null },
+				},
+				message: {
+					type: "message",
+					session_id: "{{nodes.sessions.output.sessions.0.id}}",
+					text: "Review the file.",
+					then: { out: "done", error: null },
+				},
+				done: { type: "end", result: "Saved" },
+			},
+		}
+		const decoded = decodeGraph(JSON.stringify(graph))
+		expect(Option.isSome(decoded)).toBe(true)
+		expect(Option.map(decoded, (value) => graphProblems(value))).toEqual(Option.some([]))
+	})
+
+	it("reports invalid literal resource paths and hashes on the step", () => {
+		const graph = {
+			start: "memory",
+			nodes: {
+				memory: {
+					type: "memory",
+					action: "write",
+					memory_store_id: "mst_notes",
+					path: "notes.md",
+					content: "Updated notes",
+					precondition: { type: "content_sha256", content_sha256: "abc" },
+					then: { out: "artifact", conflict: null, error: null },
+				},
+				artifact: {
+					type: "artifact",
+					action: "read",
+					artifact_id: "art_skill",
+					path: "../SKILL.md",
+					then: { out: "done", missing: null, error: null },
+				},
+				done: { type: "end" },
+			},
+		}
+		const decoded = Option.getOrThrow(decodeGraph(JSON.stringify(graph)))
+		expect(graphProblems(decoded)).toEqual([
+			"memory: use an absolute Memory path.",
+			"memory: use a SHA-256 content checksum.",
+			"artifact: use a path relative to the Artifact root.",
+		])
+	})
+
 	it("reads the trigger only for templated starting messages and keeps the message limit", () => {
 		let contextReads = 0
 		const context = () => {

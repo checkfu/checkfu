@@ -14,6 +14,7 @@ import {
 	MAX_AUTOMATION_CHILD_DEPTH,
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationNode, AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -38,6 +39,7 @@ import {
 	executeStoredCode,
 	executeWorkflowCode,
 	executeWorkflowScriptTools,
+	executeWorkflowResource,
 	finishRunStep,
 	interruptWorkflowAgent,
 	openRunWait,
@@ -49,6 +51,7 @@ import {
 	sendStoredHttp,
 	startWorkflowAgent,
 	startRunStep,
+	stageWorkflowSessionCursor,
 	stopWorkflowChild,
 	stopWorkflowDelegation,
 } from "./AutomationRunActivities.ts"
@@ -58,6 +61,15 @@ import {
 	CommitAutomationState,
 	fitsAutomationState,
 } from "./AutomationState.aggregate.ts"
+import {
+	AutomationSessionCursors,
+	sessionCursorPositions,
+	StageAutomationSessionCursors,
+} from "./AutomationSessionCursors.aggregate.ts"
+import {
+	ClaimAutomationSessionCursors,
+	ClaimAutomationSessionCursorsDecision,
+} from "./ClaimAutomationSessionCursors.decision.ts"
 import type { StatefulCodeOutput } from "./AutomationRunActivities.ts"
 import { AutomationRunControl, executionDeadlineReached } from "./AutomationRunControl.aggregate.ts"
 import { AutomationRunDeadline } from "./AutomationRunDeadline.ts"
@@ -124,6 +136,7 @@ import {
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
 import { WorkflowOutputRefused, WorkflowOutputs } from "./WorkflowOutputs.external.ts"
 import type { WorkflowOutputValue } from "./WorkflowOutputs.external.ts"
+import { WorkflowResourceRefused, WorkflowResources } from "./WorkflowResources.external.ts"
 import { retryWorkflowAction } from "./WorkflowRetry.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
 
@@ -171,6 +184,17 @@ const outOfState = (result: Pick<StatefulCodeOutput, "script_calls">) =>
 		"Automation state exceeds 32 keys or 64 KiB, or has an invalid key.",
 		result,
 	)
+
+const cursorBusy = WorkflowResourceRefused.make({
+	error_type: "workflow_session_cursor_busy",
+	message: "Another run is using the Automation’s Session cursor.",
+	unrecoverable: false,
+})
+const cursorLimit = WorkflowResourceRefused.make({
+	error_type: "workflow_session_cursor_limit",
+	message: "The Automation has exceeded its Session cursor capacity.",
+	unrecoverable: false,
+})
 
 const utf8 = new TextEncoder()
 
@@ -260,6 +284,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const controls = yield* AutomationRunControl
 		const dispatches = yield* WorkflowActionDispatch
 		const automationStates = yield* AutomationState
+		const sessionCursors = yield* AutomationSessionCursors
+		const claimSessionCursors = yield* ClaimAutomationSessionCursorsDecision
 		const readProgress = yield* makeAutomationRunProgressReader
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
@@ -273,6 +299,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
+		const resources = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowResources))
 		const cancelChild = (run_id: string) =>
 			controls.send(new RequestAutomationRunCancellation({ run_id })).pipe(Effect.asVoid)
 		const stopAgent = Effect.fnUntraced(function* (
@@ -1012,6 +1039,131 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 											),
 										),
 							}),
+					resource: (node, step, request) =>
+						Effect.gen(function* () {
+							if (resources === undefined || storage === undefined) {
+								return yield* Effect.fail(
+									WorkflowResourceRefused.make({
+										error_type: "workflow_resource_unavailable",
+										message: "Workflow resource steps are unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const cursor =
+								request.type === "sessions"
+									? JSON.stringify([node, request.agent_id, request.status ?? null])
+									: null
+
+							const action = interruptibleAction(
+								key,
+								Effect.gen(function* () {
+									if (cursor !== null) {
+										yield* claimSessionCursors
+											.send(
+												new ClaimAutomationSessionCursors({
+													automation_id,
+													run_id: key,
+												}),
+											)
+											.pipe(
+												Effect.retry({
+													times: 10,
+													schedule: Schedule.spaced("100 millis"),
+													while: (error) => error._tag === "AutomationSessionCursorBusy",
+												}),
+												Effect.catchTag("AutomationSessionCursorBusy", () =>
+													Effect.fail(cursorBusy),
+												),
+											)
+									}
+									const position =
+										cursor === null
+											? undefined
+											: sessionCursorPositions((yield* sessionCursors.get(automation_id)).staged)[
+													cursor
+												]
+									return yield* resources.execute({
+										workspace_id: snapshot.workspace_id,
+										automation_id,
+										run_id: key,
+										step,
+										request,
+										...(position === undefined ? {} : { position }),
+									})
+								}),
+								(failure) => WorkflowResourceRefused.make({ ...failure, unrecoverable: false }),
+							)
+							const guarded =
+								(request.type === "file" && request.action === "write") ||
+								(request.type === "memory" && request.action !== "read")
+									? dispatchOnce(
+											`${key}/${step}`,
+											action,
+											WorkflowResourceRefused.make({
+												error_type: "workflow_resource_write_unconfirmed",
+												message:
+													"Check the resource to confirm whether the previous write took effect.",
+												unrecoverable: false,
+											}),
+										)
+									: action
+							const { exit, value, position } = yield* executeWorkflowResource(
+								step,
+								guarded.pipe(
+									Effect.flatMap(({ exit, output, position }) => {
+										const bytes = utf8.encode(JSON.stringify(output)).byteLength
+										if (bytes > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
+											return Effect.fail<WorkflowResourceRefused | WorkflowOutputRefused>(
+												WorkflowResourceRefused.make({
+													error_type: "workflow_resource_output_too_large",
+													message: "The resource step result exceeds 256 KiB.",
+													unrecoverable: false,
+												}),
+											)
+										}
+										return storage.compact(step, output).pipe(
+											Effect.map((value) => ({
+												exit,
+												value,
+												...(position === undefined ? {} : { position }),
+											})),
+										)
+									}),
+								),
+							)
+							const hydrated = yield* storage.restore(value)
+							if (cursor !== null && position !== undefined) {
+								yield* stageWorkflowSessionCursor(
+									step,
+									Effect.gen(function* () {
+										const { staged } = yield* sessionCursors.get(automation_id)
+										const positions = JSON.stringify({
+											...sessionCursorPositions(staged),
+											[cursor]: position,
+										})
+										yield* sessionCursors
+											.send(
+												new StageAutomationSessionCursors({
+													automation_id,
+													run_id: key,
+													positions,
+												}),
+												{ commandId: `session-cursor/${key}/${step}` },
+											)
+											.pipe(
+												Effect.catchTags({
+													AutomationSessionCursorBusy: () => Effect.fail(cursorBusy),
+													AutomationSessionCursorLimit: () => Effect.fail(cursorLimit),
+													CommandIdReused: Effect.die,
+												}),
+											)
+									}),
+								)
+							}
+							return { exit, ...hydrated }
+						}),
+
 					startStep: (position) => startRunStep(position, executionStatus(key)),
 					finishStep: (position, startedAt, step) =>
 						finishRunStep(

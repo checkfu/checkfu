@@ -1,6 +1,9 @@
 import {
+	ArtifactPath,
 	AutomationGraph,
+	AutomationResourceNode,
 	AutomationRunStep,
+	ContentSha256,
 	DEFAULT_AUTOMATION_GRAPH,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
 	MAX_AUTOMATION_CHOICES,
@@ -14,6 +17,7 @@ import {
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_RUN_STEPS,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
+	MemoryPath,
 } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type {
@@ -455,6 +459,34 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "approve") {
 		return [node.message]
 	}
+	if (node.type === "memory") {
+		const common = [node.memory_store_id, node.path]
+		if (node.action === "delete") {
+			return [...common, node.expected_content_sha256]
+		}
+		if (node.action === "write") {
+			return [
+				...common,
+				node.content,
+				...(node.precondition.type === "content_sha256" ? [node.precondition.content_sha256] : []),
+			]
+		}
+		return common
+	}
+	if (node.type === "file") {
+		return node.action === "read" ? [node.file_id] : [node.name, node.mime_type, node.content]
+	}
+	if (node.type === "artifact") {
+		return node.action === "read"
+			? [node.artifact_id, node.path]
+			: [node.artifact_id, ...node.files.flatMap(({ path, content }) => [path, content])]
+	}
+	if (node.type === "sessions") {
+		return [node.agent_id]
+	}
+	if (node.type === "message") {
+		return [node.session_id, node.text]
+	}
 	if (node.type === "http") {
 		return [
 			node.url,
@@ -730,6 +762,33 @@ const agentDefaultProblems = (
 					: []),
 			]
 
+const resourceProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	const problems: Array<string> = []
+	const validate = (value: string, valid: (value: string) => boolean, message: string) => {
+		if (!hasWorkflowTemplateReference(value) && !valid(value)) {
+			problems.push(`${id}: ${message}`)
+		}
+	}
+	if (node.type === "memory") {
+		validate(node.path, Schema.is(MemoryPath), "use an absolute Memory path.")
+		const hash =
+			node.action === "delete"
+				? node.expected_content_sha256
+				: node.action === "write" && node.precondition.type === "content_sha256"
+					? node.precondition.content_sha256
+					: undefined
+		if (hash !== undefined) {
+			validate(hash, Schema.is(ContentSha256), "use a SHA-256 content checksum.")
+		}
+	}
+	if (node.type === "artifact") {
+		for (const path of node.action === "read" ? [node.path] : node.files.map(({ path }) => path)) {
+			validate(path, Schema.is(ArtifactPath), "use a path relative to the Artifact root.")
+		}
+	}
+	return problems
+}
+
 export const graphProblems = (
 	graph: AutomationGraph,
 	startingMessage?: string,
@@ -759,6 +818,7 @@ export const graphProblems = (
 			...retryProblems(id, node),
 			...guardProblems(id, node),
 			...agentProblems(id, node),
+			...resourceProblems(id, node),
 			...(defaults === undefined ? [] : agentDefaultProblems(id, node, defaults, startingMessage)),
 		)
 	}
@@ -968,7 +1028,77 @@ type WorkflowActionResult = WorkflowCodeOutput & {
 	readonly stored_output?: NonNullable<AutomationRunStep["stored_output"]>
 }
 
+type ResourceExit = "out" | "missing" | "conflict" | "none"
+type ResourceResult = WorkflowActionResult & { readonly exit: ResourceExit }
+
+export const hasWorkflowTemplateReference = (value: string): boolean =>
+	(parseTemplate(value) ?? []).some((part) => part.kind === "reference")
+
+export const isWorkflowResource = (node: AutomationNode): node is AutomationResourceNode =>
+	node.type === "memory" ||
+	node.type === "file" ||
+	node.type === "artifact" ||
+	node.type === "sessions" ||
+	node.type === "message"
+
+const decodeResourceNode = Schema.decodeUnknownOption(AutomationResourceNode)
+
+const renderResource = (node: AutomationResourceNode, render: (value: string) => string) => {
+	switch (node.type) {
+		case "memory": {
+			const path = render(node.path)
+			const memory_store_id = render(node.memory_store_id)
+			if (node.action === "write") {
+				const precondition =
+					node.precondition.type === "absent"
+						? node.precondition
+						: { ...node.precondition, content_sha256: render(node.precondition.content_sha256) }
+				return { ...node, path, memory_store_id, precondition, content: render(node.content) }
+			}
+			return node.action === "delete"
+				? {
+						...node,
+						path,
+						memory_store_id,
+						expected_content_sha256: render(node.expected_content_sha256),
+					}
+				: { ...node, path, memory_store_id }
+		}
+		case "file":
+			return node.action === "read"
+				? { ...node, file_id: render(node.file_id) }
+				: {
+						...node,
+						name: render(node.name),
+						mime_type: render(node.mime_type),
+						content: render(node.content),
+					}
+		case "artifact": {
+			const artifact_id = render(node.artifact_id)
+			return node.action === "read"
+				? { ...node, artifact_id, path: render(node.path) }
+				: {
+						...node,
+						artifact_id,
+						files: node.files.map(({ path, content }) => ({
+							path: render(path),
+							content: render(content),
+						})),
+					}
+		}
+		case "sessions":
+			return { ...node, agent_id: render(node.agent_id) }
+		case "message":
+			return { ...node, session_id: render(node.session_id), text: render(node.text) }
+	}
+}
+
 export interface AutomationEffects<R> {
+	readonly resource?: (
+		id: string,
+		step: string,
+		node: AutomationResourceNode,
+	) => Effect.Effect<ResourceResult, JudgmentFailure, R>
 	readonly storeOutput?: (
 		id: string,
 		output: Json,
@@ -1512,6 +1642,45 @@ export const walkGraph = <R>(
 				}
 				continue
 			}
+			if (isWorkflowResource(node)) {
+				if (effects?.resource === undefined) {
+					yield* append({ node: id, type: node.type, exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const rendered = Option.getOrUndefined(
+					decodeResourceNode(
+						renderResource(node, (text) => renderTemplate(text, context(), inputs)),
+					),
+				)
+				const result =
+					rendered === undefined
+						? Result.fail({
+								error_type: "workflow_resource_input_invalid",
+								message: "The rendered resource step inputs are invalid.",
+								unrecoverable: false,
+							} satisfies JudgmentFailure)
+						: yield* Effect.result(effects.resource(id, activity, rendered))
+				if (Result.isFailure(result)) {
+					const failure = result.failure
+					yield* append({
+						node: id,
+						type: node.type,
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				} else {
+					const { exit, ...output } = result.success
+					yield* appendOutput({ node: id, type: node.type, exit }, output)
+					const exits: Readonly<Partial<Record<ResourceExit, string | null>>> = node.then
+					at = exits[exit] ?? null
+				}
+				continue
+			}
+
 			if (node.type === "each") {
 				const items = resolveTemplate(node.items, context(), inputs)
 				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS

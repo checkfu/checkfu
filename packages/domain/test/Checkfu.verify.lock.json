@@ -1321,6 +1321,26 @@
 			"AutomationState.SealedStateStaysSealed": {
 				"kind": "transition",
 				"source": "({ before, after }) => !before.sealed || after.sealed"
+			},
+			"AutomationSessionCursors.CursorPositionsStayWithinTheirBudget": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tfitsSessionCursorPositions(state.committed) && fitsSessionCursorPositions(state.staged)"
+			},
+			"AutomationSessionCursors.SealedCursorsAreEmpty": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\t!state.sealed || (state.owner === null && state.committed === \"{}\" && state.staged === \"{}\")"
+			},
+			"AutomationSessionCursors.OnlyASuccessfulOwnerAdvancesTheCursor": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.committed === after.committed ||\n\t\t\tcommand._tag === \"SealAutomationSessionCursors\" ||\n\t\t\t(command._tag === \"SettleAutomationSessionCursors\" &&\n\t\t\t\tcommand.advance &&\n\t\t\t\tcommand.run_id === before.owner)"
+			},
+			"AutomationSessionCursors.SealedCursorsStaySealed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.sealed || after.sealed"
+			},
+			"ClaimAutomationSessionCursors.OnlyAnOpenRunClaimsAnUnownedCursor": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t\tbefore.cursors.owner === after.cursors.owner ||\n\t\t\t\t(before.cursors.owner === null &&\n\t\t\t\t\t!before.cursors.sealed &&\n\t\t\t\t\tbefore.run.stop === undefined &&\n\t\t\t\t\tbefore.run.execution_deadline !== undefined &&\n\t\t\t\t\tbefore.run.cancellation_requested !== true &&\n\t\t\t\t\tafter.cursors.owner === command.run_id)"
 			}
 		}
 	}

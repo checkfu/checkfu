@@ -1,3 +1,4 @@
+import { SettleWorkflowSessionCursorsLive } from "../src/Automation/SettleWorkflowSessionCursors.policy.ts"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_SKILLS } from "../src/Agent/AgentSkills.ts"
@@ -211,6 +212,7 @@ const handlersOf =
 			SignalAutomationAgentLive,
 			SignalAutomationParentLive,
 			EnsureAutomationRunStartedLive,
+			SettleWorkflowSessionCursorsLive,
 			FreeAutomationSlotLive,
 			ExpireArtifactReservationsLive,
 			ReleaseArtifactBytesLive,

@@ -62,7 +62,7 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		if (field === "node_agent") {
 			return pending.dependencies.node_agents?.[target]
 		}
-		if (field === "resources" || field === "vault_ids") {
+		if (field === "resources" || field === "vault_ids" || field === "node_resource") {
 			const id = pending.dependencies.attachments?.[target]
 			return id === undefined ? undefined : { id }
 		}

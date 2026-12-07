@@ -9,6 +9,7 @@ import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCodeOutput, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
+import { WorkflowResourceRefused, WorkflowResourceResult } from "./WorkflowResources.external.ts"
 import { WorkflowOutputRefused, WorkflowOutputValue } from "./WorkflowOutputs.external.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import { AutomationExecutionStop } from "./AutomationRunLifecycle.command.ts"
@@ -30,6 +31,12 @@ const StatefulCodeOutput = Schema.Struct({
 	commit: Schema.optionalKey(Schema.Struct({ revision: NonNegativeInt, values: Schema.String })),
 })
 export type StatefulCodeOutput = typeof StatefulCodeOutput.Type
+
+const ResourceCheckpoint = Schema.Struct({
+	exit: WorkflowResourceResult.fields.exit,
+	position: WorkflowResourceResult.fields.position,
+	value: WorkflowOutputValue,
+})
 
 const StoredCodeCheckpoint = Schema.Struct({
 	value: WorkflowOutputValue,
@@ -84,6 +91,16 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 		name: "http-request-stored",
 		success: WorkflowOutputValue,
 		error: Schema.Union([WorkflowHttpRefused, WorkflowOutputRefused]),
+	},
+	stageSessionCursor: {
+		name: "stage-session-cursor",
+		success: Schema.Void,
+		error: WorkflowResourceRefused,
+	},
+	resourceStep: {
+		name: "workflow-resource",
+		success: ResourceCheckpoint,
+		error: Schema.Union([WorkflowResourceRefused, WorkflowOutputRefused]),
 	},
 	commitState: { name: "commit-script-state", success: Schema.Void, error: WorkflowCodeRefused },
 	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
@@ -238,6 +255,30 @@ export const sendStoredHttp = <R>(
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.storedHttp,
 		name: `http-request-stored/${node}`,
+		execute,
+	})
+
+export const executeWorkflowResource = <R>(
+	node: string,
+	execute: Effect.Effect<
+		typeof ResourceCheckpoint.Type,
+		WorkflowResourceRefused | WorkflowOutputRefused,
+		R
+	>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.resourceStep,
+		name: `workflow-resource/${node}`,
+		execute,
+	})
+
+export const stageWorkflowSessionCursor = <R>(
+	step: string,
+	execute: Effect.Effect<void, WorkflowResourceRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.stageSessionCursor,
+		name: `stage-session-cursor/${step}`,
 		execute,
 	})
 

@@ -14,6 +14,13 @@ import {
 	waitExitLabel,
 	workflowNamedExits,
 } from "./AutomationWorkflowMap.ts"
+import {
+	isResourceNode,
+	isResourceStepKind,
+	ResourceStepKind,
+	resourceExitLabel,
+	resourceStepLabels,
+} from "./WorkflowResourceEditor.ts"
 import { agentPaths, endAgentPaths } from "./WorkflowAgentStep.ts"
 
 type Graph = typeof AutomationGraph.Encoded
@@ -32,10 +39,15 @@ export const WorkflowStepKind = Schema.Literals([
 	"openapi",
 	"each",
 	"run",
+	...ResourceStepKind.literals,
 	"agent",
 	"end",
 ])
 type WorkflowStepKind = typeof WorkflowStepKind.Type
+type ConfiguredNode = Extract<
+	Node,
+	{ type: "tool" | "run" | "each" | "memory" | "file" | "artifact" | "sessions" | "message" }
+>
 type DecisionKind = Extract<WorkflowStepKind, "yes_no" | "choose" | "score">
 
 export const workflowStepLabels: Record<WorkflowStepKind, string> = {
@@ -51,6 +63,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	openapi: "OpenAPI operation",
 	each: "For each",
 	run: "Run automation",
+	...resourceStepLabels,
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -147,6 +160,9 @@ function exitLabel(node: Node, exit: string) {
 	}
 	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
 		return waitExitLabel(node, exit)
+	}
+	if (isResourceNode(node)) {
+		return resourceExitLabel(exit)
 	}
 	const labels = {
 		out: "On completion",
@@ -315,9 +331,14 @@ export function replaceWorkflowExit(node: Node, exit: string, target: Automation
 function stepForRoute(
 	kind: WorkflowStepKind,
 	placement: Placement,
-	configured?: Extract<Node, { type: "tool" | "run" | "each" }>,
+	configured?: ConfiguredNode,
 ): Node | undefined {
 	const { target } = placement
+	if (isResourceStepKind(kind)) {
+		return configured === undefined || !isResourceNode(configured)
+			? undefined
+			: replaceNamedExit(configured, "out", target)
+	}
 	switch (kind) {
 		case "if":
 			return {
@@ -370,7 +391,7 @@ export function insertStep(
 	selected: string,
 	kind: WorkflowStepKind,
 	placement: Placement,
-	configured?: Extract<Node, { type: "tool" | "run" | "each" }>,
+	configured?: ConfiguredNode,
 ) {
 	const node = stepForRoute(kind, placement, configured)
 	if (node === undefined) {
