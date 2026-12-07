@@ -13,6 +13,7 @@ import type { FakeMcpServer } from "./FakeMcpServer.ts"
 import { orderApprovalCases } from "./OpenApiApprovalJourney.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
 import { userMessage } from "./WorkerdStack.ts"
+import type { SessionEventItem } from "./WorkerdStack.ts"
 
 export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
@@ -172,11 +173,14 @@ const webhookSteps = [
 	triggerWrite("webhook", automationWebhookNote),
 	triggerEcho(automationWebhookEcho),
 ]
+const handoffMountReads = [
+	{ path: "/workspace/parity-input/notes.txt", expected: productJourneyRepoText },
+	{ path: "/mnt/skills/handoff/SKILL.md", expected: skillText },
+	{ path: "/mnt/session/uploads/source.txt", expected: productJourneyFileText },
+	{ path: `${inputArtifactDirectory}/${inputArtifactPath}`, expected: inputArtifactText.trimEnd() },
+	{ path: "/mnt/memory/handoff-notes/facts.md", expected: memoryText },
+]
 const handoffSetup: ReadonlyArray<Step> = [
-	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
-	read("/mnt/skills/handoff/SKILL.md", skillText),
-	readUploadedFile,
-	read(`${inputArtifactDirectory}/${inputArtifactPath}`, inputArtifactText.trimEnd()),
 	{
 		name: "write",
 		input: {
@@ -186,13 +190,14 @@ const handoffSetup: ReadonlyArray<Step> = [
 		expected: "read-only mount at /mnt/artifacts: cannot modify",
 		isError: true,
 	},
-	read("/mnt/memory/handoff-notes/facts.md", memoryText),
 	{
 		name: "codemode",
 		input: {
 			code: `
-				const memory = await tools.read({ path: "/mnt/memory/handoff-notes/facts.md" })
-				if (!memory.includes(${JSON.stringify(memoryText)})) throw new Error("Missing mounted memory.")
+				for (const { path, expected } of ${JSON.stringify(handoffMountReads)}) {
+					const content = await tools.read({ path })
+					if (!content.includes(expected)) throw new Error("Unexpected contents at " + path)
+				}
 				await tools.write({ path: ${JSON.stringify(scriptPath)}, content: ${JSON.stringify(scriptResult)} })
 				const report = await tools.mcp__handoff__report({})
 				if (report?.status !== "ready" || report.count !== 42) throw new Error("Missing structured report.")
@@ -423,6 +428,9 @@ export const createHandoffAutomation = async (
 	return opened.body.id
 }
 
+const stopReason = (event: SessionEventItem | undefined) =>
+	event?.type === "session.status_terminated" ? "terminated" : event?.stop_reason?.type
+
 export const runProductJourney = async (
 	helpers: ReturnType<typeof piSessionHelpers>,
 	engine: { readonly harness: AgentHarness; readonly model: string },
@@ -579,17 +587,25 @@ export const runProductJourney = async (
 		artifact_id: inputArtifact.id,
 		version: 1,
 	})
+	const stopQuery = new URLSearchParams({ order: "desc", limit: "1" })
+	stopQuery.append("types[]", "session.status_idle")
+	stopQuery.append("types[]", "session.status_terminated")
+	const readStop = async () => {
+		const page = await apiJson<{ readonly data: ReadonlyArray<SessionEventItem> }>(
+			`/v1/sessions/${session}/events?${stopQuery}`,
+		)
+		expect(page.status).toBe(200)
+		return stopReason(page.body.data[0])
+	}
 	const stopped = async () => {
 		const events = await listAllEvents(session)
 		const terminal = events.findLast(
 			({ type }) => type === "session.status_idle" || type === "session.status_terminated",
 		)
-		const stop =
-			terminal?.type === "session.status_terminated" ? "terminated" : terminal?.stop_reason?.type
-		return { stop, events }
+		return { stop: stopReason(terminal), events }
 	}
 	await expect
-		.poll(async () => (await stopped()).stop, {
+		.poll(readStop, {
 			timeout: 180_000,
 			message: `Wait for handoff Session ${session}`,
 		})
@@ -613,7 +629,7 @@ export const runProductJourney = async (
 	await expect
 		.poll(
 			async () => {
-				const { stop } = await stopped()
+				const stop = await readStop()
 				return stop === "requires_action" ? undefined : stop
 			},
 			{ timeout: 90_000 },
