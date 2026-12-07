@@ -1,4 +1,7 @@
-import { MAX_AUTOMATION_HTTP_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
@@ -13,6 +16,7 @@ it(
 		const origin = "https://tools.example.com"
 		const fetched: Array<{ url: string; token: string | undefined }> = []
 		const releaseHttp = Promise.withResolvers<void>()
+		let oversizedScriptResponse = false
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
 			get: async (url, token) => {
@@ -23,7 +27,10 @@ it(
 				if (url === `${origin}/large-http`) {
 					await releaseHttp.promise
 				}
-				return "é".repeat(MAX_AUTOMATION_HTTP_OUTPUT_BYTES) + token
+				const size = oversizedScriptResponse
+					? MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES
+					: MAX_AUTOMATION_HTTP_OUTPUT_BYTES
+				return "é".repeat(size) + token
 			},
 		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -261,7 +268,7 @@ it(
 							},
 						},
 						script:
-							'const a = await tools.first({text:"one"}); const [b, details] = await Promise.all([tools.second({text:"two"}), tools.details({})]); return { output: a[0].text + " + " + b[0].text, fetch: typeof fetch, scrubbed: details.body.includes("[redacted]") }',
+							'const a = await tools.first({text:"one"}); const [b, details] = await Promise.all([tools.second({text:"two"}), tools.details({})]); return { output: a[0].text + " + " + b[0].text, fetch: typeof fetch, require: typeof require, scrubbed: details.body.includes("[redacted]") }',
 						then: { out: "finished", error: null },
 					},
 					finished: { type: "end", result: "{{nodes.summarize.output.output}}" },
@@ -303,7 +310,9 @@ it(
 				},
 			})
 			expect(upstream.calls).toHaveLength(2)
-			const runScript = async (overrides: { script?: string; max_calls?: number } = {}) => {
+			const runScript = async (
+				overrides: { script?: string; max_calls?: number; timeout?: number } = {},
+			) => {
 				const scriptAutomation = await api.createResource("/v1/automations", {
 					...scripts,
 					nodes: { ...scripts.nodes, summarize: { ...scripts.nodes.summarize, ...overrides } },
@@ -330,7 +339,7 @@ it(
 				steps: [
 					{
 						node: "summarize",
-						output: { fetch: "undefined", scrubbed: true },
+						output: { fetch: "undefined", require: "undefined", scrubbed: true },
 						script_calls: [
 							{ tool: "first", call: 1 },
 							{ tool: "second", call: 2 },
@@ -362,6 +371,23 @@ it(
 				],
 			})
 			expect(upstream.calls).toHaveLength(5)
+
+			oversizedScriptResponse = true
+			const oversized = await runScript({ script: "return await tools.details({});" })
+			expect(oversized).toMatchObject({
+				steps: [
+					{
+						node: "summarize",
+						exit: "error",
+						error: { type: "code_tool_result_too_large" },
+						script_calls: [{ tool: "details", call: 1, error_type: "tool_result_too_large" }],
+					},
+				],
+			})
+			const timedOut = await runScript({ timeout: 1, script: "while (true) {}" })
+			expect(timedOut).toMatchObject({
+				steps: [{ node: "summarize", exit: "error", error: { type: "code_timeout" } }],
+			})
 
 			const archived = await api.apiJson(
 				`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
