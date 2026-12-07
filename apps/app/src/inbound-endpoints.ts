@@ -15,8 +15,13 @@ type InboundBindingPage = typeof BindingPageSchema.Encoded
 export type InboundSetup = typeof SetupSchema.Encoded
 
 const bindingsPath = "/v1/inbound_bindings"
-export const revealsSigningSecret = (source: Source, catalogSource?: string): boolean =>
-	source === "github" || (source === "webhook" && catalogSource === undefined)
+export const revealsSigningSecret = (
+	source: Source,
+	catalogSource?: string,
+	verification?: string,
+): boolean =>
+	source === "github" ||
+	(source === "webhook" && catalogSource === undefined && verification === undefined)
 
 class UnconfirmedEndpointCreate extends Error {
 	readonly _tag = "UnconfirmedEndpointCreate"
@@ -41,6 +46,7 @@ interface Wire {
 	readonly signing_secret?: unknown
 	readonly event?: unknown
 	readonly catalog_source?: unknown
+	readonly verification_kind?: unknown
 	readonly source_account?: unknown
 	readonly needs_signing_secret?: unknown
 	readonly subscription?: unknown
@@ -70,6 +76,10 @@ const isBinding = (value: unknown): value is InboundBinding =>
 	(value.event === undefined || typeof value.event === "string") &&
 	(value.catalog_source === undefined ||
 		(value.type === "webhook" && typeof value.catalog_source === "string")) &&
+	(value.verification_kind === undefined ||
+		(value.type === "webhook" &&
+			value.catalog_source === undefined &&
+			value.verification_kind === "hmac_header")) &&
 	(value.source_account === undefined || typeof value.source_account === "string") &&
 	(value.needs_signing_secret === undefined || typeof value.needs_signing_secret === "boolean") &&
 	(value.subscription === undefined ||
@@ -136,7 +146,14 @@ async function checked<A>(response: Response, check: (body: unknown) => body is 
 	throw new Error("The server returned an invalid integration response.")
 }
 
-type InboundRequestBody = Readonly<Record<string, FormDataEntryValue>> | InboundSubscriptionInput
+interface CustomWebhookVerification {
+	readonly kind: "hmac_header"
+	readonly options: Readonly<Record<string, string>>
+}
+
+type InboundRequestBody =
+	| Readonly<Record<string, FormDataEntryValue | CustomWebhookVerification>>
+	| InboundSubscriptionInput
 
 const json = (value: InboundRequestBody, method = "POST"): RequestInit => ({
 	method,
@@ -158,8 +175,30 @@ export const createBinding = async (
 	fields: Readonly<Record<string, FormDataEntryValue>>,
 	signal?: AbortSignal,
 ): Promise<InboundBinding> => {
+	const custom = fields["type"] === "webhook" && fields["verification_kind"] === "hmac_header"
+	const { verification_kind: _, ...rest } = fields
+	const entries = Object.entries(rest)
+	const bodyFields = custom
+		? Object.fromEntries(
+				entries.filter(
+					([key, value]) => !key.startsWith("verification.") && (key !== "event" || value !== ""),
+				),
+			)
+		: rest
+	const verification: CustomWebhookVerification | undefined = custom
+		? {
+				kind: "hmac_header",
+				options: Object.fromEntries(
+					entries.flatMap(([key, value]) =>
+						key.startsWith("verification.") && typeof value === "string" && value !== ""
+							? [[key.slice("verification.".length), value]]
+							: [],
+					),
+				),
+			}
+		: undefined
 	const response = await fetchInbound(bindingsPath, {
-		...json(fields),
+		...json(verification === undefined ? bodyFields : { ...bodyFields, verification }),
 		...(signal === undefined ? {} : { signal }),
 	}).catch(() => {
 		signal?.throwIfAborted()
@@ -187,9 +226,11 @@ export const createBinding = async (
 	if (
 		!isBinding(body) ||
 		body.catalog_source !== fields["catalog_source"] ||
+		body.verification_kind !== (custom ? "hmac_header" : undefined) ||
+		(custom && body.event !== (fields["event"] || undefined)) ||
 		(body.catalog_source !== undefined &&
 			(body.event !== fields["event"] || body.source_account !== fields["source_account"])) ||
-		(revealsSigningSecret(body.type, body.catalog_source)
+		(revealsSigningSecret(body.type, body.catalog_source, body.verification_kind)
 			? !body.signing_secret
 			: body.signing_secret !== undefined)
 	) {

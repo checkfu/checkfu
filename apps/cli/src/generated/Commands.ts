@@ -5060,6 +5060,14 @@ const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "verification",
+			flagName: "verification",
+			wireName: "verification",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "event",
 			flagName: "event",
 			wireName: "event",
@@ -5153,6 +5161,13 @@ const inboundBindingsCreateCommand = CommandMake(
 		),
 		catalogSource: FlagString("catalog-source").pipe(
 			FlagWithDescription("Body field catalog_source"),
+			FlagOptional,
+		),
+		verification: FlagString("verification").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"HMAC header form options for a private webhook. Set its signing secret separately. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),

@@ -12,6 +12,7 @@ import * as Redacted from "effect/Redacted"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -70,7 +71,15 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						if (payload.type === "webhook") {
-							if (payload.catalog_source === undefined) {
+							if (payload.verification !== undefined) {
+								if (
+									payload.catalog_source !== undefined ||
+									payload.source_account !== undefined ||
+									customWebhook(payload.verification.options, payload.event) === null
+								) {
+									return yield* reject(400, "Enter valid private webhook verification options.")
+								}
+							} else if (payload.catalog_source === undefined) {
 								if (payload.event !== undefined || payload.source_account !== undefined) {
 									return yield* reject(400, "Choose a catalog source to pin an event or account.")
 								}
@@ -208,13 +217,17 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 					Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_INBOUND_BYTES)),
 					Effect.orDie,
 				)
-				const headers: Record<string, string> = {}
-				for (const name of deliveryHeaders) {
-					const value = request.headers[name]
-					if (value !== undefined) {
-						headers[name] = value
-					}
-				}
+				const extraHeaders = yield* (
+					inbound.customVerificationHeaders?.(params.binding_id) ?? Effect.succeed([])
+				)
+				const headers = Object.fromEntries(
+					[...deliveryHeaders, ...extraHeaders].flatMap((name) => {
+						const value = request.headers[name]
+						return typeof value === "string" && Object.hasOwn(request.headers, name)
+							? [[name, value]]
+							: []
+					}),
+				)
 				const reply = yield* inbound.receive(params.binding_id, headers, new Uint8Array(buffer))
 				if (reply.retry_at !== undefined) {
 					const hint = yield* RetryHint

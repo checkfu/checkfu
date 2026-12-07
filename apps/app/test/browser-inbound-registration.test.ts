@@ -191,3 +191,122 @@ it.skipIf(!required && !chrome).each([
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"creates a private HMAC webhook and sets its signing secret in Chrome",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to test the HMAC setup.")
+		const key = "ck_hmac_fixture"
+		const secret = "fixture-hmac-signing-secret"
+		const id = "inb_000000000000000000000043"
+		const automation = "aut_000000000000000000000043"
+		const path = `/v1/inbound_bindings/${id}`
+		let endpoint:
+			| {
+					id: string
+					type: string
+					path: string
+					automation_id: string
+					verification_kind: string
+					needs_signing_secret: boolean
+					metadata: object
+					created_at: string
+					updated_at: string
+			  }
+			| undefined
+		const upstream: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			const route = new URL(request.url).pathname
+			expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
+			if (request.method === "POST" && route === "/v1/inbound_bindings") {
+				expect(await request.json()).toEqual({
+					type: "webhook",
+					automation_id: automation,
+					verification: {
+						kind: "hmac_header",
+						options: {
+							signature_header: "X-Tasks-HMAC",
+							algorithm: "hmac_sha256",
+							encoding: "hex",
+							id_path: "event.id",
+						},
+					},
+				})
+				endpoint = {
+					id,
+					type: "webhook",
+					path: `/v1/incoming/${id}`,
+					automation_id: automation,
+					verification_kind: "hmac_header",
+					needs_signing_secret: true,
+					metadata: {},
+					created_at: "2026-12-01T00:00:00.000Z",
+					updated_at: "2026-12-01T00:00:00.000Z",
+				}
+				return Response.json(endpoint, { status: 201 })
+			}
+			if (request.method === "PUT" && route === path + "/signing_secret") {
+				assert.ok(endpoint)
+				expect(await request.json()).toEqual({ signing_secret: secret })
+				endpoint = { ...endpoint, needs_signing_secret: false }
+				return Response.json(endpoint)
+			}
+			return Response.json({
+				data: route === "/v1/inbound_bindings" && endpoint !== undefined ? [endpoint] : [],
+				next_page: null,
+			})
+		}
+		await withDashboard(
+			upstream,
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { evaluate, send } = browser
+					const click = (name: string) =>
+						until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
+							if (button.disabled || button.textContent.trim() !== ${JSON.stringify(name)}) return false
+							button.click()
+							return true
+						})`),
+							name,
+						)
+					const set = (field: string, value: string, event: "input" | "change" = "input") =>
+						until(
+							() =>
+								evaluate<boolean>(`(() => {
+							const control = document.getElementById(${JSON.stringify(field)})
+							if (!control || control.disabled) return false
+							control.value = ${JSON.stringify(value)}
+							control.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }))
+							return control.value === ${JSON.stringify(value)}
+						})()`),
+							field,
+						)
+					await send("Page.navigate", { url: origin + "/integrations" })
+					await enterDashboardKey(browser, key)
+					await click("Sign in")
+					await click("Enter an automation ID")
+					await set("incoming-automation-id", automation)
+					await set("incoming-verification", "hmac_header", "change")
+					await set("incoming-hmac-signature_header", "X-Tasks-HMAC")
+					await set("incoming-hmac-algorithm", "hmac_sha256", "change")
+					await set("incoming-hmac-encoding", "hex", "change")
+					await set("incoming-hmac-id_path", "event.id")
+					await click("Create endpoint")
+					await set(id + "-signing-secret", secret)
+					await click("Save secret")
+					await until(
+						async () =>
+							endpoint?.needs_signing_secret === false &&
+							(await evaluate<boolean>(
+								`![...document.querySelectorAll('input[type="password"]')].some(input => input.value === ${JSON.stringify(secret)})`,
+							)),
+						"the saved signing secret",
+					)
+				}),
+			key,
+		)
+	},
+)

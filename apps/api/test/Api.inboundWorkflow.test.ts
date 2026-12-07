@@ -677,6 +677,74 @@ it(
 				body: { subscription_cleanup: "uncertain" },
 			})
 			expect(sent).toHaveLength(7)
+
+			const options = {
+				signature_header: "X-Fixture-HMAC",
+				signature_prefix: "sha256=",
+				algorithm: "hmac_sha256",
+				encoding: "hex",
+				id_path: "delivery.id",
+				event_path: "delivery.event",
+			}
+			const customInput = {
+				type: "webhook",
+				automation_id: automation.id,
+				event: "task.changed",
+				verification: { kind: "hmac_header", options },
+			}
+			expect(
+				yield* request(
+					"POST",
+					"/v1/inbound_bindings",
+					{ ...customInput, catalog_source: "typeform" },
+					{ "idempotency-key": "invalid-custom-webhook" },
+				),
+			).toMatchObject({ status: 400 })
+			const custom = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				customInput,
+				"custom-webhook",
+			)
+			expect(custom).toMatchObject({ verification_kind: "hmac_header", needs_signing_secret: true })
+			const customPath = `/v1/inbound_bindings/${custom.id}`
+			const customSecret = "fixture-secret-for-private-hmac"
+			const signed = {
+				delivery: { id: "hmac-delivery", event: "task.changed" },
+				message: "A task changed.",
+			}
+			const customSignature = (body: typeof signed, secret = customSecret) =>
+				"sha256=" + createHmac("sha256", secret).update(JSON.stringify(body)).digest("hex")
+			const postCustom = (body: typeof signed, signature = customSignature(body)) =>
+				request("POST", custom.path, body, { "X-Fixture-HMAC": signature })
+			expect(yield* postCustom(signed)).toMatchObject({ status: 401 })
+			const saved = yield* request("PUT", customPath + "/signing_secret", {
+				signing_secret: customSecret,
+			})
+			expect(saved).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			expect(JSON.stringify(saved.body)).not.toContain(customSecret)
+			expect(
+				yield* postCustom({ ...signed, message: "Altered." }, customSignature(signed)),
+			).toMatchObject({
+				status: 401,
+			})
+			expect(
+				yield* postCustom({ ...signed, delivery: { ...signed.delivery, event: "task.removed" } }),
+			).toMatchObject({ status: 200, body: { status: "ignored" } })
+			const customRun = yield* postCustom(signed)
+			expect(customRun).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* postCustom(signed)).toEqual(customRun)
+			const rotatedSecret = "fixture-rotated-private-hmac-key"
+			expect(
+				yield* request("PUT", customPath + "/signing_secret", { signing_secret: rotatedSecret }),
+			).toMatchObject({ status: 200 })
+			expect(yield* postCustom(signed)).toMatchObject({ status: 401 })
+			expect(yield* request("DELETE", customPath)).toMatchObject({ status: 200 })
+			expect(yield* postCustom(signed, customSignature(signed, rotatedSecret))).toMatchObject({
+				status: 404,
+			})
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))

@@ -28001,6 +28001,10 @@
 													"catalog_source": {
 														"type": "string"
 													},
+													"verification_kind": {
+														"type": "string",
+														"enum": ["hmac_header"]
+													},
 													"automation_id": {
 														"type": "string",
 														"minLength": 1,
@@ -28516,6 +28520,10 @@
 										},
 										"catalog_source": {
 											"type": "string"
+										},
+										"verification_kind": {
+											"type": "string",
+											"enum": ["hmac_header"]
 										},
 										"automation_id": {
 											"type": "string",
@@ -29100,6 +29108,30 @@
 												"type": "string",
 												"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
 											},
+											"verification": {
+												"type": "object",
+												"properties": {
+													"kind": {
+														"type": "string",
+														"enum": ["hmac_header"]
+													},
+													"options": {
+														"type": "object",
+														"additionalProperties": {
+															"type": "string",
+															"maxLength": 512
+														},
+														"propertyNames": {
+															"minLength": 1,
+															"maxLength": 64
+														},
+														"maxProperties": 16
+													}
+												},
+												"required": ["kind", "options"],
+												"additionalProperties": false,
+												"description": "HMAC header form options for a private webhook. Set its signing secret separately."
+											},
 											"event": {
 												"type": "string",
 												"minLength": 1,
@@ -29378,6 +29410,10 @@
 										},
 										"catalog_source": {
 											"type": "string"
+										},
+										"verification_kind": {
+											"type": "string",
+											"enum": ["hmac_header"]
 										},
 										"automation_id": {
 											"type": "string",
@@ -29889,6 +29925,10 @@
 										},
 										"catalog_source": {
 											"type": "string"
+										},
+										"verification_kind": {
+											"type": "string",
+											"enum": ["hmac_header"]
 										},
 										"automation_id": {
 											"type": "string",
@@ -31422,6 +31462,10 @@
 										"catalog_source": {
 											"type": "string"
 										},
+										"verification_kind": {
+											"type": "string",
+											"enum": ["hmac_header"]
+										},
 										"automation_id": {
 											"type": "string",
 											"minLength": 1,
@@ -32048,6 +32092,10 @@
 										},
 										"catalog_source": {
 											"type": "string"
+										},
+										"verification_kind": {
+											"type": "string",
+											"enum": ["hmac_header"]
 										},
 										"automation_id": {
 											"type": "string",
@@ -32676,6 +32724,10 @@
 										},
 										"catalog_source": {
 											"type": "string"
+										},
+										"verification_kind": {
+											"type": "string",
+											"enum": ["hmac_header"]
 										},
 										"automation_id": {
 											"type": "string",

@@ -2665,6 +2665,7 @@ export const InboundBinding = Schema.Struct({
 	id: InboundBindingId,
 	type: InboundBindingType,
 	catalog_source: Schema.optionalKey(Schema.String),
+	verification_kind: Schema.optionalKey(Schema.Literal("hmac_header")),
 	automation_id: AutomationId,
 	path: Schema.String,
 	event: Schema.optionalKey(Schema.String),

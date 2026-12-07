@@ -78,6 +78,7 @@ interface InboundService {
 		id: string,
 		workspaceId?: WorkspaceId,
 	) => Effect.Effect<InboundRevocation | null>
+	readonly customVerificationHeaders?: (id: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly receive: (
 		id: string,
 		headers: Readonly<Record<string, string>>,

@@ -76,6 +76,7 @@ export const InboundSetup = Html.component({
 		id: Schema.String,
 		provider: Schema.Literals(["webhook", "linear", "notion", ...EndpointWebhookSource.literals]),
 		catalogName: Schema.optionalKey(Schema.String),
+		verification: Schema.optionalKey(Schema.Literal("hmac_header")),
 		needsSecret: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -134,7 +135,10 @@ export const InboundSetup = Html.component({
 								{
 									id: `${h.props.id}-signing-secret`,
 									label: `${source} signing secret`,
-									description: `Create the webhook with this URL in ${source}, then copy its endpoint signing secret.`,
+									description:
+										h.props.verification === "hmac_header"
+											? "Use the signing secret configured in the sender."
+											: `Create the webhook with this URL in ${source}, then copy its endpoint signing secret.`,
 								},
 								(attrs) => [
 									Input(h)
