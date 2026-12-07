@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
@@ -32,10 +33,19 @@ const AutomationConfiguration = {
 	description: Schema.NullOr(AutomationDescription),
 	text: Schema.NullOr(MessageText),
 	schedule: Schema.NullOr(AutomationSchedule),
-	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
-	metadata: Schema.optionalKey(Schema.String),
+	session_inputs: AutomationSessionInputsText.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("")),
+		Schema.withConstructorDefault(Effect.succeed("")),
+	),
+	metadata: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("")),
+		Schema.withConstructorDefault(Effect.succeed("")),
+	),
 	graph: AutomationGraphSetting,
-	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+	platform_triggers: PlatformAutomationConfigText.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("")),
+		Schema.withConstructorDefault(Effect.succeed("")),
+	),
 	polling: AutomationPollingSetting,
 }
 

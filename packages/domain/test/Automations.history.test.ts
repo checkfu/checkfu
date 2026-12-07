@@ -65,8 +65,34 @@ describe("automation event decoding", () => {
 			revision: 2,
 			graph: "",
 			polling: "",
+			session_inputs: "",
+			platform_triggers: "",
 			schedule: saved.schedule,
 		})
+	})
+
+	it("decodes historical updates with omitted metadata and with Session and platform settings", () => {
+		const { metadata: _metadata, ...saved } = createdBeforeDescriptions
+		const decode = Schema.decodeUnknownSync(AutomationUpdated)
+		const update = {
+			...saved,
+			_tag: "automation.updated",
+			description: null,
+			revision: 2,
+			activation: 0,
+			rescheduled: false,
+		}
+		expect(decode(update)).toMatchObject({
+			metadata: "",
+			session_inputs: "",
+			platform_triggers: "",
+		})
+		const configured = {
+			metadata: '{"source":"fixture"}',
+			session_inputs: '{"approvals":"wait"}',
+			platform_triggers: '[{"event":"session.status_idled"}]',
+		}
+		expect(decode({ ...update, ...configured })).toMatchObject(configured)
 	})
 
 	it("restores v0.0.2 snapshots with their firing limit, pending report and poll cursor", () => {
