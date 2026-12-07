@@ -15,6 +15,7 @@ import {
 	collectionError,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
@@ -92,7 +93,11 @@ class RefreshVersions extends Command.Service<RefreshVersions>()("dashboard/Refr
 }
 
 const revisionHref = (id: string, version: number, compare?: number) =>
-	hrefWith(`/agents/${encodeURIComponent(id)}`, { version, compare })
+	hrefWith(`/agents/${encodeURIComponent(id)}`, {
+		version,
+		compare,
+		view: compare === undefined ? "versions" : undefined,
+	})
 const CompareSelect = Html.ref("AgentVersionHistory.compare", "select")
 
 const Message = UiSchema.TaggedEnum({
@@ -108,7 +113,6 @@ export const AgentVersionHistory = Html.component({
 	props: Schema.Struct({
 		...AgentId.fields,
 		version: Schema.Finite,
-		current: Schema.Boolean,
 		compare: Schema.optionalKey(Schema.Finite),
 	}),
 	model: Schema.Null,
@@ -141,7 +145,7 @@ export const AgentVersionHistory = Html.component({
 					: $.run(RefreshVersions.make({ id: $.props.id })),
 		},
 		view: (h) => {
-			const { id, version: selected, current, compare } = h.props
+			const { id, version: selected, compare } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
@@ -242,7 +246,14 @@ export const AgentVersionHistory = Html.component({
 										.children(
 											routeLink<Message>(h, href, Message.Open({ href }))
 												.attrs(sx(ui.underlined, viewing && styles.viewing))
-												.attr("aria-current", viewing && !current ? "page" : undefined)
+												.attr("aria-current", viewing ? "page" : undefined)
+												.onMount(
+													FocusOnMount({
+														enabled: viewing && target === undefined,
+														onlyWhenUnfocused: true,
+														fromId: "agent-version-history-toggle",
+													}),
+												)
 												.children(`Version ${version}${latest ? " (current)" : ""}`),
 											h.time
 												.attrs({
