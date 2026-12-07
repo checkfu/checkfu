@@ -559,8 +559,25 @@ it.skipIf(!required && !chrome)(
 								)
 								expect((await owner.sessions.list()).data).toEqual([])
 
-								await click("Use file")
+								await until(
+									() =>
+										evaluate<boolean>(`Array.from(document.querySelectorAll('button')).some(button => {
+											if (button.textContent.trim() !== 'Use file' || button.disabled) return false
+											button.focus()
+											return document.activeElement === button
+										})`),
+									"keyboard focus on Use file",
+								)
+								await pressEnter(send)
 								await text(`${filename} · read-only`)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.matches('button[aria-expanded="false"]') === true &&
+												document.activeElement.textContent.trim() === 'Choose a saved File'`,
+										),
+									"focus returned to the saved-file control",
+								)
 								await click("Start session")
 								const session = await until(
 									async () => (await owner.sessions.list()).data[0],
@@ -713,6 +730,14 @@ it.skipIf(!required && !chrome)(
 									)
 									await click("Use file")
 									await contains("Café %_!.csv · read-only")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.matches('button[aria-expanded="false"]') === true &&
+													document.activeElement.textContent.trim() === 'Choose a saved File'`,
+											),
+										"focus returned to the saved-file control",
+									)
 								}
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await enterDashboardKey({ evaluate, send }, TEST_API_KEY)

@@ -151,6 +151,7 @@ type Kind = typeof Kind.Type
 const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
 const StartTrigger = Html.ref("SessionStartForm.startTrigger", "button")
 const FirstMessageTrigger = Html.ref("SessionStartForm.firstMessageTrigger", "button")
+const SavedFilesTrigger = Html.ref("SessionStartForm.savedFiles", "button")
 const TaskField = Html.ref("SessionStartForm.task", "textarea")
 export const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
@@ -289,7 +290,7 @@ const Message = UiSchema.TaggedEnum({
 	RetryEnvironment: {},
 	OpenMemory: {},
 	ToggleFiles: {},
-	FileSelected: { id: Schema.String },
+	FileSelected: { id: Schema.String, fromPicker: Schema.optional(Schema.Boolean) },
 	UploadBlocked: { blocked: Schema.Boolean },
 	AttachmentSignInRequired: { key: Schema.String },
 	AttachmentAuthenticated: {},
@@ -972,8 +973,8 @@ const SessionForm = Html.component({
 			},
 			OpenMemory: ($) => $.run(Navigate.make({ href: "/memory-stores/new" })),
 			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
-			FileSelected: ($, { id }) =>
-				$.evolve({
+			FileSelected: ($, { id, fromPicker }) => {
+				const selected = $.evolve({
 					uploadBlocked: false,
 					attachmentRecovery: null,
 					choosingFile: false,
@@ -983,7 +984,11 @@ const SessionForm = Html.component({
 							? $.model.workspace.resources
 							: [...$.model.workspace.resources, attachment(id)],
 					},
-				}),
+				})
+				return fromPicker
+					? selected.run(HtmlCommand.focus(SavedFilesTrigger, () => Component.noop))
+					: selected
+			},
 			UploadBlocked: ($, { blocked }) =>
 				$.evolve({
 					uploadBlocked: blocked,
@@ -1403,6 +1408,7 @@ const SessionForm = Html.component({
 										},
 									}),
 									Button(h, { size: "sm", variant: "outline" })
+										.ref(SavedFilesTrigger)
 										.attr("aria-expanded", model.choosingFile ? "true" : "false")
 										.on("click", Message.ToggleFiles())
 										.children(model.choosingFile ? "Close saved Files" : "Choose a saved File"),
@@ -1413,7 +1419,9 @@ const SessionForm = Html.component({
 														row.type === "file" ? [row.fileId] : [],
 													),
 												},
-												onEmit: { Picked: ({ id }) => Message.FileSelected({ id }) },
+												onEmit: {
+													Picked: ({ id }) => Message.FileSelected({ id, fromPicker: true }),
+												},
 											})
 										: null,
 									WorkspaceCredentialFields(
