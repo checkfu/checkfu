@@ -80,6 +80,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			mcpCall: (vault, ...args) => Effect.orDie(connection(vault).mcpCall(...args)),
 			mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
 			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
+			catalogPoll: (vault, ...args) => Effect.orDie(connection(vault).catalogPoll(...args)),
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
 			modelAcceptsImages,
 			abortTurn: (conversation, operationId) =>

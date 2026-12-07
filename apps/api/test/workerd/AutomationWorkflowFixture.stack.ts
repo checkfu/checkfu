@@ -16,6 +16,7 @@ export const automationWorkflowStack = (
 	name: string,
 	includeMcp: boolean,
 	apiWorker = ApiWorkerLive,
+	sessionHost = UnusedPiHarness,
 ) =>
 	Alchemy.Stack(
 		name,
@@ -35,8 +36,7 @@ export const automationWorkflowStack = (
 			}
 			return { url: api.url }
 		}).pipe(
-			// These graphs use approvals and pure nodes. Any harness call fails the fixture.
-			Effect.provide([UnusedAlternateHarness, UnusedPiHarness, ContentWorkerLive, apiWorker]),
+			Effect.provide([UnusedAlternateHarness, sessionHost, ContentWorkerLive, apiWorker]),
 			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),
 		),

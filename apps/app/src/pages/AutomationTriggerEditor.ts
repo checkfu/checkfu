@@ -6,7 +6,7 @@ import {
 	AutomationTriggerDedupe,
 } from "@checkfu/sdk/AutomationTriggers"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
-import { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
+import { AutomationCatalogPolling, AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "effect/ui"
@@ -31,9 +31,9 @@ const PollDraft = Schema.Struct({
 	credential: Schema.String,
 })
 const pollDraftOf = (poll: AutomationPolling | null): typeof PollDraft.Type => ({
-	url: poll?.url ?? "",
+	url: poll !== null && "url" in poll ? poll.url : "",
 	interval: String(poll?.every_seconds ?? 60),
-	cursor: poll?.cursor_parameter ?? "",
+	cursor: poll !== null && "url" in poll ? (poll.cursor_parameter ?? "") : "",
 	vault: poll?.credential?.vault_id ?? "",
 	credential: poll?.credential?.credential_id ?? "",
 })
@@ -54,6 +54,7 @@ const Message = UiSchema.TaggedEnum({
 	Event: { value: Schema.String },
 	Dedupe: { value: Schema.String },
 	Poll: { field: PollField, value: Schema.String },
+	RemoveCatalogPoll: {},
 	Add: {},
 	Remove: { event: EventName },
 	Save: {},
@@ -88,6 +89,7 @@ export const AutomationTriggerEditor = Html.component({
 		revision: Schema.Int,
 		triggers: Triggers,
 		polling: PollDraft,
+		catalog: Schema.NullOr(AutomationCatalogPolling),
 		event: Schema.NullOr(EventName),
 		dedupe: Schema.String,
 		pending: Schema.Boolean,
@@ -102,6 +104,7 @@ export const AutomationTriggerEditor = Html.component({
 			revision: props.revision,
 			triggers: props.triggers,
 			polling: pollDraftOf(props.polling),
+			catalog: props.polling !== null && "kind" in props.polling ? props.polling : null,
 			event: null,
 			dedupe: "",
 			pending: false,
@@ -114,6 +117,8 @@ export const AutomationTriggerEditor = Html.component({
 			Dedupe: ($, { value }) => $.evolve({ dedupe: value }),
 			Poll: ($, { field, value }) =>
 				$.evolve({ polling: { ...$.model.polling, [field]: value }, error: null }),
+			RemoveCatalogPoll: ($) =>
+				$.evolve({ polling: pollDraftOf(null), catalog: null, error: null }),
 			Add: ($) => {
 				const { event, triggers } = $.model
 				const dedupe = $.model.dedupe.trim()
@@ -133,14 +138,23 @@ export const AutomationTriggerEditor = Html.component({
 			Remove: ($, { event }) =>
 				$.evolve({ triggers: $.model.triggers.filter((trigger) => trigger.event !== event) }),
 			Save: ($) => {
-				const { pending, revision, triggers } = $.model
+				const { pending, revision, triggers, catalog } = $.model
 				if (pending) {
 					return $.model
 				}
-				const polling = pollingOf($.model.polling)
+				const polling =
+					catalog === null
+						? pollingOf($.model.polling)
+						: decodePoll({
+								...catalog,
+								every_seconds: Number($.model.polling.interval),
+							})
 				if (Option.isNone(polling)) {
 					return $.evolve({
-						error: "Check the polling URL, interval, cursor parameter, and credential IDs.",
+						error:
+							catalog === null
+								? "Check the polling URL, interval, cursor parameter, and credential IDs."
+								: "Use a polling interval from 60 to 86400 seconds.",
 					})
 				}
 				return $.evolve({ pending: true, error: null }).run(
@@ -209,18 +223,28 @@ export const AutomationTriggerEditor = Html.component({
 					],
 				),
 				h.h3.attrs(sx(ui.label)).children("Polling"),
-				pollField(
-					"url",
-					"Polling endpoint",
-					"Enter a public HTTPS URL. Clear it to disable polling.",
-				),
+				model.catalog === null
+					? [
+							pollField(
+								"url",
+								"Polling endpoint",
+								"Enter a public HTTPS URL. Clear it to disable polling.",
+							),
+							pollField("cursor", "Cursor query parameter (optional)", "Defaults to cursor."),
+							h.details.children(
+								h.summary.children("Polling credential"),
+								pollField("vault", "Vault ID"),
+								pollField("credential", "Credential ID"),
+							),
+						]
+					: [
+							h.p.children(`${model.catalog.source} · ${model.catalog.poll}`),
+							Button(h, { variant: "outline" })
+								.disabled(model.pending)
+								.on("click", Message.RemoveCatalogPoll())
+								.children("Remove catalog poll"),
+						],
 				pollField("interval", "Interval in seconds", "60 to 86400 seconds"),
-				pollField("cursor", "Cursor query parameter (optional)", "Defaults to cursor."),
-				h.details.children(
-					h.summary.children("Polling credential"),
-					pollField("vault", "Vault ID"),
-					pollField("credential", "Credential ID"),
-				),
 				model.error === null ? null : Callout(h, "error", [model.error]),
 				h.div.children(
 					Button(h, { variant: "outline" })

@@ -4,6 +4,7 @@
 | asana | needs a pre-registered client |
 | attio | dynamic registration |
 | bamboohr | skipped: address has a placeholder |
+| baserow | client-ID document (none) |
 | bitbucket | client-ID document (none) |
 | box | needs a pre-registered client |
 | brevo | dynamic registration |
@@ -43,6 +44,7 @@
 | hugging-face | client-ID document (none) |
 | hunter | dynamic registration |
 | incidentio | client-ID document (none) |
+| insightly | refused: Issuer mismatch in authorization server metadata (RFC 8414 §3.3): expected "https://login.insightly.com", received "https://login.insightly.com/" |
 | intercom | skipped: address has a placeholder |
 | jina-ai | refused: The server does not advertise authorization code support with PKCE. |
 | jira | client-ID document (none) |
@@ -56,6 +58,7 @@
 | mixpanel | skipped: address has a placeholder |
 | monday | client-ID document (none) |
 | netlify | dynamic registration |
+| nocodb | dynamic registration |
 | notion | client-ID document (none) |
 | paddle | client-ID document (none) |
 | pagerduty | skipped: address has a placeholder |
@@ -81,6 +84,7 @@
 | vercel | client-ID document (none) |
 | webflow | dynamic registration |
 | wordpress | dynamic registration |
+| wrike | needs a pre-registered client |
 | x | needs a pre-registered client |
 | zendesk | skipped: address has a placeholder |
 | zoom | skipped: address has a placeholder |

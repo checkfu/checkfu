@@ -98,6 +98,7 @@ export const groups = {
 	"workflow-workerd": workerd("acceptance", [
 		"AutomationWorkflows",
 		"AutomationWorkflowRestarts",
+		"CatalogPolling",
 		"WorkflowJudgment",
 	]),
 	domain: {

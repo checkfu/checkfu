@@ -4209,6 +4209,69 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								{
 									type: "object",
 									properties: {
+										kind: {
+											type: "string",
+											enum: ["catalog"],
+										},
+										source: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9-]{0,63}$",
+										},
+										poll: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]{0,63}$",
+										},
+										every_seconds: {
+											type: "integer",
+											minimum: 60,
+											maximum: 86400,
+										},
+										settings: {
+											type: "object",
+											patternProperties: {
+												"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+													type: "string",
+													pattern: "^[^\\p{Cc}]{1,256}$",
+												},
+											},
+											additionalProperties: false,
+											maxProperties: 8,
+										},
+										inputs: {
+											type: "object",
+											patternProperties: {
+												"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+													type: "string",
+													pattern: "^[^\\p{Cc}]{1,256}$",
+												},
+											},
+											additionalProperties: false,
+											maxProperties: 8,
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+									},
+									required: ["kind", "source", "poll", "every_seconds", "credential"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
 										url: {
 											type: "string",
 											maxLength: 4096,
@@ -10119,6 +10182,69 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						polling: {
 							anyOf: [
+								{
+									type: "object",
+									properties: {
+										kind: {
+											type: "string",
+											enum: ["catalog"],
+										},
+										source: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9-]{0,63}$",
+										},
+										poll: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]{0,63}$",
+										},
+										every_seconds: {
+											type: "integer",
+											minimum: 60,
+											maximum: 86400,
+										},
+										settings: {
+											type: "object",
+											patternProperties: {
+												"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+													type: "string",
+													pattern: "^[^\\p{Cc}]{1,256}$",
+												},
+											},
+											additionalProperties: false,
+											maxProperties: 8,
+										},
+										inputs: {
+											type: "object",
+											patternProperties: {
+												"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+													type: "string",
+													pattern: "^[^\\p{Cc}]{1,256}$",
+												},
+											},
+											additionalProperties: false,
+											maxProperties: 8,
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+									},
+									required: ["kind", "source", "poll", "every_seconds", "credential"],
+									additionalProperties: false,
+								},
 								{
 									type: "object",
 									properties: {

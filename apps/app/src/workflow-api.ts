@@ -63,6 +63,25 @@ const resolveApproval = async (
 	}
 }
 
+const cancelRun = (automation_run_id: string, node?: string, visit?: number) =>
+	apiRequest("automationRuns.cancel", { path: { automation_run_id }, query: { node, visit } })
+
+const answerWait = async (
+	runId: string,
+	node: string | null,
+	resolution: "approved" | "declined" | "cancelled",
+	visit?: number,
+): Promise<void> => {
+	if (resolution === "cancelled") {
+		await cancelRun(runId, node ?? undefined, visit)
+		return
+	}
+	if (node === null) {
+		throw new Error("Choose a waiting step before answering an approval.")
+	}
+	await resolveApproval(runId, node, resolution, visit)
+}
+
 export const workflowApi = {
 	test: (body: FetchInput<"automations.test">["body"], signal?: AbortSignal) =>
 		apiRequest("automations.test", { body, ...withSignal(signal) }),
@@ -71,6 +90,6 @@ export const workflowApi = {
 	delivery: (automation_run_id: string, signal?: AbortSignal) =>
 		apiRequest("automationRuns.delivery", { path: { automation_run_id }, ...withSignal(signal) }),
 	resolveApproval,
-	cancelRun: (automation_run_id: string, node?: string, visit?: number) =>
-		apiRequest("automationRuns.cancel", { path: { automation_run_id }, query: { node, visit } }),
+	cancelRun,
+	answerWait,
 }

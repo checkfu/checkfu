@@ -351,13 +351,7 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 			const { run, runId, node, resolution, visit } = decision
 			try {
 				const { workflowApi } = await import("../workflow-api.ts")
-				if (resolution === "cancelled") {
-					await workflowApi.cancelRun(runId, node ?? undefined, visit)
-				} else if (node !== null) {
-					await workflowApi.resolveApproval(runId, node, resolution, visit)
-				} else {
-					throw new Error("Choose a waiting step before answering an approval.")
-				}
+				await workflowApi.answerWait(runId, node, resolution, visit)
 				return Message.WaitAccepted({
 					follow: {
 						run,

@@ -1,4 +1,3 @@
-import { setupSteps } from "@checkfu/integrations/webhooks"
 import { PageHeader } from "@checkfu/ui/collection"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -36,6 +35,9 @@ import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 
 const Setup = Component.lazy("InboundSetup", () =>
 	import("./InboundSetup.ts").then(({ InboundSetup }) => InboundSetup),
+)
+const ReceiptInstructions = Component.lazy("InboundReceiptInstructions", () =>
+	import("./InboundSetup.ts").then(({ InboundReceiptInstructions }) => InboundReceiptInstructions),
 )
 const styles = stylex.create({
 	root: { display: "flex", flexDirection: "column", gap: space.xl, maxWidth: "48rem" },
@@ -95,19 +97,6 @@ const chooseAutomation = ({ value }: { readonly value: string }) =>
 	Message.SelectedAutomation({ id: value })
 const destinationKey = (selected: string | undefined) =>
 	selected === undefined ? {} : { selected }
-const finishSetup = (source: typeof InboundSource.Type, url: string): ReadonlyArray<string> => {
-	if (source === "webhook") {
-		return [
-			"Configure the sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
-		]
-	}
-	if (source === "discord") {
-		return [
-			"Set the application's Interactions Endpoint URL. Register the /checkfu command and test it in the selected channel.",
-		]
-	}
-	return setupSteps(source, { url })
-}
 const fieldConfigurations: Partial<
 	Record<typeof InboundSource.Type, ReadonlyArray<readonly [name: string, label: string]>>
 > = {
@@ -505,9 +494,9 @@ export const Integrations = Html.component({
 									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
 									.onMount(FocusOnMount({ enabled: true }))
 									.children(`${sources[reveal.type]} endpoint created`),
-								finishSetup(reveal.type, endpointHref(reveal, url)).map((step) =>
-									h.p.key(step).attrs(sx(ui.hint)).children(step),
-								),
+								ReceiptInstructions(h, {
+									props: { source: reveal.type, url: endpointHref(reveal, url) },
+								}),
 								displayUrl(reveal, "created-endpoint-url"),
 								reveal.secret === null
 									? null

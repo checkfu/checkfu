@@ -3,6 +3,7 @@ import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automat
 import { Checkfu } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { AutomationToolCatalog } from "../../api/src/Workflow/AutomationTool.ts"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
@@ -46,6 +47,17 @@ it.skipIf(!required && !chrome)(
 					})
 					const agent = await client.agents.create({ name: "Reviewer", model: "fixture" })
 					const env = await client.environments.create({ name: "Workspace" })
+					const toolUrl = "https://tools.example.com/mcp"
+					const vault = await client.vaults.create({ display_name: "Workflow fixtures" })
+					const credential = await client.vaults.credentials.create(vault.id, {
+						display_name: "Workflow fixture account",
+						auth: {
+							type: "static_secret",
+							scope: { match: "exact", targets: [toolUrl] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token: Redacted.make("workflow-browser-fixture"),
+						},
+					})
 					const automation = await client.automations.create(
 						{
 							name: "Incoming issue workflow",
@@ -293,9 +305,9 @@ it.skipIf(!required && !chrome)(
 									"nodes:",
 									"  lookup:",
 									"    type: tool",
-									"    vault_id: vault_fixture",
-									"    credential_id: cred_fixture",
-									"    target: { type: mcp, url: 'https://tools.example.com/mcp', name: missing_tool }",
+									`    vault_id: ${vault.id}`,
+									`    credential_id: ${credential.id}`,
+									`    target: { type: mcp, url: '${toolUrl}', name: missing_tool }`,
 									"    arguments: {}",
 									"    then: { out: finish, error: null }",
 									"  finish: { type: end }",
@@ -817,12 +829,59 @@ it.skipIf(!required && !chrome)(
 								return (
 									saved.platform_triggers?.[0]?.event === "memory_store.created" &&
 									saved.polling?.every_seconds === 86_400 &&
+									"cursor_parameter" in saved.polling &&
 									saved.polling.cursor_parameter === "offset"
 								)
 							}, "saving the event and polling triggers")
 							await send("Page.reload")
 							await see("memory_store.created")
 							await see("Every 86400 seconds")
+							const beforeCatalog = await client.automations.retrieve(automation.id)
+							assert.ok(beforeCatalog.revision !== undefined)
+							const pollCredential = await client.vaults.credentials.create(vault.id, {
+								display_name: "Issue poll account",
+								auth: {
+									type: "static_secret",
+									scope: {
+										match: "prefix",
+										targets: ["https://api.github.com/repos/fixture/sample/issues"],
+									},
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("catalog-poll-browser-fixture"),
+								},
+							})
+							const catalogPoll = {
+								kind: "catalog",
+								source: "github",
+								poll: "updated_issues",
+								inputs: { owner: "fixture", repo: "sample" },
+								credential: { vault_id: vault.id, credential_id: pollCredential.id },
+								every_seconds: 86_400,
+							} as const
+							await client.automations.update(automation.id, {
+								revision: beforeCatalog.revision,
+								polling: catalogPoll,
+							})
+							await send("Page.reload")
+							await click("Edit triggers")
+							await see("github · updated_issues")
+							await fill("poll-interval", "7200")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return saved.polling?.every_seconds === 7200
+							}, "saving the Dashboard catalog poll interval")
+							expect((await client.automations.retrieve(automation.id)).polling).toEqual({
+								...catalogPoll,
+								every_seconds: 7200,
+							})
+							await click("Edit triggers")
+							await click("Remove catalog poll")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return saved.polling === undefined
+							}, "removing the catalog poll")
 							await see("Edit triggers")
 							const review = await client.automations.create(
 								{

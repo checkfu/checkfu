@@ -1,6 +1,9 @@
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import { pollRequest, pollSetups } from "@checkfu/integrations/polling"
 import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
@@ -508,6 +511,39 @@ const validateGraph = (graph: AutomationGraph, text?: string) => {
 		? Effect.void
 		: reject(400, problems.join("\n"), { code: ERROR_CODES.automationGraphUnusable })
 }
+
+const invalidCatalogPoll = () =>
+	reject(400, "Choose an available catalog poll and enter its required settings.")
+
+const validateCatalogPoll = Effect.fnUntraced(function* (polling?: AutomationPolling | null) {
+	if (polling === undefined || polling === null || !("kind" in polling)) {
+		return
+	}
+	const setup = pollSetups(polling.source).find(({ id }) => id === polling.poll)
+	if (setup === undefined) {
+		return yield* invalidCatalogPoll()
+	}
+	const { settings = {}, inputs = {} } = polling
+	if (
+		Object.keys(settings).some((key) => !setup.settings.some(({ id }) => id === key)) ||
+		Object.keys(inputs).some((key) => !setup.inputs.some(({ id }) => id === key))
+	) {
+		return yield* invalidCatalogPoll()
+	}
+	const url = yield* Effect.try({
+		try: () =>
+			pollRequest(polling.source, polling.poll, {
+				settings,
+				inputs,
+				cursor: null,
+				nowMs: 0,
+			}).url,
+		catch: () => null,
+	}).pipe(Effect.option)
+	if (Option.isNone(url) || parsePublicHttpsWebhookUrl(url.value) === null) {
+		return yield* invalidCatalogPoll()
+	}
+})
 
 const workflowCredentialValidation = (hasCredential: WorkspaceCredentialCheck) =>
 	Effect.fnUntraced(function* (
@@ -1805,6 +1841,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							(state) => state.status !== "" && state.workspace_id === workspaceId,
 						)
 			if (!(yield* wasCreated)) {
+				yield* validateCatalogPoll(payload.polling).pipe(
+					Effect.catch((error) =>
+						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
+					),
+				)
 				yield* checkWorkflowCredentials(graph, workspaceId, payload.polling?.credential).pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
@@ -1933,6 +1974,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							? undefined
 							: encodeAutomationPolling(payload.polling)
 				yield* validateGraph(graph, text ?? current.text)
+				yield* validateCatalogPoll(payload.polling)
 				yield* checkWorkflowCredentials(
 					graph,
 					workspaceId,

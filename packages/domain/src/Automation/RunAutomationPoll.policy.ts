@@ -16,6 +16,7 @@ import {
 	decodeAutomationPolling,
 } from "./Polling.ts"
 import { WorkflowHttp } from "./WorkflowHttp.external.ts"
+import { CatalogPoll } from "./CatalogPoll.external.ts"
 
 export class RunAutomationPoll extends Domain.Policy("RunAutomationPoll", {
 	from: Automation,
@@ -26,6 +27,7 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 	Effect.gen(function* () {
 		const automations = yield* Automation
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
+		const catalog = Option.getOrUndefined(yield* Effect.serviceOption(CatalogPoll))
 		return Effect.fn(function* ({ source, event, envelope }) {
 			const { revision, activation, scheduled_at, cursor } = event
 			const current = yield* automations.get(source.id)
@@ -76,14 +78,54 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 						{ commandId: `${automationPollKey(revision, activation, scheduled_at)}/settled` },
 					)
 					.pipe(Effect.orDie)
-			if (http === undefined || config === undefined) {
-				yield* settle({ cursor, problem: "Polling is unavailable for this configuration." })
+			const unavailable = () =>
+				settle({ cursor, problem: "Polling is unavailable for this configuration." })
+			const accept = (page: {
+				readonly items: ReadonlyArray<unknown>
+				readonly cursor: string | null
+			}) =>
+				settle({
+					cursor: page.cursor ?? cursor,
+					problem: null,
+					...(page.items.length === 0 || page.cursor === cursor
+						? {}
+						: { delivery: { source: "poll", body: JSON.stringify(page) } }),
+				})
+			if (config === undefined) {
+				yield* unavailable()
+				return
+			}
+			const call_id = `${source.id}/${automationPollKey(revision, activation, scheduled_at)}`
+			const workspace_id = WorkspaceId.make(current.workspace_id)
+			if ("kind" in config) {
+				if (catalog === undefined) {
+					yield* unavailable()
+					return
+				}
+				const result = yield* catalog
+					.read({
+						call_id,
+						workspace_id,
+						polling: config,
+						cursor,
+						at: DateTime.toEpochMillis(envelope.at),
+					})
+					.pipe(Effect.option)
+				if (Option.isNone(result)) {
+					yield* settle({ cursor, problem: "The catalog poll could not read a valid page." })
+					return
+				}
+				yield* accept(result.value.page)
+				return
+			}
+			if (http === undefined) {
+				yield* unavailable()
 				return
 			}
 			const response = yield* http
 				.send({
-					call_id: `${source.id}/${automationPollKey(revision, activation, scheduled_at)}`,
-					workspace_id: WorkspaceId.make(current.workspace_id),
+					call_id,
+					workspace_id,
 					request: {
 						method: "GET",
 						url: automationPollUrl(config.url, config.cursor_parameter, cursor),
@@ -101,15 +143,7 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 				yield* settle({ cursor, problem: "The polling endpoint returned an invalid page." })
 				return
 			}
-			const delivery =
-				page.items.length === 0 || page.cursor === cursor
-					? undefined
-					: { source: "poll", body: JSON.stringify(page) }
-			yield* settle({
-				cursor: page.cursor ?? cursor,
-				problem: null,
-				...(delivery === undefined ? {} : { delivery }),
-			})
+			yield* accept(page)
 		})
 	}),
 )

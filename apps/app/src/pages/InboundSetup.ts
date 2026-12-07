@@ -1,4 +1,5 @@
-import { EndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { setupSteps } from "@checkfu/integrations/webhooks"
+import { EndpointWebhookSource, InboundBindingType } from "@checkfu/sdk/InboundSources"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -11,6 +12,39 @@ import { errorMessage } from "../api.ts"
 import { ListIncomingEndpoints } from "../effect-ui/InboundData.ts"
 import { sources } from "../incoming-setup-paths.ts"
 import { confirmBinding, readBindingSetup, setBindingSecret } from "../inbound-endpoints.ts"
+
+const finishSetup = (
+	source: typeof InboundBindingType.Type,
+	url: string,
+): ReadonlyArray<string> => {
+	if (source === "webhook") {
+		return [
+			"Configure the sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
+		]
+	}
+	if (source === "discord") {
+		return [
+			"Set the application's Interactions Endpoint URL. Register the /checkfu command and test it in the selected channel.",
+		]
+	}
+	return setupSteps(source, { url })
+}
+export const InboundReceiptInstructions = Html.component({
+	name: "InboundReceiptInstructions",
+	props: Schema.Struct({ source: InboundBindingType, url: Schema.String }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) =>
+		h.div.children(
+			finishSetup(h.props.source, h.props.url).map((step) =>
+				h.p.key(step).attrs(sx(ui.hint)).children(step),
+			),
+		),
+})
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
