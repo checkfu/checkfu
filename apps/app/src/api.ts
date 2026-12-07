@@ -165,12 +165,26 @@ export const signedIn = async (): Promise<boolean> => {
 	return response.ok
 }
 
-export const signIn = async (key: string): Promise<"ok" | "rejected" | "failed"> => {
+export const signIn = async (
+	key: string,
+): Promise<"ok" | "empty" | "rejected" | "oversized" | "failed"> => {
 	const response = await fetch("/auth/sign-in", {
 		method: "POST",
 		body: new URLSearchParams({ key }),
 	})
-	return response.ok ? "ok" : response.status === 401 ? "rejected" : "failed"
+	if (response.ok) {
+		return "ok"
+	}
+	switch (response.status) {
+		case 400:
+			return "empty"
+		case 401:
+			return "rejected"
+		case 413:
+			return "oversized"
+		default:
+			return "failed"
+	}
 }
 
 export const signOut = async (): Promise<void> => {

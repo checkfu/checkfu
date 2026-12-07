@@ -170,13 +170,29 @@ it.skipIf(!required && !chrome)(
 						evaluate<number>(
 							`fetch("/auth/session", { cache: "no-store" }).then(response => response.status)`,
 						)
-					await enterDashboardKey(browser, "ck_wrong_deployment_fixture")
-					await submitSignIn()
-					await until(
-						() =>
-							evaluate<boolean>(`document.body.innerText.includes("That key was not accepted.")`),
-						"the wrong-key error",
-					)
+					const replaceKey = async (value: string) => {
+						await evaluate<void>(`document.getElementById("sign-in-key").select()`)
+						await enterDashboardKey(browser, value)
+					}
+					for (const [entry, error] of [
+						["    ", "Enter your deployment API key."],
+						["x".repeat(4200), "That entry is too long. Paste only the API key."],
+						[
+							"ck_wrong_deployment_fixture",
+							"That key was not accepted. Use the API key for this deployment.",
+						],
+					] as const) {
+						await replaceKey(entry)
+						await submitSignIn()
+						await until(
+							() =>
+								evaluate<boolean>(
+									`document.getElementById("sign-in-key-error")?.textContent === ${JSON.stringify(error)}`,
+								),
+							error,
+						)
+						expect(await sessionStatus()).toBe(401)
+					}
 					await until(
 						() =>
 							evaluate<boolean>(`(() => {
@@ -214,11 +230,12 @@ it.skipIf(!required && !chrome)(
 					).toEqual([
 						"checkfu deploy",
 						"api_key",
-						"~/.config/checkfu/config.json",
-						String.raw`%APPDATA%\checkfu\config.json`,
+						"deploy/stages/<stage>/.env",
+						"CHECKFU_API_KEY",
+						"~/.config/checkfu",
+						String.raw`%APPDATA%\checkfu`,
 						"CHECKFU_CONFIG_DIR",
 						"$XDG_CONFIG_HOME/checkfu",
-						"CHECKFU_API_KEY",
 					])
 					expect(await sessionStatus()).toBe(401)
 					expect(apiRequests).toBe(0)
@@ -227,12 +244,7 @@ it.skipIf(!required && !chrome)(
 						await evaluate<string>(`new URLSearchParams(location.search).get("redirect")`),
 					).toBe(destination)
 
-					await evaluate<void>(`(() => {
-						const key = document.getElementById("sign-in-key")
-						key.focus()
-						key.select()
-					})()`)
-					await send("Input.insertText", { text: key })
+					await replaceKey(key)
 					await submitSignIn()
 					await until(async () => (await currentPath()) === destination, "the original deep link")
 					expect(await sessionStatus()).toBe(204)

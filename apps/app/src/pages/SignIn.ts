@@ -46,6 +46,12 @@ const SignInMessage = UiSchema.TaggedEnum({
 	FailedAuthenticate: { message: Schema.String },
 })
 const SignInEvent = UiSchema.TaggedEnum({ Authenticated: {} })
+const signInErrors = {
+	empty: "Enter your deployment API key.",
+	rejected: "That key was not accepted. Use the API key for this deployment.",
+	oversized: "That entry is too long. Paste only the API key.",
+	failed: "Could not reach the API. Try again.",
+}
 
 class Authenticate extends Command.Service<Authenticate>()("dashboard/Authenticate", {
 	args: { key: Schema.Redacted(Schema.String) },
@@ -57,12 +63,7 @@ class Authenticate extends Command.Service<Authenticate>()("dashboard/Authentica
 			if (result === "ok") {
 				return SignInMessage.SucceededAuthenticate()
 			}
-			return SignInMessage.FailedAuthenticate({
-				message:
-					result === "rejected"
-						? "That key was not accepted."
-						: "Could not reach the API. Try again.",
-			})
+			return SignInMessage.FailedAuthenticate({ message: signInErrors[result] })
 		}),
 	)
 }
@@ -156,22 +157,24 @@ export const SignIn = Html.component({
 							h.p
 								.attrs(sx(styles.helpText))
 								.children(
-									"If you closed the terminal, look for ",
-									h.code.children("~/.config/checkfu/config.json"),
-									" on macOS or Linux, or ",
-									h.code.children(String.raw`%APPDATA%\checkfu\config.json`),
-									" on Windows. If you set ",
-									h.code.children("CHECKFU_CONFIG_DIR"),
-									" or use ",
-									h.code.children("$XDG_CONFIG_HOME/checkfu"),
-									", open the file there.",
+									"For a specific stage, open ",
+									h.code.children("deploy/stages/<stage>/.env"),
+									" in your Checkfu config folder and copy ",
+									h.code.children("CHECKFU_API_KEY"),
+									". For a manual deployment, use that variable from your server configuration.",
 								),
 							h.p
 								.attrs(sx(styles.helpText))
 								.children(
-									"If you deployed manually, use the ",
-									h.code.children("CHECKFU_API_KEY"),
-									" set on this deployment.",
+									"Your config folder is ",
+									h.code.children("~/.config/checkfu"),
+									" on macOS or Linux, or ",
+									h.code.children(String.raw`%APPDATA%\checkfu`),
+									" on Windows. If you set ",
+									h.code.children("CHECKFU_CONFIG_DIR"),
+									" or use ",
+									h.code.children("$XDG_CONFIG_HOME/checkfu"),
+									", use that folder.",
 								),
 						),
 				)
