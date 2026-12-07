@@ -1,9 +1,11 @@
-import type {
-	ArtifactAccessLevel,
-	ArtifactCapabilities,
-	ArtifactDataGrant,
-	ArtifactVisitorAccess,
-} from "./Schemas.ts"
+import * as Schema from "effect/Schema"
+import type { ArtifactCapabilities, ArtifactDataGrant, ArtifactVisitorAccess } from "./Schemas.ts"
+
+export const ArtifactAccessLevel = Schema.Literals(["view", "read", "write"])
+export type ArtifactAccessLevel = typeof ArtifactAccessLevel.Type
+
+export const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
+export type ArtifactPublicationVisibility = typeof ArtifactPublicationVisibility.Type
 
 type CollectionAccess = typeof ArtifactVisitorAccess.Type
 

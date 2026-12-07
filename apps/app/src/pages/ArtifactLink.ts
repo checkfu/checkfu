@@ -1,4 +1,4 @@
-import { ArtifactAccessLevel } from "@checkfu/sdk/Schemas"
+import { ArtifactAccessLevel } from "@checkfu/sdk/ArtifactAccess"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, ButtonLink, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"

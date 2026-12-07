@@ -1,5 +1,4 @@
-import { grantAt } from "@checkfu/sdk/ArtifactAccess"
-import { ArtifactAccessLevel } from "@checkfu/sdk/Schemas"
+import { ArtifactAccessLevel, grantAt } from "@checkfu/sdk/ArtifactAccess"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
