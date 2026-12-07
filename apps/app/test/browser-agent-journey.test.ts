@@ -814,7 +814,9 @@ it.skipIf(!required && !chrome)(
 						})
 						const environment = await owner.environments.create({ name: "Reading room" })
 						const detail = `/agents/${original.id}`
-						const revision = `${detail}?version=${reviewed.version}`
+						const inHistory = (version?: number) =>
+							`${detail}${version === undefined ? "?" : `?version=${version}&`}view=versions`
+						const revision = inHistory(reviewed.version)
 						const otherAgent = await owner.agents.create({
 							name: "Meeting notes helper",
 							model: "gpt-4o-mini",
@@ -900,10 +902,29 @@ it.skipIf(!required && !chrome)(
 									assert.ok(reviewed.system && latest.system)
 									await view(revision, reviewed.system)
 									await view(revision, "Read-only revision")
-									await click("a", "View current agent")
-									await view(detail, latest.system)
+									const currentVersion = (version: number) =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+											const selected = document.querySelector('section[aria-label="Agent version history"] [aria-current="page"]');
+											return selected === document.activeElement && selected.textContent.trim().replace(' (current)', '') === 'Version ${version}';
+										})()`),
+											`keyboard focus on version ${version} in the still-open history`,
+										)
+									await currentVersion(reviewed.version)
+									assert.ok(original.system)
+									await click("a", `Version ${original.version}`)
+									await view(inHistory(original.version), original.system)
+									await currentVersion(original.version)
 									await evaluate("history.back()")
 									await view(revision, reviewed.system)
+									await currentVersion(reviewed.version)
+									await click("a", "View current agent")
+									await view(inHistory(), latest.system)
+									await currentVersion(latest.version)
+									await evaluate("history.back()")
+									await view(revision, reviewed.system)
+									await currentVersion(reviewed.version)
 									await click("a", "Start session")
 									const setup = `/sessions/new?agent=${original.id}&agent_version=${reviewed.version}`
 									await view(setup, "New session")
@@ -1139,7 +1160,7 @@ it.skipIf(!required && !chrome)(
 										await evaluate("history.back()")
 										await until(
 											() =>
-												evaluate<boolean>(`location.search === "?version=1" &&
+												evaluate<boolean>(`location.search === "?version=1&view=versions" &&
 													!document.querySelector('table[aria-label="Agent version comparison"]')`),
 											"the original revision without a comparison",
 										)
@@ -1191,7 +1212,7 @@ it.skipIf(!required && !chrome)(
 										await choose("")
 										await until(
 											() =>
-												evaluate<boolean>(`location.search === "?version=1" &&
+												evaluate<boolean>(`location.search === "?version=1&view=versions" &&
 												document.querySelector('#compare-agent-version')?.value === "" &&
 												!document.querySelector('table[aria-label="Agent version comparison"]')`),
 											"the cleared comparison with version history still open",
@@ -1762,19 +1783,27 @@ it.skipIf(!required && !chrome)(
 								await click("button", "Older versions")
 								await view(detail, "Version history is temporarily unavailable.")
 								await click("button", "Try again")
+								await view(detail, "Version 1")
+								expect(versionPages).toEqual([null, expect.any(String), versionPages[1]])
 								await click("a", "Version 1")
 								await view(detail, "Read-only revision")
 								await view(detail, originalSystem)
-								expect(await evaluate<string>("location.search")).toBe("?version=1")
-								expect(versionPages).toEqual([null, expect.any(String), versionPages[1]])
+								expect(await evaluate<string>("location.search")).toBe("?version=1&view=versions")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const versions = document.querySelector('section[aria-label="Agent version history"]');
+										return versions?.querySelector('[aria-current="page"]')?.textContent === 'Version 1' &&
+											[...versions.querySelectorAll('li a')].map(link => link.textContent).join(',') ===
+												'Version 3 (current),Version 2,Version 1';
+									})()`),
+									"the selected older revision and all of the loaded history",
+								)
 								expect(
 									(await other.agents.versions.list(agent.id, { limit: 2 })).data.map(
 										({ version }) => version,
 									),
 								).toEqual([3, 2])
-								await click("a", "View current agent")
-								await view(detail, "v3")
-								await click("button", "Version history")
 								await click("a", "Version 2")
 								await view(detail, "Read-only revision")
 								await click("a", "Start session")

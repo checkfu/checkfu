@@ -190,14 +190,27 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 const AgentProps = Schema.Struct({
 	...AgentKey.fields,
 	compare: Schema.optionalKey(Schema.Finite),
+	versions: Schema.optionalKey(Schema.Boolean),
 	sessions: Schema.optionalKey(SessionHistorySearch),
 	connection: Schema.optionalKey(Schema.String),
 })
 const agentKey = ({ id, version }: typeof AgentProps.Type) =>
 	version === undefined ? { id } : { id, version }
-const agentPath = ({ id, version, compare, sessions, connection }: typeof AgentProps.Type) =>
+const agentPath = ({
+	id,
+	version,
+	compare,
+	versions,
+	sessions,
+	connection,
+}: typeof AgentProps.Type) =>
 	sessions === undefined
-		? hrefWith(`/agents/${encodeURIComponent(id)}`, { version, compare, connection })
+		? hrefWith(`/agents/${encodeURIComponent(id)}`, {
+				version,
+				compare,
+				view: versions === true && compare === undefined ? "versions" : undefined,
+				connection,
+			})
 		: agentSessionsPath(id, version, sessionListSearch(sessions))
 const model = Schema.Struct({
 	editing: Schema.Boolean,
@@ -207,7 +220,6 @@ const model = Schema.Struct({
 	resumeNavigation: Schema.NullOr(Router.Attempt),
 	editAccess: Schema.NullOr(Schema.Literals(["sign-in", "checking", "retry"])),
 	examples: Schema.Boolean,
-	history: Schema.Boolean,
 	showYaml: Schema.Boolean,
 	yaml: Schema.NullOr(Schema.Struct({ ...YamlRevision.fields, text: Schema.String })),
 	yamlError: Schema.NullOr(Schema.String),
@@ -272,7 +284,6 @@ const AgentDetail = Html.component({
 			resumeNavigation: null,
 			editAccess: null,
 			examples: false,
-			history: props.compare !== undefined,
 			showYaml: false,
 			yaml: null,
 			yamlError: null,
@@ -383,10 +394,18 @@ const AgentDetail = Html.component({
 					: saved.run(Navigate.make({ href: agentPath(key), replace: true }))
 			},
 			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
-			ToggleHistory: ($) =>
-				$.props.compare === undefined
-					? $.evolve({ history: !$.model.history })
-					: $.evolve({ history: false }).run(Navigate.make({ href: agentPath(agentKey($.props)) })),
+			ToggleHistory: ($) => {
+				const { compare, versions } = $.props
+				return $.run(
+					Navigate.make({
+						href: agentPath({
+							...agentKey($.props),
+							versions: versions !== true && compare === undefined,
+						}),
+						replace: compare === undefined,
+					}),
+				)
+			},
 			ToggleYaml: ($, { open }) => {
 				const agent = valueOf($.queries.agent)
 				return !open ||
@@ -497,10 +516,13 @@ const AgentDetail = Html.component({
 				active && !readOnly && !showingSessions && !editing ? state.archiveReview : null
 			const Editor = h.props.connection === undefined ? AgentEditor : ConnectionEditor
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
-			const current = agentPath({ id: agent.id })
+			const { compare, versions } = h.props
+			const showVersionHistory = versions === true || compare !== undefined
+			const current = agentPath({ id: agent.id, versions: showVersionHistory })
 			const configurationPath = agentPath({
 				...agentKey(h.props),
-				...(h.props.compare === undefined ? {} : { compare: h.props.compare }),
+				versions: showVersionHistory,
+				...(compare === undefined ? {} : { compare }),
 			})
 			const allVersions = agentSessionsPath(agent.id, undefined)
 			const historyPath = agentSessionsPath(agent.id, h.props.version, historySearch)
@@ -669,7 +691,7 @@ const AgentDetail = Html.component({
 								),
 						]
 					: historySearch === undefined
-						? configuration(h, agent, state, readOnly, h.props.compare)
+						? configuration(h, agent, state, readOnly, showVersionHistory, compare)
 						: AgentSessions(h, {
 								props: {
 									search: {
@@ -727,6 +749,7 @@ export const AgentPage = Html.component({
 				...(compare !== undefined && Number.isSafeInteger(compare) && compare > 0
 					? { compare }
 					: {}),
+				...(view === "versions" ? { versions: true } : {}),
 				...(view === "sessions" ? { sessions } : {}),
 				...(connection === undefined ? {} : { connection }),
 			},
@@ -740,10 +763,10 @@ function configuration(
 	agent: Agent,
 	state: typeof model.Type,
 	readOnly: boolean,
+	history: boolean,
 	compare: number | undefined,
 ) {
 	const { showYaml, yaml, loadingYaml, yamlError, examples, exportState, exportError } = state
-	const history = state.history || compare !== undefined
 	const supported = isAgentHarness(agent.harness)
 	const { harness } = agent
 	const details = () =>
@@ -831,7 +854,10 @@ function configuration(
 				: null,
 			agent.version > 1 || readOnly || history
 				? Button(h, { variant: "outline", size: "sm" })
-						.attr("aria-expanded", history ? "true" : "false")
+						.attrs({
+							id: "agent-version-history-toggle",
+							"aria-expanded": history ? "true" : "false",
+						})
 						.on("click", Message.ToggleHistory())
 						.children("Version history")
 				: null,
@@ -841,7 +867,6 @@ function configuration(
 					props: {
 						id: agent.id,
 						version: agent.version,
-						current: !readOnly,
 						...(compare === undefined ? {} : { compare }),
 					},
 					fallback: (state) =>
