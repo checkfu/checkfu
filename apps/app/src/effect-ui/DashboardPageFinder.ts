@@ -123,7 +123,11 @@ export const DashboardPageFinder = Html.component({
 		Closed: ($) => $.evolve({ open: false }),
 		Filtered: ($, { text }) => $.evolve({ text }),
 		FocusMoved: ($, { href }) =>
-			$.run(HtmlCommand.focus(href === null ? Filter : PageLink.at(href), () => Component.noop)),
+			$.run(
+				href === null
+					? HtmlCommand.focus(Filter, () => Component.noop)
+					: HtmlCommand.focus(PageLink.at(href), () => Component.noop),
+			),
 		Selected: ($, message) => $.evolve({ open: false }).emit(message),
 	},
 	view: (h, model) => {
