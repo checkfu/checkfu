@@ -40,10 +40,25 @@ export const PublishedAt = Effect.gen(function* () {
 		})
 })
 
+export const publicationVisibility = Effect.map(Effect.serviceOption(SiteVisibility), (legacy) => {
+	return (id: ArtifactId, state: ArtifactState) => {
+		if (state.publication_visibility !== undefined) {
+			return Effect.succeed(state.publication_visibility)
+		}
+		// The separate site record is read only for publications predating the atomic setting.
+		if (Option.isNone(legacy)) {
+			return Effect.succeed("public" as const)
+		}
+		return Effect.map(legacy.value.get(id), (site) =>
+			site.initialized ? site.visibility : "public",
+		)
+	}
+})
+
 export const PublicationResolver = Effect.gen(function* () {
 	const publishedAt = yield* PublishedAt
 	const manifestAt = yield* ArtifactManifestAt
-	const siteVisibility = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
+	const readVisibility = yield* publicationVisibility
 	return (address: string): Effect.Effect<ResolvedPublication | null, ArtifactVersionNotReady> =>
 		Effect.gen(function* () {
 			const found = yield* publishedAt(address)
@@ -54,18 +69,10 @@ export const PublicationResolver = Effect.gen(function* () {
 			if (manifest === null) {
 				return null
 			}
-			const visibilityState =
-				siteVisibility === undefined ? undefined : yield* Effect.orDie(siteVisibility.get(found.id))
-			const visibility =
-				visibilityState !== undefined &&
-				visibilityState.initialized &&
-				visibilityState.visibility === "private"
-					? ("private" as const)
-					: ("public" as const)
 			return {
 				artifact_id: found.id,
 				manifest,
-				visibility,
+				visibility: yield* readVisibility(found.id, found.state),
 				workspace_id: WorkspaceId.make(found.state.workspace_id),
 			}
 		})

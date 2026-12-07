@@ -21,11 +21,7 @@ import {
 import type { PublicationCondition } from "@checkfu/domain/Artifact/PublishArtifact.command"
 import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
 import { UnpublishArtifact } from "@checkfu/domain/Artifact/UnpublishArtifact.command"
-import {
-	SetSiteVisibility,
-	SiteVisibility,
-} from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
-import type { SiteVisibilityMode } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
+import { SiteVisibility } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Clock from "effect/Clock"
@@ -41,7 +37,7 @@ import {
 	MAX_ARTIFACT_DECLARATION_BYTES,
 	PublicationAddress,
 } from "@checkfu/sdk/Schemas"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { ArtifactPublicationVisibility, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { decodeGrant, encodeGrant, grantAt } from "@checkfu/domain/Artifact/ArtifactAccess"
 import type {
 	ArtifactAccessLevel,
@@ -64,6 +60,7 @@ import type {
 	BuiltArtifactVersion,
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
+import { publicationVisibility } from "../Artifacts/ResolvePublication.ts"
 import {
 	DEFAULT_LINK_TTL_SECONDS,
 	newPublicationToken,
@@ -122,7 +119,7 @@ interface Publication {
 	readonly version: number | null
 	readonly access: ArtifactAccessLevel
 	readonly grants: ArtifactDataGrant
-	readonly visibility: SiteVisibilityMode
+	readonly visibility: ArtifactPublicationVisibility
 	readonly published_at: DateTime.Utc
 }
 
@@ -194,7 +191,7 @@ export const artifactReads = Effect.gen(function* () {
 	const artifacts = yield* Artifact
 	const store = yield* ArtifactStore
 	const links = yield* ArtifactLinks
-	const siteVisibility = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
+	const readVisibility = yield* publicationVisibility
 
 	const requireActive = (id: ArtifactId, workspaceId?: WorkspaceId) =>
 		artifacts.get(id).pipe(
@@ -224,14 +221,6 @@ export const artifactReads = Effect.gen(function* () {
 			if (state.publication_token === "") {
 				return null
 			}
-			const visibilityState =
-				siteVisibility === undefined ? undefined : yield* Effect.orDie(siteVisibility.get(id))
-			const visibility: SiteVisibilityMode =
-				visibilityState !== undefined &&
-				visibilityState.initialized &&
-				visibilityState.visibility === "private"
-					? "private"
-					: "public"
 			const address = PublicationAddress.make(publicationAddress(id, state.publication_token))
 			const publication: Publication = {
 				address,
@@ -239,7 +228,7 @@ export const artifactReads = Effect.gen(function* () {
 				version: state.pinned_version === 0 ? null : state.pinned_version,
 				access: state.public_access === "" ? "view" : state.public_access,
 				grants: decodeGrant(state.public_grant),
-				visibility,
+				visibility: yield* readVisibility(id, state),
 				published_at: DateTime.makeUnsafe(state.published_at),
 			}
 			return publication
@@ -258,7 +247,15 @@ export const artifactReads = Effect.gen(function* () {
 	const retrieve = (id: ArtifactId, workspaceId?: WorkspaceId) =>
 		Effect.flatMap(requireActive(id, workspaceId), (state) => readArtifact(id, state))
 
-	return { requireActive, missingBytes, loadManifest, publicationOf, readArtifact, retrieve }
+	return {
+		requireActive,
+		missingBytes,
+		loadManifest,
+		publicationOf,
+		readVisibility,
+		readArtifact,
+		retrieve,
+	}
 })
 
 type FileSource =
@@ -547,8 +544,15 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const list = yield* makeLister
-		const { requireActive, missingBytes, loadManifest, publicationOf, readArtifact, retrieve } =
-			yield* artifactReads
+		const {
+			requireActive,
+			missingBytes,
+			loadManifest,
+			publicationOf,
+			readVisibility,
+			readArtifact,
+			retrieve,
+		} = yield* artifactReads
 
 		const { build, fromFiles, copyIn, stage, keptIn, capabilitiesOf } = yield* artifactWrites
 		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
@@ -566,6 +570,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						readonly operation: "publish"
 						readonly pinned_version: number
 						readonly access: string
+						readonly visibility?: ArtifactPublicationVisibility
 						readonly if_current?: PublicationCondition
 				  }
 				| { readonly operation: "unpublish"; readonly if_current?: string },
@@ -832,17 +837,26 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 								pinned_version: publication.version ?? 0,
 								access: publication.access,
 								grant,
+								...(publication.visibility === undefined
+									? {}
+									: { visibility: publication.visibility }),
 							}
 						}
 					}
 					const precondition = condition === undefined ? {} : { if_current: condition }
+					const setting = visibility === undefined ? {} : { visibility }
 					const sendOptions = yield* sentWith(id, headers["idempotency-key"], {
 						operation: "publish",
 						pinned_version,
 						access,
+						...setting,
 						...precondition,
 					})
 					const state = yield* requireActive(id, workspaceId)
+					const legacyPrivate =
+						condition?.visibility !== undefined &&
+						state.publication_visibility === undefined &&
+						(yield* readVisibility(id, state)) === "private"
 					const served = pinned_version === 0 ? state.version : pinned_version
 					if (served > state.version) {
 						return yield* new ArtifactVersionNotFound({ artifact_id: id, version: served })
@@ -864,20 +878,13 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 								pinned_version,
 								access,
 								grant,
+								...setting,
+								...(legacyPrivate ? { legacy_visibility: "private" as const } : {}),
 								...precondition,
 							}),
 							sendOptions,
 						)
 						.pipe(Effect.catchTag("CommandIdReused", () => Effect.void))
-					if (visibility !== undefined && siteVisibility !== undefined) {
-						yield* siteVisibility.send(
-							new SetSiteVisibility({
-								artifact_id: id,
-								workspace_id: workspaceId,
-								visibility,
-							}),
-						)
-					}
 					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
 				}).pipe(handled),
 			)
