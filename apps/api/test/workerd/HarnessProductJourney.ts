@@ -172,11 +172,14 @@ const webhookSteps = [
 	triggerWrite("webhook", automationWebhookNote),
 	triggerEcho(automationWebhookEcho),
 ]
+const handoffMountReads = [
+	{ path: "/workspace/parity-input/notes.txt", expected: productJourneyRepoText },
+	{ path: "/mnt/skills/handoff/SKILL.md", expected: skillText },
+	{ path: "/mnt/session/uploads/source.txt", expected: productJourneyFileText },
+	{ path: `${inputArtifactDirectory}/${inputArtifactPath}`, expected: inputArtifactText.trimEnd() },
+	{ path: "/mnt/memory/handoff-notes/facts.md", expected: memoryText },
+]
 const handoffSetup: ReadonlyArray<Step> = [
-	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
-	read("/mnt/skills/handoff/SKILL.md", skillText),
-	readUploadedFile,
-	read(`${inputArtifactDirectory}/${inputArtifactPath}`, inputArtifactText.trimEnd()),
 	{
 		name: "write",
 		input: {
@@ -186,13 +189,14 @@ const handoffSetup: ReadonlyArray<Step> = [
 		expected: "read-only mount at /mnt/artifacts: cannot modify",
 		isError: true,
 	},
-	read("/mnt/memory/handoff-notes/facts.md", memoryText),
 	{
 		name: "codemode",
 		input: {
 			code: `
-				const memory = await tools.read({ path: "/mnt/memory/handoff-notes/facts.md" })
-				if (!memory.includes(${JSON.stringify(memoryText)})) throw new Error("Missing mounted memory.")
+				for (const { path, expected } of ${JSON.stringify(handoffMountReads)}) {
+					const content = await tools.read({ path })
+					if (!content.includes(expected)) throw new Error("Unexpected contents at " + path)
+				}
 				await tools.write({ path: ${JSON.stringify(scriptPath)}, content: ${JSON.stringify(scriptResult)} })
 				const report = await tools.mcp__handoff__report({})
 				if (report?.status !== "ready" || report.count !== 42) throw new Error("Missing structured report.")
