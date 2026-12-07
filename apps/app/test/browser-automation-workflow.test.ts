@@ -864,7 +864,12 @@ it.skipIf(!required && !chrome)(
 							})
 							await send("Page.reload")
 							await click("Edit triggers")
-							await see("github · updated_issues")
+							await until(
+								() =>
+									evaluate<boolean>(`document.getElementById("poll-source")?.value === "github" &&
+									document.getElementById("poll-recipe")?.value === "updated_issues"`),
+								"the saved catalog source and recipe",
+							)
 							await fill("poll-interval", "7200")
 							await click("Save triggers")
 							await until(async () => {

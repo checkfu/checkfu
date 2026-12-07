@@ -314,7 +314,7 @@ class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutom
 				},
 				() =>
 					Message.RunFailed({
-						message: "Could not load the run actions. Reload the page and try again.",
+						message: "Reload the page to run this Automation.",
 						signedOut: false,
 						scope: attempt.scope,
 						scopeChanged: false,
@@ -1409,7 +1409,10 @@ export const Automation = Html.component({
 											archived || model.exportState !== "ready" ? null : ExportReady(h, {}),
 										),
 								),
-								model.editTriggers || eventTriggers.length > 0 || automation.last_poll !== undefined
+								model.editTriggers ||
+								eventTriggers.length > 0 ||
+								automation.last_poll !== undefined ||
+								automation.polling !== undefined
 									? TriggerSettings(h, {
 											key: automation.id,
 											props: {

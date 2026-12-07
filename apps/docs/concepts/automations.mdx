@@ -198,9 +198,14 @@ Retrieve an automation to see its `triggers` summary, including any registered i
 
 A page with new items and an advanced cursor starts one run. Read `trigger.body.items` in an `each` step to process the items in order. The cursor stays available after request failures or firing limits. The dashboard shows the last check and any error. Pausing the automation suspends polls. Updating with `polling: null` removes the trigger.
 
-Set `kind: catalog` in an automation definition to use a curated poll with
-its own request and checkpoint rules. For example, this reads new and edited
-GitHub issue comments from one repository.
+In the dashboard, open an Automation and choose **Edit triggers**. Choose
+a **Polling source** and **Polling recipe**, enter the vendor's fields,
+then choose a Vault and a credential scoped to that endpoint. Set the
+interval and select **Save triggers**.
+
+Set `kind: catalog` in an automation definition to use the same request and
+checkpoint rules. This example reads new and edited GitHub issue comments
+from one repository.
 
 ```yaml
 polling:
