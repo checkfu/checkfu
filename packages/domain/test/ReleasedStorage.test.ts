@@ -158,26 +158,26 @@ describe("storage written by server v0.0.2", { tags: ["acceptance"] }, () => {
 		const waiting = released.automationInputs.replace(/\}$/u, ',"approvals":"wait"}')
 		expect(Option.getOrThrow(decodeSessionInputs(waiting)).approvals).toBe("wait")
 	})
-})
 
-it("reads released pending and returned tool confirmation snapshots", () => {
-	const read = Schema.decodeUnknownSync(ToolConfirmationStateSnapshot)
-	const { pending, returned } = released.toolConfirmation
-	expect(read(pending)).toEqual({ ...pending.state, result_images: "" })
-	expect(read(returned)).toEqual({ ...returned.state, result_images: "" })
-	expect(
-		read({ ...returned, state: { ...returned.state, result_images: "stored image references" } }),
-	).toEqual({ ...returned.state, result_images: "stored image references" })
-	expect(() => read({ ...returned, state: { ...returned.state, result_images: null } })).toThrow()
-})
-
-it("replays released text-only tool result events", () => {
-	const read = Schema.decodeUnknownSync(ToolResultReturned)
-	const { event } = released.toolConfirmation
-	expect(read(event)).toMatchObject({ ...event, images: "" })
-	expect(read({ ...event, images: "stored image references" })).toMatchObject({
-		...event,
-		images: "stored image references",
+	it("reads released pending and returned tool confirmation snapshots", () => {
+		const read = Schema.decodeUnknownSync(ToolConfirmationStateSnapshot)
+		const { pending, returned } = released.toolConfirmation
+		expect(read(pending)).toEqual({ ...pending.state, result_images: "" })
+		expect(read(returned)).toEqual({ ...returned.state, result_images: "" })
+		expect(
+			read({ ...returned, state: { ...returned.state, result_images: "stored image references" } }),
+		).toEqual({ ...returned.state, result_images: "stored image references" })
+		expect(() => read({ ...returned, state: { ...returned.state, result_images: null } })).toThrow()
 	})
-	expect(() => read({ ...event, images: null })).toThrow()
+
+	it("replays released text-only tool result events", () => {
+		const read = Schema.decodeUnknownSync(ToolResultReturned)
+		const { event } = released.toolConfirmation
+		expect(read(event)).toMatchObject({ ...event, images: "" })
+		expect(read({ ...event, images: "stored image references" })).toMatchObject({
+			...event,
+			images: "stored image references",
+		})
+		expect(() => read({ ...event, images: null })).toThrow()
+	})
 })
