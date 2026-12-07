@@ -2,12 +2,17 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { Checkfu } from "@checkfu/sdk"
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
+import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
-import { CreateAutomationBody } from "@checkfu/sdk/Api"
+import { AutomationResource, AutomationRunQueued, CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { Data, Predicate, Redacted, Schema } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { creationRecipes } from "../../../app/src/pages/AutomationWorkflowRecipes.ts"
+import { MCP_PATH } from "../../../mcp/src/Server.ts"
+import mcp from "../../../mcp/src/Worker.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { productModels } from "./HarnessProductJourney.ts"
@@ -154,6 +159,59 @@ let connection: Awaited<ReturnType<typeof startConnectionFixture>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 let root: Checkfu
 
+const decodeCreated = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationResource))
+const decodeQueued = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))
+
+const apiFetch: typeof globalThis.fetch = (input, init) => {
+	const request = new Request(input, init)
+	const { pathname, search } = new URL(request.url)
+	return fetch(new Request(worker.baseUrl + pathname + search, request))
+}
+
+const connectRecipes = async (workspace: string) => {
+	const workspace_id = WorkspaceId.make(workspace)
+	const credential = await root.apiKeys.create({ name: "Workflow recipe MCP client", workspace_id })
+	expect(credential.workspace_id).toBe(workspace)
+	if (credential.secret === undefined) {
+		throw new Error("The recipe workspace key was not returned.")
+	}
+	const client = new Client(
+		{ name: "workflow-recipe-client", version: "1.0.0" },
+		{
+			versionNegotiation: { mode: "auto" },
+		},
+	)
+
+	await client.connect(
+		new StreamableHTTPClientTransport(new URL(MCP_PATH, "https://mcp.test"), {
+			requestInit: { headers: { authorization: `Bearer ${credential.secret}` } },
+			fetch: (input, init) => mcp.fetch(new Request(input, init), { API: { fetch: apiFetch } }),
+		}),
+	)
+	const call = async (params: CallToolRequestParams) => {
+		const result = await client.callTool(params)
+		expect(result.isError, JSON.stringify(result.content)).not.toBe(true)
+		return result.structuredContent
+	}
+	return {
+		close: () => client.close(),
+		create: (body: CreateAutomationBody) =>
+			call({
+				name: "automations_createAutomation",
+				arguments: { body, idempotency_key: crypto.randomUUID() },
+			}).then(decodeCreated),
+		run: (automation_id: string, body?: { readonly input: unknown }) =>
+			call({
+				name: body === undefined ? "automations_runAutomation" : "automations_runWithInput",
+				arguments: {
+					path: { automation_id },
+					...(body === undefined ? {} : { body }),
+					idempotency_key: crypto.randomUUID(),
+				},
+			}).then(decodeQueued),
+	}
+}
+
 beforeAll(async () => {
 	providers = await startProductProviders(recipeReply)
 	github = await startFakeGitHubServer([])
@@ -236,12 +294,11 @@ it(
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		const workspace = await root.workspaces.create({ name: "Model-free recipe" })
+		const recipes = await connectRecipes(workspace.id)
 		const sdk = root.withOptions({ workspace: workspace.id })
 		try {
-			const automation = await sdk.automations.create(
-				documentOf("sync", await scopedCredentials(sdk)),
-			)
-			const start = await sdk.automations.runWithInput(automation.id, {
+			const automation = await recipes.create(documentOf("sync", await scopedCredentials(sdk)))
+			const start = await recipes.run(automation.id, {
 				input: {
 					items: [
 						{ title: "New CLI flags", summary: "Added more filters." },
@@ -260,7 +317,7 @@ it(
 				"Upload fix",
 			])
 		} finally {
-			await sdk.close()
+			await Promise.all([recipes.close(), sdk.close()])
 		}
 	},
 )
@@ -333,6 +390,7 @@ const checkFirstReply = async (sdk: Checkfu, id: string, recipe: string, expecte
 
 const recipeTest = async (harness: AgentHarness) => {
 	const workspace = await root.workspaces.create({ name: `Workflow recipes for ${harness}` })
+	const recipes = await connectRecipes(workspace.id)
 	const sdk = root.withOptions({ workspace: workspace.id })
 	try {
 		const [agent, environment, toolAccess, decisionKey, sourceAgent, memory] = await Promise.all([
@@ -357,13 +415,13 @@ const recipeTest = async (harness: AgentHarness) => {
 		const createRecipe = (id: keyof typeof creationRecipes) => {
 			const document = withJudgmentCredential(documentOf(id, known), decisionKey.id)
 			// The timer is independent of the harness. Manual firing avoids a concurrent cron run.
-			return sdk.automations.create({ ...document, schedule: null })
+			return recipes.create({ ...document, schedule: null })
 		}
 
 		const check = await createRecipe("check")
 		const checkCount = connection.mcp.calls.length
 		ci.conclusion = "success"
-		const green = await outcome(sdk, (await sdk.automations.run(check.id)).id)
+		const green = await outcome(sdk, (await recipes.run(check.id)).id)
 		modelFree(green)
 		expect(green).toMatchObject({
 			status: "skipped",
@@ -373,7 +431,7 @@ const recipeTest = async (harness: AgentHarness) => {
 			],
 		})
 		ci.conclusion = "failure"
-		const red = await outcome(sdk, (await sdk.automations.run(check.id)).id)
+		const red = await outcome(sdk, (await recipes.run(check.id)).id)
 		expect(red).toMatchObject({
 			status: "started",
 			steps: [
@@ -386,7 +444,7 @@ const recipeTest = async (harness: AgentHarness) => {
 			throw new Error(`${harness} did not open the CI Session.`)
 		}
 		await checkFirstReply(sdk, red.session_id, "Check CI", "Investigate the failing CI run.")
-		const sameFailure = await outcome(sdk, (await sdk.automations.run(check.id)).id)
+		const sameFailure = await outcome(sdk, (await recipes.run(check.id)).id)
 		modelFree(sameFailure)
 		expect(sameFailure.status).toBe("skipped")
 		expect(connection.mcp.calls.slice(checkCount)).toHaveLength(3)
@@ -396,7 +454,7 @@ const recipeTest = async (harness: AgentHarness) => {
 		const screenedOut = await outcome(
 			sdk,
 			(
-				await sdk.automations.runWithInput(screen.id, {
+				await recipes.run(screen.id, {
 					input: { title: "Unsupported idea", description: "An unrelated suggestion." },
 				})
 			).id,
@@ -409,7 +467,7 @@ const recipeTest = async (harness: AgentHarness) => {
 		const screenedIn = await outcome(
 			sdk,
 			(
-				await sdk.automations.runWithInput(screen.id, {
+				await recipes.run(screen.id, {
 					input: {
 						title: "Export stalls",
 						description: "Observed when exporting a large report.",
@@ -436,7 +494,7 @@ const recipeTest = async (harness: AgentHarness) => {
 		const drafted = await outcome(
 			sdk,
 			(
-				await sdk.automations.runWithInput(draft.id, {
+				await recipes.run(draft.id, {
 					input: { summary: "A customer needs to reset a password." },
 				})
 			).id,
@@ -476,7 +534,7 @@ const recipeTest = async (harness: AgentHarness) => {
 		})
 		await modelTurnFinished(sdk, observed.id, 1)
 		const lessons = await createRecipe("lessons")
-		const learned = await outcome(sdk, (await sdk.automations.run(lessons.id)).id)
+		const learned = await outcome(sdk, (await recipes.run(lessons.id)).id)
 		expect(learned).toMatchObject({
 			status: "succeeded",
 			result: "Lessons saved.",
@@ -502,7 +560,7 @@ const recipeTest = async (harness: AgentHarness) => {
 			path: "/lessons.md",
 			content: lesson,
 		})
-		const noMore = await outcome(sdk, (await sdk.automations.run(lessons.id)).id)
+		const noMore = await outcome(sdk, (await recipes.run(lessons.id)).id)
 		modelFree(noMore)
 		expect(noMore).toMatchObject({ status: "skipped", steps: [{ node: "recent", exit: "none" }] })
 		await sdk.automations.archive(lessons.id)
@@ -537,7 +595,7 @@ const recipeTest = async (harness: AgentHarness) => {
 			],
 		})
 	} finally {
-		await sdk.close()
+		await Promise.all([recipes.close(), sdk.close()])
 	}
 }
 

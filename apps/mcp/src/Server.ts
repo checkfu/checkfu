@@ -30,7 +30,7 @@ export const MCP_PATH = "/mcp"
 const INSTRUCTIONS = [
 	"Create an agent and an environment, then create a session that references both.",
 	"Send a user.message event to start or resume work and list session events to read the agent's responses.",
-	"Use an automation to run an agent on a cron schedule. Each tool calls a Checkfu API operation and returns its JSON response.",
+	"Use an Automation to run a workflow on a schedule, in response to an event, or on demand. Include an Agent step when the workflow needs a Session. Each tool calls a Checkfu API operation and returns its JSON response.",
 ].join(" ")
 
 const toTool = (descriptor: GeneratedToolDescriptor) =>
