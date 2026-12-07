@@ -67,6 +67,7 @@ it.skipIf(!required && !chrome)(
 			channel_id: "303003003003003003",
 			public_key: "11".repeat(32),
 		}
+		const createdId = "inb_000000000000000000000001"
 		const savedId = "inb_000000000000000000000002"
 		const otherEndpointId = "inb_000000000000000000000000"
 		const inventoryCursor = "inb_000000000000000000000001"
@@ -86,11 +87,10 @@ it.skipIf(!required && !chrome)(
 					return new Response(null, { status: 404 })
 				}
 				expect(body).toEqual(discord)
-				const id = "inb_000000000000000000000001"
 				return Response.json(
 					{
-						id,
-						path: `/v1/incoming/${id}`,
+						id: createdId,
+						path: `/v1/incoming/${createdId}`,
 						type: discord.type,
 						automation_id: automation.id,
 						...endpointStamps,
@@ -301,25 +301,20 @@ it.skipIf(!required && !chrome)(
 								const firstAction = [...setup.querySelectorAll('a')].find(link => link.matches('[href^="/"]'))
 								return setup.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING &&
 									firstAction?.getBoundingClientRect().bottom <= innerHeight &&
-									!reference.querySelector('a[href^="/"]') &&
-									!!reference.querySelector('a[target="_blank"]')
+									reference.querySelector('li') !== null && !reference.querySelector('a')
 							})()`),
 						"the setup actions come before the reference entries and an action is visible immediately",
 					)
 					await send("Emulation.clearDeviceMetricsOverride")
 
 					await find("Providers", "gemini")
-					await until(
-						() =>
-							evaluate<boolean>(`(() => {
+					const hasProviderReference = () =>
+						evaluate<boolean>(`(() => {
 								const row = [...document.querySelectorAll('[aria-labelledby="integration-reference-results"] li')]
 									.find(entry => entry.querySelector("h3")?.textContent === "Google Gemini API");
-								return row?.textContent.includes("Catalog only") &&
-									row.querySelector('a[href$="/catalog/providers/google-gemini.yaml"]') !== null &&
-									row.querySelectorAll("a").length === 1;
-							})()`),
-						"the imported provider and its source",
-					)
+								return row?.textContent.includes("Catalog only") && !row.querySelector("a");
+							})()`)
+					await until(hasProviderReference, "the catalog-only provider without a setup action")
 					await click("Setup available", "button")
 					await until(
 						() =>
@@ -331,10 +326,7 @@ it.skipIf(!required && !chrome)(
 					await click("Show catalog matches", "button")
 					await filters("gemini", "Providers", false)
 					await until(
-						() =>
-							evaluate<boolean>(
-								`!!document.querySelector('[aria-labelledby="integration-reference-results"] a[href$="/catalog/providers/google-gemini.yaml"]')`,
-							),
+						hasProviderReference,
 						"the exact reference result returns with the same category and search",
 					)
 					expect(writes).toBe(0)
@@ -495,10 +487,15 @@ it.skipIf(!required && !chrome)(
 					await click("Create endpoint", "button")
 					await until(
 						() =>
-							evaluate<boolean>(
-								'document.body.innerText.includes("Set the Interactions Endpoint URL")',
-							),
-						"Discord completion instructions",
+							evaluate<boolean>(`(() => {
+								const url = document.getElementById("created-endpoint-url");
+								const receipt = url?.closest("section");
+								return receipt?.querySelector("h2")?.textContent === "Discord endpoint created" &&
+									url.value === ${JSON.stringify(`https://api.test/v1/incoming/${createdId}`)} &&
+									receipt.innerText.includes("Interactions Endpoint URL") &&
+									receipt.innerText.includes("/checkfu");
+							})()`),
+						"the created Discord endpoint URL and setup instructions",
 					)
 					expect(
 						await evaluate<boolean>('document.getElementById("created-endpoint-secret") === null'),

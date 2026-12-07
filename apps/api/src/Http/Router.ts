@@ -24,10 +24,10 @@ import * as References from "effect/References"
 import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
-import { AuthenticationLive, HostedAuthenticationLive } from "./ApiKeyAuth.ts"
+import { AuthenticationLive } from "./ApiKeyAuth.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
-import { CheckfuApi, HostedCheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
+import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
 import { ErasureJobsLive } from "./ErasureHandlers.ts"
@@ -59,7 +59,7 @@ import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
-import { HostedWorkspaceScopeLive, WorkspaceScopeLive } from "./WorkspaceContext.ts"
+import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
 import { WorkspacesLive } from "./WorkspacesHandlers.ts"
 
 export { AgentVersionWaitTimeout, IsSupportedAgentModel } from "./AgentsHandlers.ts"
@@ -101,7 +101,7 @@ const withCachePolicy = (path: string, response: HttpServerResponse.HttpServerRe
 	)
 }
 
-const ProjectHandlersLive = Layer.mergeAll(
+export const ProjectHandlersLive = Layer.mergeAll(
 	HealthLive,
 	AuthLive,
 	AgentsLive,
@@ -150,15 +150,9 @@ const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 	]),
 )
 
-const HostedApiLive = HttpApiBuilder.layer(HostedCheckfuApi).pipe(
-	Layer.provide(ProjectHandlersLive),
-	Layer.provide([
-		HostedWorkspaceScopeLive,
-		HostedAuthenticationLive.pipe(Layer.provide(Mac.layerWebCrypto)),
-	]),
-)
-
-const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(routes: Layer.Layer<A, E, R>) {
+export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
+	routes: Layer.Layer<A, E, R>,
+) {
 	const random = yield* SecureRandom.SecureRandom
 	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION")).pipe(
 		Effect.orDie,
@@ -295,4 +289,3 @@ const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(routes: Layer.La
 })
 
 export const makeApiHandler = makeApiHandlerFor(ApiLive)
-export const makeHostedApiHandler = makeApiHandlerFor(HostedApiLive)

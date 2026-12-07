@@ -29,9 +29,9 @@ const replay = (recording: Recording): typeof fetch => {
 }
 
 describe("catalog MCP servers, replayed from the weekly probe", { tags: ["acceptance"] }, () => {
-	it("has a recording for every catalog MCP address", () => {
+	it("has a recording for every catalog MCP address", async () => {
 		expect(recordings.map(({ id, url }) => ({ id, url }))).toEqual(
-			catalogAddresses().map(({ id, url }) => ({ id, url })),
+			(await catalogAddresses()).map(({ id, url }) => ({ id, url })),
 		)
 	})
 

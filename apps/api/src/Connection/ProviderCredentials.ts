@@ -1,8 +1,4 @@
-import {
-	DEFAULT_ANTHROPIC_BASE_URL,
-	DEFAULT_OPENAI_BASE_URL,
-	DEFAULT_OPENROUTER_BASE_URL,
-} from "@checkfu/harnesses/providers"
+import { providers } from "@checkfu/integrations/providers"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import {
@@ -36,21 +32,38 @@ import { makeMachineFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
 
-const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<string>>> = {
-	openai: [`${DEFAULT_OPENAI_BASE_URL}/responses`],
-	deepseek: ["https://api.deepseek.com/anthropic/v1/messages"],
+type InferenceRoute = {
+	readonly base_url: string
+	readonly send: { readonly header: string; readonly value: string }
+}
+
+const inferenceRoute = ({ base_url, send }: InferenceRoute, path: string) => ({
+	url: base_url + path,
+	send: {
+		type: "header" as const,
+		name: send.header,
+		value: send.value.replace("{key}", TOKEN_PLACEHOLDER),
+	},
+})
+
+const routes = {
+	openai: [inferenceRoute(providers.openai.routes["openai-responses"], "/responses")],
+	deepseek: [inferenceRoute(providers.deepseek.routes["anthropic-messages"], "/v1/messages")],
 	anthropic: [
-		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`,
-		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages?beta=true`,
+		inferenceRoute(providers.anthropic.routes["anthropic-messages"], "/v1/messages"),
+		inferenceRoute(providers.anthropic.routes["anthropic-messages"], "/v1/messages?beta=true"),
 	],
 	openrouter: [
-		`${DEFAULT_OPENROUTER_BASE_URL}/responses`,
-		`${DEFAULT_OPENROUTER_BASE_URL}/messages`,
-		`${DEFAULT_OPENROUTER_BASE_URL}/messages?beta=true`,
-		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
+		inferenceRoute(providers.openrouter.routes["openai-responses"], "/responses"),
+		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages"),
+		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages?beta=true"),
+		inferenceRoute(providers.openrouter.routes["openai-completions"], "/chat/completions"),
 	],
 	typesafe: [],
-}
+} as const satisfies Record<
+	ProviderCredentialProvider,
+	ReadonlyArray<ReturnType<typeof inferenceRoute>>
+>
 
 const inferenceHeaders = [
 	"accept",
@@ -134,20 +147,29 @@ export const makeProviderCredentials = (
 	now: () => number,
 	encryption: CustodyEncryption = defaultCustodyEncryption,
 ) => {
-	sql.exec(PROVIDER_CREDENTIALS_TABLE)
-	sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
-	const existingColumns = Array.from(sql.exec("PRAGMA table_info(provider_credentials)"))
-	if (
-		!existingColumns.some(
-			(col) =>
-				typeof col === "object" && col !== null && "name" in col && col.name === "workspace_id",
-		)
-	) {
-		sql.exec(
-			"ALTER TABLE provider_credentials ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'ws_default'",
-		)
-	}
-	sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
+	sql.transaction(() => {
+		sql.exec(PROVIDER_CREDENTIALS_TABLE)
+		const columns = Array.from(sql.exec("PRAGMA table_info(provider_credentials)"))
+		const hasColumn = (name: string) =>
+			columns.some((column) => "name" in column && column.name === name)
+		if (!hasColumn("workspace_id")) {
+			sql.exec(
+				"ALTER TABLE provider_credentials ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'ws_default'",
+			)
+		}
+		if (!hasColumn("metadata")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'")
+		}
+		if (!hasColumn("updated_at")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+			sql.exec("UPDATE provider_credentials SET updated_at = created_at")
+		}
+		if (!hasColumn("request_fingerprint")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN request_fingerprint TEXT")
+		}
+		sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
+		sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
+	})
 	const { cipher, scope } = encryption
 	const aad = (id: string) => `provider_credential:${scope}:${id}`
 
@@ -172,6 +194,7 @@ export const makeProviderCredentials = (
 		id: ProviderCredentialId,
 		provider: ProviderCredentialProvider,
 		request: Request,
+		send: ReturnType<typeof inferenceRoute>["send"],
 	): Promise<Response> => {
 		const row = Option.getOrNull(
 			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
@@ -188,10 +211,7 @@ export const makeProviderCredentials = (
 			auth: {
 				type: "static_secret",
 				scope: { match: "exact", targets: [request.url] },
-				send:
-					provider === "anthropic" || provider === "deepseek"
-						? { type: "header", name: "x-api-key", value: TOKEN_PLACEHOLDER }
-						: BEARER_SEND,
+				send,
 			},
 		}
 		const headers = new Headers({ [CREDENTIAL_HEADER]: id })
@@ -381,12 +401,14 @@ export const makeProviderCredentials = (
 			id: ProviderCredentialId,
 			provider: ProviderCredentialProvider,
 			request: Request,
-		): Promise<Response> =>
-			request.method === "POST" && endpoints[provider].includes(request.url)
-				? forwardWithCredential(id, provider, request)
+		): Promise<Response> => {
+			const route = routes[provider].find(({ url }) => url === request.url)
+			return request.method === "POST" && route !== undefined
+				? forwardWithCredential(id, provider, request, route.send)
 				: Promise.resolve(
 						new Response("This address cannot use a provider credential.", { status: 403 }),
-					),
+					)
+		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider
 			if (!isDecisionCredentialProvider(provider)) {
@@ -397,7 +419,7 @@ export const makeProviderCredentials = (
 			const request = storedJudgmentRequest(provider, body)
 			return Result.isFailure(request)
 				? Promise.resolve(request.failure)
-				: forwardWithCredential(id, provider, request.success)
+				: forwardWithCredential(id, provider, request.success, BEARER_SEND)
 		},
 	}
 }

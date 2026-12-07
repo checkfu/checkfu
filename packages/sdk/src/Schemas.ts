@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
@@ -32,6 +33,7 @@ export {
 	DEFAULT_AUTOMATION_GRAPH,
 } from "./AutomationRuns.ts"
 export { InboundBindingId, AutomationIncomingTrigger } from "./AutomationTriggers.ts"
+export { GitHubWebhookEvents, LinearWebhookEvents, NotionWebhookEvents } from "./InboundSources.ts"
 export {
 	AutomationPolling,
 	MAX_AUTOMATION_POLL_SECONDS,
@@ -2057,13 +2059,6 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"file.deleted",
 ] as const
 
-const WEBHOOK_TEST_EVENT_TYPE = "webhook.test"
-
-export const HOSTED_WEBHOOK_EVENT_TYPES = [
-	...PROJECT_WEBHOOK_EVENT_TYPES,
-	WEBHOOK_TEST_EVENT_TYPE,
-] as const
-
 export const WEBHOOK_EVENT_TYPES = [
 	...PROJECT_WEBHOOK_EVENT_TYPES,
 	"workspace.created",
@@ -2075,7 +2070,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"budget.exceeded",
 	"erasure_job.completed",
 	"erasure_job.blocked",
-	WEBHOOK_TEST_EVENT_TYPE,
+	"webhook.test",
 ] as const
 
 export const WebhookEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)
@@ -2589,9 +2584,13 @@ export const InboundBinding = Schema.Struct({
 	event: Schema.optionalKey(Schema.String),
 	source_account: Schema.optionalKey(Schema.String),
 	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
-	metadata: ResourceMetadata,
-	created_at: Schema.DateTimeUtc,
-	updated_at: Schema.DateTimeUtc,
+	metadata: ResourceMetadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+	created_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({ description: "Creation time, when recorded by the server." })
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	updated_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({ description: "Last update time, when recorded by the server." })
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type InboundBinding = typeof InboundBinding.Type
 export const InboundBindingCreated = Schema.Struct({

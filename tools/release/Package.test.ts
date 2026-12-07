@@ -35,6 +35,9 @@ import {
 	verifyQualifiedPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
+import type { File as FileResource } from "@checkfu/sdk/Api"
+import type { IsoDateTimes, JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
+import { VaultId } from "@checkfu/sdk/Schemas"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
 import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
@@ -836,41 +839,95 @@ const withTestApi = (
 	)
 
 it(
-	"reads existing Automations through the installed CLI and SDK when the server omits approvals",
+	"reads Automations with default and wait approvals through the installed CLI and SDK",
 	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
-		let legacyId: string | undefined
-		let legacyReads = 0
+		await withTestApi(async (url) => {
+			const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+			try {
+				const agent = await owner.agents.create({ name: "Report reviewer", model: "gpt-4o-mini" })
+				const environment = await owner.environments.create({ name: "Review workspace" })
+				const input = {
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [
+						{
+							type: "user.message" as const,
+							content: [{ type: "text" as const, text: "Review a report." }],
+						},
+					],
+				}
+				const refused = await owner.automations.create({
+					...input,
+					name: "Existing report review",
+				})
+				const waiting = await owner.automations.create({
+					...input,
+					name: "Review with approval",
+					approvals: "wait",
+				})
+				const sdkRead = `
+					import { Checkfu } from '@checkfu/sdk'
+					const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
+					try { console.log(JSON.stringify(await client.automations.retrieve(process.argv[1]))) }
+					finally { await client.close() }
+				`
+				const options = {
+					cwd: consumer,
+					env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
+					timeout: 10_000,
+				}
+				for (const { id, name, approvals } of [refused, waiting]) {
+					for (const args of [
+						["--input-type=module", "--eval", sdkRead, id],
+						[cli, "--format", "json", "automations", "retrieve", "--automation-id", id],
+					]) {
+						const { stdout } = await execute(consumerNode, args, options)
+						expect(JSON.parse(stdout)).toMatchObject({ id, name, approvals })
+					}
+				}
+				expect(refused.approvals).toBe("refuse")
+				expect(waiting.approvals).toBe("wait")
+			} finally {
+				await owner.close()
+			}
+		})
+	},
+)
+
+it(
+	"lists and retrieves released and current Sessions through the installed CLI and SDK",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		let releasedPath: string | undefined
+		let releasedId: string | undefined
+		const legacyReads: Array<string> = []
+		const sessionPath = "/v1/sessions"
 		await withTestApi(
 			async (url) => {
 				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 				try {
-					const agent = await owner.agents.create({ name: "Report reviewer", model: "gpt-4o-mini" })
-					const environment = await owner.environments.create({ name: "Review workspace" })
-					const input = {
-						agent: agent.id,
-						environment_id: environment.id,
-						initial_events: [
-							{
-								type: "user.message" as const,
-								content: [{ type: "text" as const, text: "Review a report." }],
-							},
-						],
-					}
-					const legacy = await owner.automations.create({
-						...input,
-						name: "Existing report review",
+					const agent = await owner.agents.create({
+						name: "Reading room reviewer",
+						model: "gpt-4o-mini",
 					})
-					legacyId = legacy.id
-					const waiting = await owner.automations.create({
+					const environment = await owner.environments.create({ name: "Reading room" })
+					const vault = await owner.vaults.create({ display_name: "Reading room accounts" })
+					const input = { agent: agent.id, environment_id: environment.id }
+					const released = await owner.sessions.create({ ...input, title: "Archive review" })
+					const current = await owner.sessions.create({
 						...input,
-						name: "Review with approval",
-						approvals: "wait",
+						title: "Current review",
+						vault_ids: [VaultId.make(vault.id)],
+						metadata: { desk: "east" },
 					})
+					releasedPath = `${sessionPath}/${released.id}`
+					releasedId = released.id
 					const sdkRead = `
 						import { Checkfu } from '@checkfu/sdk'
 						const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
-						try { console.log(JSON.stringify(await client.automations.retrieve(process.argv[1]))) }
+						const id = process.argv[1]
+						try { console.log(JSON.stringify(id === undefined ? await client.sessions.list() : await client.sessions.retrieve(id))) }
 						finally { await client.close() }
 					`
 					const options = {
@@ -878,37 +935,174 @@ it(
 						env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
 						timeout: 10_000,
 					}
-					for (const { id, name, approvals } of [legacy, waiting]) {
-						for (const args of [
-							["--input-type=module", "--eval", sdkRead, id],
-							[cli, "--format", "json", "automations", "retrieve", "--automation-id", id],
-						]) {
-							const { stdout } = await execute(consumerNode, args, options)
-							expect(JSON.parse(stdout)).toMatchObject({ id, name, approvals })
+					const expected = [
+						{ id: released.id, title: "Archive review", vault_ids: [], metadata: {} },
+						{
+							id: current.id,
+							title: "Current review",
+							vault_ids: [vault.id],
+							metadata: { desk: "east" },
+						},
+					]
+					for (const args of [
+						["--input-type=module", "--eval", sdkRead],
+						[cli, "--format", "json", "sessions", "list"],
+					]) {
+						const { stdout } = await execute(consumerNode, args, options)
+						const { data }: { readonly data: ReadonlyArray<JsonSession> } = JSON.parse(stdout)
+						expect(data).toHaveLength(expected.length)
+						for (const row of expected) {
+							expect(data.find(({ id }) => id === row.id)).toMatchObject(row)
 						}
 					}
-					expect(legacy.approvals).toBe("refuse")
-					expect(waiting.approvals).toBe("wait")
-					expect(legacyReads).toBe(2)
+					for (const record of expected) {
+						for (const args of [
+							["--input-type=module", "--eval", sdkRead, record.id],
+							[cli, "--format", "json", "sessions", "retrieve", "--session-id", record.id],
+						]) {
+							const { stdout } = await execute(consumerNode, args, options)
+							expect(JSON.parse(stdout)).toMatchObject(record)
+						}
+					}
+					expect(legacyReads).toEqual([sessionPath, sessionPath, releasedPath, releasedPath])
 				} finally {
 					await owner.close()
 				}
 			},
 			async (request, apiFetch) => {
-				const response = await apiFetch(request)
-				if (
-					!response.ok ||
-					request.method !== "GET" ||
-					new URL(request.url).pathname !== `/v1/automations/${legacyId}`
-				) {
-					return response
+				const result = await apiFetch(request)
+				const { pathname } = new URL(request.url)
+				if (releasedId === undefined || request.method !== "GET" || !result.ok) {
+					return result
 				}
-				const { approvals, ...previous } = Schema.decodeUnknownSync(
-					Schema.Record(Schema.String, Schema.Unknown),
-				)(await response.json())
-				expect(approvals).toBe("refuse")
-				legacyReads++
-				return Response.json(previous, { status: response.status })
+				const toReleasedWire = (record: JsonSession) => {
+					if (record.id !== releasedId) {
+						return record
+					}
+					const { vault_ids: _vaults, metadata: _metadata, ...rest } = record
+					legacyReads.push(pathname)
+					return rest
+				}
+				if (pathname === releasedPath) {
+					return Response.json(toReleasedWire(await result.json()))
+				}
+				if (pathname !== sessionPath) {
+					return result
+				}
+				const page: { readonly data: ReadonlyArray<JsonSession> } = await result.json()
+				return Response.json({ ...page, data: page.data.map(toReleasedWire) })
+			},
+		)
+	},
+)
+
+it(
+	"reads core resources from the released wire format through both installed clients",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		const omitted = {
+			agents: ["skills", "subagents"],
+			environments: ["runner_key"],
+			files: ["expires_at"],
+		}
+		const readPaths: Array<string> = []
+		await withTestApi(
+			async (url) => {
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+				try {
+					const agent = await owner.agents.create({
+						name: "Reading room reviewer",
+						model: "gpt-4o-mini",
+					})
+					const environment = await owner.environments.create({ name: "Reading room" })
+					const file = await owner.files.upload({
+						body: Buffer.from("Borrowed notes.\n"),
+						filename: "notes.txt",
+						content_type: "text/plain",
+					})
+					const cases = [
+						{
+							group: "agents",
+							flag: "--agent-id",
+							expected: { id: agent.id, skills: [], subagents: null },
+						},
+						{
+							group: "environments",
+							flag: "--environment-id",
+							expected: { id: environment.id, runner_key: null },
+						},
+						{ group: "files", flag: "--file-id", expected: { id: file.id, expires_at: null } },
+					]
+					const sdkRead = `
+						import { Checkfu } from '@checkfu/sdk'
+						const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
+						const [group, op, id] = process.argv.slice(1)
+						try {
+							const resource = group === 'agents:versions' ? client.agents.versions : client[group]
+							console.log(JSON.stringify(id === undefined ? await resource[op]() : await resource[op](id)))
+						} finally { await client.close() }
+					`
+					const options = {
+						cwd: consumer,
+						env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
+						timeout: 10_000,
+					}
+					for (const { group, flag, expected } of cases) {
+						for (const [args, list] of [
+							[["--input-type=module", "--eval", sdkRead, group, "retrieve", expected.id], false],
+							[[cli, "--format", "json", group, "retrieve", flag, expected.id], false],
+							[["--input-type=module", "--eval", sdkRead, group, "list"], true],
+							[[cli, "--format", "json", group, "list"], true],
+						] as const) {
+							const { stdout } = await execute(consumerNode, args, options)
+							expect(JSON.parse(stdout)).toMatchObject(list ? { data: [expected] } : expected)
+						}
+					}
+					for (const args of [
+						["--input-type=module", "--eval", sdkRead, "agents:versions", "list", agent.id],
+						[cli, "--format", "json", "agents:versions", "list", "--agent-id", agent.id],
+					]) {
+						const { stdout } = await execute(consumerNode, args, options)
+						expect(JSON.parse(stdout)).toMatchObject({
+							data: [{ id: agent.id, version: 1, skills: [], subagents: null }],
+						})
+					}
+					expect(readPaths).toEqual([
+						...cases.flatMap(({ group, expected }) => [
+							`/v1/${group}/${expected.id}`,
+							`/v1/${group}/${expected.id}`,
+							`/v1/${group}`,
+							`/v1/${group}`,
+						]),
+						`/v1/agents/${agent.id}/versions`,
+						`/v1/agents/${agent.id}/versions`,
+					])
+				} finally {
+					await owner.close()
+				}
+			},
+			async (request, apiFetch) => {
+				const result = await apiFetch(request)
+				const { pathname } = new URL(request.url)
+				const match = /^\/v1\/(agents|environments|files)(?:\/[^/]+(\/versions)?)?$/u.exec(pathname)
+				const group = match?.[1]
+				if (
+					request.method !== "GET" ||
+					!result.ok ||
+					(group !== "agents" && group !== "environments" && group !== "files")
+				) {
+					return result
+				}
+				const fields: ReadonlyArray<string> = omitted[group]
+				type Resource = JsonAgent | JsonEnvironment | IsoDateTimes<FileResource>
+				const toReleasedWire = (resource: Resource) =>
+					Object.fromEntries(Object.entries(resource).filter(([field]) => !fields.includes(field)))
+				readPaths.push(pathname)
+				if (pathname === `/v1/${group}` || match?.[2] !== undefined) {
+					const page: { readonly data: ReadonlyArray<Resource> } = await result.json()
+					return Response.json({ ...page, data: page.data.map(toReleasedWire) })
+				}
+				return Response.json(toReleasedWire(await result.json()))
 			},
 		)
 	},

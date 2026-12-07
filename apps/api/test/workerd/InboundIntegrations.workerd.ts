@@ -947,6 +947,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				signedPost(notion.path, event, token, "x-notion-signature")
 			expect((await api.apiJson(setupPath)).body).toEqual({ status: "awaiting_challenge" })
 			expect((await notionPost(notionEvent)).status).toBe(401)
+			expect((await notionPost({ verification_token: token })).status).toBe(401)
+			expect((await api.apiJson(setupPath)).body).toEqual({ status: "awaiting_challenge" })
 			expect(
 				(await post(notion.path, JSON.stringify({ verification_token: token }), {})).status,
 			).toBe(200)

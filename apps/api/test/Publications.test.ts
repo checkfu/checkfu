@@ -15,9 +15,12 @@ import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
+import * as HttpApi from "effect/http-api/HttpApi"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Struct from "effect/Struct"
 import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
 import { VisitorData } from "../src/ArtifactData/VisitorData.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
@@ -29,9 +32,11 @@ import {
 	artifactLinksFor,
 } from "../src/Content/ArtifactLinks.ts"
 import { CONTENT_HEADERS, contentRequestOf, serveContent } from "../src/Content/ContentHandler.ts"
+import { CheckfuApi } from "../src/Http/Api.ts"
+import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
 import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
-import { makeApiHandler, makeHostedApiHandler } from "../src/Http/Router.ts"
-import { WorkspaceContext } from "../src/Http/WorkspaceContext.ts"
+import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
+import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
 import {
 	AUTH_HEADERS,
@@ -257,11 +262,34 @@ describe("Publishing an artifact", () => {
 			}),
 		))
 
-	it("leaves visibility to the host when the host owns site access", () =>
+	it("leaves visibility to the host when site access is omitted", () =>
 		withPublishing(({ api, through, provided }) =>
 			provided(
 				Effect.gen(function* () {
-					const hostApi = through(yield* makeHostedApiHandler)
+					const { health, ...projectGroups } = Struct.omit(CheckfuApi.groups, [
+						"workspaces",
+						"api_keys",
+						"budgets",
+						"usage",
+						"audit",
+						"erasure_jobs",
+					])
+					const projectApi = HttpApi.make(CheckfuApi.identifier)
+						.add(health, ...Object.values(projectGroups))
+						.annotateMerge(CheckfuApi.annotations)
+					const hostApi = through(
+						yield* makeApiHandlerFor(
+							HttpApiBuilder.layer(projectApi).pipe(
+								Layer.provide(ProjectHandlersLive),
+								Layer.provide([
+									WorkspaceScopeLive,
+									AuthenticationLive.pipe(
+										Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto]),
+									),
+								]),
+							),
+						),
+					)
 					const artifact = yield* createArtifact(api, "Visibility fixture")
 					const path = `/v1/artifacts/${artifact}/publication`
 

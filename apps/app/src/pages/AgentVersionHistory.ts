@@ -4,17 +4,12 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { radius, space, color } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Schema } from "effect"
-import { apiRequest } from "../api.ts"
-import {
-	CatalogChanged,
-	CollectionError,
-	collectionError,
-	routeLink,
-} from "../effect-ui/Collection.ts"
+import { Schema } from "effect"
+import { AgentId, ListVersions, RefreshVersions } from "../effect-ui/AgentVersionData.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -50,53 +45,12 @@ const styles = stylex.create({
 	footer: { justifySelf: "start" },
 })
 
-const AgentId = Schema.Struct({ id: Schema.String })
-const Page = Schema.Struct({
-	rows: Schema.Array(Schema.Struct({ version: Schema.Finite, updated_at: Schema.String })),
-	cursor: Schema.NullOr(Schema.String),
-	next: Schema.NullOr(Schema.String),
-})
-class ListVersions extends Query.InfiniteService<ListVersions>()("dashboard/ListAgentVersions", {
-	args: AgentId,
-	page: Page,
-	items: (page: typeof Page.Type) => page.rows,
-	key: ({ version }) => String(version),
-	cursor: Schema.String,
-	next: ({ next }, pages) =>
-		next === null || pages.some(({ cursor }) => cursor === next)
-			? Option.none()
-			: Option.some(next),
-	error: CollectionError,
-	tags: [CatalogChanged],
-	staleTime: 0,
-}) {
-	static readonly layer = this.toLayer(({ id }, cursor) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const result = await apiRequest("agents.versions.list", {
-					path: { agent_id: id },
-					query: { page: Option.getOrUndefined(cursor), limit: 10 },
-					signal,
-				})
-				return { rows: result.data, cursor: Option.getOrNull(cursor), next: result.next_page }
-			},
-			catch: collectionError,
-		}),
-	)
-}
-
-class RefreshVersions extends Command.Service<RefreshVersions>()("dashboard/RefreshAgentVersions", {
-	args: AgentId,
-	invalidates: (args) => [ListVersions.entry(args)],
-}) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
-const revisionHref = (id: string, version: number, compare?: number) =>
+const revisionHref = (id: string, version: number, compare?: number, from?: string) =>
 	hrefWith(`/agents/${encodeURIComponent(id)}`, {
 		version,
 		compare,
 		view: compare === undefined ? "versions" : undefined,
+		from,
 	})
 const CompareSelect = Html.ref("AgentVersionHistory.compare", "select")
 
@@ -114,6 +68,7 @@ export const AgentVersionHistory = Html.component({
 		...AgentId.fields,
 		version: Schema.Finite,
 		compare: Schema.optionalKey(Schema.Finite),
+		from: Schema.optional(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -129,13 +84,13 @@ export const AgentVersionHistory = Html.component({
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			Compare: ($, { value }) => {
 				const target = Number(value)
-				const { id, version } = $.props
+				const { id, version, from } = $.props
 				if (value === "") {
-					return $.run(Navigate.make({ href: revisionHref(id, version) }))
+					return $.run(Navigate.make({ href: revisionHref(id, version, undefined, from) }))
 				}
 				return target !== version &&
 					valueOf($.queries.versions)?.items.some((item) => item.version === target) === true
-					? $.run(Navigate.make({ href: revisionHref(id, version, target) }))
+					? $.run(Navigate.make({ href: revisionHref(id, version, target, from) }))
 					: $.model
 			},
 			Older: ($) => $.loadMore("versions"),
@@ -145,7 +100,7 @@ export const AgentVersionHistory = Html.component({
 					: $.run(RefreshVersions.make({ id: $.props.id })),
 		},
 		view: (h) => {
-			const { id, version: selected, compare } = h.props
+			const { id, version: selected, compare, from } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
@@ -238,7 +193,7 @@ export const AgentVersionHistory = Html.component({
 						: h.ul.attrs(sx(styles.list)).children(
 								page.items.map(({ version, updated_at }) => {
 									const latest = version === head
-									const href = revisionHref(id, version)
+									const href = revisionHref(id, version, undefined, from)
 									const viewing = version === selected
 									return h.li
 										.key(String(version))

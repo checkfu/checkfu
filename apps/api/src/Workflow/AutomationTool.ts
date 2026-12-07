@@ -22,6 +22,8 @@ import { ApiAnswer, buildRequest } from "@checkfu/harnesses/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
 import { MAX_TOOL_LIST_BYTES, McpCallOutcome, McpListOutcome } from "@checkfu/harnesses/mcp"
+import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
+import type { WorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 
 const utf8 = new TextEncoder()
 const decodeTools = Schema.decodeUnknownOption(McpListOutcome)
@@ -135,6 +137,7 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 
 export const makeAutomationTool = (
 	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">,
+	hasCredential: WorkspaceCredentialCheck,
 ) => {
 	const list = readAutomationToolCatalog(harness)
 	const callMcp = Effect.fn(function* (
@@ -206,7 +209,7 @@ export const makeAutomationTool = (
 		}
 	})
 	return WorkflowTool.of({
-		call: Effect.fn(function* ({ call_id, request }) {
+		call: Effect.fn(function* ({ call_id, workspace_id, request }) {
 			const url = parsePublicHttpsWebhookUrl(request.target.url)
 			if (url === null) {
 				return yield* Effect.fail(
@@ -218,6 +221,11 @@ export const makeAutomationTool = (
 			) {
 				return yield* Effect.fail(
 					refusal("tool_input_too_large", "The tool arguments exceed 64 KiB."),
+				)
+			}
+			if (!(yield* hasCredential(workspace_id, request))) {
+				return yield* Effect.fail(
+					refusal("tool_credential_unavailable", "Choose an available workspace vault credential."),
 				)
 			}
 			const output = yield* request.target.type === "mcp"
@@ -232,5 +240,8 @@ export const makeAutomationTool = (
 }
 
 export const AutomationToolLive = WorkflowTool.toLayer(
-	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), makeAutomationTool),
+	Effect.gen(function* () {
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		return makeAutomationTool(harness, yield* makeWorkspaceCredentialCheck)
+	}),
 )

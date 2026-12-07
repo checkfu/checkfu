@@ -16,7 +16,7 @@ export const automationMountSearch = {
 }
 const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
-const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey }
+const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
 	status: optionalText,
@@ -28,6 +28,7 @@ export const AgentDetailSearch = Schema.Struct({
 	compare: optionalTextKey,
 	view: optionalTextKey,
 	connection: optionalTextKey,
+	from: optionalTextKey,
 	...SessionHistorySearch.fields,
 })
 export const ArtifactDetailSearch = Schema.Struct({ version: optionalText, path: optionalText })
@@ -71,7 +72,9 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Agents: Route.make("/agents", { search: catalogSearch }),
-	NewAgent: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
+	NewAgent: Route.make("/agents/new", {
+		search: { connection: optionalTextKey, server: optionalTextKey },
+	}),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
 		search: AgentDetailSearch.fields,

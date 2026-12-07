@@ -17,7 +17,12 @@ import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
 import { AutomationRunIncoming } from "./AutomationRuns.ts"
-import { EndpointWebhookSource } from "./InboundSources.ts"
+import {
+	EndpointWebhookSource,
+	GitHubWebhookEvents,
+	LinearWebhookEvents,
+	NotionWebhookEvents,
+} from "./InboundSources.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
@@ -1526,12 +1531,22 @@ export const SendSessionEventsBody = Schema.Struct({
 })
 export type SendSessionEventsBody = typeof SendSessionEventsBody.Type
 
-export const AgentResource = Schema.Struct(
-	Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
-)
+export const AgentResource = Schema.Struct({
+	...Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
+	skills: AgentSnapshot.fields.skills.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+	subagents: AgentSnapshot.fields.subagents.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
+})
 export type Agent = typeof AgentResource.Type
 
-export type Environment = EnvironmentSnapshot
+const EnvironmentResource = Schema.Struct({
+	...EnvironmentSnapshot.fields,
+	runner_key: EnvironmentSnapshot.fields.runner_key.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
+})
+export type Environment = typeof EnvironmentResource.Type
 
 export const RunnerKeyCreated = Schema.Struct({
 	type: Schema.Literal("runner_key"),
@@ -1842,6 +1857,10 @@ export const UpdateSessionResourceBody = Schema.Struct({
 
 export const SessionResource = Schema.Struct({
 	...Struct.omit(SessionSnapshot.fields, ["agent_id", "agent_version", "resources"]),
+	vault_ids: SessionSnapshot.fields.vault_ids.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed([])),
+	),
+	metadata: SessionSnapshot.fields.metadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 	agent: Schema.Struct({
 		...Struct.pick(AgentResource.fields, [
 			"id",
@@ -1872,9 +1891,7 @@ export const AutomationResource = Schema.Struct({
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }),
 	initial_events: AutomationInitialEvents,
 	...AutomationSessionInputs.fields,
-	approvals: AutomationApprovals.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed("refuse" as const)),
-	),
+	approvals: AutomationApprovals,
 	start: automationGraphFields.start.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.start)),
 	),
@@ -2217,9 +2234,11 @@ export const FileResource = Schema.Struct({
 	sha256: Sha256Hex,
 	origin: FileOrigin,
 	created_at: Schema.DateTimeUtc,
-	expires_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
-		description: "When the file is deleted automatically, or null when it is kept until deleted",
-	}),
+	expires_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description: "When the file is deleted automatically, or null when it is kept until deleted",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type File = typeof FileResource.Type
 
@@ -2715,7 +2734,7 @@ export type ListArtifactVersionsResponse = typeof ListArtifactVersionsResponse.T
 export const ListAgentsResponse = listResponse(AgentResource)
 export type ListAgentsResponse = typeof ListAgentsResponse.Type
 
-export const ListEnvironmentsResponse = listResponse(EnvironmentSnapshot)
+export const ListEnvironmentsResponse = listResponse(EnvironmentResource)
 export const ListMemoryStoresResponse = listResponse(MemoryStoreSnapshot)
 export type ListEnvironmentsResponse = typeof ListEnvironmentsResponse.Type
 
@@ -3236,26 +3255,21 @@ export const InboundBindingInput = Schema.Union([
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
 		repository_id: DiscordSnowflake,
-		event: Schema.Literals([
-			"issues.opened",
-			"issues.closed",
-			"pull_request.opened",
-			"pull_request.closed",
-		]),
+		event: Schema.Literals(GitHubWebhookEvents),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("linear"),
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
 		organization_id: InboundAccountId,
-		event: Schema.Literals(["Issue.create", "Issue.update"]),
+		event: Schema.Literals(LinearWebhookEvents),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("notion"),
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
 		workspace_id: InboundAccountId,
-		event: Schema.Literals(["page.created", "page.content_updated"]),
+		event: Schema.Literals(NotionWebhookEvents),
 	}),
 	Schema.Struct({
 		type: EndpointWebhookSource,
@@ -3680,7 +3694,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("create", "/v1/environments", {
 			headers: IdempotencyHeaders,
 			payload: CreateEnvironmentBody,
-			success: EnvironmentSnapshot.pipe(HttpApiSchema.status(201)),
+			success: EnvironmentResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an environment")
@@ -3735,7 +3749,7 @@ const Environments = HttpApiGroup.make("environments")
 	.add(
 		HttpApiEndpoint.get("get", "/v1/environments/:environment_id", {
 			params: environmentParams,
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Retrieve an environment")
@@ -3751,7 +3765,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("update", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			payload: UpdateEnvironmentBody,
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update an environment")
@@ -3788,7 +3802,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("archive", "/v1/environments/:environment_id/archive", {
 			params: environmentParams,
 			query: { version: Schema.optionalKey(ArchiveVersionFromString) },
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an environment")
@@ -3826,7 +3840,7 @@ const Environments = HttpApiGroup.make("environments")
 	.add(
 		HttpApiEndpoint.delete("deleteRunnerKey", "/v1/environments/:environment_id/runner_key", {
 			params: environmentParams,
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Revoke a runner key")

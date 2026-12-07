@@ -1,3 +1,8 @@
+import {
+	allowLoopbackMcp,
+	mcpAddressAllowed,
+	MCP_ADDRESS_REQUIRED,
+} from "../Connection/McpDestination.ts"
 import type { AgentHarness, AgentSubagents } from "@checkfu/sdk/Schemas"
 import { conversationName, turnOperationId } from "@checkfu/harnesses/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
@@ -328,6 +333,7 @@ export const SessionHarnessLive = boundedHarness(
 		const fileStore = yield* FileStore
 		const executor = yield* TurnExecutor
 		const workspaces = yield* SessionWorkspaces
+		const allowLoopback = yield* allowLoopbackMcp
 		const customProviders = yield* configuredApiCustomProviders
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
@@ -769,6 +775,17 @@ export const SessionHarnessLive = boundedHarness(
 						.filter(Boolean)
 						.join("\n\n")
 
+					if (
+						!repliesOnly &&
+						configured.mcp_servers.some(({ url }) => !mcpAddressAllowed(url, allowLoopback))
+					) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "mcp_connection_failed_error",
+							message: MCP_ADDRESS_REQUIRED,
+							terminal: true,
+						})
+					}
 					const toolServers = repliesOnly
 						? []
 						: [...configured.mcp_servers, ...openApiServers(configured.tools)]

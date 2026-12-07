@@ -26,7 +26,8 @@ import { DashboardRoute } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
 import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
-import { agentSessionsPath, sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
+import { agentSessionsPath } from "../agent-navigation.ts"
+import { sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
 import { sessionTitle } from "../session-summary.ts"
 
 const styles = stylex.create({
@@ -82,15 +83,19 @@ const SessionCriteria = Schema.Struct({
 const ListProps = Schema.Struct({
 	search: SessionCriteria,
 	embedded: Schema.optionalKey(Schema.Boolean),
+	from: Schema.optional(Schema.String),
 })
 type SearchPatch = {
 	readonly [K in keyof SessionListSearch]?: SessionListSearch[K] | undefined
 }
-const sessionListHref = ({ search, embedded }: typeof ListProps.Type, patch: SearchPatch = {}) => {
+const sessionListHref = (
+	{ search, embedded, from }: typeof ListProps.Type,
+	patch: SearchPatch = {},
+) => {
 	const { agent, agent_version, status, title, page, include_archived } = { ...search, ...patch }
 	const filters = { status, title, page, include_archived }
 	return embedded === true && agent !== undefined
-		? agentSessionsPath(agent, agent_version, filters)
+		? agentSessionsPath(agent, agent_version, { ...filters, from })
 		: hrefWith("/sessions", { agent, agent_version, ...filters })
 }
 const SessionRow = Schema.Struct({
@@ -165,6 +170,7 @@ class GetAgentScope extends Query.Service<GetAgentScope>()("dashboard/GetSession
 
 const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedStatus: { value: Schema.String },
+	ChangedVersion: { version: Schema.NullOr(Schema.Int) },
 	ChangedArchiveFilter: { checked: Schema.Boolean },
 	ChangedTitle: { value: Schema.String },
 	Searched: { title: Schema.String },
@@ -185,6 +191,9 @@ const SessionIdLookup = Component.lazy("SessionIdLookup", () =>
 )
 const SessionAgentFilter = Component.lazy("SessionAgentFilter", () =>
 	import("./SessionAgentFilter.ts").then(({ SessionAgentFilter }) => SessionAgentFilter),
+)
+const SessionVersionFilter = Component.lazy("SessionVersionFilter", () =>
+	import("./SessionVersionFilter.ts").then(({ SessionVersionFilter }) => SessionVersionFilter),
 )
 
 class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/ReloadSessions", {
@@ -248,6 +257,12 @@ const Sessions = Html.component({
 					}),
 				}),
 			),
+		ChangedVersion: ($, { version }) =>
+			$.run(
+				Navigate.make({
+					href: sessionListHref($.props, { page: undefined, agent_version: version ?? undefined }),
+				}),
+			),
 		ChangedTitle: ($, { value }) =>
 			$.evolve({ titleDraft: { value, applied: $.props.search.title ?? "" } }),
 		Searched: ($, { title }) =>
@@ -292,7 +307,7 @@ const Sessions = Html.component({
 	},
 	view: (h, model) => {
 		const {
-			props: { search: props, embedded },
+			props: { search: props, embedded, from },
 			queries: { page },
 		} = h
 		const agent = Option.getOrUndefined(AsyncResult.value(h.queries.agent))
@@ -353,7 +368,10 @@ const Sessions = Html.component({
 			return Chip(h, session.status === "idle" ? "Idle" : "Terminated", "gray")
 		}
 		const revisionLink = ({ agent }: SessionRow) => {
-			const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, { version: agent.version })
+			const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, {
+				version: agent.version,
+				from,
+			})
 			return routeLink(h, href, link(href))
 				.attrs({ title: agent.name, ...sx(ui.link, styles.rowLink) })
 				.children(
@@ -390,15 +408,6 @@ const Sessions = Html.component({
 							: {
 									breadcrumb: [
 										routeLink(h, agentPath, link(agentPath)).children(agent?.name ?? "Agent"),
-									],
-									accessory: [
-										Chip(
-											h,
-											props.agent_version === undefined
-												? "All versions"
-												: `Version ${props.agent_version}`,
-											"gray",
-										),
 									],
 								}),
 						actions: [
@@ -482,6 +491,18 @@ const Sessions = Html.component({
 									),
 							],
 						),
+						props.agent === undefined
+							? null
+							: SessionVersionFilter(h, {
+									props: {
+										id: props.agent,
+										...(props.agent_version === undefined ? {} : { version: props.agent_version }),
+									},
+									onEmit: (event) =>
+										event._tag === "Selected"
+											? SessionsMessage.ChangedVersion({ version: event.version })
+											: SessionsMessage.ChangedSessionsQuery({ signedOut: true }),
+								}),
 						embedded === true
 							? null
 							: Button(h, { variant: "outline" })

@@ -5,6 +5,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import { optionalSecret } from "../Secrets.ts"
 import { ApiCaller, Authentication } from "./Api.ts"
@@ -39,14 +40,17 @@ const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 
 const loadNamedCaller = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
-	const apiKeys = yield* ApiKey
+	const apiKeys = yield* Effect.serviceOption(ApiKey)
+	if (Option.isNone(apiKeys)) {
+		return () => Effect.succeed<NamedAuthResult>({ caller: "none", workspaceId: null })
+	}
 	return (presented: string) =>
 		Effect.gen(function* (): Effect.fn.Return<NamedAuthResult> {
 			if (!NAMED_KEY.test(presented)) {
 				return { caller: "none", workspaceId: null }
 			}
 			const hash = yield* hashApiKey(digest, presented)
-			const state = yield* apiKeys.get(apiKeyIdOf(hash))
+			const state = yield* apiKeys.value.get(apiKeyIdOf(hash))
 			if (state.status !== "active" || state.secret_hash !== hash) {
 				return { caller: "none", workspaceId: null }
 			}
@@ -142,9 +146,6 @@ export const makeApiKeyWorkspaceVerifier = Effect.gen(function* () {
 })
 
 export const AuthenticationLive = authenticationLayer(loadNamedCaller)
-export const HostedAuthenticationLive = authenticationLayer(
-	Effect.succeed(() => Effect.succeed({ caller: "none" as const, workspaceId: null })),
-)
 
 export const rootOnly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {

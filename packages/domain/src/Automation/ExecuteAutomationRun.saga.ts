@@ -221,7 +221,12 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				}
 				return yield* effect
 			})
-		const runTool = (key: string, id: string, request: WorkflowToolRequest) => {
+		const runTool = (
+			key: string,
+			id: string,
+			workspace_id: WorkspaceId,
+			request: WorkflowToolRequest,
+		) => {
 			if (tools === undefined) {
 				return Effect.fail(
 					WorkflowToolRefused.make({
@@ -232,15 +237,22 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			const call_id = `${key}/${id}`
-			const execute = interruptibleAction(key, tools.call({ call_id, request }), (failure) =>
-				WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
+			const execute = interruptibleAction(
+				key,
+				tools.call({ call_id, workspace_id, request }),
+				(failure) => WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
 			)
 			return Effect.map(
 				dispatchOnce(call_id, execute, workflowToolOutcomeUnconfirmed),
 				({ output }) => output,
 			)
 		}
-		const sendHttp = (key: string, id: string, request: typeof WorkflowHttpRequest.Type) => {
+		const sendHttp = (
+			key: string,
+			id: string,
+			workspace_id: WorkspaceId,
+			request: typeof WorkflowHttpRequest.Type,
+		) => {
 			if (http === undefined) {
 				return Effect.fail(
 					WorkflowHttpRefused.make({
@@ -251,8 +263,10 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			const call_id = `${key}/${id}`
-			const execute = interruptibleAction(key, http.send({ call_id, request }), (failure) =>
-				WorkflowHttpRefused.make({ ...failure, unrecoverable: false }),
+			const execute = interruptibleAction(
+				key,
+				http.send({ call_id, workspace_id, request }),
+				(failure) => WorkflowHttpRefused.make({ ...failure, unrecoverable: false }),
 			)
 			return Effect.map(
 				request.method === "GET" || request.method === "HEAD"
@@ -698,7 +712,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							position,
 							firing.platform_origin,
 						),
-					tool: (id, request) => callWorkflowTool(id, runTool(key, id, request)),
+					tool: (id, request) =>
+						callWorkflowTool(id, runTool(key, id, snapshot.workspace_id, request)),
 					code: (id, request) =>
 						executeWorkflowCode(
 							id,
@@ -719,7 +734,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 										({ output }) => output,
 									),
 						),
-					http: (id, request) => sendWorkflowHttp(id, sendHttp(key, id, request)),
+					http: (id, request) =>
+						sendWorkflowHttp(id, sendHttp(key, id, snapshot.workspace_id, request)),
 				},
 			)
 			const outcome = mayRun

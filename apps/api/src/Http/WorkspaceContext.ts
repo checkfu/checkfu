@@ -20,7 +20,7 @@ export interface WorkspaceContextService {
 }
 
 /**
- * Optional host-injected workspace override (e.g. from an authenticated multi-tenant gateway).
+ * Optional host-injected workspace override supplied by an embedding Worker or router.
  * When provided, takes precedence over the `X-Checkfu-Workspace` request header.
  */
 export class WorkspaceContext extends Context.Service<WorkspaceContext, WorkspaceContextService>()(
@@ -46,7 +46,7 @@ const isWorkspaceLifecyclePath = (path: string, workspaceId: WorkspaceId): boole
 export const WorkspaceScopeLive = Layer.effect(
 	WorkspaceScope,
 	Effect.gen(function* () {
-		const workspaces = yield* Workspace
+		const workspaces = yield* Effect.serviceOption(Workspace)
 		return (httpEffect) =>
 			Effect.gen(function* () {
 				const injected = yield* Effect.serviceOption(WorkspaceContext)
@@ -56,6 +56,9 @@ export const WorkspaceScopeLive = Layer.effect(
 						CurrentWorkspace,
 						injected.value.workspaceId,
 					)
+				}
+				if (Option.isNone(workspaces)) {
+					return yield* reject(404, "Workspace not found.")
 				}
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const raw = request.headers[WORKSPACE_HEADER]
@@ -71,7 +74,7 @@ export const WorkspaceScopeLive = Layer.effect(
 					if (keyWorkspace === DEFAULT_WORKSPACE_ID) {
 						return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
 					}
-					const state = yield* workspaces.get(keyWorkspace)
+					const state = yield* workspaces.value.get(keyWorkspace)
 					if (state.status === "" || state.status === "erased") {
 						return yield* reject(404, `Workspace ${keyWorkspace} not found.`)
 					}
@@ -104,7 +107,7 @@ export const WorkspaceScopeLive = Layer.effect(
 				if (workspaceId === DEFAULT_WORKSPACE_ID) {
 					return yield* Effect.provideService(httpEffect, CurrentWorkspace, workspaceId)
 				}
-				const state = yield* workspaces.get(workspaceId)
+				const state = yield* workspaces.value.get(workspaceId)
 				if (state.status === "" || state.status === "erased") {
 					return yield* reject(404, `Workspace ${workspaceId} not found.`)
 				}
@@ -124,16 +127,5 @@ export const WorkspaceScopeLive = Layer.effect(
 				}
 				return yield* Effect.provideService(httpEffect, CurrentWorkspace, workspaceId)
 			})
-	}),
-)
-
-// Hosted gateways authorize the workspace before dispatching to the shared routes.
-export const HostedWorkspaceScopeLive = Layer.succeed(WorkspaceScope, (httpEffect) =>
-	Effect.gen(function* () {
-		const injected = yield* Effect.serviceOption(WorkspaceContext)
-		if (Option.isNone(injected)) {
-			return yield* reject(404, "Workspace not found.")
-		}
-		return yield* Effect.provideService(httpEffect, CurrentWorkspace, injected.value.workspaceId)
 	}),
 )

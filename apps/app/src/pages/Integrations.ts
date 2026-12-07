@@ -1,3 +1,4 @@
+import { setupSteps } from "@checkfu/integrations/webhooks"
 import { PageHeader } from "@checkfu/ui/collection"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -21,12 +22,12 @@ import {
 } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
 import {
 	createBinding,
 	isUnconfirmedEndpointCreate,
-	providerEvents,
 	revealsSigningSecret,
 	revokeBinding,
 } from "../inbound-endpoints.ts"
@@ -94,22 +95,19 @@ const chooseAutomation = ({ value }: { readonly value: string }) =>
 	Message.SelectedAutomation({ id: value })
 const destinationKey = (selected: string | undefined) =>
 	selected === undefined ? {} : { selected }
-const setupInstructions = {
-	webhook:
-		"Configure your sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
-	github:
-		"In the repository or organization webhook settings, enter this payload URL and secret, choose application/json and subscribe to the selected event.",
-	linear:
-		"Create the webhook with this URL in Linear. Copy its signing secret, then use Set signing secret on the saved endpoint below.",
-	notion:
-		"Add a webhook subscription with this URL in Notion. Use Check Notion setup on the saved endpoint to get its verification token.",
-	discord:
-		"Set the Interactions Endpoint URL in your Discord application. Register the /checkfu command and run it in the selected channel to test the connection.",
+const finishSetup = (source: typeof InboundSource.Type, url: string): ReadonlyArray<string> => {
+	if (source === "webhook") {
+		return [
+			"Configure the sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
+		]
+	}
+	if (source === "discord") {
+		return [
+			"Set the application's Interactions Endpoint URL. Register the /checkfu command and test it in the selected channel.",
+		]
+	}
+	return setupSteps(source, { url })
 }
-const finishSetup = (source: typeof InboundSource.Type) =>
-	isEndpointWebhookSource(source)
-		? `Add this URL in ${sources[source]} and subscribe to the selected event. Copy its endpoint signing secret, then choose Set signing secret below.`
-		: setupInstructions[source]
 const fieldConfigurations: Partial<
 	Record<typeof InboundSource.Type, ReadonlyArray<readonly [name: string, label: string]>>
 > = {
@@ -290,7 +288,7 @@ export const Integrations = Html.component({
 			const page = valueOf(h.queries.endpoints)
 			const url = valueOf(h.queries.api)
 			const error = errorOf(h.queries.endpoints)
-			const events = providerEvents(source)
+			const events = inboundWebhookEvents[source]
 			const destinationPage = valueOf(h.queries.destination)
 			const destinations = destinationPage?.items ?? []
 			const destination = destinations.find(({ id }) => id === automation)
@@ -507,7 +505,9 @@ export const Integrations = Html.component({
 									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
 									.onMount(FocusOnMount({ enabled: true }))
 									.children(`${sources[reveal.type]} endpoint created`),
-								h.p.attrs(sx(ui.hint)).children(finishSetup(reveal.type)),
+								finishSetup(reveal.type, endpointHref(reveal, url)).map((step) =>
+									h.p.key(step).attrs(sx(ui.hint)).children(step),
+								),
 								displayUrl(reveal, "created-endpoint-url"),
 								reveal.secret === null
 									? null

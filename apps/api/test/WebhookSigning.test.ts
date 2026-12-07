@@ -1,3 +1,4 @@
+import { generateWebhookSecret, verifyStandardWebhook } from "@checkfu/integrations/webhooks"
 import { verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
 import * as Mac from "effect/crypto/Mac"
@@ -92,7 +93,7 @@ describe("WebhookSigning (Standard Webhooks HMAC-SHA256)", () => {
 				const timestampSeconds = 1_767_225_600
 				const nowSeconds = timestampSeconds + 10
 
-				const dualHeader = yield* signStandardWebhook(mac, {
+				const dualHeader = yield* signStandardWebhook({
 					secrets: [newSecret, oldSecret],
 					webhookId: "wdel_1",
 					timestampSeconds,
@@ -134,4 +135,45 @@ describe("WebhookSigning (Standard Webhooks HMAC-SHA256)", () => {
 				expect(modified).toEqual([false, false, false, false])
 			}).pipe(Effect.provide(CryptoLive)),
 	)
+
+	it("agrees with both verifiers on exact bytes across random payloads", async () => {
+		const timestampSeconds = 1_767_225_600
+		const verifyOptions = { nowMs: timestampSeconds * 1000 }
+		const secret = generateWebhookSecret()
+		const encoder = new TextEncoder()
+		for (let index = 0; index < 100; index++) {
+			const random = crypto.getRandomValues(new Uint8Array((index % 64) + 1))
+			const payload = JSON.stringify({ index, fixture: "café", bytes: Array.from(random) })
+			const webhookId = `evt_${index}`
+			const signature = await Effect.runPromise(
+				signStandardWebhook({
+					secrets: [secret],
+					webhookId,
+					timestampSeconds,
+					payload,
+				}),
+			)
+			const headers = new Headers({
+				"webhook-id": webhookId,
+				"webhook-timestamp": String(timestampSeconds),
+				"webhook-signature": signature,
+			})
+			const body = encoder.encode(payload)
+			const changed = body.slice()
+			changed[0] = (changed[0] ?? 0) ^ 1
+			expect(
+				await verifyWebhookSignature(body, headers, { secret, nowSeconds: timestampSeconds }),
+			).toBe(true)
+			expect(await verifyStandardWebhook({ body, headers }, secret, verifyOptions)).toMatchObject({
+				ok: true,
+				id: webhookId,
+			})
+			expect(
+				await verifyWebhookSignature(changed, headers, { secret, nowSeconds: timestampSeconds }),
+			).toBe(false)
+			expect(
+				await verifyStandardWebhook({ body: changed, headers }, secret, verifyOptions),
+			).toEqual({ ok: false, reason: "signature" })
+		}
+	})
 })

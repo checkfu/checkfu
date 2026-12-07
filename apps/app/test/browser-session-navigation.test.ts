@@ -683,7 +683,48 @@ it.skipIf(!required && !chrome)(
 									'!![...document.querySelectorAll("main nav a")].find(link => link.textContent.trim() === "Older")',
 								),
 							).toBe(false)
-							await click("main a", "Show all versions")
+							await search("reading list")
+							const chooseVersion = (version: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const field = document.querySelector('#session-version-filter')
+										const version = ${JSON.stringify(version)}
+										if (!field || ![...field.options].some(option => option.value === version)) return false
+										field.focus()
+										field.value = version
+										field.dispatchEvent(new Event("change", { bubbles: true }))
+										return true
+									})()`),
+									"the Agent version in the Session history filter",
+								)
+							const beforeVersionFilter = apiRequests.length
+							await chooseVersion(String(updatedAgent.version))
+							await row("Updated reading list")
+							const newRevisionList = `${agentPath}?version=${updatedAgent.version}&view=sessions&title=reading+list`
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								newRevisionList,
+							)
+							expect(
+								apiRequests.slice(beforeVersionFilter).some(({ url }) => {
+									const { pathname, searchParams } = new URL(url)
+									return (
+										pathname === "/v1/sessions" &&
+										searchParams.get("title") === "reading list" &&
+										searchParams.get("agent_version") === String(updatedAgent.version) &&
+										!searchParams.has("page")
+									)
+								}),
+							).toBe(true)
+							await chooseVersion("")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`location.pathname + location.search === ${JSON.stringify(agentPath + "?view=sessions&title=reading+list")}`,
+									),
+								"the unpinned Session history with the same title search",
+							)
+							await click('main button[aria-label="Clear title search"]', "Clear")
 							await row("Updated reading list")
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
 								agentPath + "?view=sessions",

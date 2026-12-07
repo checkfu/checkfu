@@ -102,6 +102,14 @@ const probes: Record<
 			}),
 		),
 	previewOpenApi: (api) => probe(api.previewOpenApi({})),
+	checkCatalogCredential: (api) =>
+		probe(
+			api.checkCatalogCredential({
+				service: "role-probe",
+				credential: "token",
+				token: "integration-role-probe",
+			}),
+		),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	credentialReconnectRequired: (api) =>
 		probe(

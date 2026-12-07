@@ -11,6 +11,8 @@ import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ApiWorker, bindApiAs } from "../Api.ts"
+import { allowLoopbackMcp } from "../Connection/McpDestination.ts"
+import { guardedSessionMcp } from "../Harness/SessionHostPorts.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
@@ -66,6 +68,7 @@ export const PiSessionLive = PiSession.make(
 		const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 		const sandboxes = yield* codemodeSandboxes
 		const where = yield* Effect.orDie(placement)
+		const allowLoopback = yield* allowLoopbackMcp
 		const workspace = placedStub(workspaces, where)
 		const connection = placedStub(connections, where)
 		const sandbox = placedStub(sandboxes, where)
@@ -111,24 +114,22 @@ export const PiSessionLive = PiSession.make(
 						}
 					},
 					usage: recordHarnessUsage(api, run),
-					createMcp: async (sessionId, admittedTurn, agentTools) => {
-						const { durableSessionMcp } = await import("@checkfu/harnesses/mcp")
-						return durableSessionMcp(
-							raw.storage,
-							(vaultId) => {
-								const vault = connection(vaultId)
-								return {
-									toolAuthorization: (credential) => run(vault.toolAuthorization(credential)),
-									mcpList: (...args) => run(vault.mcpList(...args)),
-									mcpCall: (...args) => run(vault.mcpCall(...args)),
-									mcpCancel: (id) => run(vault.mcpCancel(id)),
-									apiCall: (...args) => run(vault.apiCall(...args)),
-								}
-							},
-							(vaultId, credentialId, signal) =>
-								run(api.credentialAccess(vaultId, credentialId), { signal }),
-						)(sessionId, admittedTurn, agentTools)
-					},
+					createMcp: guardedSessionMcp(
+						raw.storage,
+						(vaultId) => {
+							const vault = connection(vaultId)
+							return {
+								toolAuthorization: (credential) => run(vault.toolAuthorization(credential)),
+								mcpList: (...args) => run(vault.mcpList(...args)),
+								mcpCall: (...args) => run(vault.mcpCall(...args)),
+								mcpCancel: (id) => run(vault.mcpCancel(id)),
+								apiCall: (...args) => run(vault.apiCall(...args)),
+							}
+						},
+						(vaultId, credentialId, signal) =>
+							run(api.credentialAccess(vaultId, credentialId), { signal }),
+						allowLoopback,
+					),
 				})
 				return { ...session, eraseConversation: () => eraseObjectStorage(raw) }
 			}),

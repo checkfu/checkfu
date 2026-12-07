@@ -98,7 +98,7 @@ const probe = async (id: string, server: string): Promise<Recording> => {
 }
 
 mkdirSync(recordedDirectory, { recursive: true })
-for (const address of catalogAddresses()) {
+for (const address of await catalogAddresses()) {
 	const file = join(recordedDirectory, `${address.id}.json`)
 	const previous = existsSync(file)
 		? (JSON.parse(readFileSync(file, "utf8")) as Recording)

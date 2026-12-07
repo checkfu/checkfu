@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	EMPTY_RESOURCE_METADATA,
@@ -30,7 +31,9 @@ import { MAX_VAULT_CREDENTIALS } from "./VaultTypes.ts"
 
 export const VaultState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
-	workspace_id: Schema.String,
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	display_name: Schema.String,
 	metadata: StoredResourceMetadata,
 	configuration_version: ResourceConfigurationVersion,

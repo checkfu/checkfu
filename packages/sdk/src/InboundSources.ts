@@ -16,3 +16,12 @@ export const InboundBindingType = Schema.Literals([
 	"notion",
 	...EndpointWebhookSource.literals,
 ])
+
+export const GitHubWebhookEvents = [
+	"issues.opened",
+	"issues.closed",
+	"pull_request.opened",
+	"pull_request.closed",
+] as const
+export const LinearWebhookEvents = ["Issue.create", "Issue.update"] as const
+export const NotionWebhookEvents = ["page.created", "page.content_updated"] as const

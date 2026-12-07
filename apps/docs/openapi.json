@@ -16367,8 +16367,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -18509,8 +18507,6 @@
 													"description",
 													"mcp_servers",
 													"tools",
-													"skills",
-													"subagents",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -19646,8 +19642,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -20754,8 +20748,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -22886,8 +22878,6 @@
 													"description",
 													"mcp_servers",
 													"tools",
-													"skills",
-													"subagents",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -24025,8 +24015,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -28040,21 +28028,29 @@
 														"maxProperties": 16
 													},
 													"created_at": {
-														"type": "string"
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Creation time, when recorded by the server."
 													},
 													"updated_at": {
-														"type": "string"
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Last update time, when recorded by the server."
 													}
 												},
-												"required": [
-													"id",
-													"type",
-													"automation_id",
-													"path",
-													"metadata",
-													"created_at",
-													"updated_at"
-												],
+												"required": ["id", "type", "automation_id", "path"],
 												"additionalProperties": false
 											}
 										},
@@ -28541,25 +28537,33 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										},
 										"signing_secret": {
 											"type": "string",
 											"format": "password"
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -29375,21 +29379,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -29871,21 +29883,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -31384,21 +31404,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -31996,21 +32024,29 @@
 											"maxProperties": 16
 										},
 										"created_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Creation time, when recorded by the server."
 										},
 										"updated_at": {
-											"type": "string"
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Last update time, when recorded by the server."
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"path",
-										"metadata",
-										"created_at",
-										"updated_at"
-									],
+									"required": ["id", "type", "automation_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -33049,7 +33085,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -33980,7 +34015,6 @@
 													"name",
 													"description",
 													"config",
-													"runner_key",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -34635,7 +34669,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -35263,7 +35296,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -36608,7 +36640,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -37754,7 +37785,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -39903,10 +39933,8 @@
 										"title",
 										"turn",
 										"usage",
-										"vault_ids",
 										"mcp_server_credentials",
 										"machine_credentials",
-										"metadata",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -43545,10 +43573,8 @@
 													"title",
 													"turn",
 													"usage",
-													"vault_ids",
 													"mcp_server_credentials",
 													"machine_credentials",
-													"metadata",
 													"created_at",
 													"updated_at",
 													"archived_at",
@@ -45741,10 +45767,8 @@
 										"title",
 										"turn",
 										"usage",
-										"vault_ids",
 										"mcp_server_credentials",
 										"machine_credentials",
-										"metadata",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -47891,10 +47915,8 @@
 										"title",
 										"turn",
 										"usage",
-										"vault_ids",
 										"mcp_server_credentials",
 										"machine_credentials",
-										"metadata",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -51387,10 +51409,8 @@
 										"title",
 										"turn",
 										"usage",
-										"vault_ids",
 										"mcp_server_credentials",
 										"machine_credentials",
-										"metadata",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -53681,10 +53701,8 @@
 										"title",
 										"turn",
 										"usage",
-										"vault_ids",
 										"mcp_server_credentials",
 										"machine_credentials",
-										"metadata",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -56282,8 +56300,7 @@
 													"size",
 													"sha256",
 													"origin",
-													"created_at",
-													"expires_at"
+													"created_at"
 												],
 												"additionalProperties": false
 											}
@@ -58278,8 +58295,7 @@
 																"size",
 																"sha256",
 																"origin",
-																"created_at",
-																"expires_at"
+																"created_at"
 															],
 															"additionalProperties": false
 														},
@@ -64500,6 +64516,7 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
+										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -66368,6 +66385,7 @@
 													"mcp_server_credentials",
 													"machine_credentials",
 													"custom_tools",
+													"approvals",
 													"run_count",
 													"upcoming_runs_at"
 												],
@@ -67558,6 +67576,7 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
+										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -68721,6 +68740,7 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
+										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -70546,6 +70566,7 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
+										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -71711,6 +71732,7 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
+										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -72886,6 +72908,7 @@
 										"mcp_server_credentials",
 										"machine_credentials",
 										"custom_tools",
+										"approvals",
 										"run_count",
 										"upcoming_runs_at"
 									],
@@ -93830,8 +93853,7 @@
 										"size",
 										"sha256",
 										"origin",
-										"created_at",
-										"expires_at"
+										"created_at"
 									],
 									"additionalProperties": false
 								}
@@ -94528,8 +94550,7 @@
 													"size",
 													"sha256",
 													"origin",
-													"created_at",
-													"expires_at"
+													"created_at"
 												],
 												"additionalProperties": false
 											}
@@ -95092,8 +95113,7 @@
 										"size",
 										"sha256",
 										"origin",
-										"created_at",
-										"expires_at"
+										"created_at"
 									],
 									"additionalProperties": false
 								}

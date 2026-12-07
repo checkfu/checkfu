@@ -40,14 +40,3 @@ export const automationRunPathOf = ({
 	const run = readAutomationRunNumber(run_id.slice(prefix.length))
 	return run === undefined ? undefined : automationRunPath(automation_id, run)
 }
-
-export const automationRunSessionPath = (
-	session: string,
-	automation: string,
-	run: number,
-	filter: RunHistoryStatus = "all",
-	page?: string,
-) =>
-	hrefWith(`/sessions/${encodeURIComponent(session)}`, {
-		from: automationRunPath(automation, run, filter, page),
-	})

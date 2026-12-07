@@ -221,9 +221,9 @@ const CheckfuLive = Checkfu.layer(
 				Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
 			),
 		),
-		Layer.provide(AutomationHttpLive),
+		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(AutomationCodeLive),
-		Layer.provide(AutomationToolLive),
+		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
 		Layer.provide(ListingLive),
@@ -338,6 +338,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			from("app")(oauth.previewMcpTools(request).pipe(Effect.provide(services))),
 		previewOpenApi: (request) =>
 			from("app")(previewOpenApiToolset(request).pipe(Effect.provide(services))),
+		checkCatalogCredential: (request) =>
+			from("app")(
+				Effect.promise(async () => {
+					const { checkCatalogCredential } = await import("./Connection/CatalogCredential.ts")
+					return checkCatalogCredential(request, fetch)
+				}),
+			),
 		...handler,
 		beginModelUsage: (input) =>
 			fromHarness(

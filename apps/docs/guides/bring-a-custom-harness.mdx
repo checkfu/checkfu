@@ -34,7 +34,7 @@ You can set `harness: custom` in Agent YAML, select **Custom** in the Dashboard,
 
 ## Implement your endpoint
 
-Checkfu sends authenticated JSON via `POST`. Use the `CustomHarnessRequest` and `CustomHarnessResponse` codecs from `@checkfu/sdk/CustomHarness` for the complete version 1 contract. Each request includes `session_id`, `operation_id`, and a one-based `step`. It also includes the model and instructions, user input, recent published conversation text, available tools, and any tool results from the current turn.
+Checkfu sends authenticated JSON via `POST`. Use the `CustomHarnessRequest` and `CustomHarnessResponse` codecs from `@checkfu/harnesses/custom-harness` for the complete version 1 contract. Existing endpoints can keep importing the version 1 codecs from `@checkfu/sdk/CustomHarness`. Each request includes `session_id`, `operation_id`, and a one-based `step`. It also includes the model and instructions, user input, recent published conversation text, available tools, and any tool results from the current turn.
 
 Use the request’s `history` for previous dialogue. It omits unfinished and refused exchanges.
 

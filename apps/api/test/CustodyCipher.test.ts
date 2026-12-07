@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
-import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
 import { runAttemptExpiryAlarm } from "../src/Connection/Connection.do.ts"
 import {
@@ -95,6 +95,101 @@ const OAUTH_PROFILE = {
 }
 
 describe("CustodyCipher seam", () => {
+	it("reopens the released provider credential table without changing held secrets", async () => {
+		const db = makeCustodyDatabase()
+		const scope = "model-provider-credentials"
+		const cipher = makeAesGcmCipher({ keys: ["released-staging-fixture-key"] })
+		const active = ProviderCredentialId.make(`pcrd_${"01".repeat(16)}`)
+		const revoked = ProviderCredentialId.make(`pcrd_${"02".repeat(16)}`)
+		const otherWorkspace = WorkspaceId.make(`ws_${"03".repeat(16)}`)
+		const createdAt = "2026-11-29T15:00:00.000Z"
+		const secret = "fixture-provider-key"
+		const sealed = cipher.seal(secret, `provider_credential:${scope}:${active}`)
+		const requests: Array<Request> = []
+		const network: typeof fetch = async (input, init) => {
+			requests.push(new Request(input, init))
+			return new Response("ok")
+		}
+		let now = Date.parse("2026-12-07T13:28:00.000Z")
+		try {
+			// The SQLite table and ciphertext key match the server v0.0.2 writer.
+			db.sql.exec(`CREATE TABLE provider_credentials (
+				id TEXT PRIMARY KEY, provider TEXT NOT NULL, display_name TEXT NOT NULL,
+				created_at TEXT NOT NULL, secret TEXT
+			)`)
+			db.sql.exec(
+				`INSERT INTO provider_credentials VALUES (?, 'openai', 'Reading room', ?, ?),
+				(?, 'openai', 'Revoked key', ?, NULL)`,
+				active,
+				createdAt,
+				sealed,
+				revoked,
+				createdAt,
+			)
+			const originalColumns = Array.from(db.sql.exec("PRAGMA table_info(provider_credentials)"))
+			db.failAt("UPDATE provider_credentials SET updated_at = created_at")
+			expect(() => makeProviderCredentials(db.sql, network, () => now, { cipher, scope })).toThrow(
+				"stopped at UPDATE provider_credentials SET updated_at = created_at",
+			)
+			expect(Array.from(db.sql.exec("PRAGMA table_info(provider_credentials)"))).toEqual(
+				originalColumns,
+			)
+			const store = makeProviderCredentials(db.sql, network, () => now, { cipher, scope })
+			const credential = {
+				id: active,
+				type: "provider_credential",
+				provider: "openai",
+				display_name: "Reading room",
+				metadata: {},
+				created_at: createdAt,
+				updated_at: createdAt,
+			}
+			expect(store.list(null, 10)).toEqual({ data: [credential], next_page: null })
+			expect(store.get(active, otherWorkspace)).toBeNull()
+			expect(store.get(revoked)).toBeNull()
+			expect(
+				store.create(
+					revoked,
+					"openai",
+					"No reuse",
+					{},
+					Redacted.make("replacement"),
+					"different-request",
+				),
+			).toBeNull()
+			const route = "https://api.openai.com/v1/responses"
+			const dispatched = await store.dispatch(
+				active,
+				"openai",
+				new Request(route, { method: "POST" }),
+			)
+			expect(dispatched.status).toBe(200)
+			expect(requests.map((value) => value.headers.get("authorization"))).toEqual([
+				`Bearer ${secret}`,
+			])
+			expect(
+				Array.from(db.sql.exec("SELECT secret FROM provider_credentials WHERE id = ?", active)),
+			).toEqual([{ secret: sealed }])
+			expect(store.update(active, { metadata: { room: "reading" } })).toEqual({
+				status: "updated",
+				credential: {
+					...credential,
+					updated_at: new Date(now).toISOString(),
+					metadata: { room: "reading" },
+				},
+			})
+			now += 1000
+			const reopened = makeProviderCredentials(db.sql, network, () => now, { cipher, scope })
+			expect(reopened.get(active)).toEqual({
+				...credential,
+				updated_at: new Date(now - 1000).toISOString(),
+				metadata: { room: "reading" },
+			})
+		} finally {
+			db.close()
+		}
+	})
+
 	it("encrypts SecretCustody, OAuthGrantStore, OAuthAuthorizations, and ProviderCredentials at rest without leaking plaintext", async () => {
 		const db = makeCustodyDatabase()
 		const cipher = makeAesGcmCipher({ keys: ["key-v1"] })

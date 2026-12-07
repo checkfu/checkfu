@@ -27,6 +27,7 @@ import { machineEnvironment, withMachineCredentials } from "../src/Workspace/Mac
 import { machineCredentialPlaceholder } from "@checkfu/sdk/Schemas"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -71,13 +72,16 @@ interface CredentialPage {
 	readonly next_page: string | null
 }
 
-const world = (options: Parameters<typeof makeVaultsTestLayer>[0] = {}) => {
+const world = (
+	options: Parameters<typeof makeVaultsTestLayer>[0] = {},
+	env?: Readonly<Record<string, string>>,
+) => {
 	const vaults = makeVaultsTestLayer(options)
 	const logs: Array<unknown> = []
 	const transcript: Array<string> = []
 	const base = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
-		{ vaults: vaults.layer },
+		{ vaults: vaults.layer, ...(env === undefined ? {} : { env }) },
 	)
 	const layer = base.layer.pipe(
 		Layer.provideMerge(
@@ -1193,6 +1197,24 @@ describe("Vaults", () => {
 		)
 	})
 
+	it("can save an exact loopback MCP credential in local workerd", async () => {
+		const { run } = world(
+			{},
+			{
+				CHECKFU_API_KEY: TEST_API_KEY,
+				CHECKFU_WEBHOOK_LOCAL_RUNTIME: "local-workerd",
+			},
+		)
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				expect((yield* createCredential(call, vault.id, "http://127.0.0.1:8787/mcp")).status).toBe(
+					201,
+				)
+			}),
+		)
+	})
+
 	it("refuses URLs a bearer token must not be sent to, and unknown kinds of credential", async () => {
 		const { run, transcript } = world()
 		await run(({ call }) =>
@@ -1205,14 +1227,16 @@ describe("Vaults", () => {
 					"mcp.example.com",
 					"https://",
 					"https://[/mcp",
+					"https://169.254.169.254/mcp",
+					"https://10.0.0.1/mcp",
+					"https://tools.customer.internal/mcp",
+					"http://127.0.0.1:8787/mcp",
 				]) {
 					expect(`${url} -> ${(yield* createCredential(call, vault.id, url)).status}`).toBe(
 						`${url} -> 400`,
 					)
 				}
-				expect((yield* createCredential(call, vault.id, "http://127.0.0.1:8787/mcp")).status).toBe(
-					201,
-				)
+				expect((yield* createCredential(call, vault.id, GITHUB)).status).toBe(201)
 				const unknownType = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
 					auth: { type: "api_key", token: TOKEN, mcp_server_url: GITHUB },
 				})

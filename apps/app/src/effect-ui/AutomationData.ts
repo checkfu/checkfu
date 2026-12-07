@@ -20,7 +20,7 @@ const MachineBinding = Schema.Struct({
 })
 export const CustomTools = Schema.Literals(["refuse", "wait"])
 export const Approvals = Schema.Literals(["refuse", "wait"])
-const Schedule = Schema.Union([
+export const Schedule = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("cron"),
 		expression: Schema.String,

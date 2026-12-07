@@ -10,7 +10,10 @@ export const MAX_AGENT_SUBAGENTS_TEXT_LENGTH = 4096
 
 export const AgentSubagentsText = Schema.String.check(
 	Schema.isMaxLength(MAX_AGENT_SUBAGENTS_TEXT_LENGTH),
-).pipe(Schema.withConstructorDefault(Effect.succeed(NO_AGENT_SUBAGENTS)))
+).pipe(
+	Schema.withDecodingDefaultKey(Effect.succeed(NO_AGENT_SUBAGENTS)),
+	Schema.withConstructorDefault(Effect.succeed(NO_AGENT_SUBAGENTS)),
+)
 
 const subagentsJson = Schema.fromJsonString(AgentSubagents)
 const encodeSubagents = Schema.encodeSync(subagentsJson)

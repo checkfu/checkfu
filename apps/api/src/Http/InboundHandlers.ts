@@ -1,4 +1,6 @@
-import { webhooks } from "@checkfu/integrations/webhooks"
+import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
+import { allWebhookHeaders } from "@checkfu/integrations/webhooks"
+import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
@@ -22,8 +24,8 @@ const service = Effect.gen(function* () {
 
 const resource = <A extends InboundBindingRecord>(record: A) => ({
 	...record,
-	created_at: DateTime.makeUnsafe(record.created_at),
-	updated_at: DateTime.makeUnsafe(record.updated_at),
+	created_at: record.created_at === null ? null : DateTime.makeUnsafe(record.created_at),
+	updated_at: record.updated_at === null ? null : DateTime.makeUnsafe(record.updated_at),
 })
 
 const found = <A extends InboundBindingRecord>(record: A | null) =>
@@ -67,7 +69,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
-							const events: ReadonlyArray<string> = webhooks[payload.type].events
+							const events: ReadonlyArray<string> = inboundWebhookEvents[payload.type]
 							if (!events.includes(payload.event)) {
 								return yield* reject(
 									400,
@@ -139,21 +141,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 		}),
 )
 
-const signatureHeaders = [
-	"webhook-id",
-	"webhook-timestamp",
-	"webhook-signature",
-	"svix-id",
-	"svix-timestamp",
-	"svix-signature",
-	"stripe-signature",
-	"paddle-signature",
-	"x-signature-ed25519",
-	"x-signature-timestamp",
-	"x-hub-signature-256",
-	"linear-signature",
-	"x-notion-signature",
-] as const
+const deliveryHeaders = [...allWebhookHeaders, ...interactionVerificationHeaders]
 
 export const InboundDeliveriesLive = HttpApiBuilder.group(
 	CheckfuApi,
@@ -167,7 +155,7 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 					Effect.orDie,
 				)
 				const headers: Record<string, string> = {}
-				for (const name of signatureHeaders) {
+				for (const name of deliveryHeaders) {
 					const value = request.headers[name]
 					if (value !== undefined) {
 						headers[name] = value

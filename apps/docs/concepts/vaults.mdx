@@ -44,7 +44,7 @@ An `environment_variable` credential is returned as created, with its `name`, `a
 
 The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
 
-An exact scope matches one MCP server URL. Checkfu reaches that URL from its own network, so hosted Checkfu needs a public HTTPS address; see [MCP tools](/concepts/tools#mcp-tools) for local servers and tunnels. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header or into HTTP Basic authentication. Use `{token}` once in that rule.
+An exact scope matches one MCP server URL. Checkfu reaches that URL from its own network, so a deployed Checkfu instance needs a public HTTPS address; see [MCP tools](/concepts/tools#mcp-tools) for local servers and tunnels. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header or into HTTP Basic authentication. Use `{token}` once in that rule.
 
 ## OAuth tokens from your application
 

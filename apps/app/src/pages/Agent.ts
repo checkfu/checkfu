@@ -29,13 +29,15 @@ import {
 	Navigate,
 	readRouteNumber,
 	RetryDiscardedNavigation,
+	withAnchor,
 } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
+import { catalogOrigin } from "../catalog-navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
-import { agentSessionsPath } from "../session-navigation.ts"
+import { agentSessionsPath } from "../agent-navigation.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 
 const AgentVersionHistory = Component.lazy("AgentVersionHistory", () =>
@@ -193,6 +195,7 @@ const AgentProps = Schema.Struct({
 	versions: Schema.optionalKey(Schema.Boolean),
 	sessions: Schema.optionalKey(SessionHistorySearch),
 	connection: Schema.optionalKey(Schema.String),
+	from: Schema.optional(Schema.String),
 })
 const agentKey = ({ id, version }: typeof AgentProps.Type) =>
 	version === undefined ? { id } : { id, version }
@@ -203,6 +206,7 @@ const agentPath = ({
 	versions,
 	sessions,
 	connection,
+	from,
 }: typeof AgentProps.Type) =>
 	sessions === undefined
 		? hrefWith(`/agents/${encodeURIComponent(id)}`, {
@@ -210,8 +214,9 @@ const agentPath = ({
 				compare,
 				view: versions === true && compare === undefined ? "versions" : undefined,
 				connection,
+				from,
 			})
-		: agentSessionsPath(id, version, sessionListSearch(sessions))
+		: agentSessionsPath(id, version, { ...sessionListSearch(sessions), from })
 const model = Schema.Struct({
 	editing: Schema.Boolean,
 	editDirty: Schema.Boolean,
@@ -366,7 +371,7 @@ const AgentDetail = Html.component({
 					: cancelled.evolve({
 							resumeNavigation: {
 								_tag: "Navigate",
-								href: agentPath(agentKey($.props)),
+								href: agentPath({ ...agentKey($.props), from: $.props.from }),
 								replace: true,
 							},
 						})
@@ -391,7 +396,9 @@ const AgentDetail = Html.component({
 				}
 				return $.props.connection === undefined
 					? saved
-					: saved.run(Navigate.make({ href: agentPath(key), replace: true }))
+					: saved.run(
+							Navigate.make({ href: agentPath({ ...key, from: $.props.from }), replace: true }),
+						)
 			},
 			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
 			ToggleHistory: ($) => {
@@ -400,6 +407,7 @@ const AgentDetail = Html.component({
 					Navigate.make({
 						href: agentPath({
 							...agentKey($.props),
+							from: $.props.from,
 							versions: versions !== true && compare === undefined,
 						}),
 						replace: compare === undefined,
@@ -508,7 +516,7 @@ const AgentDetail = Html.component({
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
 			const { archiving, archiveError, editAccess } = state
-			const { sessions } = h.props
+			const { sessions, from } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
 			const editing = state.editing && !readOnly && !showingSessions
@@ -518,14 +526,15 @@ const AgentDetail = Html.component({
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
 			const { compare, versions } = h.props
 			const showVersionHistory = versions === true || compare !== undefined
-			const current = agentPath({ id: agent.id, versions: showVersionHistory })
+			const current = agentPath({ id: agent.id, versions: showVersionHistory, from })
 			const configurationPath = agentPath({
 				...agentKey(h.props),
+				from,
 				versions: showVersionHistory,
 				...(compare === undefined ? {} : { compare }),
 			})
-			const allVersions = agentSessionsPath(agent.id, undefined)
-			const historyPath = agentSessionsPath(agent.id, h.props.version, historySearch)
+			const historyPath = agentSessionsPath(agent.id, h.props.version, { ...historySearch, from })
+			const catalog = from === undefined ? "/agents" : withAnchor(from, agent.id)
 			const sectionLink = (href: string, label: string, selected: boolean) =>
 				routeLink<Message>(h, href, Message.Link({ href }))
 					.attrs({
@@ -576,9 +585,7 @@ const AgentDetail = Html.component({
 						id: agent.id,
 						...(agent.description === null ? {} : { description: agent.description }),
 						breadcrumb: [
-							routeLink<Message>(h, "/agents", Message.Link({ href: "/agents" })).children(
-								"Agents",
-							),
+							routeLink<Message>(h, catalog, Message.Link({ href: catalog })).children("Agents"),
 						],
 						accessory: [
 							readOnly
@@ -592,20 +599,12 @@ const AgentDetail = Html.component({
 					}),
 					editing
 						? null
-						: h.nav.attrs({ "aria-label": "Agent sections", ...sx(styles.sectionNav) }).children(
-								sectionLink(configurationPath, "Configuration", !showingSessions),
-								sectionLink(historyPath, "Sessions", showingSessions),
-								showingSessions
-									? h.span.attrs(sx(styles.historyScope, ui.hint)).children(
-											h.props.version === undefined ? "All versions" : `Version ${h.props.version}`,
-											h.props.version === undefined
-												? null
-												: routeLink<Message>(h, allVersions, Message.Link({ href: allVersions }))
-														.attrs(sx(ui.underlined))
-														.children("Show all versions"),
-										)
-									: null,
-							),
+						: h.nav
+								.attrs({ "aria-label": "Agent sections", ...sx(styles.sectionNav) })
+								.children(
+									sectionLink(configurationPath, "Configuration", !showingSessions),
+									sectionLink(historyPath, "Sessions", showingSessions),
+								),
 				),
 				state.resumeNavigation === null
 					? null
@@ -691,7 +690,7 @@ const AgentDetail = Html.component({
 								),
 						]
 					: historySearch === undefined
-						? configuration(h, agent, state, readOnly, showVersionHistory, compare)
+						? configuration(h, agent, state, readOnly, showVersionHistory, compare, from)
 						: AgentSessions(h, {
 								props: {
 									search: {
@@ -700,6 +699,7 @@ const AgentDetail = Html.component({
 										...(h.props.version === undefined ? {} : { agent_version: h.props.version }),
 									},
 									embedded: true,
+									from,
 								},
 								fallback: (result) => deferred(result, h, "Loading sessions…"),
 							}),
@@ -732,7 +732,15 @@ export const AgentPage = Html.component({
 			params: { id },
 			search,
 		} = h.props
-		const { version: rawVersion, compare: rawCompare, view, connection, ...sessions } = search
+		const {
+			version: rawVersion,
+			compare: rawCompare,
+			view,
+			connection,
+			from: source,
+			...sessions
+		} = search
+		const from = catalogOrigin(source, "/agents")
 		const version = readRouteNumber(rawVersion)
 		const compare = readRouteNumber(rawCompare)
 		if (
@@ -752,6 +760,7 @@ export const AgentPage = Html.component({
 				...(view === "versions" ? { versions: true } : {}),
 				...(view === "sessions" ? { sessions } : {}),
 				...(connection === undefined ? {} : { connection }),
+				from,
 			},
 			onEmit: (event) => event,
 		})
@@ -765,6 +774,7 @@ function configuration(
 	readOnly: boolean,
 	history: boolean,
 	compare: number | undefined,
+	from: string | undefined,
 ) {
 	const { showYaml, yaml, loadingYaml, yamlError, examples, exportState, exportError } = state
 	const supported = isAgentHarness(agent.harness)
@@ -867,6 +877,7 @@ function configuration(
 					props: {
 						id: agent.id,
 						version: agent.version,
+						from,
 						...(compare === undefined ? {} : { compare }),
 					},
 					fallback: (state) =>
