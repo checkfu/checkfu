@@ -20,6 +20,7 @@ import {
 } from "../automation-run-filter.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { runResult } from "../automation-run-label.ts"
+import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
@@ -386,6 +387,11 @@ export const Automation = Html.component({
 					: undefined,
 			dropPrevious: true,
 			restore: false,
+		},
+		pinnedAgent: {
+			query: GetAgent,
+			args: ({ queries }) => valueOf(queries.automation)?.agent ?? undefined,
+			dropPrevious: true,
 		},
 		controlled: {
 			query: GetAutomationRun,
@@ -1127,6 +1133,7 @@ export const Automation = Html.component({
 												: AutomationDefaults(h, {
 														props: {
 															agent: automation.agent,
+															agentName: valueOf(h.queries.pinnedAgent)?.name ?? null,
 															environment_id: automation.environment_id,
 															archived,
 															busy: controlsBlocked,
@@ -1277,6 +1284,7 @@ export const Automation = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			GetAgent.layer,
 			GetAutomation.layer,
 			GetAutomationRun.layer,
 			ListAutomationRuns.layer,
