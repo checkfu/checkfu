@@ -1,0 +1,33 @@
+{
+	"exchanges": [
+		{
+			"body": "",
+			"headers": {
+				"www-authenticate": "Bearer scope=\"openid offline_access\", resource_metadata=\"https://mcp.tavily.com/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.tavily.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.tavily.com/\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.tavily.com/mcp\",\"scopes_supported\":[\"openid\",\"offline_access\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.tavily.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://mcp.tavily.com/authorize\",\"authorization_response_iss_parameter_supported\":true,\"client_id_metadata_document_supported\":true,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://mcp.tavily.com/\",\"registration_endpoint\":\"https://mcp.tavily.com/register\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://mcp.tavily.com/revoke\",\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\",\"client_secret_basic\"],\"scopes_supported\":[\"openid\",\"offline_access\"],\"token_endpoint\":\"https://mcp.tavily.com/token\",\"token_endpoint_auth_methods_supported\":[\"none\",\"private_key_jwt\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.tavily.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "tavily",
+	"url": "https://mcp.tavily.com/mcp"
+}

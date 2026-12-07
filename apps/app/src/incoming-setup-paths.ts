@@ -9,6 +9,6 @@ export const sources = inboundSourceNames satisfies Record<Source, string>
 export const isSource = (source: string): source is Source => Object.hasOwn(sources, source)
 
 export const incomingSetupHref = (source: string, automation?: string) =>
-	hrefWith("/integrations", { source, automation })
+	hrefWith("/integrations", { source: source.replace(/^catalog:/u, ""), automation })
 
 export const newEventAutomationHref = (source: string) => hrefWith("/automations/new", { source })

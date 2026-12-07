@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"Authorization header is required\",\"httpCode\":401}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8",
+				"www-authenticate": "Bearer realm=\"buffer-mcp\", resource_metadata=\"https://mcp.buffer.com/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.buffer.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://auth.buffer.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.buffer.com/mcp\",\"scopes_supported\":[\"posts:read\",\"posts:write\",\"ideas:read\",\"ideas:write\",\"account:read\",\"account:write\",\"insights:read\",\"engagements:read\",\"engagements:write\",\"snippets:read\",\"snippets:write\",\"channels:write\",\"notes:read\",\"notes:write\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.buffer.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://auth.buffer.com/auth\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://auth.buffer.com\",\"registration_endpoint\":\"https://auth.buffer.com/reg\",\"resource_parameter_supported\":true,\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"offline_access\",\"posts:read\",\"posts:write\",\"ideas:read\",\"ideas:write\",\"account:read\",\"account:write\",\"insights:read\",\"engagements:read\",\"engagements:write\",\"snippets:read\",\"snippets:write\",\"channels:write\",\"notes:read\",\"notes:write\",\"assets:read\",\"assets:write\"],\"token_endpoint\":\"https://auth.buffer.com/token\",\"token_endpoint_auth_methods_supported\":[\"none\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://auth.buffer.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "buffer",
+	"url": "https://mcp.buffer.com/mcp"
+}

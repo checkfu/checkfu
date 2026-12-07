@@ -133,3 +133,89 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 		await view.unmount()
 	}
 })
+
+it("creates a catalog-signed endpoint and imports the vendor secret", async () => {
+	const base = "/v1/inbound_bindings"
+	const id = "inb_000000000000000000000019"
+	const automation = "aut_000000000000000000000019"
+	const secret = "typeform-signing-secret-fixture"
+	const endpoint = {
+		id,
+		path: `/v1/incoming/${id}`,
+		automation_id: automation,
+		type: "webhook",
+		catalog_source: "typeform",
+		event: "form_response",
+		source_account: "form-Native123",
+		metadata: {},
+		created_at: null,
+		updated_at: null,
+	}
+	let installed = false
+	let created = false
+	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/deployment") {
+			return { body: { api_url: "https://checkfu.example.com" } }
+		}
+		if (path === base && method === "POST") {
+			created = true
+			return { status: 201, body: { ...endpoint, needs_signing_secret: true } }
+		}
+		if (path === base) {
+			return {
+				body: {
+					data: created ? [{ ...endpoint, needs_signing_secret: !installed }] : [],
+					next_page: null,
+				},
+			}
+		}
+		if (path === `${base}/${id}/signing_secret` && method === "PUT") {
+			installed = true
+			return { body: { ...endpoint, needs_signing_secret: false } }
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const view = await mountRoute("/integrations?source=typeform")
+	try {
+		await view.findByText("Typeform")
+		const form = view.container.querySelector("form")
+		if (form === null) {
+			throw new Error("Expected catalog endpoint setup.")
+		}
+		await click(button(form, "Enter an automation ID"))
+		await type(form.querySelector('input[name="automation_id"]'), automation)
+		await type(form.querySelector('input[name="source_account"]'), endpoint.source_account)
+		await submit(form)
+		expect(sent).toContainEqual(
+			expect.objectContaining({
+				method: "POST",
+				path: base,
+				body: {
+					type: "webhook",
+					catalog_source: "typeform",
+					automation_id: automation,
+					event: endpoint.event,
+					source_account: endpoint.source_account,
+				},
+			}),
+		)
+		await view.findByRole("heading", { name: "Typeform endpoint created" })
+		await view.findByText(/api\.typeform\.com/u)
+		await view.findByLabelText("Typeform signing secret")
+		const password = view.container.querySelector<HTMLInputElement>('input[name="signing_secret"]')
+		await type(password, secret)
+		await submit(password?.closest("form") ?? null)
+		expect(sent).toContainEqual(
+			expect.objectContaining({
+				method: "PUT",
+				path: `${base}/${id}/signing_secret`,
+				body: { signing_secret: secret },
+			}),
+		)
+		expect(
+			view.container.querySelector('input[name="signing_secret"]')?.getAttribute("value"),
+		).not.toBe(secret)
+	} finally {
+		await view.unmount()
+	}
+})

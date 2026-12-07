@@ -506,10 +506,11 @@ it(
 			for (const invalid of [
 				{ ...catalogInput, catalog_source: "not-in-the-catalog" },
 				{ ...catalogInput, event: undefined },
+				{ ...catalogInput, event: "unlisted_event" },
 			]) {
 				expect(
 					yield* request("POST", "/v1/inbound_bindings", invalid, {
-						"idempotency-key": `invalid-catalog-${invalid.catalog_source}`,
+						"idempotency-key": `invalid-catalog-${invalid.catalog_source}-${invalid.event ?? "no-event"}`,
 					}),
 				).toMatchObject({
 					status: 400,

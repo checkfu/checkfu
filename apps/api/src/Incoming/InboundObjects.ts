@@ -20,6 +20,7 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
+import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { subscriptionEvent } from "@checkfu/integrations/subscriptions"
 import {
 	isWebhookEndpointSecret,
@@ -28,7 +29,7 @@ import {
 	webhooks,
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
-import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
+import type { NativeWebhookId, WebhookDefinition } from "@checkfu/integrations/webhooks"
 import type {
 	InboundBinding,
 	InboundBindingInput,
@@ -51,7 +52,6 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
-import { catalogWebhook } from "./CatalogWebhook.ts"
 import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type {
@@ -66,6 +66,7 @@ import { InboundSecrets } from "./InboundSecrets.ts"
 import { InboundSubscription } from "./InboundSubscription.ts"
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
+const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
 
 const objectId = "bindings"
 const bindingPrefix = "binding:"
@@ -698,7 +699,7 @@ const inboundObject = Effect.gen(function* () {
 							if (input.catalog_source !== undefined) {
 								if (
 									input.event === undefined ||
-									catalogWebhook(input.catalog_source) === undefined
+									manualWebhookSetup(input.catalog_source) === null
 								) {
 									return null
 								}
@@ -833,7 +834,7 @@ const inboundObject = Effect.gen(function* () {
 						return null
 					}
 					if (binding.type === "catalog_webhook") {
-						const definition = catalogWebhook(binding.catalog_source)
+						const definition = webhookDefinitions[binding.catalog_source]
 						if (
 							definition === undefined ||
 							(definition.secretPrefixes !== undefined &&

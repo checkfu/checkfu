@@ -74,7 +74,8 @@ export const InboundSetup = Html.component({
 	name: "InboundSetup",
 	props: Schema.Struct({
 		id: Schema.String,
-		provider: Schema.Literals(["linear", "notion", ...EndpointWebhookSource.literals]),
+		provider: Schema.Literals(["webhook", "linear", "notion", ...EndpointWebhookSource.literals]),
+		catalogName: Schema.optionalKey(Schema.String),
 		needsSecret: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -116,7 +117,7 @@ export const InboundSetup = Html.component({
 		view: (h, { pending, setup, form, error }) => {
 			const failure = error === null ? null : Callout(h, "error", [error])
 			if (h.props.provider !== "notion") {
-				const source = sources[h.props.provider]
+				const source = h.props.catalogName ?? sources[h.props.provider]
 				return h.details.attrs({ open: h.props.needsSecret ? "" : undefined }).children(
 					h.summary
 						.attrs(sx(ui.body, styles.summary))

@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"unauthorized\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8",
+				"www-authenticate": "Bearer resource_metadata=\"https://api.fathom.ai/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://api.fathom.ai/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://api.fathom.ai\"],\"resource\":\"https://api.fathom.ai/mcp\",\"scopes_supported\":[\"mcp\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://api.fathom.ai/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://fathom.video/mcp/oauth/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://api.fathom.ai\",\"registration_endpoint\":\"https://api.fathom.ai/mcp/oauth/register\",\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"mcp\"],\"token_endpoint\":\"https://api.fathom.ai/mcp/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"none\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://api.fathom.ai/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "fathom",
+	"url": "https://api.fathom.ai/mcp"
+}

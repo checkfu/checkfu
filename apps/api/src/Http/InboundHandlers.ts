@@ -1,4 +1,5 @@
 import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
+import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { allWebhookHeaders } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
@@ -11,7 +12,6 @@ import * as Redacted from "effect/Redacted"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { catalogWebhook } from "../Incoming/CatalogWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -75,14 +75,15 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 									return yield* reject(400, "Choose a catalog source to pin an event or account.")
 								}
 							} else {
-								const definition = catalogWebhook(payload.catalog_source)
-								if (definition === undefined || payload.event === undefined) {
+								const setup = manualWebhookSetup(payload.catalog_source)
+								if (
+									setup === null ||
+									payload.event === undefined ||
+									!setup.events.includes(payload.event)
+								) {
 									return yield* reject(400, "Choose a supported catalog source and an event.")
 								}
-								if (
-									(definition.fields.account === undefined) !==
-									(payload.source_account === undefined)
-								) {
+								if (setup.requiresAccount !== (payload.source_account !== undefined)) {
 									return yield* reject(
 										400,
 										"Check the account field for the selected webhook source.",
