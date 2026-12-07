@@ -590,6 +590,15 @@ const automation = await run(["automations", "create"], {
 	schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
 })
 const automationId = ["--automation-id", automation.id]
+assert.deepEqual(await run(["automations", "retrieve-state", ...automationId]), {
+	revision: 0,
+	values: {},
+})
+assert.deepEqual(await run(["automations", "reset-state", ...automationId]), { cleared: true })
+assert.deepEqual(await run(["automations", "retrieve-state", ...automationId]), {
+	revision: 1,
+	values: {},
+})
 await run(["automations", "pause", ...automationId])
 await run(["automations", "update", ...automationId, "--description", "Updated report"])
 await run(["automations", "unpause", ...automationId])
