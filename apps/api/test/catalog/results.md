@@ -6,6 +6,7 @@
 | bamboohr | skipped: address has a placeholder |
 | baserow | client-ID document (none) |
 | bitbucket | client-ID document (none) |
+| bitly | dynamic registration |
 | box | needs a pre-registered client |
 | brevo | dynamic registration |
 | calcom | client-ID document (none) |
@@ -19,6 +20,7 @@
 | coda | dynamic registration |
 | confluence | client-ID document (none) |
 | contentful | dynamic registration |
+| customer-io | skipped: address has a placeholder |
 | datadog | skipped: address has a placeholder |
 | deepl | client-ID document (none) |
 | digitalocean | dynamic registration |

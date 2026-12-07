@@ -419,6 +419,27 @@ it.skipIf(!required && !chrome)(
 
 					await openEndpoints()
 					await browse()
+					await find("Connectors", "clockify")
+					await click("Set up Clockify MCP")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.querySelector('ul[aria-label="MCP authentication"]')?.textContent.includes("X-Api-Key") === true`,
+							),
+						"the scoped Clockify API-key header guidance",
+					)
+					await until(
+						() =>
+							evaluate<boolean>(`[...document.querySelectorAll("a")].some(link =>
+								link.textContent === "Use in new agent" &&
+								new URL(link.href).searchParams.get("server") === "https://api.clockify.me/mcp-server/mcp" &&
+								[...new URL(link.href).searchParams.keys()].length === 1
+							)`),
+						"the Clockify agent setup link containing only the MCP address",
+					)
+
+					await openEndpoints()
+					await browse()
 					await find("Triggers", "schedule")
 					await click("Create scheduled automation", "a")
 					await until(
