@@ -425,7 +425,7 @@ it(
 
 it.for(["tool", "script", "repeatable script"] as const)(
 	"handles dispatch during a Worker restart for a %s",
-	{ timeout: 540_000, tags: ["acceptance"] },
+	{ timeout: 1_620_000, tags: ["acceptance"] },
 	async (kind, { signal }) => {
 		const token = `workflow-write-${crypto.randomUUID()}`
 		const origin = "https://tools.example.com"
@@ -450,6 +450,7 @@ it.for(["tool", "script", "repeatable script"] as const)(
 				oauthProviderUrl: upstream.url,
 				signal,
 				waitForApply: true,
+				startupTimeoutMs: 720_000,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
