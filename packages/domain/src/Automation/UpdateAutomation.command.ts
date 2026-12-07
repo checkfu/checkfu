@@ -22,7 +22,6 @@ import {
 	AutomationSessionInputsText,
 	NonNegativeInt,
 	PositiveInt,
-	StoredAutomationDefaultId,
 } from "./AutomationTypes.ts"
 import { AutomationGraphSetting } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
@@ -54,8 +53,9 @@ const AutomationConfiguration = {
 export class AutomationUpdated extends Domain.Event("automation.updated", {
 	...AutomationConfiguration,
 	agent_version: NonNegativeInt,
-	agent_id: StoredAutomationDefaultId,
-	environment_id: StoredAutomationDefaultId,
+	// An update can retain resource IDs decoded from a stored snapshot.
+	agent_id: Schema.String,
+	environment_id: Schema.String,
 	revision: PositiveInt,
 	activation: NonNegativeInt,
 	rescheduled: Schema.Boolean,
@@ -132,7 +132,7 @@ export class UpdateAutomationWithEnvironment extends Domain.Command(
 		input: {
 			...updateFields,
 			...updateEnvironmentFields,
-			agent_id: StoredAutomationDefaultId,
+			agent_id: Schema.String,
 			agent_version: NonNegativeInt,
 		},
 		rejects: [...updateRejects, ...environmentRejects, AutomationDefaultAgentChangeNeedsAdmission],
