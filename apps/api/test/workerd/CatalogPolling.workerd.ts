@@ -1,5 +1,5 @@
-import { createServer } from "node:http"
 import { expect, it } from "vitest"
+import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
@@ -10,41 +10,18 @@ it(
 		tags: ["acceptance"],
 	},
 	async ({ signal }) => {
-		const fixtureToken = "catalog_poll_fixture"
-		const seen: Array<{ url: string; authorization?: string }> = []
-		const vendor = createServer((request, response) => {
-			const target = request.headers["x-fixture-provider-url"]
-			if (typeof target !== "string") {
-				response.writeHead(400).end()
-				return
+		const seen: Array<{ url: string; authorization: string | null }> = []
+		const github = await startGitHubEmulator((request) => {
+			const target = request.headers.get("x-fixture-provider-url")
+			if (target !== null) {
+				seen.push({ url: target, authorization: request.headers.get("authorization") })
 			}
-			seen.push({
-				url: target,
-				...(request.headers.authorization === undefined
-					? {}
-					: { authorization: request.headers.authorization }),
-			})
-			const now = new Date().toISOString()
-			const items =
-				seen.length === 1
-					? [{ id: 41, updated_at: now, body: "Already present at setup." }]
-					: [
-							{ id: 42, updated_at: now, body: fixtureToken },
-							{ id: 43, updated_at: now, body: "A second update." },
-						]
-			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(items))
 		})
-		await new Promise<void>((listening) => {
-			vendor.listen(0, "127.0.0.1", listening)
-		})
-		const address = vendor.address()
-		if (address === null || typeof address === "string") {
-			throw new Error("Catalog fixture did not bind a TCP port.")
-		}
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
+			await github.openIssue("Already present at setup.")
 			worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
-				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderUrl: github.baseUrl,
 				oauthProviderOrigin: "https://api.github.com",
 				waitForApply: true,
 				signal,
@@ -67,8 +44,8 @@ it(
 			const credential = await createResource(`/v1/vaults/${vault.id}/credentials`, {
 				auth: {
 					type: "static_secret",
-					token: fixtureToken,
-					scope: { match: "prefix", targets: ["https://api.github.com/repos/fixture/sample/"] },
+					token: github.token,
+					scope: { match: "prefix", targets: [`https://api.github.com${github.repositoryPath}/`] },
 					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				},
 			})
@@ -85,7 +62,7 @@ it(
 					kind: "catalog",
 					source: "github",
 					poll: "updated_issues",
-					inputs: { owner: "fixture", repo: "sample" },
+					inputs: { owner: github.owner, repo: github.name },
 					every_seconds: 60,
 					credential: { vault_id: vault.id, credential_id: credential.id },
 				},
@@ -97,6 +74,8 @@ it(
 				})
 			await expect.poll(() => seen.length, { timeout: 90_000 }).toBe(1)
 			expect((await history()).body.data).toEqual([])
+			const first = await github.openIssue("A new issue", github.token)
+			const second = await github.openIssue("A second issue", "A second update.")
 			await expect.poll(history, { timeout: 90_000 }).toMatchObject({
 				status: 200,
 				body: {
@@ -109,8 +88,8 @@ it(
 				body: {
 					body: {
 						items: [
-							{ id: "42", payload: { body: "[redacted]" } },
-							{ id: "43", payload: { body: "A second update." } },
+							{ id: String(first.id), payload: { body: "[redacted]" } },
+							{ id: String(second.id), payload: { body: "A second update." } },
 						],
 					},
 				},
@@ -119,10 +98,10 @@ it(
 			for (const { url, authorization } of seen) {
 				const target = new URL(url)
 				expect(target.origin + target.pathname).toBe(
-					"https://api.github.com/repos/fixture/sample/issues",
+					`https://api.github.com${github.repositoryPath}/issues`,
 				)
 				expect(target.searchParams.get("per_page")).toBe("50")
-				expect(authorization).toBe(`Bearer ${fixtureToken}`)
+				expect(authorization).toBe(`Bearer ${github.token}`)
 			}
 			const removed = await apiJson(`/v1/vaults/${vault.id}/credentials/${credential.id}`, {
 				method: "DELETE",
@@ -141,9 +120,7 @@ it(
 			expect(seen).toHaveLength(2)
 		} finally {
 			await worker?.stop()
-			await new Promise<void>((closed) => {
-				vendor.close(() => closed())
-			})
+			await github.close()
 		}
 	},
 )

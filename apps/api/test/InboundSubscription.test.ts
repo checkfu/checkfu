@@ -112,35 +112,59 @@ describe("catalog webhook subscription dispatch", () => {
 		}),
 	)
 
-	it.effect("bounds the response and redacts a returned signing secret for internal custody", () =>
+	it.effect("keeps a returned signing secret redacted and removes the owned subscription", () =>
 		Effect.gen(function* () {
-			const square = outlet({
-				targets: ["https://connect.squareup.com/v2/webhooks/subscriptions"],
+			const collection = "https://connect.squareup.com/v2/webhooks/subscriptions"
+			const id = "sbe_fixture"
+			const signingKey = "fixture-square-signature"
+			const { sent, operations } = outlet({
+				targets: [collection],
 				create: () =>
 					Response.json(
 						{
 							subscription: {
-								id: "sbe_fixture",
+								id,
 								enabled: true,
-								signature_key: "fixture-square-signature",
+								signature_key: signingKey,
 							},
 						},
 						{ status: 200 },
 					),
 			})
-			const installed = yield* square.operations.register(
+			const settings = { name: "Fixture" }
+			const installed = yield* operations.register(
 				scope,
 				"square",
-				{ url: callback, inputs: { name: "Fixture" }, events: ["payment.created"] },
-				"square-registration",
+				{ url: callback, inputs: settings, events: ["payment.created"] },
+				"returned-secret-registration",
 			)
-			expect(installed.status).toBe("registered")
-			if (installed.status === "registered" && installed.secret !== null) {
-				expect(Redacted.value(installed.secret)).toBe("fixture-square-signature")
-				expect(String(installed.secret)).not.toContain("fixture-square-signature")
-			} else {
-				throw new Error("Expected a sealed-input signing secret")
+			if (installed.status !== "registered" || installed.secret === null) {
+				throw new Error("Expected a returned signing secret")
 			}
+			expect(installed).toMatchObject({ id, expiresAt: null })
+			expect(Redacted.value(installed.secret)).toBe(signingKey)
+			expect(JSON.stringify(installed)).not.toContain(signingKey)
+			const [post] = sent
+			expect(post).toMatchObject({ method: "POST", url: collection })
+			expect(yield* Effect.promise(() => post?.json() ?? Promise.resolve(null))).toMatchObject({
+				subscription: { notification_url: callback, event_types: ["payment.created"] },
+			})
+			expect(
+				yield* operations.remove(scope, "square", { id, inputs: settings }, "remove-hook"),
+			).toEqual({
+				status: "removed",
+			})
+			expect(sent).toHaveLength(2)
+			const remove = sent[1]
+			expect(remove).toMatchObject({ method: "DELETE", url: `${collection}/${id}`, body: null })
+			for (const request of sent) {
+				expect(request.headers.get("authorization")).toBe("Bearer fixture-api-token")
+			}
+		}),
+	)
+
+	it.effect("treats an oversized registration receipt as uncertain", () =>
+		Effect.gen(function* () {
 			const oversized = outlet({
 				create: () => Response.json({ id: 9842, extra: "x".repeat(65_536) }, { status: 201 }),
 			})
