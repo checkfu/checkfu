@@ -182,7 +182,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"creates a workflow from the Dashboard without an Agent or Environment",
+	"previews and runs a workflow from the Dashboard without an Agent or Environment",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -227,6 +227,42 @@ it.skipIf(!required && !chrome)(
 										),
 									"the saved workflow and its finish node",
 								)
+								const result = "The reading room is ready."
+								await click("Edit workflow")
+								await fill("#workflow-finish-result", result)
+								await click("Test workflow")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const preview = document.querySelector('section[aria-label="Preview result"]')
+										return preview?.querySelector('h3')?.textContent === 'Would complete' &&
+											[...preview.querySelectorAll('pre')].some(node => node.textContent === ${JSON.stringify(result)})
+									})()`),
+									"the exact workflow preview without a starting message",
+								)
+								const prompt = "Remember this reading-room note."
+								await fill("#workflow-prompt", prompt)
+								await click("Save workflow")
+								await until(async () => {
+									const current = await owner.automations.retrieve(row.id)
+									return current.initial_events?.[0]?.content[0]?.text === prompt
+								}, "the saved optional starting message")
+								await click("Edit workflow")
+								await fill("#workflow-prompt", "")
+								await click("Save workflow")
+								await until(
+									async () => (await owner.automations.retrieve(row.id)).initial_events === null,
+									"the removed starting message",
+								)
+								await click("Run now")
+								const run = await until(async () => {
+									const data = (await owner.automations.runs.list(row.id)).data
+									return data.length === 1 && data[0]?.status === "succeeded" ? data[0] : undefined
+								}, "the saved model-free workflow run")
+								expect(run.result).toBe(result)
+								expect(run.steps?.map(({ node }) => node)).toEqual(["finish"])
+								expect((await owner.agents.list()).data).toEqual([])
+								expect((await owner.environments.list()).data).toEqual([])
 							}),
 						)
 					})
