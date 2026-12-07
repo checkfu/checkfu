@@ -82,12 +82,13 @@ export const AutomationState = Schema.Struct({
 	environment_id: Schema.String,
 	schedule_expression: Schema.String,
 	schedule_timezone: Schema.String,
-	schedule_once_at: Schema.optionalKey(NonNegativeInt),
+	// Zero means no one-time schedule.
+	schedule_once_at: NonNegativeInt,
 	polling: AutomationPollingText,
-	poll_cursor: Schema.optionalKey(Schema.NullOr(AutomationPollCursor)),
+	poll_cursor: Schema.NullOr(AutomationPollCursor),
 	poll_cursor_for: AutomationPollingText,
-	poll_requested_at: Schema.optionalKey(NonNegativeInt),
-	poll_settled_at: Schema.optionalKey(NonNegativeInt),
+	poll_requested_at: NonNegativeInt,
+	poll_settled_at: NonNegativeInt,
 	...resourceTimestampFields,
 })
 export type AutomationState = typeof AutomationState.Type
@@ -100,6 +101,12 @@ const StoredAutomationState = AutomationState.mapFields((fields) => ({
 		Schema.withDecodingDefaultKey(Effect.succeed(0)),
 	),
 	polling: fields.polling.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+	schedule_once_at: fields.schedule_once_at.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+	poll_cursor: fields.poll_cursor.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	poll_requested_at: fields.poll_requested_at.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(0)),
+	),
+	poll_settled_at: fields.poll_settled_at.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 	poll_cursor_for: Schema.optionalKey(fields.poll_cursor_for),
 }))
 
@@ -120,7 +127,7 @@ export const AutomationStateSnapshot = Schema.Struct({
 )
 
 const pollCursorOf = (state: AutomationState) =>
-	state.poll_cursor_for === state.polling ? (state.poll_cursor ?? null) : null
+	state.poll_cursor_for === state.polling ? state.poll_cursor : null
 
 type FiringDetails = Pick<
 	AutomationFired,
@@ -214,8 +221,12 @@ export class Automation extends Domain.Aggregate("Automation", {
 		environment_id: "",
 		schedule_expression: "",
 		schedule_timezone: "",
+		schedule_once_at: 0,
 		polling: "",
+		poll_cursor: null,
 		poll_cursor_for: "",
+		poll_requested_at: 0,
+		poll_settled_at: 0,
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [
@@ -302,8 +313,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				command.activation === before.activation,
 				command.scheduled_at > before.last_scheduled_at,
 				(command.retry_at ?? 0) === before.schedule_retry_at,
-				before.schedule_expression !== "" ||
-					(before.schedule_once_at ?? 0) === command.scheduled_at,
+				before.schedule_expression !== "" || before.schedule_once_at === command.scheduled_at,
 				after.runs ===
 					before.runs + events.filter((event) => event._tag === "automation.fired").length,
 				events.every((event) =>
@@ -482,7 +492,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				state.polling === "" ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
-				cmd.scheduled_at <= (state.poll_requested_at ?? 0) ||
+				cmd.scheduled_at <= state.poll_requested_at ||
 				cmd.scheduled_at > now
 			) {
 				return []
