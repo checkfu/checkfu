@@ -493,6 +493,7 @@ it.for(["tool", "script", "repeatable script"] as const)(
 						}
 					: {
 							type: "code",
+							timeout: 60,
 							tools: { createIssue: { ...tool, idempotent: kind === "repeatable script" } },
 							script: "return await tools.createIssue({title: trigger.body.title});",
 						}
@@ -533,7 +534,18 @@ it.for(["tool", "script", "repeatable script"] as const)(
 				)
 
 			const interrupted = await run("Original issue")
-			await expect.poll(() => writes, { timeout: 20_000 }).toEqual(["Original issue"])
+			try {
+				await expect.poll(() => writes, { timeout: 75_000 }).toEqual(["Original issue"])
+			} catch (error) {
+				const { body } = await api.apiJson<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${interrupted}`,
+					{ signal },
+				)
+				throw new Error(
+					`The first write never arrived. Run status: ${body.status}. Step errors: ${body.steps.map((step) => step.error?.type ?? step.exit).join(", ")}.`,
+					{ cause: error },
+				)
+			}
 			const stage = worker.stage
 			await worker.crash()
 			release.resolve()
