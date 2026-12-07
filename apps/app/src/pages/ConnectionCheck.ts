@@ -1,4 +1,3 @@
-import { searchToolCatalog } from "@checkfu/integrations/tool-catalog"
 import { MAX_MCP_TOOL_NAME_LENGTH, MAX_MCP_TOOL_POLICIES } from "@checkfu/sdk/Schemas"
 import { Button, ButtonLink, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -214,6 +213,27 @@ function ConnectionNotice(
 	)
 }
 
+export const toolPage = <Tool extends { readonly name: string; readonly description: string }>(
+	tools: ReadonlyArray<Tool>,
+	search: string,
+	offset: number,
+	size: number,
+) => {
+	const words = search
+		.toLowerCase()
+		.split(/\s+/u)
+		.filter((word) => word !== "")
+	const found = tools.filter(({ name, description }) => {
+		const text = `${name} ${description}`.toLowerCase()
+		return words.every((word) => text.includes(word))
+	})
+	return {
+		items: found.slice(offset, offset + size),
+		total: found.length,
+		nextOffset: offset + size < found.length ? offset + size : null,
+	}
+}
+
 function ListedTools(
 	h: Html.H<typeof Message.Type>,
 	id: string,
@@ -236,7 +256,7 @@ function ListedTools(
 			.children(publicAccess ? "This server has no public tools." : "This account has no tools.")
 	}
 	const pageSize = 10
-	const page = searchToolCatalog(tools, search, { offset, limit: pageSize, match: "all" })
+	const page = toolPage(tools, search, offset, pageSize)
 	return h.div.attrs(sx(styles.section, styles.previewResults)).children(
 		Field(h, { id: `${id}-search`, label: "Find a tool" }, (attrs) => [
 			Input(h)
