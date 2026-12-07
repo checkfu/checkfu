@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream"
 import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
+	WebhookDispatchGuard,
 	buildWebhookEventEnvelopeJson,
 } from "./WebhookDeliveryStore.ts"
 
@@ -269,9 +270,13 @@ export const makeWebhookEventsLive = (
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
 			const continuation = yield* WebhookFanoutContinuation
+			const dispatchGuard = yield* WebhookDispatchGuard
 			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
 			const publishAny = (event: AnyWebhookEventPublication) =>
 				Effect.gen(function* () {
+					if (!(yield* dispatchGuard(event.workspace_id ?? DEFAULT_WORKSPACE_ID))) {
+						return
+					}
 					const firstPage = yield* readPage(webhookFanoutListingFilter(event.workspace_id), {
 						take: pageSize,
 						after: undefined,

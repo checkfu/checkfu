@@ -184,6 +184,7 @@ export interface DrainWebhookDeliveriesDeps {
 	readonly mac: Mac.Mac["Service"]
 	readonly masterKey: Effect.Effect<Mac.Key>
 	readonly sender: WebhookHttpSender
+	readonly canDispatch?: (endpoint: WebhookEndpointState) => Effect.Effect<boolean>
 	readonly jitterFraction?: Effect.Effect<number>
 	readonly batchSize?: number
 }
@@ -746,6 +747,11 @@ export const makeWebhookDeliveryEngine = (
 				yield* prune(nowMillis)
 				return { processed: 0, purged: false, nextAlarmAt: yield* nextAlarmAt }
 			}
+			if (deps.canDispatch !== undefined && !(yield* deps.canDispatch(endpoint))) {
+				yield* skipAllPending(nowMillis, "Webhook workspace is not active for delivery.")
+				yield* prune(nowMillis)
+				return { processed: 0, purged: false, nextAlarmAt: yield* nextAlarmAt }
+			}
 
 			const due = yield* storage.list<string>({
 				prefix: keys.pendingPrefix,
@@ -775,6 +781,10 @@ export const makeWebhookDeliveryEngine = (
 				const attemptAt = yield* Clock.currentTimeMillis
 				if (endpoint.status !== "active") {
 					yield* skipAllPending(attemptAt, `Webhook endpoint is ${endpoint.status}.`)
+					break
+				}
+				if (deps.canDispatch !== undefined && !(yield* deps.canDispatch(endpoint))) {
+					yield* skipAllPending(attemptAt, "Webhook workspace is not active for delivery.")
 					break
 				}
 				if (

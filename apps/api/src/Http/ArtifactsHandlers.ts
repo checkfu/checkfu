@@ -35,8 +35,9 @@ import {
 	ARTIFACT_DECLARATION_FILE,
 	MAX_ARTIFACT_DECLARATION_BYTES,
 	PublicationAddress,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import type { ArtifactPublicationVisibility, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { ArtifactPublicationVisibility } from "@checkfu/sdk/Schemas"
 import { decodeGrant, encodeGrant, grantAt } from "@checkfu/domain/Artifact/ArtifactAccess"
 import type {
 	ArtifactAccessLevel,
@@ -617,7 +618,11 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					Option.getOrNull(yield* versionViews.get(key)) ??
 					(yield* versionViews
 						.waitFor(key, { version: { gte: 1 } }, { timeout: yield* ArtifactReadWaitTimeout })
-						.pipe(Effect.tapErrorTag("WaitTimeout", () => requireActive(id))))
+						.pipe(
+							Effect.tapErrorTag("WaitTimeout", () =>
+								requireActive(id, WorkspaceId.make(state.workspace_id)),
+							),
+						))
 				if (found === null) {
 					return yield* reject(503, `Artifact ${id} version ${version} projection is not ready.`)
 				}
@@ -995,8 +1000,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			)
 			.handle("listVersions", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.artifact_id
-					const state = yield* requireActive(id)
+					const state = yield* requireActive(id, workspaceId)
 					const start =
 						query.page === undefined
 							? state.version

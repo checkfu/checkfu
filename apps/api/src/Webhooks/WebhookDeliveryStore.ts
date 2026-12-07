@@ -6,11 +6,19 @@ import type {
 	WebhookEventId,
 	WebhookEventType,
 	WebhookId,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
-import type * as Effect from "effect/Effect"
+import * as Effect from "effect/Effect"
+
+export type WebhookDispatchGuardFn = (workspaceId: WorkspaceId) => Effect.Effect<boolean>
+
+export const WebhookDispatchGuard = Context.Reference<WebhookDispatchGuardFn>(
+	"@checkfu/api/Webhooks/DispatchGuard",
+	{ defaultValue: () => () => Effect.succeed(true) },
+)
 
 export class WebhookDeliveryStoreError extends Data.TaggedError("WebhookDeliveryStoreError")<{
 	readonly cause: unknown
