@@ -3,9 +3,12 @@ import {
 	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
+import { readFile } from "node:fs/promises"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
+import { parse } from "yaml"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
-import { piSessionHelpers } from "./PiSessionStack.ts"
+import { historyMessages, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
@@ -656,6 +659,163 @@ it.for(["tool", "script", "repeatable script"] as const)(
 			])
 		} finally {
 			release.resolve()
+			await worker?.stop()
+			await upstream.close()
+		}
+	},
+)
+
+it(
+	"checks CI five minutes apart and opens one Session for a newly failed run",
+	{ timeout: 780_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const token = `workflow-ci-${crypto.randomUUID()}`
+		const testRun = {
+			id: 42,
+			conclusion: "success",
+			name: "CI",
+			html_url: "https://ci.example.com/runs/42",
+		}
+		const upstream = await startFakeMcpServer([token], {
+			listWorkflowRuns: () => [testRun],
+		})
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
+				oauthProviderUrl: upstream.url,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
+					stack: "WorkflowToolFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, environment, vault] = await Promise.all([
+				api.createResource("/v1/agents", { name: "CI fixer", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "CI environment" }),
+				api.createResource("/v1/vaults", { display_name: "CI tools" }),
+			])
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				display_name: "CI access",
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: ["https://tools.example.com/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const guide = await readFile(
+				new URL("../../../docs/guides/wake-agent-on-ci-change.mdx", import.meta.url),
+				"utf8",
+			)
+			const yaml = /^```yaml\n([\s\S]*?)^```$/mu.exec(guide)?.[1]
+			expect(yaml).toBeDefined()
+			const decoded = Schema.decodeUnknownSync(Schema.JsonObject)(
+				parse(
+					(yaml ?? "")
+						.replace("https://mcp.example.com/", "https://tools.example.com/")
+						.replace("agent_example", agent.id)
+						.replace("env_example", environment.id)
+						.replace("vlt_example", vault.id)
+						.replace("vcrd_example", credential.id),
+				),
+			)
+			const { type: _type, ...body } = decoded
+			const { id } = await api.createResource("/v1/automations", body)
+			const history = `/v1/automations/${id}/runs`
+			type Run = typeof AutomationRunResource.Encoded
+			const list = () =>
+				api.apiJson<{ readonly data: ReadonlyArray<Run> }>(`${history}?order=asc`, { signal })
+			const scheduled = async (count: number) => {
+				await expect
+					.poll(
+						async () =>
+							(await list()).body.data.filter(({ status }) => status === "skipped").length,
+						{
+							interval: 750,
+							timeout: 320_000,
+						},
+					)
+					.toBe(count)
+				return (await list()).body.data[count - 1]
+			}
+			const first = await scheduled(1)
+			const second = await scheduled(2)
+			for (const run of [first, second]) {
+				expect(run).toMatchObject({
+					status: "skipped",
+					session_id: null,
+					steps: [
+						{ node: "check", output: { broken: false } },
+						{ node: "broken", exit: "else" },
+					],
+				})
+				expect(run?.steps?.some(({ input_tokens }) => input_tokens !== undefined)).toBe(false)
+			}
+			expect(first?.trigger.type).toBe("schedule")
+			expect(second?.trigger.type).toBe("schedule")
+			if (first?.trigger.type !== "schedule" || second?.trigger.type !== "schedule") {
+				throw new Error("Both CI checks must run on the schedule.")
+			}
+			expect(
+				Date.parse(String(second.trigger.scheduled_at)) -
+					Date.parse(String(first.trigger.scheduled_at)),
+			).toBe(300_000)
+
+			testRun.conclusion = "failure"
+			const runNow = async () => {
+				const queued = await api.apiJson<typeof AutomationRunQueued.Encoded>(
+					`/v1/automations/${id}/run`,
+					{ method: "POST", signal },
+				)
+				expect(queued.status).toBe(201)
+				return api.pollResourceReady<Run>(
+					`/v1/automation_runs/${queued.body.id}`,
+					(run) => !["queued", "running", "waiting"].includes(run.status),
+					30_000,
+					signal,
+				)
+			}
+			const red = await runNow()
+			expect(red).toMatchObject({
+				status: "started",
+				steps: [
+					{ node: "check", output: { broken: true, name: "CI", url: testRun.html_url } },
+					{ node: "broken", exit: "case_1" },
+					{ node: "fix", type: "agent" },
+				],
+			})
+			expect(red.session_id).toBeTruthy()
+			const repeated = await runNow()
+			expect(repeated).toMatchObject({ status: "skipped", session_id: null })
+			const all = (await api.apiJson<{ readonly data: ReadonlyArray<Run> }>(history, { signal }))
+				.body.data
+			expect(all.flatMap(({ session_id }) => (session_id === null ? [] : [session_id]))).toEqual([
+				red.session_id,
+			])
+			const events = await api.apiJson<{ readonly data: Parameters<typeof historyMessages>[0] }>(
+				`/v1/sessions/${red.session_id}/events`,
+				{ signal },
+			)
+			expect(events.status).toBe(200)
+			expect(historyMessages(events.body.data)[0]).toMatchObject({
+				type: "user.message",
+				content: [
+					{ type: "text", text: `CI is failing on main (CI). Investigate ${testRun.html_url}.` },
+				],
+			})
+			expect(upstream.calls).toHaveLength(4)
+			expect(upstream.calls.map(({ arguments: args }) => args)).toEqual(
+				Array.from({ length: 4 }, () => ({ repo: "acme/api", branch: "main" })),
+			)
+		} finally {
 			await worker?.stop()
 			await upstream.close()
 		}

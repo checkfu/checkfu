@@ -34,11 +34,19 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
-	it("applies the documented workflow script with a declared Vault tool", async () => {
-		const guide = await readFile(
-			new URL("../../docs/concepts/automations.mdx", import.meta.url),
-			"utf8",
-		)
+	it.for([
+		{
+			name: "workflow script",
+			guidePath: "../../docs/concepts/automations.mdx",
+			toolUrl: "https://status.example.com/mcp",
+		},
+		{
+			name: "five-minute CI watcher",
+			guidePath: "../../docs/guides/wake-agent-on-ci-change.mdx",
+			toolUrl: "https://mcp.example.com/mcp",
+		},
+	])("applies the documented $name with a declared Vault tool", async ({ guidePath, toolUrl }) => {
+		const guide = await readFile(new URL(guidePath, import.meta.url), "utf8")
 		const example = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu)].find(([, text]) =>
 			text?.includes("credential_id: vcrd_example"),
 		)?.[1]
@@ -60,7 +68,7 @@ describe("YAML projects", () => {
 								display_name: "Read status",
 								auth: {
 									type: "static_secret",
-									scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
+									scope: { match: "exact", targets: [toolUrl] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 									token: "fixture-status-token",
 								},
@@ -69,10 +77,31 @@ describe("YAML projects", () => {
 					)
 					expect(credential.exitCode, credential.stderr).toBe(0)
 					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
-					const graph = parseProjectDocument(
-						(example ?? "").replace("vlt_example", vaultId).replace("vcrd_example", credentialId),
-						"mapping",
-					).body
+					let yaml = (example ?? "")
+						.replace("vlt_example", vaultId)
+						.replace("vcrd_example", credentialId)
+					if (yaml.includes("agent_example")) {
+						const agent = yield* cli.run([
+							"agents",
+							"create",
+							"--name",
+							"CI fixer",
+							"--model",
+							"fixture-model",
+						])
+						const environment = yield* cli.run([
+							"environments",
+							"create",
+							"--name",
+							"CI environment",
+						])
+						expect(agent.exitCode, agent.stderr).toBe(0)
+						expect(environment.exitCode, environment.stderr).toBe(0)
+						yaml = yaml
+							.replace("agent_example", (JSON.parse(agent.stdout) as JsonAgent).id)
+							.replace("env_example", (JSON.parse(environment.stdout) as JsonEnvironment).id)
+					}
+					const { type: _type, ...graph } = parseProjectDocument(yaml, "mapping").body
 					yield* fs.writeFileString(
 						path.join(root, "status.yaml"),
 						stringify({
