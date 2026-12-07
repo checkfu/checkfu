@@ -371,26 +371,43 @@ const firstReplyGap = (recipe: string, reason: string) =>
 	new FirstReplyGap({ message: `${recipe}: ${reason}` })
 const isFirstReplyGap = Predicate.isTagged("FirstReplyGap")
 
-const checkFirstReply = async (sdk: Checkfu, id: string, recipe: string, expected: string) => {
+const checkReply = async (sdk: Checkfu, id: string, recipe: string, expected: string, turn = 1) => {
 	try {
-		await modelTurnFinished(sdk, id, 1)
+		await modelTurnFinished(sdk, id, turn)
 	} catch (error) {
-		const { status, turn } = await sdk.sessions.retrieve(id)
-		if (status === "running" && turn === 1) {
-			throw firstReplyGap(recipe, "first turn still running after 150 seconds")
+		const session = await sdk.sessions.retrieve(id)
+		if (session.status === "running" && session.turn === turn) {
+			throw firstReplyGap(recipe, `turn ${turn} still running after 150 seconds`)
 		}
 		throw error
 	}
 	const events = (await sdk.sessions.events.list(id, { limit: 100 })).data
-	const idle = events.find((event) => event.type === "session.status_idle" && event.turn === 1)
+	const idle = events.find((event) => event.type === "session.status_idle" && event.turn === turn)
 	if (idle?.type === "session.status_idle" && idle.stop_reason.type === "retries_exhausted") {
-		throw firstReplyGap(recipe, "first turn exhausted its retries")
+		const previous = events.find(
+			(event) => event.type === "session.status_idle" && event.turn === turn - 1,
+		)
+		const failure = events.findLast(
+			(event) =>
+				event.type === "session.error" && event.seq > (previous?.seq ?? 0) && event.seq < idle.seq,
+		)
+		const reason = failure?.type === "session.error" ? failure.error.type : "unknown"
+		throw firstReplyGap(recipe, `turn ${turn} exhausted its retries (${reason})`)
 	}
 	expect(await messages(sdk, id)).toContainEqual({ type: "agent.message", message: expected })
 }
 
-const recipeTest = async (harness: AgentHarness) => {
-	const workspace = await root.workspaces.create({ name: `Workflow recipes for ${harness}` })
+const agentRecipes = [
+	"Check CI",
+	"Proactivity",
+	"Outcomes",
+	"Dreaming",
+	"Idle Session follow-up",
+] as const
+type AgentRecipe = (typeof agentRecipes)[number]
+
+const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
+	const workspace = await root.workspaces.create({ name: `${recipe} recipe for ${harness}` })
 	const recipes = await connectRecipes(workspace.id)
 	const sdk = root.withOptions({ workspace: workspace.id })
 	try {
@@ -419,228 +436,245 @@ const recipeTest = async (harness: AgentHarness) => {
 			return recipes.create({ ...document, schedule: null })
 		}
 
-		const check = await createRecipe("check")
-		const checkCount = connection.mcp.calls.length
-		ci.conclusion = "success"
-		const green = await outcome(sdk, (await recipes.run(check.id)).id)
-		modelFree(green)
-		expect(green).toMatchObject({
-			status: "skipped",
-			steps: [
-				{ node: "check", exit: "out" },
-				{ node: "broken", exit: "else" },
-			],
-		})
-		ci.conclusion = "failure"
-		const red = await outcome(sdk, (await recipes.run(check.id)).id)
-		expect(red).toMatchObject({
-			status: "started",
-			steps: [
-				{ node: "check", exit: "out" },
-				{ node: "broken", exit: "case_1" },
-				{ node: "fix", type: "agent" },
-			],
-		})
-		if (red.session_id === null) {
-			throw new Error(`${harness} did not open the CI Session.`)
-		}
-		await checkFirstReply(sdk, red.session_id, "Check CI", "Investigate the failing CI run.")
-		const sameFailure = await outcome(sdk, (await recipes.run(check.id)).id)
-		modelFree(sameFailure)
-		expect(sameFailure.status).toBe("skipped")
-		expect(connection.mcp.calls.slice(checkCount)).toHaveLength(3)
-		await sdk.automations.archive(check.id)
-
-		const screen = await createRecipe("screen")
-		const screenedOut = await outcome(
-			sdk,
-			(
-				await recipes.run(screen.id, {
-					input: { title: "Unsupported idea", description: "An unrelated suggestion." },
+		switch (recipe) {
+			case "Check CI": {
+				const check = await createRecipe("check")
+				const checkCount = connection.mcp.calls.length
+				ci.conclusion = "success"
+				const green = await outcome(sdk, (await recipes.run(check.id)).id)
+				modelFree(green)
+				expect(green).toMatchObject({
+					status: "skipped",
+					steps: [
+						{ node: "check", exit: "out" },
+						{ node: "broken", exit: "else" },
+					],
 				})
-			).id,
-		)
-		expect(screenedOut).toMatchObject({
-			status: "skipped",
-			session_id: null,
-			steps: [{ node: "screen", exit: "no" }],
-		})
-		const screenedIn = await outcome(
-			sdk,
-			(
-				await recipes.run(screen.id, {
-					input: {
-						title: "Export stalls",
-						description: "Observed when exporting a large report.",
-					},
+				ci.conclusion = "failure"
+				const red = await outcome(sdk, (await recipes.run(check.id)).id)
+				expect(red).toMatchObject({
+					status: "started",
+					steps: [
+						{ node: "check", exit: "out" },
+						{ node: "broken", exit: "case_1" },
+						{ node: "fix", type: "agent" },
+					],
 				})
-			).id,
-		)
-		expect(screenedIn).toMatchObject({
-			status: "started",
-			steps: [{ node: "screen", exit: "yes" }, { node: "reviewer" }],
-		})
-		if (screenedIn.session_id === null) {
-			throw new Error(`${harness} did not open the screened Session.`)
-		}
-		await checkFirstReply(
-			sdk,
-			screenedIn.session_id,
-			"Proactivity",
-			"Inspect the size of the export.",
-		)
-
-		const draft = await createRecipe("draft")
-		const beforeDraft = judged.length
-		const drafted = await outcome(
-			sdk,
-			(
-				await recipes.run(draft.id, {
-					input: { summary: "A customer needs to reset a password." },
+				if (red.session_id === null) {
+					throw new Error(`${harness} did not open the CI Session.`)
+				}
+				const sameFailure = await outcome(sdk, (await recipes.run(check.id)).id)
+				modelFree(sameFailure)
+				expect(sameFailure.status).toBe("skipped")
+				expect(connection.mcp.calls.slice(checkCount)).toHaveLength(3)
+				await sdk.automations.archive(check.id)
+				await checkReply(sdk, red.session_id, recipe, "Investigate the failing CI run.")
+				break
+			}
+			case "Proactivity": {
+				const screen = await createRecipe("screen")
+				const screenedOut = await outcome(
+					sdk,
+					(
+						await recipes.run(screen.id, {
+							input: { title: "Unsupported idea", description: "An unrelated suggestion." },
+						})
+					).id,
+				)
+				expect(screenedOut).toMatchObject({
+					status: "skipped",
+					session_id: null,
+					steps: [{ node: "screen", exit: "no" }],
 				})
-			).id,
-		)
-		const draftStep = drafted.steps?.[0]
-		if (
-			draftStep?.node === "draft" &&
-			draftStep.session_id !== undefined &&
-			draftStep.error?.type === "workflow_agent_error" &&
-			draftStep.error.message === "The agent stopped with retries_exhausted."
-		) {
-			throw firstReplyGap("Outcomes", "the draft Session exhausted its retries")
+				const screenedIn = await outcome(
+					sdk,
+					(
+						await recipes.run(screen.id, {
+							input: {
+								title: "Export stalls",
+								description: "Observed when exporting a large report.",
+							},
+						})
+					).id,
+				)
+				expect(screenedIn).toMatchObject({
+					status: "started",
+					steps: [{ node: "screen", exit: "yes" }, { node: "reviewer" }],
+				})
+				if (screenedIn.session_id === null) {
+					throw new Error(`${harness} did not open the screened Session.`)
+				}
+				await checkReply(
+					sdk,
+					screenedIn.session_id,
+					"Proactivity",
+					"Inspect the size of the export.",
+				)
+				break
+			}
+			case "Outcomes": {
+				const draft = await createRecipe("draft")
+				const beforeDraft = judged.length
+				const drafted = await outcome(
+					sdk,
+					(
+						await recipes.run(draft.id, {
+							input: { summary: "A customer needs to reset a password." },
+						})
+					).id,
+				)
+				const draftStep = drafted.steps?.[0]
+				if (
+					draftStep?.node === "draft" &&
+					draftStep.session_id !== undefined &&
+					draftStep.error?.type === "workflow_agent_error" &&
+					draftStep.error.message === "The agent stopped with retries_exhausted."
+				) {
+					await checkReply(sdk, draftStep.session_id, recipe, originalDraft)
+				}
+				expect(drafted).toMatchObject({
+					status: "succeeded",
+					result: revisedDraft,
+					steps: [
+						{ node: "draft", exit: "done", output: { text: revisedDraft } },
+						{ node: "complete" },
+					],
+				})
+				expect(judged.slice(beforeDraft)).toEqual([originalDraft, revisedDraft])
+				const revisedSession = drafted.steps?.[0]?.session_id
+				if (revisedSession === undefined) {
+					throw new Error("The criteria step did not record its Session.")
+				}
+				const revisionMessages = (await messages(sdk, revisedSession)).filter(
+					({ type }) => type === "user.message",
+				)
+				expect(revisionMessages).toHaveLength(2)
+				expect(revisionMessages[1]?.message).toContain("Revise your previous reply")
+				break
+			}
+			case "Dreaming": {
+				const observed = await sdk.sessions.create({
+					agent: sourceAgent.id,
+					environment_id: environment.id,
+					initial_events: [userMessage(observation)],
+				})
+				await checkReply(sdk, observed.id, recipe, "Recorded the observation.")
+				const lessons = await createRecipe("lessons")
+				const learned = await outcome(sdk, (await recipes.run(lessons.id)).id)
+				expect(learned).toMatchObject({
+					status: "succeeded",
+					result: "Lessons saved.",
+					steps: [
+						{ node: "recent", exit: "out", output: { count: 1 } },
+						{ node: "current", exit: "missing" },
+						{ node: "curate", exit: "done", output: { text: lesson } },
+						{ node: "review", exit: "yes" },
+						{ node: "path", exit: "else" },
+						{ node: "create", exit: "out" },
+						{ node: "done" },
+					],
+				})
+				const memoryEntries = (await sdk.memoryStores.memories.list(memory.id)).data
+				expect(memoryEntries).toHaveLength(1)
+				const entryId = memoryEntries[0]?.id
+				if (entryId === undefined) {
+					throw new Error("The Memory write did not create an entry.")
+				}
+				expect(
+					await sdk.memoryStores.memories.retrieve(entryId, { memory_store_id: memory.id }),
+				).toMatchObject({
+					path: "/lessons.md",
+					content: lesson,
+				})
+				const noMore = await outcome(sdk, (await recipes.run(lessons.id)).id)
+				modelFree(noMore)
+				expect(noMore).toMatchObject({
+					status: "skipped",
+					steps: [{ node: "recent", exit: "none" }],
+				})
+				await sdk.automations.archive(lessons.id)
+				break
+			}
+			case "Idle Session follow-up": {
+				const follow = await createRecipe("followup")
+				const session = await sdk.sessions.create({
+					agent: sourceAgent.id,
+					environment_id: environment.id,
+					initial_events: [userMessage(observation)],
+				})
+				const followRuns = () => sdk.automations.runs.list(follow.id).then(({ data }) => data)
+				await expect.poll(followRuns, { timeout: 150_000 }).toHaveLength(1)
+				const runId = (await followRuns())[0]?.id
+				if (runId === undefined) {
+					throw new Error("The Session did not receive a platform firing.")
+				}
+				const followRun = await outcome(sdk, runId)
+				modelFree(followRun)
+				expect(followRun).toMatchObject({
+					status: "succeeded",
+					trigger: { type: "platform" },
+					steps: [
+						{ node: "read", exit: "out" },
+						{ node: "has_session", exit: "case_1" },
+						{ node: "follow_up", exit: "out" },
+						{ node: "done" },
+					],
+				})
+				const delivered = (await messages(sdk, session.id)).filter(
+					({ type }) => type === "user.message",
+				)
+				expect(delivered).toEqual([
+					{ type: "user.message", message: observation },
+					{ type: "user.message", message: followup },
+				])
+				await checkReply(sdk, session.id, recipe, "Follow-up recorded.", 2)
+				expect(await messages(sdk, session.id)).toEqual([
+					{ type: "user.message", message: observation },
+					{ type: "agent.message", message: "Recorded the observation." },
+					{ type: "user.message", message: followup },
+					{ type: "agent.message", message: "Follow-up recorded." },
+				])
+				expect(await followRuns()).toHaveLength(1)
+				break
+			}
 		}
-		expect(drafted).toMatchObject({
-			status: "succeeded",
-			result: revisedDraft,
-			steps: [
-				{ node: "draft", exit: "done", output: { text: revisedDraft } },
-				{ node: "complete" },
-			],
-		})
-		expect(judged.slice(beforeDraft)).toEqual([originalDraft, revisedDraft])
-		const revisedSession = drafted.steps?.[0]?.session_id
-		if (revisedSession === undefined) {
-			throw new Error("The criteria step did not record its Session.")
-		}
-		const revisionMessages = (await messages(sdk, revisedSession)).filter(
-			({ type }) => type === "user.message",
-		)
-		expect(revisionMessages).toHaveLength(2)
-		expect(revisionMessages[1]?.message).toContain("Revise your previous reply")
-
-		const observed = await sdk.sessions.create({
-			agent: sourceAgent.id,
-			environment_id: environment.id,
-			initial_events: [userMessage(observation)],
-		})
-		await modelTurnFinished(sdk, observed.id, 1)
-		const lessons = await createRecipe("lessons")
-		const learned = await outcome(sdk, (await recipes.run(lessons.id)).id)
-		expect(learned).toMatchObject({
-			status: "succeeded",
-			result: "Lessons saved.",
-			steps: [
-				{ node: "recent", exit: "out", output: { count: 1 } },
-				{ node: "current", exit: "missing" },
-				{ node: "curate", exit: "done", output: { text: lesson } },
-				{ node: "review", exit: "yes" },
-				{ node: "path", exit: "else" },
-				{ node: "create", exit: "out" },
-				{ node: "done" },
-			],
-		})
-		const memoryEntries = (await sdk.memoryStores.memories.list(memory.id)).data
-		expect(memoryEntries).toHaveLength(1)
-		const entryId = memoryEntries[0]?.id
-		if (entryId === undefined) {
-			throw new Error("The Memory write did not create an entry.")
-		}
-		expect(
-			await sdk.memoryStores.memories.retrieve(entryId, { memory_store_id: memory.id }),
-		).toMatchObject({
-			path: "/lessons.md",
-			content: lesson,
-		})
-		const noMore = await outcome(sdk, (await recipes.run(lessons.id)).id)
-		modelFree(noMore)
-		expect(noMore).toMatchObject({ status: "skipped", steps: [{ node: "recent", exit: "none" }] })
-		await sdk.automations.archive(lessons.id)
-
-		const follow = await createRecipe("followup")
-		const session = await sdk.sessions.create({
-			agent: sourceAgent.id,
-			environment_id: environment.id,
-			initial_events: [userMessage(observation)],
-		})
-		const followRuns = () => sdk.automations.runs.list(follow.id).then(({ data }) => data)
-		await expect.poll(followRuns, { timeout: 150_000 }).toHaveLength(1)
-		const runId = (await followRuns())[0]?.id
-		if (runId === undefined) {
-			throw new Error("The Session did not receive a platform firing.")
-		}
-		const followRun = await outcome(sdk, runId)
-		modelFree(followRun)
-		expect(followRun).toMatchObject({
-			status: "succeeded",
-			trigger: { type: "platform" },
-			steps: [
-				{ node: "read", exit: "out" },
-				{ node: "has_session", exit: "case_1" },
-				{ node: "follow_up", exit: "out" },
-				{ node: "done" },
-			],
-		})
-		const delivered = (await messages(sdk, session.id)).filter(
-			({ type }) => type === "user.message",
-		)
-		expect(delivered).toEqual([
-			{ type: "user.message", message: observation },
-			{ type: "user.message", message: followup },
-		])
-		await modelTurnFinished(sdk, session.id, 2)
-		expect(await messages(sdk, session.id)).toEqual([
-			{ type: "user.message", message: observation },
-			{ type: "agent.message", message: "Recorded the observation." },
-			{ type: "user.message", message: followup },
-			{ type: "agent.message", message: "Follow-up recorded." },
-		])
-		expect(await followRuns()).toHaveLength(1)
 	} finally {
 		await Promise.all([recipes.close(), sdk.close()])
 	}
 }
 
 const options = { timeout: 720_000, tags: ["acceptance"] }
-const recipeGaps = new Map<AgentHarness, ReadonlyArray<string>>([
-	["claude-code", ["Check CI: first turn exhausted its retries"]],
+const recipeGaps = new Map<string, string>([
+	["claude-code/Check CI", "Check CI: turn 1 exhausted its retries (claude_process_killed)"],
 ])
 const unexpectedGapFailures: Array<unknown> = []
 
-it.for(AGENT_HARNESSES.filter((harness) => !recipeGaps.has(harness)))(
-	"runs the Agent and Session recipes with %s",
-	options,
-	recipeTest,
-)
+for (const recipe of agentRecipes) {
+	const gapFor = (harness: AgentHarness) => recipeGaps.get(`${harness}/${recipe}`)
+	it.for(AGENT_HARNESSES.filter((harness) => gapFor(harness) === undefined))(
+		`runs ${recipe} with %s`,
+		options,
+		(harness) => recipeTest(harness, recipe),
+	)
 
-it.fails.for([...recipeGaps])(
-	"runs the Agent and Session recipes with %s (documented first-reply gap)",
-	options,
-	async ([harness, expected]) => {
-		try {
-			await recipeTest(harness)
-		} catch (error) {
-			if (
-				isFirstReplyGap(error) &&
-				"message" in error &&
-				typeof error.message === "string" &&
-				expected.includes(error.message)
-			) {
-				throw error
-			}
-			unexpectedGapFailures.push(error)
-		}
-	},
-)
+	const withGap = AGENT_HARNESSES.filter((harness) => gapFor(harness) !== undefined)
+	if (withGap.length > 0) {
+		it.fails.for(withGap)(
+			`runs ${recipe} with %s (documented harness gap)`,
+			options,
+			async (harness) => {
+				try {
+					await recipeTest(harness, recipe)
+				} catch (error) {
+					if (isFirstReplyGap(error) && "message" in error && error.message === gapFor(harness)) {
+						throw error
+					}
+					unexpectedGapFailures.push(error)
+				}
+			},
+		)
+	}
+}
 
 afterAll(() => {
 	if (unexpectedGapFailures.length > 0) {
