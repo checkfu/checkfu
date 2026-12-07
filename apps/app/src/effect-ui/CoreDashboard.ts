@@ -136,6 +136,7 @@ const newPageTitles: Partial<Record<CoreRoute["_tag"], string>> = {
 	NewEnvironment: "New environment",
 	NewAutomation: "New automation",
 	NewArtifact: "New artifact",
+	NewSkill: "New skill",
 	NewMemoryStore: "New memory store",
 	NewVault: "New vault",
 }

@@ -35,7 +35,23 @@ it.skipIf(!required && !chrome)(
 								key({ key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 })
 							const escape = () => key({ key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
 							const enter = () => key({ key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 })
+							const down = () =>
+								key({ key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 })
+							const up = () => key({ key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 })
 							const filter = 'dialog[open] input[aria-label="Filter pages"]'
+							const results = () =>
+								evaluate<Array<string>>(
+									`[...document.querySelectorAll("dialog[open] a[href]")].map(link => link.getAttribute("href"))`,
+								)
+							const focusedResult = (href: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement.matches('dialog[open] a') &&
+												document.activeElement.getAttribute("href") === ${JSON.stringify(href)}`,
+										),
+									`keyboard focus on ${href}`,
+								)
 							const waitForFinder = () =>
 								until(
 									() => evaluate<boolean>(`document.activeElement.matches('${filter}')`),
@@ -48,7 +64,7 @@ it.skipIf(!required && !chrome)(
 								deviceScaleFactor: 1,
 								mobile: false,
 							})
-							await send("Page.navigate", { url: origin + "/sessions/new" })
+							await send("Page.navigate", { url: origin })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("Sign in")
 							await until(
@@ -58,9 +74,52 @@ it.skipIf(!required && !chrome)(
 									),
 								"the visible page finder",
 							)
+							const documentStart = await evaluate<number>("performance.timeOrigin")
+							await shortcut()
+							await waitForFinder()
+							await fill(filter, "new")
+							expect(await results()).toEqual([
+								"/sessions/new",
+								"/agents/new",
+								"/environments/new",
+								"/automations/new",
+								"/artifacts/new",
+								"/artifacts/new-skill",
+								"/memory-stores/new",
+								"/vaults/new",
+							])
+							await down()
+							await focusedResult("/sessions/new")
+							await down()
+							await focusedResult("/agents/new")
+							await enter()
+							await until(
+								() =>
+									evaluate<boolean>(
+										`location.pathname === "/agents/new" && !document.querySelector("dialog[open]") &&
+											document.querySelector("main h1")?.textContent === "New agent"`,
+									),
+								"the second result opened from its focused link",
+							)
+							await shortcut()
+							await waitForFinder()
+							await fill(filter, "new")
+							await down()
+							await focusedResult("/sessions/new")
+							await up()
+							await waitForFinder()
+							await fill(filter, "New session")
+							await enter()
+							await until(
+								() =>
+									evaluate<boolean>(
+										`location.pathname === "/sessions/new" && !document.querySelector("dialog[open]") &&
+											document.querySelector("main h1")?.textContent === "New session"`,
+									),
+								"the new Session form reached directly from page search",
+							)
 							const task = "Check the reading room inventory."
 							await fill("#session-task", task)
-							const documentStart = await evaluate<number>("performance.timeOrigin")
 
 							await shortcut()
 							await waitForFinder()
@@ -84,11 +143,7 @@ it.skipIf(!required && !chrome)(
 							await click("Find a page")
 							await waitForFinder()
 							await fill(filter, " InteG ")
-							expect(
-								await evaluate<Array<string>>(
-									`[...document.querySelectorAll("dialog[open] a[href]")].map(link => link.getAttribute("href"))`,
-								),
-							).toEqual(["/integrations?view=catalog"])
+							expect(await results()).toEqual(["/integrations?view=catalog"])
 							await enter()
 							await click("Keep editing")
 							expect(await evaluate<string>('document.querySelector("#session-task").value')).toBe(

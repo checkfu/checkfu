@@ -3,12 +3,19 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "effect/ui"
-import { Html, HtmlSubscription } from "effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { coreSidebarGroups, navigationIcon } from "./CoreDashboard.ts"
+import {
+	corePageTitle,
+	coreSectionFor,
+	coreSidebarGroups,
+	navigationIcon,
+} from "./CoreDashboard.ts"
+import type { SidebarEntry } from "./CoreDashboard.ts"
 import { followsLink } from "./Navigation.ts"
+import { DashboardRoute } from "./routes.ts"
 
 const styles = stylex.create({
 	trigger: { display: "flex" },
@@ -48,12 +55,43 @@ const styles = stylex.create({
 })
 
 const pages = coreSidebarGroups.flatMap(({ entries }) => entries)
+const creationPages: ReadonlyArray<SidebarEntry> = (
+	[
+		"NewSession",
+		"NewAgent",
+		"NewEnvironment",
+		"NewAutomation",
+		"NewArtifact",
+		"NewSkill",
+		"NewMemoryStore",
+		"NewVault",
+	] as const
+).map((_tag) => {
+	const route = { _tag, params: {}, search: {} }
+	const href = DashboardRoute.printPath(route)
+	return {
+		href,
+		title: corePageTitle(route) ?? href,
+		icon: coreSectionFor(href)?.href.slice(1) ?? "",
+	}
+})
+const searchable = [...pages, ...creationPages]
+const Filter = Html.ref("DashboardPageFinder.filter", "input")
+const PageLink = Html.ref("DashboardPageFinder.page", "a")
+const pageHref = (page: SidebarEntry) => page.destination ?? page.href
+
 const Message = UiSchema.TaggedEnum({
 	Opened: {},
 	Closed: {},
 	Filtered: { text: Schema.String },
+	FocusMoved: { href: Schema.NullOr(Schema.String) },
 	Selected: { href: Schema.String },
 })
+const moveFocus = (page: SidebarEntry | undefined) =>
+	Message.FocusMoved({ href: page === undefined ? null : pageHref(page) })
+const plainKey = ({ key, alt, ctrl, meta, shift, composing }: Html.KeyPayload) =>
+	alt || ctrl || meta || shift || composing ? undefined : key
+
 const open = Message.Opened()
 const shortcut = HtmlSubscription.onDocument(
 	"keydown",
@@ -84,12 +122,15 @@ export const DashboardPageFinder = Html.component({
 		Opened: ($) => $.evolve({ open: true, text: "" }),
 		Closed: ($) => $.evolve({ open: false }),
 		Filtered: ($, { text }) => $.evolve({ text }),
+		FocusMoved: ($, { href }) =>
+			$.run(HtmlCommand.focus(href === null ? Filter : PageLink.at(href), () => Component.noop)),
 		Selected: ($, message) => $.evolve({ open: false }).emit(message),
 	},
 	view: (h, model) => {
 		const { text } = model
 		const query = text.trim().toLowerCase()
-		const matches = pages.filter(({ title }) => title.toLowerCase().includes(query))
+		const matches =
+			query === "" ? pages : searchable.filter(({ title }) => title.toLowerCase().includes(query))
 		const first = matches[0]
 		return h.div.attrs(sx(styles.trigger)).children(
 			Button(h, { size: "sm", variant: "ghost" })
@@ -121,24 +162,39 @@ export const DashboardPageFinder = Html.component({
 										.children("Close"),
 								),
 							Input(h, { style: ui.fullWidth })
+								.ref(Filter)
 								.attrs({ "aria-label": "Filter pages", placeholder: "Filter pages", autofocus: "" })
 								.value(text)
 								.on("input", ({ value }) => Message.Filtered({ text: value }))
 								.on(
 									"keydown",
-									({ key, composing }) =>
-										key === "Enter" && !composing && query !== "" && first !== undefined
-											? Message.Selected({ href: first.destination ?? first.href })
-											: undefined,
+									(event) => {
+										if (first === undefined) {
+											return undefined
+										}
+										switch (plainKey(event)) {
+											case "ArrowDown":
+												return moveFocus(first)
+											case "ArrowUp":
+												return moveFocus(matches.at(-1))
+											case "Enter":
+												return query === ""
+													? undefined
+													: Message.Selected({ href: pageHref(first) })
+											default:
+												return undefined
+										}
+									},
 									{ preventDefault: true },
 								),
 							first === undefined
 								? h.p.attrs({ role: "status", ...sx(ui.muted) }).children("No matching pages")
 								: h.ul.attrs(sx(styles.results)).children(
-										matches.map((page) => {
-											const href = page.destination ?? page.href
+										matches.map((page, index) => {
+											const href = pageHref(page)
 											return h.li.key(href).children(
 												h.a
+													.ref(PageLink.at(href))
 													.attrs({
 														href,
 														...sx(
@@ -146,6 +202,20 @@ export const DashboardPageFinder = Html.component({
 															query !== "" && first === page && styles.firstMatch,
 														),
 													})
+													.on(
+														"keydown",
+														(event) => {
+															switch (plainKey(event)) {
+																case "ArrowDown":
+																	return moveFocus(matches[index + 1])
+																case "ArrowUp":
+																	return moveFocus(matches[index - 1])
+																default:
+																	return undefined
+															}
+														},
+														{ preventDefault: true },
+													)
 													.on(
 														"click",
 														(event) =>
