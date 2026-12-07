@@ -276,8 +276,11 @@ describe("automation workflows through native Workers", () => {
 								? (await client.applyAutomation(input)).id
 								: await (mcp?.createAutomation(input, crypto.randomUUID()) ??
 										client.createAutomation(transport, input, crypto.randomUUID()))
-						const id = await create(workflow(input.title, graph))
-						expect((await apiJson(`/v1/automations/${id}`)).body).toMatchObject(graph)
+						const id = await create({ name: input.title, ...graph })
+						expect(await apiJson(`/v1/automations/${id}`, { signal })).toMatchObject({
+							status: 200,
+							body: { ...graph, agent: null, environment_id: null, initial_events: null },
+						})
 						const queued = await (mcp?.runWorkflow(id, input) ??
 							client.runWorkflow(transport, id, input))
 						const run = (id: string) => apiJson(`/v1/automation_runs/${id}`)
