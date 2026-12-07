@@ -1,0 +1,19 @@
+name: probe harness search
+on:
+  pull_request:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          machine-images: "true"
+      - run: bun run test:workerd test/workerd/Harnesses.workerd.ts -t "connector search usable|paged connector catalogs"
+        timeout-minutes: 42
+        env:
+          CHECKFU_PROVE: "1"
+          CHECKFU_LOG_DOCKER_READINESS: "1"
