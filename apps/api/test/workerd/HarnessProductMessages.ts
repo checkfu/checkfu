@@ -7,6 +7,7 @@ import {
 	productJourneyInstructions,
 	productJourneyMountDescriptions,
 	productJourneyPrompt,
+	preloadsEcho,
 	productJourneyStep,
 	productPrompt,
 	workflowChildPrompt,
@@ -267,8 +268,9 @@ export const productOpenAIAnswer = (
 		}
 	}
 	const codex = request.model === "gpt-5.4"
-	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
-	if (!codex && request.toolOutputs.length === 0) {
+	const preload = !codex && preloadsEcho(prompt)
+	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(preload ? 1 : 0)
+	if (preload && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 	}
 	const actualName = (name: string) =>

@@ -300,10 +300,13 @@ const artifactReuseSteps: ReadonlyArray<Step> = [
 	},
 	readSavedReport,
 ]
-const productJourneys = new Map<
-	string,
-	{ readonly steps: ReadonlyArray<Step>; readonly reply: string }
->([
+export interface Journey {
+	readonly steps: ReadonlyArray<Step>
+	readonly reply: string
+	readonly preloadEcho?: false
+}
+
+const productJourneys = new Map<string, Journey>([
 	[productJourneyPrompt, handoff],
 	[
 		approvedBuiltinPrompt,
@@ -366,15 +369,12 @@ const productJourneys = new Map<
 			[entry.prompt, { steps: repositoryPushSteps(entry), reply: repositoryPushReply }] as const,
 	),
 ])
-export const addJourneys = (
-	journeys: Iterable<
-		readonly [string, { readonly steps: ReadonlyArray<Step>; readonly reply: string }]
-	>,
-) => {
+export const addJourneys = (journeys: Iterable<readonly [string, Journey]>) => {
 	for (const [prompt, journey] of journeys) {
 		productJourneys.set(prompt, journey)
 	}
 }
+export const preloadsEcho = (prompt: string) => productJourneys.get(prompt)?.preloadEcho !== false
 export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 

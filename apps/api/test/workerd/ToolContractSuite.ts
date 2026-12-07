@@ -22,6 +22,7 @@ import {
 	serverName,
 	slow,
 	smallTools,
+	unavailableServers,
 	wideArgument,
 } from "./ToolContract.ts"
 import type { CaseName } from "./ToolContract.ts"
@@ -267,20 +268,20 @@ export const contractSuite = (shard: "core" | "native") => {
 		}
 	}
 
-	const modelRequestBytes = (harness: AgentHarness, prompt: string) => {
+	const modelRequests = (harness: AgentHarness, prompt: string) => {
 		if (harness === "pi" || harness === "codex") {
 			return providers.openAI.requests
 				.filter(({ userTexts }) => userTexts.some((text) => text.includes(prompt)))
-				.map(({ bytes }) => bytes)
+				.map(({ bytes, body }) => ({ bytes, text: JSON.stringify(body) }))
 		}
 		if (harness === "custom") {
 			return providers.custom.calls
 				.filter(({ input }) => input === prompt)
-				.map((call) => providers.custom.bytes(call))
+				.map((call) => ({ bytes: providers.custom.bytes(call), text: JSON.stringify(call) }))
 		}
 		return providers.provider.calls
 			.filter(({ body }) => body.includes(prompt))
-			.map(({ body }) => Buffer.byteLength(body))
+			.map(({ body }) => ({ bytes: Buffer.byteLength(body), text: body }))
 	}
 
 	const contract: Record<
@@ -321,7 +322,9 @@ export const contractSuite = (shard: "core" | "native") => {
 		"large-request-size": async (harness) => {
 			const { events } = await runTurn(harness, "large-request-size")
 			expect(finalReply(events), story(events)).toBe(replyOf("large-request-size"))
-			const sizes = modelRequestBytes(harness, promptOf("large-request-size", harness))
+			const sizes = modelRequests(harness, promptOf("large-request-size", harness)).map(
+				({ bytes }) => bytes,
+			)
 			expect(sizes.length).toBeGreaterThan(0)
 			expect(Math.max(...sizes)).toBeLessThanOrEqual(MODEL_REQUEST_LIMIT)
 		},
@@ -344,6 +347,29 @@ export const contractSuite = (shard: "core" | "native") => {
 			const { events, calls } = await runTurn(harness, "unavailable")
 			expect(finalReply(events), story(events)).toBe(replyOf("unavailable"))
 			expect(calls("small")).toEqual([{ name: "echo", arguments: { text: "still" } }])
+			expect(
+				unavailableServers.map((server) =>
+					events.some(
+						(event) =>
+							event.type === "session.error" &&
+							JSON.stringify(event).includes(`"mcp_server_name":"${server}"`),
+					),
+				),
+				story(events),
+			).toEqual([true, true])
+			if (harnessTable[harness].unavailable === "description") {
+				const requests = modelRequests(harness, promptOf("unavailable", harness))
+				expect(requests.length).toBeGreaterThan(0)
+				for (const server of unavailableServers) {
+					expect(
+						requests.every(
+							({ text }) =>
+								text.includes("Unavailable connections: ") && text.includes(`${server} (`),
+						),
+						`${server} is named with its reason in the script tool`,
+					).toBe(true)
+				}
+			}
 		},
 		huge: async (harness) => {
 			const { events } = await runTurn(harness, "huge")
