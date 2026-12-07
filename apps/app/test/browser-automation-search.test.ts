@@ -138,8 +138,12 @@ it.skipIf(!required && !chrome)(
 								const breadcrumb = 'main nav[aria-label="Breadcrumb"] a'
 								const returnTo = async () => {
 									const returned = new URL(
-										await evaluate<string>(
-											`document.querySelector(${JSON.stringify(breadcrumb)}).href`,
+										await until(
+											() =>
+												evaluate<string | undefined>(
+													`document.querySelector(${JSON.stringify(breadcrumb)})?.href`,
+												),
+											"the Automation catalog breadcrumb",
 										),
 									)
 									expect(returned.pathname + returned.search).toBe(next.pathname + next.search)
