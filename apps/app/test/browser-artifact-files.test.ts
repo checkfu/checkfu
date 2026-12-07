@@ -136,6 +136,7 @@ it.skipIf(!required && !chrome)(
 									"the focused draft heading without horizontal scrolling at phone width",
 								)
 								await choose(skill.id)
+								await click("Use file")
 								await click("Replace in draft")
 								const kept = await read(1, "SKILL.md")
 								await owner.artifacts.versions.create(artifact.id, {
@@ -154,9 +155,11 @@ it.skipIf(!required && !chrome)(
 								await shows("Viewing v2")
 								await click("New version")
 								await choose(skill.id)
+								await click("Use file")
 								await click("Replace in draft")
 								await click("Choose another file")
 								await choose(appendix.id)
+								await click("Use file")
 								await click("Add to draft")
 								await click("Save v3")
 								await shows("Check the save by retrying the same version.")
@@ -1108,6 +1111,7 @@ it.skipIf(!required && !chrome)(
 								})()`),
 										"the uploaded File in the Artifact form",
 									)
+									await click("Use file")
 									await until(
 										() =>
 											evaluate<boolean>('document.activeElement?.id === "artifact-create-name"'),

@@ -110,6 +110,7 @@ it.skipIf(!required && !chrome)(
 										})()`),
 									"the exact saved File",
 								)
+								await click("main button", "Use file")
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {

@@ -482,6 +482,105 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"lets a Session author preview one of two same-name Files before mounting it",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const filename = "meeting-notes.txt"
+					const task = "Summarize the minutes."
+					const original = "Move the meeting to Monday."
+					const other = "Move the meeting to Friday."
+					try {
+						await owner.agents.create({ name: "Meeting assistant", model: "fixture" })
+						await owner.environments.create({ name: "Workspace" })
+						const upload = async (body: string) => {
+							const response = await apiFetch(
+								`https://api.test/v1/files?${new URLSearchParams({ filename, content_type: "text/plain" })}`,
+								{
+									method: "POST",
+									headers: {
+										authorization: `Bearer ${TEST_API_KEY}`,
+										"content-length": String(Buffer.byteLength(body)),
+									},
+									body,
+								},
+							)
+							expect(response.status).toBe(201)
+							return decodeUploaded(await response.json()).id
+						}
+						expect(Buffer.byteLength(original)).toBe(Buffer.byteLength(other))
+						const first = await upload(original)
+						const second = await upload(other)
+						expect(first).not.toBe(second)
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill, choose, text } = connectionControls(browser)
+								const { evaluate, send } = browser
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("#session-task", task)
+								await click("Choose a saved File")
+								await choose("workspace-saved-file", second)
+								await choose("workspace-saved-file", first)
+								await click(`Preview selected ${filename} (new tab)`, "a")
+
+								const preview = await browser.waitForTab(
+									origin + `/files?${new URLSearchParams({ file: first })}`,
+								)
+								await until(
+									() =>
+										preview.evaluate<boolean>(
+											`document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(original)}`,
+										),
+									"the exact bytes of the selected File",
+								)
+								await send("Page.bringToFront")
+								expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
+								expect(
+									await evaluate<string>('document.getElementById("session-task")?.value'),
+								).toBe(task)
+								expect(
+									await evaluate<string>('document.getElementById("workspace-saved-file")?.value'),
+								).toBe(first)
+								expect(await evaluate<string>("document.body.innerText")).not.toContain(
+									`${filename} · read-only`,
+								)
+								expect((await owner.sessions.list()).data).toEqual([])
+
+								await click("Use file")
+								await text(`${filename} · read-only`)
+								await click("Start session")
+								const session = await until(
+									async () => (await owner.sessions.list()).data[0],
+									"the Session using the reviewed File",
+								)
+								expect((await owner.sessions.retrieve(session.id)).resources).toEqual([
+									expect.objectContaining({ type: "file", file_id: first }),
+								])
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"finds an older File in setup and Files, previews and downloads it, and reuses its identity",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
@@ -612,6 +711,7 @@ it.skipIf(!required && !chrome)(
 											})()`),
 										"the older matching File",
 									)
+									await click("Use file")
 									await contains("Café %_!.csv · read-only")
 								}
 								await send("Page.navigate", { url: origin + "/sessions/new" })
