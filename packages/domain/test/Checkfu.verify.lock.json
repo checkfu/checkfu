@@ -426,10 +426,6 @@
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
-			"Automation.PinsAnAgentVersionOnceCreated": {
-				"kind": "invariant",
-				"source": "(s) => [s.status === \"\", s.agent_version > 0].some((ok) => ok)"
-			},
 			"Automation.WorkspaceImmutable": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
@@ -964,15 +960,11 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text)"
-			},
-			"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": {
-				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\tbefore.agent.workspace_id === command.workspace_id,\n\t\t\t\tbefore.environment.workspace_id === command.workspace_id,\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t\tafter.automation.workspace_id === command.workspace_id,\n\t\t\t].every((ok) => ok)"
+				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text ?? undefined, command)"
 			},
 			"AdmitAutomation.PinnedVersionWithinAgentHead": {
 				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tcommand.agent_version === null || command.agent_version <= before.agent.version"
+				"source": "({ before, command }) =>\n\t\t\tbefore.agent.every(\n\t\t\t\t(agent) => command.agent_version === null || command.agent_version <= agent.version,\n\t\t\t)"
 			},
 			"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": {
 				"kind": "transition",
@@ -980,7 +972,7 @@
 			},
 			"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.agent.status === before.agent.status,\n\t\t\t\tafter.agent.version === before.agent.version,\n\t\t\t\tafter.environment.status === before.environment.status,\n\t\t\t\tafter.environment.version === before.environment.version,\n\t\t\t].every((ok) => ok)"
+				"source": "({ before, after }) =>\n\t\t\tbefore.agent.every(\n\t\t\t\t(agent, index) =>\n\t\t\t\t\tafter.agent[index]?.status === agent.status &&\n\t\t\t\t\tafter.agent[index]?.version === agent.version,\n\t\t\t) &&\n\t\t\tbefore.environment.every(\n\t\t\t\t(environment, index) =>\n\t\t\t\t\tafter.environment[index]?.status === environment.status &&\n\t\t\t\t\tafter.environment[index]?.version === environment.version,\n\t\t\t)"
 			},
 			"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": {
 				"kind": "transition",
@@ -1048,11 +1040,11 @@
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t\t(command.agent_version ?? before.agent.version) === before.automation.agent_version,\n\t\t\t\t]),\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\t(command.agent_version ?? before.agent.version) <= before.agent.version,\n\t\t\t\t]),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tbefore.agent.every((agent) => {\n\t\t\t\tconst version = command.agent_version ?? agent.version\n\t\t\t\treturn (\n\t\t\t\t\t(command.agent_id === before.automation.agent_id &&\n\t\t\t\t\t\tversion === before.automation.agent_version) ||\n\t\t\t\t\t(agent.status === \"active\" &&\n\t\t\t\t\t\tagent.workspace_id === before.automation.workspace_id &&\n\t\t\t\t\t\tversion <= agent.version)\n\t\t\t\t)\n\t\t\t})"
 			},
 			"UpdateAutomation.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tcommand.environment_id === before.automation.environment_id ||\n\t\t\tbefore.environment.every(\n\t\t\t\t(environment) =>\n\t\t\t\t\tenvironment.status === \"active\" &&\n\t\t\t\t\tenvironment.workspace_id === before.automation.workspace_id,\n\t\t\t)"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
@@ -1060,7 +1052,7 @@
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableGraphText(command.graph, command.text),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableGraphText(command.graph, command.text ?? undefined, command),\n\t\t\t])"
 			},
 			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
@@ -1237,6 +1229,14 @@
 			"Artifact.OnlyAnExplicitPublishChangesVisibility": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.publication_visibility === before.publication_visibility,\n\t\t\t\tcommand._tag === \"PublishArtifact\" &&\n\t\t\t\t\tcommand.visibility !== undefined &&\n\t\t\t\t\tafter.publication_visibility === command.visibility &&\n\t\t\t\t\tafter.publication_token !== \"\",\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.ADefaultAgentIsAlwaysPinnedToAVersion": {
+				"kind": "invariant",
+				"source": "(s) => (s.agent_id === \"\") === (s.agent_version === 0)"
+			},
+			"AdmitAutomation.AutomationDefaultsAreActiveAndBelongToItsWorkspace": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.every(\n\t\t\t\t\t(agent) => agent.status === \"active\" && agent.workspace_id === command.workspace_id,\n\t\t\t\t),\n\t\t\t\tbefore.environment.every(\n\t\t\t\t\t(environment) =>\n\t\t\t\t\t\tenvironment.status === \"active\" && environment.workspace_id === command.workspace_id,\n\t\t\t\t),\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t\tafter.automation.workspace_id === command.workspace_id,\n\t\t\t].every((ok) => ok)"
 			}
 		}
 	}
