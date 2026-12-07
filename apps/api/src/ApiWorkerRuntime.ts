@@ -338,6 +338,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			from("app")(oauth.previewMcpTools(request).pipe(Effect.provide(services))),
 		previewOpenApi: (request) =>
 			from("app")(previewOpenApiToolset(request).pipe(Effect.provide(services))),
+		checkCatalogCredential: (request) =>
+			from("app")(
+				Effect.promise(async () => {
+					const { checkCatalogCredential } = await import("./Connection/CatalogCredential.ts")
+					return checkCatalogCredential(request, fetch)
+				}),
+			),
 		...handler,
 		beginModelUsage: (input) =>
 			fromHarness(

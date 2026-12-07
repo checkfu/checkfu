@@ -1,0 +1,140 @@
+import { apiRequest, checkRequest, credentialSend, readCheck } from "@checkfu/integrations/api"
+import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
+import { sendProblem, tokenProblem } from "@checkfu/sdk/CredentialTarget"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import { MAX_CREDENTIAL_SECRET_LENGTH, MIN_CREDENTIAL_SECRET_LENGTH } from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Schema from "effect/Schema"
+import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import type {
+	CatalogCredentialPreview,
+	CatalogCredentialRequest,
+} from "./CatalogCredentialPreview.ts"
+import { makeCredentialedFetch } from "./MachineFetch.ts"
+
+type CatalogCredentialResult = typeof CatalogCredentialPreview.Type
+
+const failure = (message: string): CatalogCredentialResult => ({ ok: false, message })
+const unavailable = "This catalog credential cannot be checked with a single secret."
+const placeholder = /\{[a-zA-Z][a-zA-Z0-9_]*\}/gu
+const replaceWithToken = (value: string) => value.replaceAll(placeholder, "{token}")
+
+function attachment(service: string, credential: string): CredentialAuth["send"] | undefined {
+	const send = credentialSend(service, credential)
+	if (send === undefined || "path" in send) {
+		return undefined
+	}
+	if ("basic" in send) {
+		return {
+			type: "basic",
+			username: replaceWithToken(send.basic.username),
+			password: replaceWithToken(send.basic.password),
+		}
+	}
+	return send.headers === undefined
+		? { type: "header", name: send.header, value: replaceWithToken(send.value) }
+		: undefined
+}
+
+const vendorBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const vendorObject = Schema.decodeUnknownOption(Schema.JsonObject)
+
+function vendorMessage(body: string, status: number): string {
+	const decoded = vendorBody(body)
+	if (decoded._tag === "None") {
+		return `The service could not confirm the credential (HTTP ${status}).`
+	}
+	const payload = decoded.value
+	const error = payload["error"]
+	const errorObject = vendorObject(error)
+	const message = [
+		errorObject._tag === "Some" ? errorObject.value["message"] : undefined,
+		payload["message"],
+		payload["error_description"],
+		error,
+	].find((value): value is string => typeof value === "string" && value.trim() !== "")
+	return (
+		message?.replaceAll(/\s+/gu, " ").trim().slice(0, 400) ??
+		`The service could not confirm the credential (HTTP ${status}).`
+	)
+}
+
+export async function checkCatalogCredential(
+	{ service, credential, settings, token }: typeof CatalogCredentialRequest.Type,
+	network: typeof fetch,
+): Promise<CatalogCredentialResult> {
+	if (
+		token.length < MIN_CREDENTIAL_SECRET_LENGTH ||
+		token.length > MAX_CREDENTIAL_SECRET_LENGTH ||
+		!/^[!-~]+$/u.test(token)
+	) {
+		return failure("Enter a valid credential token.")
+	}
+	let auth: CredentialAuth
+	let request: Request
+	try {
+		const send = attachment(service, credential)
+		if (send === undefined || sendProblem(send) !== undefined) {
+			return failure(unavailable)
+		}
+		const refused = tokenProblem(send, token)
+		if (refused !== undefined) {
+			return failure(refused)
+		}
+		const target = new URL(apiRequest(service, { method: "GET", path: "/" }, settings).url)
+		target.pathname = target.pathname.replace(/\/$/u, "") || "/"
+		request = checkRequest(service, credential, settings)
+		if (
+			parsePublicHttpsWebhookUrl(target.href) === null ||
+			parsePublicHttpsWebhookUrl(request.url) === null
+		) {
+			return failure("The service must have a public HTTPS address.")
+		}
+		auth = { type: "static_secret", scope: { match: "prefix", targets: [target.href] }, send }
+	} catch {
+		return failure(unavailable)
+	}
+	const signal = AbortSignal.timeout(10_000)
+	const previewCredential = "catalog-check"
+	request = new Request(request, { signal })
+	request.headers.set(CREDENTIAL_HEADER, previewCredential)
+	const send = makeCredentialedFetch(
+		{ read: (id) => (id === previewCredential ? { auth, token } : null), ended: () => false },
+		async (input, init) => {
+			const response = await network(input, init)
+			if (response.redirected) {
+				void response.body?.cancel().catch(() => undefined)
+				throw new Error("The credential check redirected.")
+			}
+			return response
+		},
+	)
+	const answer = await send(request, "binary")
+	if ("refused" in answer) {
+		return failure("The service could not be reached for a credential check.")
+	}
+	const { response } = answer
+	if (response.status >= 300 && response.status < 400) {
+		void response.body?.cancel().catch(() => undefined)
+		return failure("The service redirected the credential check.")
+	}
+	const body = await readBoundedBodyResult({
+		body: response.body,
+		contentLength: null,
+		maximumBytes: 128 * 1024,
+		signal,
+	})
+	if (!body.ok) {
+		return failure(`The service could not confirm the credential (HTTP ${response.status}).`)
+	}
+	const clean = (value: string | null) => {
+		const result = answer.redact(value)
+		return typeof result === "string" ? result : null
+	}
+	const result = await readCheck(service, new Response(body.body, { status: response.status }))
+	return result.ok
+		? { ok: true, auth, account: clean(result.account) }
+		: failure(
+				clean(vendorMessage(body.body, response.status)) ?? "The service rejected the credential.",
+			)
+}

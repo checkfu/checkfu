@@ -302,6 +302,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"artifactRead",
 						"authorizePublicationAccess",
 						"beginModelUsage",
+						"checkCatalogCredential",
 						"settleModelUsage",
 						"credentialAccess",
 						"credentialReconnectRequired",
