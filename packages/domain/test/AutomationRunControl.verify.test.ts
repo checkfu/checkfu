@@ -2,7 +2,6 @@ import * as Prove from "@alchemy.run/domain/Prove"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { hasAutomationFiringCapacity } from "../src/Automation/AutomationFiringLimits.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
 import { RecordAutomationRunFailedDecision } from "../src/Automation/RecordAutomationRunFailed.decision.ts"
 import { RecordAutomationRunStartedDecision } from "../src/Automation/RecordAutomationRunStarted.decision.ts"
@@ -16,7 +15,6 @@ it.live(
 			const report = yield* Prove.report(AutomationRunControl, {
 				source: new URL("../src/Automation/AutomationRunControl.aggregate.ts", import.meta.url),
 				suggest: false,
-				opaque: [hasAutomationFiringCapacity],
 				decisions: [
 					{
 						decision: RouteAutomationRunDecision,

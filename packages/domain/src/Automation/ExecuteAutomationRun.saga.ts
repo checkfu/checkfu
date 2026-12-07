@@ -91,6 +91,7 @@ import {
 	RegisterWorkflowAgent,
 	RequestAutomationRunCancellation,
 	ReleaseWorkflowChild,
+	parallelChildActivity,
 	decodeRecordedStep,
 	encodeRecordedStep,
 } from "./AutomationRunLifecycle.command.ts"
@@ -659,53 +660,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			)
 		}
 
-		const runChild = Effect.fn(function* (
+		const awaitWorkflowChild = Effect.fn(function* (
 			key: string,
-			workspaceId: WorkspaceId,
-			ancestors: ReadonlyArray<AutomationId>,
 			id: string,
-			request: RenderedAutomationChild,
-			position: number,
-			platform_origin?: PlatformAutomationOrigin,
-			mode?: "iterate" | "parallel",
+			child: string,
+			timeout: number,
+			release: boolean,
 		) {
-			if (
-				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
-				ancestors.includes(request.automation_id) ||
-				platform_origin?.ancestors.includes(request.automation_id)
-			) {
-				return yield* childFailure(
-					"workflow_child_cycle_or_depth",
-					"The child automation would repeat an ancestor or exceed the nesting limit.",
-				)
-			}
-			const input = {
-				automation_id: request.automation_id,
-				workspace_id: workspaceId,
-				position,
-				delivery: { source: "manual", body: request.body },
-				parent: { run_id: key, activity: id, ancestors },
-				...(platform_origin === undefined ? {} : { platform_origin }),
-			}
-			const options = { commandId: `workflow-child/${key}/${id}` }
-			const start =
-				mode === "parallel"
-					? parallelChildren.send(new StartParallelWorkflowChild(input), options)
-					: children.send(new StartWorkflowChild(input), options)
-			const child = yield* openWorkflowChild(
-				id,
-				Effect.gen(function* () {
-					const { events } = yield* start
-					const firing = events.find((event) => event._tag === "automation.fired")
-					return firing === undefined ? null : automationRunId(request.automation_id, firing.run)
-				}),
-			)
-			if (child === null) {
-				return yield* childFailure(
-					"workflow_child_unavailable",
-					"The child automation could not be started.",
-				)
-			}
 			const outcome = yield* DurableDeferred.raceAll({
 				name: `child-resolution/${id}`,
 				success: Schema.NullOr(AutomationChildOutcome),
@@ -714,7 +675,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					DurableDeferred.await(automationChildSignal(id)),
 					DurableClock.sleep({
 						name: `child-timeout/${id}`,
-						duration: request.timeout * 1000,
+						duration: timeout * 1000,
 						inMemoryThreshold: 0,
 					}).pipe(Effect.as(null)),
 				],
@@ -722,7 +683,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (outcome === null) {
 				yield* stopWorkflowChild(id, cancelChild(child))
 			}
-			if (mode === "iterate") {
+			if (release) {
 				yield* releaseWorkflowChild(
 					id,
 					controls
@@ -743,6 +704,69 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			return { run_id: child, ...outcome }
+		})
+		const startChild = Effect.fn(function* (
+			key: string,
+			workspaceId: WorkspaceId,
+			ancestors: ReadonlyArray<AutomationId>,
+			activity: string,
+			request: RenderedAutomationChild,
+			position: number,
+			platform_origin?: PlatformAutomationOrigin,
+			mode?: "iterate" | { readonly branch: number },
+		) {
+			if (
+				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
+				ancestors.includes(request.automation_id) ||
+				platform_origin?.ancestors.includes(request.automation_id)
+			) {
+				return yield* childFailure(
+					"workflow_child_cycle_or_depth",
+					"The child automation would repeat an ancestor or exceed the nesting limit.",
+				)
+			}
+			const branch = typeof mode === "object" ? mode.branch : undefined
+			const id = branch === undefined ? activity : parallelChildActivity(position, branch)
+			const input = {
+				automation_id: request.automation_id,
+				workspace_id: workspaceId,
+				position,
+				delivery: { source: "manual", body: request.body },
+				...(platform_origin === undefined ? {} : { platform_origin }),
+			}
+			const options = { commandId: `workflow-child/${key}/${id}` }
+			const start =
+				branch === undefined
+					? children.send(
+							new StartWorkflowChild({
+								...input,
+								parent: { run_id: key, activity: id, ancestors },
+							}),
+							options,
+						)
+					: parallelChildren.send(
+							new StartParallelWorkflowChild({
+								...input,
+								branch,
+								parent: { run_id: key, ancestors },
+							}),
+							options,
+						)
+			const child = yield* openWorkflowChild(
+				id,
+				Effect.gen(function* () {
+					const { events } = yield* start
+					const firing = events.find((event) => event._tag === "automation.fired")
+					return firing === undefined ? null : automationRunId(request.automation_id, firing.run)
+				}),
+			)
+			if (child === null) {
+				return yield* childFailure(
+					"workflow_child_unavailable",
+					"The child automation could not be started.",
+				)
+			}
+			return { join: awaitWorkflowChild(key, id, child, request.timeout, mode === "iterate") }
 		})
 		const prepareWait = Effect.fn(function* (
 			run_id: string,
@@ -1359,7 +1383,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					wait: (id, request, visit) =>
 						waitFor(key, automation_id, firing.trigger, id, request, visit),
 					child: (id, request, position, mode) =>
-						runChild(
+						startChild(
 							key,
 							snapshot.workspace_id,
 							[...(firing.parent?.ancestors ?? []), automation_id],

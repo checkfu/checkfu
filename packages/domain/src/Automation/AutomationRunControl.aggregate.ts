@@ -296,9 +296,9 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			step_count: position,
 		}),
 		"automation_run.delegation_started": (state, { delegation }) => ({ ...state, delegation }),
-		"automation_run.parallel_child_started": (state, { activity, child_run_id }) => ({
+		"automation_run.parallel_child_started": (state, { activity, branch, child_run_id }) => ({
 			...state,
-			parallel_children: [...(state.parallel_children ?? []), { activity, child_run_id }],
+			parallel_children: [...(state.parallel_children ?? []), { activity, branch, child_run_id }],
 		}),
 		"automation_run.child_released": (state) => Struct.omit(state, ["delegation"]),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),

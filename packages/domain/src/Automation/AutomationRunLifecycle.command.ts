@@ -4,6 +4,7 @@ import * as Domain from "@alchemy.run/domain"
 import {
 	AutomationRunStep,
 	AutomationTrigger,
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
 	MAX_AUTOMATION_RUN_STEPS,
 	NonNegativeInt,
 	PositiveInt,
@@ -32,11 +33,19 @@ export class AutomationRunDelegationStarted extends Domain.Event(
 	},
 ) {}
 
+export const ParallelBranchIndex = PositiveInt.check(
+	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_PARALLEL_BRANCHES),
+)
+
 export const ParallelWorkflowChild = Schema.Struct({
 	activity: ResourceId,
+	branch: ParallelBranchIndex,
 	child_run_id: ResourceId,
 })
 export type ParallelWorkflowChild = typeof ParallelWorkflowChild.Type
+
+export const parallelChildActivity = (position: number, branch: number) =>
+	`parallel/${position}/${branch}`
 
 export class AutomationRunParallelChildStarted extends Domain.Event(
 	"automation_run.parallel_child_started",

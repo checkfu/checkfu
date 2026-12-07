@@ -1232,8 +1232,8 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationChild,
 		position: number,
-		mode?: "iterate" | "parallel",
-	) => Effect.Effect<Json, JudgmentFailure, R>
+		mode?: "iterate" | { readonly branch: number },
+	) => Effect.Effect<{ readonly join: Effect.Effect<Json, JudgmentFailure, R> }, JudgmentFailure, R>
 }
 
 const mapArgument = (value: Json, render: (text: string) => Json): Json => {
@@ -1448,14 +1448,14 @@ const renderAction = <R>(
 	}
 }
 
-const childAction = <R>(
+const startChildAction = <R>(
 	activity: string,
 	node: typeof AutomationChildBranch.Type,
 	delivery: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
 	position: number,
-	mode?: "iterate" | "parallel",
+	mode?: "iterate" | { readonly branch: number },
 ) => {
 	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
 	const body = JSON.stringify(input)
@@ -1472,6 +1472,19 @@ const childAction = <R>(
 				unrecoverable: false,
 			} satisfies JudgmentFailure)
 }
+
+const childAction = <R>(
+	activity: string,
+	node: typeof AutomationChildBranch.Type,
+	delivery: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R> | undefined,
+	position: number,
+	mode?: "iterate",
+) =>
+	startChildAction(activity, node, delivery, steps, effects, position, mode)?.pipe(
+		Effect.flatMap(({ join }) => join),
+	)
 
 const runEach = <R>(
 	nodeId: string,
@@ -1602,13 +1615,19 @@ const runParallelChildren = <R>(
 	position: number,
 ) =>
 	Effect.gen(function* () {
+		// Admit branches in declaration order. Every admitted child can run before the join waits.
+		const started = yield* Effect.forEach(Object.entries(node.branches), ([name, branch], index) =>
+			Effect.result(
+				startChildAction(id, branch, context, steps, effects, position, { branch: index + 1 }) ??
+					Effect.fail(unavailableAction),
+			).pipe(Effect.map((result) => ({ name, result }))),
+		)
 		const branches = yield* Effect.forEach(
-			Object.entries(node.branches),
-			([name, branch]) =>
-				Effect.result(
-					childAction(`${id}/${name}`, branch, context, steps, effects, position, "parallel") ??
-						Effect.fail(unavailableAction),
-				).pipe(Effect.map((result) => ({ name, result }))),
+			started,
+			({ name, result }) => {
+				const join = Result.isFailure(result) ? Effect.fail(result.failure) : result.success.join
+				return Effect.result(join).pipe(Effect.map((joined) => ({ name, result: joined })))
+			},
 			{ concurrency: "unbounded" },
 		)
 		const branch_exits = Object.fromEntries(

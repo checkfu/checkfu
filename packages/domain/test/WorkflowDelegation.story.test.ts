@@ -8,6 +8,7 @@ import {
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
@@ -252,12 +253,13 @@ it.effect("claims each parallel branch once within its owner's workspace and bra
 	const child = AutomationId.make("auto_child")
 	const parent = AutomationId.make("auto_parent")
 	const run_id = automationRunId(parent, 1)
-	const start = (activity: string, workspace_id = DEFAULT_WORKSPACE_ID) =>
+	const start = (branch: number, workspace_id = DEFAULT_WORKSPACE_ID) =>
 		new StartParallelWorkflowChild({
 			automation_id: child,
 			workspace_id,
 			position: 1,
-			parent: { run_id, activity, ancestors: [parent] },
+			branch,
+			parent: { run_id, ancestors: [parent] },
 			delivery: { source: "manual", body: "null" },
 		})
 	return Effect.gen(function* () {
@@ -284,31 +286,34 @@ it.effect("claims each parallel branch once within its owner's workspace and bra
 				deadline: 2000,
 			}),
 		)
-		expect(
-			(yield* branches.send(start("foreign", WorkspaceId.make("ws_separate")))).events,
-		).toEqual([])
-		const request = branches.send(start("checks/first"), { commandId: "first" })
+		expect((yield* branches.send(start(1, WorkspaceId.make("ws_separate")))).events).toEqual([])
+		const request = branches.send(start(1), { commandId: "first" })
 		const [first, repeated] = yield* Effect.all([request, request], { concurrency: "unbounded" })
 		expect(first.events).toMatchObject([
 			{ _tag: "automation.fired", run: 1 },
 			{
 				_tag: "automation_run.parallel_child_started",
-				activity: "checks/first",
+				activity: "parallel/1/1",
+				branch: 1,
 				child_run_id: automationRunId(child, 1),
 			},
 		])
 		expect(repeated).toEqual(first)
-		expect(
-			(yield* branches.send(start("checks/first"), { commandId: "duplicate" })).events,
-		).toEqual([])
+		expect((yield* branches.send(start(1), { commandId: "duplicate" })).events).toEqual([])
 		for (let branch = 2; branch <= MAX_AUTOMATION_PARALLEL_BRANCHES; branch += 1) {
-			const recorded = yield* branches.send(start(`checks/${branch}`))
+			const recorded = yield* branches.send(start(branch))
 			expect(recorded.events).toMatchObject([
 				{ _tag: "automation.fired", run: branch },
 				{ _tag: "automation_run.parallel_child_started" },
 			])
 		}
-		expect((yield* branches.send(start("checks/extra"))).events).toEqual([])
+		const firstBranch = yield* Schema.encodeEffect(StartParallelWorkflowChild)(start(1))
+		const decodeBranch = Schema.decodeUnknownOption(StartParallelWorkflowChild)
+		expect(decodeBranch(firstBranch)._tag).toBe("Some")
+		expect(
+			decodeBranch({ ...firstBranch, branch: MAX_AUTOMATION_PARALLEL_BRANCHES + 1 })._tag,
+		).toBe("None")
+		expect((yield* branches.send(start(3), { commandId: "old-branch" })).events).toEqual([])
 		const control = yield* controls.get(run_id)
 		expect(control.parallel_children).toHaveLength(MAX_AUTOMATION_PARALLEL_BRANCHES)
 		expect(control.delegation).toBeUndefined()

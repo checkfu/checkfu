@@ -26,6 +26,8 @@ import {
 	AutomationRunDelegationStarted,
 	AutomationRunParallelChildStarted,
 	AutomationStepPosition,
+	ParallelBranchIndex,
+	parallelChildActivity,
 } from "./AutomationRunLifecycle.command.ts"
 import type { ParallelWorkflowChild } from "./AutomationRunLifecycle.command.ts"
 import { AutomationDelivery } from "./Graph.ts"
@@ -118,15 +120,16 @@ export class StartParallelWorkflowChild extends Domain.Command("StartParallelWor
 	input: {
 		...childFields,
 		workspace_id: WorkspaceId,
-		parent: Schema.Struct({ ...AutomationRunParent.fields, activity: ResourceId }),
+		parent: AutomationRunParent.mapFields(({ activity: _activity, ...fields }) => fields),
+		branch: ParallelBranchIndex,
 	},
 	events: [AutomationFired, AutomationRunParallelChildStarted],
 }) {}
 
-const branchIsAvailable = (children: ReadonlyArray<ParallelWorkflowChild> = [], activity: string) =>
+const branchIsAvailable = (children: ReadonlyArray<ParallelWorkflowChild> = [], branch: number) =>
 	Boolean.every([
-		children.length < MAX_AUTOMATION_PARALLEL_BRANCHES,
-		!children.some((child) => child.activity === activity),
+		MAX_AUTOMATION_PARALLEL_BRANCHES > children.length,
+		branch > (children.at(-1)?.branch ?? 0),
 	])
 
 export class StartParallelWorkflowChildDecision extends Domain.Decision(
@@ -136,25 +139,31 @@ export class StartParallelWorkflowChildDecision extends Domain.Decision(
 		keyOf: (command) => ({ automation: command.automation_id, run: command.parent.run_id }),
 		decide: (
 			{ automation, run },
-			{ _tag, automation_id, workspace_id, position, ...details },
+			{ _tag, automation_id, workspace_id, position, branch, parent, ...details },
 			ctx,
 		) => {
 			const now = DateTime.toEpochMillis(ctx.now)
-			const activity = details.parent.activity
 			if (
-				run.state.delegation !== undefined ||
-				!runCanDelegate(run.state, position, now) ||
-				!branchIsAvailable(run.state.parallel_children, activity) ||
-				!childCanFire(automation.state, workspace_id, now)
+				!Boolean.every([
+					run.state.delegation === undefined,
+					runCanDelegate(run.state, position, now),
+					branchIsAvailable(run.state.parallel_children, branch),
+					childCanFire(automation.state, workspace_id, now),
+				])
 			) {
 				return []
 			}
-			const firing = manualAutomationFired(automation.state, automation_id, details)
+			const activity = parallelChildActivity(position, branch)
+			const firing = manualAutomationFired(automation.state, automation_id, {
+				...details,
+				parent: { ...parent, activity },
+			})
 			return [
 				automation.record(firing),
 				run.record(
 					new AutomationRunParallelChildStarted({
 						position,
+						branch,
 						activity,
 						child_run_id: automationRunId(automation.id, firing.run),
 					}),
@@ -170,22 +179,21 @@ export class StartParallelWorkflowChildDecision extends Domain.Decision(
 					before.run.execution_deadline !== undefined,
 					before.run.delegation === undefined,
 					command.position === (before.run.step_count ?? 0) + 1,
-					branchIsAvailable(before.run.parallel_children, command.parent.activity),
+					branchIsAvailable(before.run.parallel_children, command.branch),
 				]),
 			AParallelChildFiringRecordsItsOwnerInTheSameDecision: ({ before, after, command, events }) =>
 				events.length === 0 ||
 				Boolean.every([
 					before.automation.workspace_id === command.workspace_id,
 					after.automation.runs === before.automation.runs + 1,
-					(after.run.parallel_children ?? []).some((child) =>
-						Boolean.every([
-							child.activity === command.parent.activity,
-							child.child_run_id === automationRunId(command.automation_id, after.automation.runs),
-						]),
-					),
+					after.run.parallel_children?.at(-1)?.branch === command.branch,
+					after.run.parallel_children?.at(-1)?.child_run_id ===
+						automationRunId(command.automation_id, after.automation.runs),
 					events.some(
 						(event) =>
-							event._tag === "automation.fired" && event.parent?.run_id === command.parent.run_id,
+							event._tag === "automation.fired" &&
+							event.parent?.run_id === command.parent.run_id &&
+							event.parent.activity === after.run.parallel_children?.at(-1)?.activity,
 					),
 				]),
 		},
