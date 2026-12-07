@@ -3916,7 +3916,7 @@ export class EffectAutomationsResource {
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.automations.resetState",
-							"idempotent",
+							"pre-commit-only",
 							options,
 							() =>
 								this.#runtime.raw.automations.resetState({

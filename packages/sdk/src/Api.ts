@@ -4771,6 +4771,7 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "resetState",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "resetState" },
+				"x-checkfu-idempotent": false,
 				"x-checkfu-mcp": { name: "automations_resetState", destructive: true },
 			}),
 	)

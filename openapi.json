@@ -71925,6 +71925,7 @@
 					"group": "automations",
 					"endpoint": "resetState"
 				},
+				"x-checkfu-idempotent": false,
 				"x-checkfu-mcp": {
 					"name": "automations_resetState",
 					"destructive": true
