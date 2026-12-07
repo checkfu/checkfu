@@ -9,13 +9,19 @@ const PermissionConfig = {
 		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask"]) }),
 	),
 }
+const ConnectorPermissionConfig = {
+	...PermissionConfig,
+	permission_policy: Schema.optionalKey(
+		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "allow_read_only"]) }),
+	),
+}
 const ToolConfigs = Schema.optionalKey(
-	Schema.Array(Schema.Struct({ name: Schema.String, ...PermissionConfig })),
+	Schema.Array(Schema.Struct({ name: Schema.String, ...ConnectorPermissionConfig })),
 )
 export const McpToolset = Schema.Struct({
 	type: Schema.Literal("mcp_toolset"),
 	mcp_server_name: Schema.String,
-	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
+	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
 	configs: ToolConfigs,
 })
 export const WorkspaceToolName = Schema.Literals([
@@ -92,7 +98,7 @@ export const OpenApiToolset = Schema.Struct({
 		]),
 	),
 	operations: Schema.Array(OpenApiOperation),
-	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
+	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
 	configs: ToolConfigs,
 })
 export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])

@@ -231,7 +231,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -262,7 +264,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -509,7 +513,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -540,7 +546,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -617,7 +625,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -648,7 +658,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -724,7 +736,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -755,7 +769,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -1304,7 +1320,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -1335,7 +1353,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -1582,7 +1602,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -1613,7 +1635,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -1690,7 +1714,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -1721,7 +1747,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -1797,7 +1825,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														properties: {
 															type: {
 																type: "string",
-																enum: ["always_allow", "always_ask"],
+																enum: ["always_allow", "always_ask", "allow_read_only"],
+																description:
+																	"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 															},
 														},
 														required: ["type"],
@@ -1828,7 +1858,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															properties: {
 																type: {
 																	type: "string",
-																	enum: ["always_allow", "always_ask"],
+																	enum: ["always_allow", "always_ask", "allow_read_only"],
+																	description:
+																		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																},
 															},
 															required: ["type"],
@@ -13506,7 +13538,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																				properties: {
 																					type: {
 																						type: "string",
-																						enum: ["always_allow", "always_ask"],
+																						enum: ["always_allow", "always_ask", "allow_read_only"],
+																						description:
+																							"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																					},
 																				},
 																				required: ["type"],
@@ -13537,7 +13571,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																					properties: {
 																						type: {
 																							type: "string",
-																							enum: ["always_allow", "always_ask"],
+																							enum: [
+																								"always_allow",
+																								"always_ask",
+																								"allow_read_only",
+																							],
+																							description:
+																								"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																						},
 																					},
 																					required: ["type"],
@@ -13804,7 +13844,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																				properties: {
 																					type: {
 																						type: "string",
-																						enum: ["always_allow", "always_ask"],
+																						enum: ["always_allow", "always_ask", "allow_read_only"],
+																						description:
+																							"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																					},
 																				},
 																				required: ["type"],
@@ -13835,7 +13877,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																					properties: {
 																						type: {
 																							type: "string",
-																							enum: ["always_allow", "always_ask"],
+																							enum: [
+																								"always_allow",
+																								"always_ask",
+																								"allow_read_only",
+																							],
+																							description:
+																								"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																						},
 																					},
 																					required: ["type"],
@@ -13912,7 +13960,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																				properties: {
 																					type: {
 																						type: "string",
-																						enum: ["always_allow", "always_ask"],
+																						enum: ["always_allow", "always_ask", "allow_read_only"],
+																						description:
+																							"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																					},
 																				},
 																				required: ["type"],
@@ -13943,7 +13993,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																					properties: {
 																						type: {
 																							type: "string",
-																							enum: ["always_allow", "always_ask"],
+																							enum: [
+																								"always_allow",
+																								"always_ask",
+																								"allow_read_only",
+																							],
+																							description:
+																								"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																						},
 																					},
 																					required: ["type"],
@@ -14019,7 +14075,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																				properties: {
 																					type: {
 																						type: "string",
-																						enum: ["always_allow", "always_ask"],
+																						enum: ["always_allow", "always_ask", "allow_read_only"],
+																						description:
+																							"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																					},
 																				},
 																				required: ["type"],
@@ -14050,7 +14108,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																					properties: {
 																						type: {
 																							type: "string",
-																							enum: ["always_allow", "always_ask"],
+																							enum: [
+																								"always_allow",
+																								"always_ask",
+																								"allow_read_only",
+																							],
+																							description:
+																								"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																						},
 																					},
 																					required: ["type"],
@@ -15736,7 +15800,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																properties: {
 																	type: {
 																		type: "string",
-																		enum: ["always_allow", "always_ask"],
+																		enum: ["always_allow", "always_ask", "allow_read_only"],
+																		description:
+																			"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																	},
 																},
 																required: ["type"],
@@ -15767,7 +15833,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	properties: {
 																		type: {
 																			type: "string",
-																			enum: ["always_allow", "always_ask"],
+																			enum: ["always_allow", "always_ask", "allow_read_only"],
+																			description:
+																				"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																		},
 																	},
 																	required: ["type"],
@@ -16022,7 +16090,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																properties: {
 																	type: {
 																		type: "string",
-																		enum: ["always_allow", "always_ask"],
+																		enum: ["always_allow", "always_ask", "allow_read_only"],
+																		description:
+																			"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																	},
 																},
 																required: ["type"],
@@ -16053,7 +16123,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	properties: {
 																		type: {
 																			type: "string",
-																			enum: ["always_allow", "always_ask"],
+																			enum: ["always_allow", "always_ask", "allow_read_only"],
+																			description:
+																				"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																		},
 																	},
 																	required: ["type"],
@@ -16130,7 +16202,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																properties: {
 																	type: {
 																		type: "string",
-																		enum: ["always_allow", "always_ask"],
+																		enum: ["always_allow", "always_ask", "allow_read_only"],
+																		description:
+																			"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																	},
 																},
 																required: ["type"],
@@ -16161,7 +16235,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	properties: {
 																		type: {
 																			type: "string",
-																			enum: ["always_allow", "always_ask"],
+																			enum: ["always_allow", "always_ask", "allow_read_only"],
+																			description:
+																				"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																		},
 																	},
 																	required: ["type"],
@@ -16237,7 +16313,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																properties: {
 																	type: {
 																		type: "string",
-																		enum: ["always_allow", "always_ask"],
+																		enum: ["always_allow", "always_ask", "allow_read_only"],
+																		description:
+																			"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																	},
 																},
 																required: ["type"],
@@ -16268,7 +16346,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	properties: {
 																		type: {
 																			type: "string",
-																			enum: ["always_allow", "always_ask"],
+																			enum: ["always_allow", "always_ask", "allow_read_only"],
+																			description:
+																				"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 																		},
 																	},
 																	required: ["type"],

@@ -288,18 +288,31 @@ export const MAX_CUSTOM_TOOLS = 64
 export const MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH = 4096
 export const MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH = 16_384
 
-const PermissionConfig = Schema.Struct({
-	enabled: Schema.optionalKey(Schema.Boolean).annotate({
-		description:
-			"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
-	}),
-	permission_policy: Schema.optionalKey(Schema.Struct({ type: PermissionPolicy })),
+export const ConnectorPermissionPolicy = Schema.Literals([
+	"always_allow",
+	"always_ask",
+	"allow_read_only",
+]).annotate({
+	description:
+		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 })
+export type ConnectorPermissionPolicy = typeof ConnectorPermissionPolicy.Type
+
+const permissionConfig = <Policy extends Schema.Top>(policy: Policy) =>
+	Schema.Struct({
+		enabled: Schema.optionalKey(Schema.Boolean).annotate({
+			description:
+				"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+		}),
+		permission_policy: Schema.optionalKey(Schema.Struct({ type: policy })),
+	})
+const PermissionConfig = permissionConfig(PermissionPolicy)
+const ConnectorPermissionConfig = permissionConfig(ConnectorPermissionPolicy)
 
 export const McpToolset = Schema.Struct({
 	type: Schema.Literal("mcp_toolset"),
 	mcp_server_name: McpServerName,
-	default_config: Schema.optionalKey(PermissionConfig).annotate({
+	default_config: Schema.optionalKey(ConnectorPermissionConfig).annotate({
 		description:
 			"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 	}),
@@ -310,7 +323,7 @@ export const McpToolset = Schema.Struct({
 					Schema.isMinLength(1),
 					Schema.isMaxLength(MAX_MCP_TOOL_NAME_LENGTH),
 				),
-				...PermissionConfig.fields,
+				...ConnectorPermissionConfig.fields,
 			}),
 		).check(Schema.isMaxLength(MAX_MCP_TOOL_POLICIES)),
 	),
