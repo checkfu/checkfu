@@ -2004,7 +2004,7 @@ export const WebhookDescription = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_WEBHOOK_DESCRIPTION_LENGTH),
 )
 
-export const WEBHOOK_EVENT_TYPES = [
+const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"agent.created",
 	"agent.updated",
 	"agent.archived",
@@ -2043,6 +2043,17 @@ export const WEBHOOK_EVENT_TYPES = [
 	"memory_store.deleted",
 	"file.created",
 	"file.deleted",
+] as const
+
+const WEBHOOK_TEST_EVENT_TYPE = "webhook.test"
+
+export const HOSTED_WEBHOOK_EVENT_TYPES = [
+	...PROJECT_WEBHOOK_EVENT_TYPES,
+	WEBHOOK_TEST_EVENT_TYPE,
+] as const
+
+export const WEBHOOK_EVENT_TYPES = [
+	...PROJECT_WEBHOOK_EVENT_TYPES,
 	"workspace.created",
 	"workspace.archived",
 	"workspace.erased",
@@ -2052,7 +2063,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"budget.exceeded",
 	"erasure_job.completed",
 	"erasure_job.blocked",
-	"webhook.test",
+	WEBHOOK_TEST_EVENT_TYPE,
 ] as const
 
 export const WebhookEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)
