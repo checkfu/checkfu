@@ -87,6 +87,7 @@ export const groups = {
 	]),
 	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
+	"tool-contract-native": workerd("acceptance", ["ToolContractNative"]),
 	"provider-turns": workerd("acceptance", [
 		"ProviderCredentials",
 		"TurnExecutor",

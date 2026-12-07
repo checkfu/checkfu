@@ -6,21 +6,27 @@ export type Route = "load" | "call"
 
 export const harnessTable: Record<
 	AgentHarness,
-	{ readonly route: Route; readonly resultLimit: number }
+	{
+		readonly shard: "core" | "native"
+		readonly route: Route
+		readonly argumentLimit?: number
+		readonly convertsArguments?: true
+	}
 > = {
-	pi: { route: "load", resultLimit: 16_384 },
-	opencode: { route: "call", resultLimit: 16_384 },
-	deepseek: { route: "call", resultLimit: 16_384 },
-	custom: { route: "call", resultLimit: 16_384 },
-	codex: { route: "call", resultLimit: 16_384 },
-	"claude-code": { route: "call", resultLimit: 16_384 },
-	antigravity: { route: "call", resultLimit: 16_384 },
-	"grok-build": { route: "call", resultLimit: 16_384 },
+	pi: { shard: "core", route: "load", convertsArguments: true },
+	opencode: { shard: "core", route: "call" },
+	deepseek: { shard: "core", route: "call" },
+	custom: { shard: "core", route: "call", argumentLimit: 16_384 },
+	codex: { shard: "native", route: "call", argumentLimit: 16_384 },
+	"claude-code": { shard: "native", route: "call", argumentLimit: 16_384 },
+	antigravity: { shard: "native", route: "call", argumentLimit: 16_384 },
+	"grok-build": { shard: "native", route: "call", argumentLimit: 16_384 },
 }
 
 export const MODEL_REQUEST_LIMIT = 64 * 1024
 export const HUGE_RESULT_BYTES = 4 * 1024 * 1024 + 1024
 export const LONG_SCRIPT_LENGTH = 17_000
+const longScript = `const pad = "${"x".repeat(LONG_SCRIPT_LENGTH)}"; return pad.length`
 
 const textSchema = { type: "object", properties: { text: { type: "string" } }, required: ["text"] }
 const tool = (name: string, description: string, inputSchema: unknown = textSchema) => ({
@@ -218,7 +224,12 @@ export const contractSteps = (
 	],
 	[
 		"invalid-arguments",
-		[...smallReach(harness, "small", "lookup"), direct("small", "lookup", { text: 5 }, "", true)],
+		[
+			...smallReach(harness, "small", "lookup"),
+			harnessTable[harness].convertsArguments === true
+				? direct("small", "lookup", { text: 5 }, "")
+				: direct("small", "lookup", { text: 5 }, "", true),
+		],
 	],
 	[
 		"large-no-codemode",
@@ -227,7 +238,9 @@ export const contractSteps = (
 	[
 		"long-script",
 		[
-			script(`const pad = "${"x".repeat(LONG_SCRIPT_LENGTH)}"; return pad.length`, "", true),
+			harnessTable[harness].argumentLimit === undefined
+				? script(longScript, String(LONG_SCRIPT_LENGTH))
+				: script(longScript, `over ${harnessTable[harness].argumentLimit} characters`, true),
 			...smallReach(harness, "small", "echo"),
 			direct("small", "echo", { text: "after" }, "echo:after"),
 		],

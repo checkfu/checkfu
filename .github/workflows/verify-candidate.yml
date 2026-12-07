@@ -33,6 +33,7 @@ on:
           - harness-automations
           - harness-connections
           - tool-contract
+          - tool-contract-native
           - provider-turns
           - coding-sdk-mcp
           - coding-cli-yaml
@@ -119,7 +120,7 @@ jobs:
     needs: packages
     runs-on: ubuntu-latest
     # Keep time for cold dependency setup outside the journey limit.
-    timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || (matrix.group == 'harnesses' || matrix.group == 'tool-contract') && 55 || 40 }}
+    timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || (matrix.group == 'harnesses' || matrix.group == 'tool-contract-native') && 55 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -134,7 +135,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 'domain-checkfu' || '' }}
-          machine-images: ${{ contains(fromJSON('["browser","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","provider-turns","coding-sdk-mcp","coding-cli-yaml"]'), matrix.group) }}
+          machine-images: ${{ contains(fromJSON('["browser","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","tool-contract-native","provider-turns","coding-sdk-mcp","coding-cli-yaml"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
@@ -152,7 +153,7 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Run the journey group
         # Allow the provider suite to complete even when the container image cache is cold.
-        timeout-minutes: ${{ (matrix.group == 'harnesses' || matrix.group == 'tool-contract') && 42 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'harness-automations' && 24 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
+        timeout-minutes: ${{ (matrix.group == 'harnesses' || matrix.group == 'tool-contract-native') && 42 || matrix.group == 'tool-contract' && 30 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'harness-automations' && 24 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
