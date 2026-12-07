@@ -273,6 +273,7 @@ export const isCheckfuError = (value: unknown): value is CheckfuSdkError =>
 /** The SDK's base error: every error the SDK raises is an instance. */
 export class CheckfuError extends Error {
 	override readonly name: string = "CheckfuError"
+	readonly _tag: string = "CheckfuError"
 
 	static override [Symbol.hasInstance](value: unknown): value is CheckfuSdkError | CheckfuError {
 		return (
