@@ -1,5 +1,4 @@
-import { webhooks } from "@checkfu/integrations/webhooks"
-import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { inboundWebhookEvents, isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -67,7 +66,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
 						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
-							const events: ReadonlyArray<string> = webhooks[payload.type].events
+							const events: ReadonlyArray<string> = inboundWebhookEvents[payload.type]
 							if (!events.includes(payload.event)) {
 								return yield* reject(
 									400,

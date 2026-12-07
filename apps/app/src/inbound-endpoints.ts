@@ -1,4 +1,3 @@
-import { webhooks } from "@checkfu/integrations/webhooks"
 import type {
 	InboundBinding as ListedSchema,
 	InboundBindingCreated as BindingSchema,
@@ -32,9 +31,6 @@ export const isUnconfirmedEndpointCreate = (error: unknown): error is Unconfirme
 	Predicate.isTagged(error, "UnconfirmedEndpointCreate") &&
 	"id" in error &&
 	(error.id === null || typeof error.id === "string")
-
-export const providerEvents = (source: Source): ReadonlyArray<string> =>
-	source === "webhook" || source === "discord" ? [] : webhooks[source].events
 
 interface Wire {
 	readonly id?: unknown

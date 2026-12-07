@@ -59,6 +59,18 @@ const filterNames = {
 	channel: "Channels",
 } satisfies Record<CatalogKind | "all", string>
 
+type CatalogSurface = CatalogCapability["surface"] | "schedule"
+type CatalogRow = Omit<CatalogEntry, "capabilities"> & {
+	readonly capabilities: ReadonlyArray<
+		CatalogCapability | { readonly kind: "trigger"; readonly surface: "schedule" }
+	>
+}
+const schedule: CatalogRow = {
+	id: "schedule",
+	name: "Schedule",
+	capabilities: [{ kind: "trigger", surface: "schedule" }],
+}
+
 const surfaceNames = {
 	inference: "Model provider",
 	mcp: "MCP connector",
@@ -67,7 +79,7 @@ const surfaceNames = {
 	webhook: "Webhook trigger",
 	schedule: "Scheduled trigger",
 	channel: "Conversation channel",
-} satisfies Record<CatalogCapability["surface"], string>
+} satisfies Record<CatalogSurface, string>
 
 const Message = UiSchema.TaggedEnum({
 	SelectedFilter: { kind: Filter },
@@ -76,7 +88,7 @@ const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 })
 
-function setupAction(id: string, name: string, surface: CatalogCapability["surface"]) {
+function setupAction(id: string, name: string, surface: CatalogSurface) {
 	if (surface === "inference" && isProvider(id)) {
 		return {
 			href: hrefWith("/vaults", { provider: id }) + "#provider-credentials",
@@ -110,7 +122,7 @@ function setupAction(id: string, name: string, surface: CatalogCapability["surfa
 		: undefined
 }
 
-const searchText = ({ id, name, domain, categories }: CatalogEntry) =>
+const searchText = ({ id, name, domain, categories }: CatalogRow) =>
 	[name, id, domain, ...(categories ?? [])].join(" ").toLowerCase()
 
 const patchFilters = (
@@ -143,7 +155,8 @@ export const IntegrationCatalog = Html.component({
 			const { category, q: query = "", setup } = h.props
 			const kind = isFilter(category) ? category : "all"
 			const availableOnly = setup === "true"
-			const candidates = kind === "all" ? catalog : catalogByKind[kind]
+			const entries = kind === "all" ? catalog : catalogByKind[kind]
+			const candidates = kind === "all" || kind === "trigger" ? [...entries, schedule] : entries
 			const term = query.trim().toLowerCase()
 			const matches = candidates
 				.filter((entry) => searchText(entry).includes(term))

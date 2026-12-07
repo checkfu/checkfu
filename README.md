@@ -155,6 +155,8 @@ To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` on the ser
 
 ## Architecture
 
+Checkfu chooses which events to route and how to run them. Vendor protocol details live in `@checkfu/integrations`.
+
 | Layer | Packages | Role |
 | :--- | :--- | :--- |
 | **Harnesses** | [`@checkfu/harnesses`](https://www.npmjs.com/package/@checkfu/harnesses) | Runs agent turns and tool pauses across Durable Objects, containers, and custom endpoints. |
