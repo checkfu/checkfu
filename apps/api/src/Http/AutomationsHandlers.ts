@@ -1490,7 +1490,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* notReadable(id)
 				}
 				const now = yield* Clock.currentTimeMillis
-				const onceAt = state.schedule_once_at ?? 0
+				const onceAt = state.schedule_once_at
 				const schedule =
 					onceAt > 0
 						? { type: "once" as const, at: onceAt }

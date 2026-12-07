@@ -105,7 +105,7 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 		const current = yield* automations.get(source.id)
 		if (
 			current.status !== "active" ||
-			(current.schedule_expression === "" && (current.schedule_once_at ?? 0) === 0) ||
+			(current.schedule_expression === "" && current.schedule_once_at === 0) ||
 			current.activation !== state.activation
 		) {
 			return
@@ -123,7 +123,7 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			)
 			return
 		}
-		const scheduled_at = state.schedule.type === "once" ? (current.schedule_once_at ?? 0) : next
+		const scheduled_at = state.schedule.type === "once" ? current.schedule_once_at : next
 		const retry_at = current.schedule_retry_at === 0 ? undefined : current.schedule_retry_at
 		if (scheduled_at <= current.last_scheduled_at || next !== (retry_at ?? scheduled_at)) {
 			return

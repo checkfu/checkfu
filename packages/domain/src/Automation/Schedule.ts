@@ -96,14 +96,14 @@ export const changesSchedule = (
 	current: {
 		readonly schedule_expression: string
 		readonly schedule_timezone: string
-		readonly schedule_once_at?: number
+		readonly schedule_once_at: number
 	},
 ): boolean => {
 	const fields = automationScheduleFields(schedule)
 	return Boolean.some([
 		fields.schedule_expression !== current.schedule_expression,
 		fields.schedule_timezone !== current.schedule_timezone,
-		fields.schedule_once_at !== (current.schedule_once_at ?? 0),
+		fields.schedule_once_at !== current.schedule_once_at,
 	])
 }
 
