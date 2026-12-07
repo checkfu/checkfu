@@ -208,6 +208,15 @@ describe("Sessions", () => {
 		expect(
 			systemContextForSegment(decode({ ...delivery, turn_system_context: "At turn start" })),
 		).toBe("At turn start")
+		const previous = decode({
+			...delivery,
+			turn_system_context: "At turn start",
+			unsent: ["Queued image"],
+			unsent_images: [{ file_id: "file_saved", media_type: "image/png" }],
+		})
+		expect(previous.unsent).toEqual(["Queued image"])
+		expect(previous.unsent_images).toEqual([{ file_id: "file_saved", media_type: "image/png" }])
+		expect(previous.unsent_command_ids).toBeUndefined()
 	})
 
 	it("applies the same bounds to user message events and initial messages", () => {

@@ -35,6 +35,7 @@ export const TurnInputState = Schema.Struct({
 	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageLineText),
 	unsent_images: Schema.optionalKey(Schema.Array(MessageImage)),
+	unsent_command_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	last_reply_turn: NonNegativeInt,
 	last_context_turn: NonNegativeInt,
 	segment: PositiveInt,
@@ -48,7 +49,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 	state.turn_system_context ?? undefined
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 18,
+	version: 19,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -97,7 +98,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 					state.system_context === undefined ? text : `${state.system_context}\n\n${text}`,
 			}
 		},
-		"user.message": (state, event) => {
+		"user.message": (state, event, { envelope }) => {
 			if (state === null) {
 				return null
 			}
@@ -105,6 +106,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 			return {
 				...state,
 				unsent: [...state.unsent, text],
+				unsent_command_ids: [...(state.unsent_command_ids ?? []), envelope.commandId],
 				...(event.images === undefined
 					? {}
 					: { unsent_images: [...(state.unsent_images ?? []), ...event.images] }),
@@ -116,7 +118,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 				: e.turn === state.turn
 					? { ...state, segment: state.segment + 1 }
 					: (() => {
-							const { unsent_images, input_images: _, ...rest } = state
+							const { unsent_images, input_images: _, unsent_command_ids: __, ...rest } = state
 							return {
 								...rest,
 								turn: e.turn,
@@ -161,7 +163,13 @@ export class TurnInput extends Domain.View("TurnInput", {
 			if (state === null) {
 				return null
 			}
-			const { pending_reply: _, input_images: __, unsent_images: ___, ...closed } = state
+			const {
+				pending_reply: _,
+				input_images: __,
+				unsent_images: ___,
+				unsent_command_ids: ____,
+				...closed
+			} = state
 			return { ...closed, input: [], unsent: [] }
 		},
 	},
