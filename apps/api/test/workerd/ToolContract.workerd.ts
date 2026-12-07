@@ -1,0 +1,459 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
+import { addJourneys, productModels } from "./HarnessProductJourney.ts"
+import { startProductProviders } from "./HarnessProductProviders.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startScriptedMcpServer } from "./ScriptedMcpServer.ts"
+import type { ScriptedMcpServer } from "./ScriptedMcpServer.ts"
+import {
+	askTools,
+	contractJourneys,
+	HUGE_RESULT_BYTES,
+	harnessTable,
+	huge,
+	largeTargets,
+	largeTools,
+	MODEL_REQUEST_LIMIT,
+	promptOf,
+	replyOf,
+	serverName,
+	slow,
+	smallTools,
+	wideArgument,
+} from "./ToolContract.ts"
+import type { CaseName } from "./ToolContract.ts"
+import { gapOf } from "./ToolContractGaps.ts"
+import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+
+addJourneys(contractJourneys(AGENT_HARNESSES))
+
+type Providers = Awaited<ReturnType<typeof startProductProviders>>
+let providers: Providers
+let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+const startedStages = new Set<string>()
+
+const start = async (stage?: string) => {
+	const started = await startAlchemyDev(providers.openAI.baseUrl, providers.openAI.baseUrl, stage, {
+		anthropicBaseUrl: providers.provider.baseUrl,
+		deepSeekBaseUrl: providers.provider.baseUrl,
+		openRouterBaseUrl: providers.provider.baseUrl,
+		customHarness: providers.custom.registration,
+	})
+	startedStages.add(started.stage)
+	return started
+}
+
+beforeAll(async () => {
+	providers = await startProductProviders()
+	worker = await start()
+}, 480_000)
+
+afterAll(async () => {
+	try {
+		await worker?.stop()
+		await removeCrashedRuntimes(startedStages)
+	} finally {
+		await Promise.all([
+			providers?.openAI.close(),
+			providers?.provider.close(),
+			providers?.custom.close(),
+		])
+	}
+}, 120_000)
+
+const helpers = () =>
+	piSessionHelpers({ baseUrl: () => worker.baseUrl, agentId: () => "", environmentId: () => "" })
+
+type Fixture = "small" | "large" | "ask" | "down" | "signin" | "huge" | "big" | "slow"
+const fixtures: Record<
+	Fixture,
+	() => Promise<{ readonly url: string; readonly server?: ScriptedMcpServer }>
+> = {
+	small: async () => {
+		const server = await startScriptedMcpServer({ tools: smallTools })
+		return { url: server.url, server }
+	},
+	large: async () => {
+		const server = await startScriptedMcpServer({ tools: largeTools })
+		return { url: server.url, server }
+	},
+	ask: async () => {
+		const server = await startScriptedMcpServer({ tools: askTools })
+		return { url: server.url, server }
+	},
+	down: async () => ({ url: "http://127.0.0.1:1/mcp" }),
+	signin: async () => {
+		const server = await startScriptedMcpServer({ tools: smallTools, authorize: () => false })
+		return { url: server.url, server }
+	},
+	huge: async () => {
+		const server = await startScriptedMcpServer({ tools: huge, hugeBytes: HUGE_RESULT_BYTES })
+		return { url: server.url, server }
+	},
+	big: async () => {
+		const server = await startScriptedMcpServer({
+			tools: huge,
+			callContent: [{ type: "text", text: `a large table ${"x".repeat(100_000)}` }],
+		})
+		return { url: server.url, server }
+	},
+	slow: async () => {
+		const server = await startScriptedMcpServer({ tools: slow })
+		return { url: server.url, server }
+	},
+}
+
+const setups: Record<
+	CaseName,
+	{
+		readonly fixtures: ReadonlyArray<Fixture>
+		readonly codemode?: false
+		readonly timeout?: number
+	}
+> = {
+	small: { fixtures: ["small"] },
+	"large-free": { fixtures: ["large"] },
+	"large-ask": { fixtures: ["large"] },
+	"large-wide": { fixtures: ["large"] },
+	"large-request-size": { fixtures: ["large"] },
+	"ask-allow": { fixtures: ["ask"] },
+	"ask-deny": { fixtures: ["ask"] },
+	"ask-script": { fixtures: ["ask"] },
+	unavailable: { fixtures: ["small", "down", "signin"] },
+	huge: { fixtures: ["huge"] },
+	slow: { fixtures: ["slow"], timeout: 480_000 },
+	"slow-restart": { fixtures: ["slow"] },
+	"invalid-arguments": { fixtures: ["small"] },
+	"large-no-codemode": { fixtures: ["large"], codemode: false },
+	"long-script": { fixtures: ["small"] },
+	"result-limit": { fixtures: ["big"] },
+}
+
+const askPolicy = { permission_policy: { type: "always_ask" } } as const
+const allowPolicy = { permission_policy: { type: "always_allow" } } as const
+
+const open = async (harness: AgentHarness, name: CaseName) => {
+	const { createResource } = helpers()
+	const started = await Promise.all(
+		setups[name].fixtures.map(async (fixture) => [fixture, await fixtures[fixture]()] as const),
+	)
+	const agent = await createResource("/v1/agents", {
+		name: `Tool contract ${name}`,
+		harness,
+		model: productModels[harness],
+		mcp_servers: started.map(([fixture, { url }]) => ({
+			type: "url",
+			name: serverName(fixture),
+			url,
+		})),
+		tools: [
+			...started.map(([fixture]) => ({
+				type: "mcp_toolset",
+				mcp_server_name: serverName(fixture),
+				default_config: fixture === "ask" ? askPolicy : allowPolicy,
+				...(fixture === "large" ? { configs: [{ name: largeTargets.ask, ...askPolicy }] } : {}),
+			})),
+			...(setups[name].codemode === false
+				? [{ type: "agent_toolset", configs: [{ name: "codemode", enabled: false }] }]
+				: []),
+		],
+	})
+	const environment = await createResource("/v1/environments", { name: `Tool contract ${name}` })
+	const session = await createResource("/v1/sessions", {
+		agent: agent.id,
+		environment_id: environment.id,
+	})
+	const servers = new Map(started.map(([fixture, { server }]) => [fixture, server]))
+	return {
+		session: session.id,
+		calls: (fixture: Fixture) => servers.get(fixture)?.calls ?? [],
+		close: () => Promise.all([...servers.values()].map((server) => server?.close())),
+	}
+}
+
+const idleAfter = async (
+	sessionId: string,
+	seq: number,
+	stop: "end_turn" | "requires_action",
+	timeout = 240_000,
+) => {
+	const { listAllEvents } = helpers()
+	return vi.waitFor(
+		async () => {
+			const events = await listAllEvents(sessionId)
+			const idle = events.findLast(
+				({ type, seq: at }) => type === "session.status_idle" && at > seq,
+			)
+			if (idle?.stop_reason?.type !== stop) {
+				throw new Error(`Session ${sessionId} has not stopped with ${stop}: ${story(events)}`)
+			}
+			return events
+		},
+		{ timeout, interval: 250 },
+	)
+}
+
+const send = async (sessionId: string, event: Schema.JsonObject) => {
+	const sent = await helpers().apiJson(`/v1/sessions/${sessionId}/events`, {
+		method: "POST",
+		body: { events: [event] },
+	})
+	expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+}
+
+const story = (events: Awaited<ReturnType<typeof idleAfter>>) =>
+	JSON.stringify(
+		events
+			.filter(({ type }) => type.startsWith("agent.") || type.startsWith("session."))
+			.map(({ type, name, input, content, is_error, stop_reason, ...rest }) => ({
+				type,
+				...(type === "session.error" ? { rest } : {}),
+				name,
+				input,
+				content: JSON.stringify(content)?.slice(0, 400),
+				is_error,
+				stop_reason,
+			})),
+	).slice(0, 6000)
+
+const finalReply = (events: Awaited<ReturnType<typeof idleAfter>>) =>
+	events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text
+
+const runTurn = async (harness: AgentHarness, name: CaseName, answer?: "allow" | "deny") => {
+	const opened = await open(harness, name)
+	try {
+		await send(opened.session, userMessage(promptOf(name, harness)))
+		let seq = 0
+		if (answer !== undefined) {
+			const parked = await idleAfter(opened.session, seq, "requires_action")
+			const call = parked.findLast(({ type }) => type === "agent.mcp_tool_use")
+			expect(call?.tool_use_id).toBeDefined()
+			seq = parked.at(-1)?.seq ?? 0
+			await send(opened.session, {
+				type: "user.tool_confirmation",
+				tool_use_id: call?.tool_use_id ?? "",
+				result: answer,
+				...(answer === "deny" ? { deny_message: "Restricted by the owner." } : {}),
+			})
+		}
+		const events = await idleAfter(opened.session, seq, "end_turn", setups[name].timeout)
+		return { ...opened, events }
+	} finally {
+		await opened.close()
+	}
+}
+
+const modelRequestBytes = (harness: AgentHarness, prompt: string) => {
+	if (harness === "pi" || harness === "codex") {
+		return providers.openAI.requests
+			.filter(({ userTexts }) => userTexts.some((text) => text.includes(prompt)))
+			.map(({ bytes }) => bytes)
+	}
+	if (harness === "custom") {
+		return providers.custom.calls
+			.filter(({ input }) => input === prompt)
+			.map((call) => providers.custom.bytes(call))
+	}
+	return providers.provider.calls
+		.filter(({ body }) => body.includes(prompt))
+		.map(({ body }) => Buffer.byteLength(body))
+}
+
+const contract: Record<
+	Exclude<CaseName, "slow-restart">,
+	(harness: AgentHarness) => Promise<void>
+> = {
+	small: async (harness) => {
+		const { events } = await runTurn(harness, "small")
+		expect(finalReply(events), story(events)).toBe(replyOf("small"))
+		const use = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === "lookup")
+		expect(use).toMatchObject({ mcp_server_name: serverName("small"), input: { text: "first" } })
+		const result = events.find(
+			({ type, tool_use_id }) =>
+				type === "agent.mcp_tool_result" && tool_use_id === use?.tool_use_id,
+		)
+		expect(result).toMatchObject({ is_error: false })
+		expect(JSON.stringify(result?.content)).toContain("echo:first")
+	},
+	"large-free": async (harness) => {
+		const { events, calls } = await runTurn(harness, "large-free")
+		expect(finalReply(events), story(events)).toBe(replyOf("large-free"))
+		expect(calls("large")).toEqual([{ name: largeTargets.free, arguments: { text: "ledger" } }])
+	},
+	"large-ask": async (harness) => {
+		const { events, calls } = await runTurn(harness, "large-ask", "allow")
+		expect(finalReply(events), story(events)).toBe(replyOf("large-ask"))
+		expect(calls("large")).toEqual([{ name: largeTargets.ask, arguments: { text: "close" } }])
+	},
+	"large-wide": async (harness) => {
+		const { events, calls } = await runTurn(harness, "large-wide")
+		expect(finalReply(events), story(events)).toBe(replyOf("large-wide"))
+		expect(calls("large")).toEqual([
+			{ name: largeTargets.wide, arguments: { filing: wideArgument(6) } },
+		])
+	},
+	"large-request-size": async (harness) => {
+		const { events } = await runTurn(harness, "large-request-size")
+		expect(finalReply(events), story(events)).toBe(replyOf("large-request-size"))
+		const sizes = modelRequestBytes(harness, promptOf("large-request-size", harness))
+		expect(sizes.length).toBeGreaterThan(0)
+		expect(Math.max(...sizes)).toBeLessThanOrEqual(MODEL_REQUEST_LIMIT)
+	},
+	"ask-allow": async (harness) => {
+		const { events, calls } = await runTurn(harness, "ask-allow", "allow")
+		expect(finalReply(events), story(events)).toBe(replyOf("ask-allow"))
+		expect(calls("ask")).toEqual([{ name: "confirm", arguments: { text: "yes" } }])
+	},
+	"ask-deny": async (harness) => {
+		const { events, calls } = await runTurn(harness, "ask-deny", "deny")
+		expect(finalReply(events), story(events)).toBe(replyOf("ask-deny"))
+		expect(calls("ask")).toEqual([])
+	},
+	"ask-script": async (harness) => {
+		const { events, calls } = await runTurn(harness, "ask-script")
+		expect(finalReply(events), story(events)).toBe(replyOf("ask-script"))
+		expect(calls("ask")).toEqual([])
+	},
+	unavailable: async (harness) => {
+		const { events, calls } = await runTurn(harness, "unavailable")
+		expect(finalReply(events), story(events)).toBe(replyOf("unavailable"))
+		expect(calls("small")).toEqual([{ name: "echo", arguments: { text: "still" } }])
+	},
+	huge: async (harness) => {
+		const { events } = await runTurn(harness, "huge")
+		expect(finalReply(events), story(events)).toBe(replyOf("huge"))
+		const result = events.find(({ type }) => type === "agent.mcp_tool_result")
+		expect(JSON.stringify(result?.content).length).toBeLessThan(HUGE_RESULT_BYTES)
+	},
+	slow: async (harness) => {
+		const { events, calls } = await runTurn(harness, "slow")
+		expect(finalReply(events), story(events)).toBe(replyOf("slow"))
+		expect(calls("slow")).toHaveLength(1)
+	},
+	"invalid-arguments": async (harness) => {
+		const { events, calls } = await runTurn(harness, "invalid-arguments")
+		expect(finalReply(events), story(events)).toBe(replyOf("invalid-arguments"))
+		expect(calls("small")).toEqual([])
+	},
+	"large-no-codemode": async (harness) => {
+		const { events, calls } = await runTurn(harness, "large-no-codemode")
+		expect(finalReply(events), story(events)).toBe(replyOf("large-no-codemode"))
+		expect(calls("large")).toEqual([{ name: largeTargets.free, arguments: { text: "plain" } }])
+	},
+	"long-script": async (harness) => {
+		const { events, calls } = await runTurn(harness, "long-script")
+		expect(finalReply(events), story(events)).toBe(replyOf("long-script"))
+		expect(calls("small")).toEqual([{ name: "echo", arguments: { text: "after" } }])
+	},
+	"result-limit": async (harness) => {
+		const { events } = await runTurn(harness, "result-limit")
+		expect(finalReply(events), story(events)).toBe(replyOf("result-limit"))
+		expect(events.find(({ type }) => type === "agent.mcp_tool_result")).toMatchObject({
+			truncated: true,
+		})
+		expect(
+			JSON.stringify(events.find(({ type }) => type === "agent.mcp_tool_result")?.content).length,
+		).toBeLessThanOrEqual(harnessTable[harness].resultLimit * 2)
+	},
+}
+
+const contractTest = (
+	harness: AgentHarness,
+	name: CaseName,
+	timeout: number,
+	check: () => Promise<void>,
+) => {
+	const gap = gapOf(harness, name)
+	if (gap === undefined) {
+		it(`${name} on ${harness}`, { tags: ["acceptance"], timeout }, check)
+	} else {
+		it.fails(`${name} on ${harness} (gap: ${gap})`, { tags: ["acceptance"], timeout }, check)
+	}
+}
+
+const cases = Object.entries(contract) as Array<
+	[keyof typeof contract, (harness: AgentHarness) => Promise<void>]
+>
+
+describe("tool contract", () => {
+	for (const [name, check] of cases.filter(([name]) => name !== "slow")) {
+		for (const harness of AGENT_HARNESSES) {
+			contractTest(harness, name, setups[name].timeout ?? 300_000, () => check(harness))
+		}
+	}
+})
+
+describe.concurrent("tool contract on a call that never answers", () => {
+	for (const harness of AGENT_HARNESSES) {
+		contractTest(harness, "slow", setups.slow.timeout ?? 480_000, () => contract.slow(harness))
+	}
+})
+
+const settlesOnce = async (
+	entry:
+		| {
+				readonly session: string
+				readonly seq: number
+				readonly calls: () => ReadonlyArray<ScriptedMcpServer["calls"][number]>
+		  }
+		| undefined,
+) => {
+	if (entry === undefined) {
+		throw new Error("The harness never sent the slow call.")
+	}
+	const events = await idleAfter(entry.session, entry.seq, "end_turn")
+	expect(finalReply(events), story(events)).toBe(replyOf("slow-restart"))
+	expect(entry.calls()).toHaveLength(1)
+}
+
+describe("tool contract across a restart", () => {
+	const parked = new Map<
+		AgentHarness,
+		{
+			readonly session: string
+			readonly seq: number
+			readonly calls: () => ReadonlyArray<ScriptedMcpServer["calls"][number]>
+		}
+	>()
+	const servers: Array<() => Promise<ReadonlyArray<void>>> = []
+	beforeAll(async () => {
+		await Promise.allSettled(
+			AGENT_HARNESSES.map(async (harness) => {
+				const opened = await open(harness, "slow-restart")
+				servers.push(opened.close)
+				await send(opened.session, userMessage(promptOf("slow-restart", harness)))
+				await vi.waitFor(
+					() => {
+						if (opened.calls("slow").length === 0) {
+							throw new Error(`Wait for ${harness} to send the slow call.`)
+						}
+					},
+					{ timeout: 240_000, interval: 250 },
+				)
+				const events = await helpers().listAllEvents(opened.session)
+				parked.set(harness, {
+					session: opened.session,
+					seq: events.at(-1)?.seq ?? 0,
+					calls: () => opened.calls("slow"),
+				})
+			}),
+		)
+		const stage = worker.stage
+		await worker.halt()
+		worker = await start(stage)
+	}, 900_000)
+	afterAll(() => Promise.all(servers.map((close) => close())))
+
+	for (const harness of AGENT_HARNESSES) {
+		contractTest(harness, "slow-restart", 300_000, () => settlesOnce(parked.get(harness)))
+	}
+})
+
+describe("tool contract script", () => {
+	it("asked every model only what the contract scripted", { tags: ["acceptance"] }, () => {
+		expect(providers.unexpected).toEqual([])
+	})
+})

@@ -301,6 +301,7 @@ jobs:
               --exclude test/workerd/WorkflowJudgment.workerd.ts
               --exclude test/workerd/WorkerRetirement.workerd.ts
               --exclude test/workerd/HarnessOpenApi.workerd.ts
+              --exclude test/workerd/ToolContract.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts
               --exclude test/workerd/TurnExecutor.workerd.ts
               --exclude test/workerd/SessionAdmission.workerd.ts
@@ -311,6 +312,11 @@ jobs:
           - name: harness-connections
             group: harness-connections
             mode: --full
+          - name: tool-contract
+            group: tool-contract
+            mode: --full
+            timeout: 40
+            jobTimeout: 55
           - name: sandboxes
             group: ""
             args: >-

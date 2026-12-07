@@ -10,6 +10,7 @@ export interface ScriptedMcpServer {
 	readonly streamedRequests: ReadonlyArray<string | number>
 	readonly closedStreams: ReadonlyArray<string | number>
 	readonly cancellations: ReadonlyArray<string | number>
+	readonly calls: ReadonlyArray<{ readonly name: string; readonly arguments: unknown }>
 	readonly holdHandshakes: () => () => void
 	readonly holdMethod: (method: string) => () => void
 	readonly expireSessions: () => void
@@ -49,6 +50,13 @@ export const startScriptedMcpServer = async (
 		readonly stream?: "held" | "ping" | "silent"
 		readonly callContent?: ReadonlyArray<unknown>
 		readonly authorize?: (authorization: string | undefined) => boolean
+		readonly tools?: ReadonlyArray<{
+			readonly name: string
+			readonly description: string
+			readonly inputSchema: unknown
+		}>
+		readonly hugeBytes?: number
+		readonly answer?: (name: string, args: unknown) => string
 	} = {},
 ): Promise<ScriptedMcpServer> => {
 	const methods: Array<string> = []
@@ -57,6 +65,7 @@ export const startScriptedMcpServer = async (
 	const streamedRequests: Array<string | number> = []
 	const closedStreams: Array<string | number> = []
 	const cancellations: Array<string | number> = []
+	const calls: Array<{ readonly name: string; readonly arguments: unknown }> = []
 	const answers = new Map<string, () => void>()
 	let pings = 0
 	const sockets = new Set<Socket>()
@@ -112,7 +121,8 @@ export const startScriptedMcpServer = async (
 				return {
 					result: {
 						tools: [
-							...(page === 0
+							...(page === 0 && options.tools !== undefined ? options.tools : []),
+							...(page === 0 && options.tools === undefined
 								? [
 										tool("echo", "Echo a text back."),
 										tool("boom", "Fails."),
@@ -126,6 +136,22 @@ export const startScriptedMcpServer = async (
 				}
 			}
 			case "tools/call": {
+				calls.push({ name: message.params?.name ?? "", arguments: message.params?.arguments })
+				if (options.answer !== undefined) {
+					return {
+						result: {
+							content: [
+								{
+									type: "text",
+									text: options.answer(message.params?.name ?? "", message.params?.arguments),
+								},
+							],
+						},
+					}
+				}
+				if (message.params?.name === "slow") {
+					return Promise.withResolvers<never>().promise
+				}
 				if (options.callContent !== undefined) {
 					return { result: { content: options.callContent } }
 				}
@@ -136,7 +162,7 @@ export const startScriptedMcpServer = async (
 					return {
 						result: {
 							content: [{ type: "text", text: "a large table" }],
-							structuredContent: { rows: "x".repeat(300_000) },
+							structuredContent: { rows: "x".repeat(options.hugeBytes ?? 300_000) },
 						},
 					}
 				}
@@ -287,6 +313,7 @@ export const startScriptedMcpServer = async (
 		streamedRequests,
 		closedStreams,
 		cancellations,
+		calls,
 		holdHandshakes: () => holdMethod("initialize"),
 		holdMethod,
 		expireSessions: () => sessions.clear(),

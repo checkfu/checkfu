@@ -13,12 +13,17 @@ import {
 export const startProductProviders = async () => {
 	let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>> | undefined
 	let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>> | undefined
+	const unexpected: Array<string> = []
+	const unknown = (request: unknown) => {
+		unexpected.push(JSON.stringify(request).slice(0, 2000))
+		return "Unknown scripted request."
+	}
 	const openAI = await startFakeOpenAIResponsesServer(
 		(request) =>
 			productOpenAIAnswer(request) ?? {
 				kind: "http_error",
 				status: 400,
-				message: "Unknown scripted request.",
+				message: unknown(request.body),
 			},
 	)
 	try {
@@ -28,19 +33,19 @@ export const startProductProviders = async () => {
 				return request !== undefined &&
 					productPrompt((prompt) => request.prompt.task === prompt) !== undefined
 					? productVendorAnswer(request)
-					: { text: "Checkfu vendor harness fixture." }
+					: { text: request === undefined ? "Checkfu vendor harness fixture." : unknown(request) }
 			}
 			const prompt = productPrompt((text) => body.includes(text))
 			return prompt === undefined
-				? { text: "Unknown scripted request." }
+				? { text: unknown(body) }
 				: productModelAnswer(body, model === "claude-sonnet-4-6", prompt)
 		})
 		custom = await startScriptedCustomHarnessServer((request) =>
 			productPrompt((prompt) => request.input === prompt) === undefined
-				? undefined
+				? { version: 1, type: "reply", text: unknown(request) }
 				: productCustomAnswer(request),
 		)
-		return { openAI, provider, custom }
+		return { openAI, provider, custom, unexpected }
 	} catch (error) {
 		await Promise.all([openAI.close(), provider?.close(), custom?.close()])
 		throw error
