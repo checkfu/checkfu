@@ -1,4 +1,9 @@
-import type { InboundBinding, InboundBindingInput, InboundSetup } from "@checkfu/sdk/Api"
+import type {
+	InboundBinding,
+	InboundBindingInput,
+	InboundSetup,
+	RegisterInboundSubscriptionBody,
+} from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
@@ -21,6 +26,16 @@ export interface InboundBindingRecordPage {
 	readonly data: ReadonlyArray<InboundBindingRecord>
 	readonly next_page: string | null
 }
+
+export type InboundRegistrationResult =
+	| InboundBindingRecord
+	| null
+	| "refused"
+	| "unavailable"
+	| "uncertain"
+export type InboundRevocation = { readonly subscription_cleanup?: "removed" | "uncertain" }
+
+export const INBOUND_REGISTRATION_ORIGIN_ENV = "CHECKFU_INBOUND_REGISTRATION_ORIGIN"
 
 export type InboundMetadataPatch = Readonly<Record<string, string | null>> | null
 
@@ -54,7 +69,15 @@ interface InboundService {
 		token: string,
 		workspaceId?: WorkspaceId,
 	) => Effect.Effect<InboundBindingRecord | null | "invalid">
-	readonly revoke: (id: string, workspaceId?: WorkspaceId) => Effect.Effect<boolean>
+	readonly registerSubscription: (
+		id: string,
+		input: RegisterInboundSubscriptionBody,
+		workspaceId: WorkspaceId,
+	) => Effect.Effect<InboundRegistrationResult>
+	readonly revoke: (
+		id: string,
+		workspaceId?: WorkspaceId,
+	) => Effect.Effect<InboundRevocation | null>
 	readonly receive: (
 		id: string,
 		headers: Readonly<Record<string, string>>,

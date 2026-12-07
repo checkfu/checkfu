@@ -28,20 +28,27 @@ import {
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
-import type { InboundBinding, InboundBindingInput, InboundSetup } from "@checkfu/sdk/Api"
+import type {
+	InboundBinding,
+	InboundBindingInput,
+	InboundSetup,
+	RegisterInboundSubscriptionBody,
+} from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { idempotentCommandId } from "../Http/HttpHelpers.ts"
+import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -49,9 +56,12 @@ import type {
 	InboundBindingRecord,
 	InboundBindingRecordPage,
 	InboundMetadataPatch,
+	InboundRegistrationResult,
 	InboundReply,
+	InboundRevocation,
 } from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
+import { InboundSubscription } from "./InboundSubscription.ts"
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 
@@ -60,6 +70,8 @@ const bindingPrefix = "binding:"
 const bindingKey = (id: string) => bindingPrefix + id
 const routeKey = (id: string) => `route:${id}`
 const revokedKey = (id: string) => `revoked:${id}`
+const REGISTRATION_WINDOW_MS = 70_000
+const cleanupKey = (id: string) => `subscription-cleanup:${id}`
 const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
@@ -159,11 +171,26 @@ type EventRoute = StoredTarget & {
 	readonly event: string
 }
 
+type Registration = {
+	readonly config: RegisterInboundSubscriptionBody
+	readonly attempt: string
+	readonly startedAt: number
+} & (
+	| { readonly status: "registering" | "uncertain" }
+	| {
+			readonly status: "registered"
+			readonly id: string
+			readonly expiresAt: string | null
+			readonly receiverUrl: string
+	  }
+)
+
 interface NativeBinding {
 	readonly type: NativeWebhookSource
 	readonly account: string | null
 	readonly sealed: string | null
 	readonly pendingUntil: number | null
+	readonly registration?: Registration
 }
 
 // Older endpoint-specific bindings stored a sentinel for an absent account.
@@ -223,6 +250,8 @@ const inboundObject = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const network = yield* DiscordNetwork
 	const secrets = yield* InboundSecrets
+	const subscription = yield* InboundSubscription
+	const random = yield* SecureRandom.SecureRandom
 
 	const firedBy = Effect.fnUntraced(function* (
 		id: InboundBinding["automation_id"],
@@ -375,10 +404,31 @@ const inboundObject = Effect.gen(function* () {
 		}
 	})
 
-	return { automationViews, start, dispatch, result, pendingApproval, network, secrets }
+	return {
+		automationViews,
+		start,
+		dispatch,
+		result,
+		pendingApproval,
+		network,
+		secrets,
+		subscription,
+		random,
+	}
 }).pipe(
-	Effect.map(({ automationViews, start, dispatch, result, pendingApproval, network, secrets }) =>
+	Effect.map((dependencies) =>
 		Effect.gen(function* () {
+			const {
+				automationViews,
+				start,
+				dispatch,
+				result,
+				pendingApproval,
+				network,
+				secrets,
+				subscription,
+				random,
+			} = dependencies
 			const { storage } = yield* ObjectState
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
 			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
@@ -400,12 +450,19 @@ const inboundObject = Effect.gen(function* () {
 					return { ...base, automation_id: targetAutomationId(binding) }
 				}
 				const route = yield* loadRoute(id, binding)
+				const registration = binding.registration
+				const subscriptionStatus =
+					registration?.status === "registering" &&
+					(yield* Clock.currentTimeMillis) >= registration.startedAt + REGISTRATION_WINDOW_MS
+						? "uncertain"
+						: registration?.status
 				const account = boundAccount(binding)
 				return route === undefined
 					? null
 					: ({
 							...base,
 							...(account === null ? {} : { source_account: account }),
+							...(subscriptionStatus === undefined ? {} : { subscription: subscriptionStatus }),
 							...(webhooks[binding.type].setup === "import"
 								? { needs_signing_secret: binding.sealed === null }
 								: {}),
@@ -616,7 +673,12 @@ const inboundObject = Effect.gen(function* () {
 							if (sealed === null) {
 								return yield* Effect.die(new Error("Generated webhook secret is missing."))
 							}
-							binding = { ...stamps, type: input.type, automation_id: input.automation_id, sealed }
+							binding = {
+								...stamps,
+								type: input.type,
+								automation_id: input.automation_id,
+								sealed,
+							}
 							break
 						default:
 							binding = {
@@ -773,37 +835,179 @@ const inboundObject = Effect.gen(function* () {
 						if (!isResourceMetadata(next)) {
 							return "invalid" as const
 						}
-						const saved = { ...current, metadata: next, updated_at: yield* Clock.currentTimeMillis }
+						const saved = {
+							...current,
+							metadata: next,
+							updated_at: yield* Clock.currentTimeMillis,
+						}
 						yield* storage.put(bindingKey(id), saved)
 						return yield* summarize(id, saved)
 					}),
 				)
 
-			const revoke = (id: string, workspaceId?: WorkspaceId) =>
-				storage.transaction(
+			const registerSubscription = Effect.fnUntraced(function* (
+				id: string,
+				input: RegisterInboundSubscriptionBody,
+				workspaceId: WorkspaceId,
+			): Effect.fn.Return<InboundRegistrationResult> {
+				if (subscription === null) {
+					return "unavailable"
+				}
+				const attempt = yield* randomId(random, "hook")
+				const startedAt = yield* Clock.currentTimeMillis
+				const held = yield* storage.transaction(
 					Effect.gen(function* () {
-						const current = yield* loadBinding(id)
-						if (current === undefined || current === null) {
-							const revoked = yield* storage.get<boolean | string>(revokedKey(id))
-							if (revoked === undefined) {
-								return false
-							}
-							if (workspaceId === undefined) {
-								return true
-							}
-							return revoked === true
-								? workspaceId === DEFAULT_WORKSPACE_ID
-								: revoked === workspaceId
+						const binding = yield* loadBinding(id)
+						if (
+							binding === null ||
+							binding === undefined ||
+							!matchesWorkspace(binding, workspaceId)
+						) {
+							return { type: "result", result: null } as const
 						}
-						if (!matchesWorkspace(current, workspaceId)) {
-							return false
+						if (
+							binding.type === "webhook" ||
+							binding.type === "discord" ||
+							binding.pendingUntil !== null
+						) {
+							return { type: "result", result: "refused" } as const
 						}
-						yield* storage.put(revokedKey(id), bindingWorkspaceOf(current))
-						yield* storage.delete(bindingKey(id))
-						yield* storage.delete(routeKey(id))
-						return true
+						if (binding.registration !== undefined) {
+							return { type: "result", result: yield* summarize(id, binding) } as const
+						}
+						yield* storage.put(bindingKey(id), {
+							...binding,
+							registration: { status: "registering", attempt, startedAt, config: input },
+						} satisfies Binding)
+						return { type: "dispatch", binding } as const
 					}),
 				)
+				if (held.type === "result") {
+					return held.result
+				}
+				const { binding } = held
+				const scope = { workspaceId, credential: input.credential }
+				const receiverUrl = new URL(`/v1/incoming/${id}`, subscription.origin).href
+				const secret = binding.sealed === null ? undefined : yield* secrets.open(id, binding.sealed)
+				const result = yield* subscription.operations.register(
+					scope,
+					binding.type,
+					{
+						...input,
+						url: receiverUrl,
+						nowMs: startedAt,
+						...(secret === undefined ? {} : { secret }),
+					},
+					`inbound:${id}:${attempt}`,
+				)
+				const vendorSecret =
+					result.status === "registered" && result.secret !== null
+						? Redacted.value(result.secret)
+						: null
+				const usableSecret =
+					vendorSecret !== null &&
+					(!isEndpointWebhookSource(binding.type) ||
+						isWebhookEndpointSecret(binding.type, vendorSecret))
+				const sealed = usableSecret ? yield* secrets.seal(id, vendorSecret) : binding.sealed
+				const settled = yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						if (current?.type !== binding.type || current.registration?.attempt !== attempt) {
+							return null
+						}
+						const { registration: _registration, ...base } = current
+						if (result.status === "refused") {
+							yield* storage.put(bindingKey(id), base)
+							return "refused" as const
+						}
+						const registration: Registration =
+							result.status === "registered" &&
+							result.id !== null &&
+							sealed !== null &&
+							(vendorSecret === null || usableSecret)
+								? {
+										status: "registered",
+										config: input,
+										attempt,
+										startedAt,
+										id: result.id,
+										expiresAt: result.expiresAt,
+										receiverUrl,
+									}
+								: { status: "uncertain", config: input, attempt, startedAt }
+						const saved = {
+							...base,
+							sealed,
+							registration,
+							updated_at: yield* Clock.currentTimeMillis,
+						}
+						yield* storage.put(bindingKey(id), saved)
+						return yield* summarize(id, saved)
+					}),
+				)
+				if (settled === null && result.status === "registered" && result.id !== null) {
+					const cleanup = yield* subscription.operations.remove(
+						scope,
+						binding.type,
+						{ ...input, id: result.id },
+						`inbound:${id}:discard`,
+					)
+					yield* storage.put(cleanupKey(id), cleanup.status === "removed" ? "removed" : "uncertain")
+				}
+				return settled
+			})
+
+			const revoke = Effect.fnUntraced(function* (
+				id: string,
+				workspaceId?: WorkspaceId,
+			): Effect.fn.Return<InboundRevocation | null> {
+				const disabled = yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						if (current === null || current === undefined) {
+							const revoked = yield* storage.get<boolean | string>(revokedKey(id))
+							const owner = revoked === true ? DEFAULT_WORKSPACE_ID : revoked
+							return revoked === undefined || (workspaceId !== undefined && owner !== workspaceId)
+								? null
+								: { type: "previous" as const }
+						}
+						if (!matchesWorkspace(current, workspaceId)) {
+							return null
+						}
+						const owner = bindingWorkspaceOf(current)
+						const registration = "registration" in current ? current.registration : undefined
+						yield* storage.put(revokedKey(id), owner)
+						yield* storage.delete(bindingKey(id))
+						yield* storage.delete(routeKey(id))
+						if (registration !== undefined) {
+							yield* storage.put(cleanupKey(id), "uncertain")
+						}
+						return { type: "disabled" as const, registration, owner, source: current.type }
+					}),
+				)
+				if (disabled === null) {
+					return null
+				}
+				if (
+					disabled.type === "disabled" &&
+					disabled.registration?.status === "registered" &&
+					subscription !== null
+				) {
+					const { registration } = disabled
+					const { config } = registration
+					const removed = yield* subscription.operations.remove(
+						{ workspaceId: disabled.owner, credential: config.credential },
+						disabled.source,
+						{ ...config, id: registration.id },
+						`inbound:${id}:remove`,
+					)
+					if (removed.status === "removed") {
+						yield* storage.put(cleanupKey(id), "removed")
+					}
+				}
+				const cleanup = yield* storage.get<"removed" | "uncertain">(cleanupKey(id))
+				return cleanup === undefined ? {} : { subscription_cleanup: cleanup }
+			})
 
 			const receive = (id: string, headers: Readonly<Record<string, string>>, bytes: Uint8Array) =>
 				Effect.gen(function* () {
@@ -882,6 +1086,9 @@ const inboundObject = Effect.gen(function* () {
 						const delivery = yield* Effect.promise(() =>
 							verifyWebhook(binding.type, { body: bytes, headers: signedHeaders }, secret, {
 								nowMs: now,
+								...(binding.registration?.status === "registered"
+									? { receiverUrl: binding.registration.receiverUrl }
+									: {}),
 							}),
 						)
 						if (!delivery.ok) {
@@ -981,6 +1188,11 @@ const inboundObject = Effect.gen(function* () {
 					reportDefects(Effect.orDie(confirm(id, token, workspaceId))),
 				setSigningSecret: (id: string, secret: string, workspaceId?: WorkspaceId) =>
 					reportDefects(Effect.orDie(setSigningSecret(id, secret, workspaceId))),
+				registerSubscription: (
+					id: string,
+					input: RegisterInboundSubscriptionBody,
+					workspaceId: WorkspaceId,
+				) => reportDefects(Effect.orDie(registerSubscription(id, input, workspaceId))),
 				revoke: (id: string, workspaceId?: WorkspaceId) =>
 					reportDefects(Effect.orDie(revoke(id, workspaceId))),
 				receive: (id: string, headers: Readonly<Record<string, string>>, encoded: string) => {
@@ -1042,8 +1254,17 @@ export const InboundObjectsLive = Layer.effect(
 					secret,
 					workspaceId,
 				),
+			registerSubscription: (id, input, workspaceId) =>
+				callPlacedObject<InboundRegistrationResult>(
+					objects,
+					objectId,
+					"registerSubscription",
+					id,
+					input,
+					workspaceId,
+				),
 			revoke: (id, workspaceId) =>
-				callPlacedObject<boolean>(objects, objectId, "revoke", id, workspaceId),
+				callPlacedObject<InboundRevocation | null>(objects, objectId, "revoke", id, workspaceId),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<InboundReply>(
 					objects,

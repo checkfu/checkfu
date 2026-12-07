@@ -7,6 +7,7 @@ import * as Option from "effect/Option"
 import { ApiWorker } from "./Api.ts"
 import { TURN_WORKER_PROPS } from "./Compatibility.ts"
 import { customDomains } from "./CustomDomain.ts"
+import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Incoming/Inbound.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { optionalSecret } from "./Secrets.ts"
 
@@ -32,6 +33,9 @@ export const apiWorkerProps = Effect.gen(function* () {
 	const { SYSTEM_ONE_KEY_ENV } = yield* Effect.promise(() => import("./Judgment/SystemOne.ts"))
 	const systemOneKey = yield* optionalSecret(SYSTEM_ONE_KEY_ENV)
 	const mergedEnv = {
+		...(typeof api.domain === "string"
+			? { [INBOUND_REGISTRATION_ORIGIN_ENV]: "https://" + api.domain }
+			: {}),
 		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
 		...(yield* apiCustomHarnessEnv),
 		...customCatalogProps.env,

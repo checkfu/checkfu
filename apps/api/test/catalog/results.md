@@ -4,7 +4,9 @@
 | asana | needs a pre-registered client |
 | attio | dynamic registration |
 | bamboohr | skipped: address has a placeholder |
+| baserow | client-ID document (none) |
 | bitbucket | client-ID document (none) |
+| bitly | dynamic registration |
 | box | needs a pre-registered client |
 | brevo | dynamic registration |
 | calcom | client-ID document (none) |
@@ -13,14 +15,18 @@
 | circleci | dynamic registration |
 | clerk | client-ID document (none) |
 | clickup | client-ID document (none) |
+| clockify | refused: The MCP server returned invalid OAuth metadata. |
 | cloudflare | client-ID document (none) |
 | coda | dynamic registration |
 | confluence | client-ID document (none) |
 | contentful | dynamic registration |
+| customer-io | skipped: address has a placeholder |
 | datadog | skipped: address has a placeholder |
+| deepl | client-ID document (none) |
 | digitalocean | dynamic registration |
 | docusign | skipped: address has a placeholder |
 | dropbox | dynamic registration |
+| dropcontact | client-ID document (none) |
 | figma | skipped: address has a placeholder |
 | freshdesk | skipped: address has a placeholder |
 | front | needs a pre-registered client |
@@ -43,6 +49,7 @@
 | hugging-face | client-ID document (none) |
 | hunter | dynamic registration |
 | incidentio | client-ID document (none) |
+| insightly | refused: Issuer mismatch in authorization server metadata (RFC 8414 §3.3): expected "https://login.insightly.com", received "https://login.insightly.com/" |
 | intercom | skipped: address has a placeholder |
 | jina-ai | refused: The server does not advertise authorization code support with PKCE. |
 | jira | client-ID document (none) |
@@ -51,15 +58,18 @@
 | launchdarkly | client-ID document (none) |
 | lemlist | dynamic registration |
 | linear | client-ID document (none) |
+| mailjet | refused: Issuer mismatch in authorization server metadata (RFC 8414 §3.3): expected "https://dev.mailjet.com", received "https://auth.cloud.redocly.com" |
 | mattermost | skipped: address has a placeholder |
 | miro | dynamic registration |
 | mixpanel | skipped: address has a placeholder |
 | monday | client-ID document (none) |
 | netlify | dynamic registration |
+| nocodb | dynamic registration |
 | notion | client-ID document (none) |
 | paddle | client-ID document (none) |
 | pagerduty | skipped: address has a placeholder |
 | persona | client-ID document (none) |
+| phantombuster | client-ID document (none) |
 | pipedrive | client-ID document (none) |
 | polar | dynamic registration |
 | posthog | client-ID document (none) |
@@ -81,6 +91,7 @@
 | vercel | client-ID document (none) |
 | webflow | dynamic registration |
 | wordpress | dynamic registration |
+| wrike | needs a pre-registered client |
 | x | needs a pre-registered client |
 | zendesk | skipped: address has a placeholder |
 | zoom | skipped: address has a placeholder |

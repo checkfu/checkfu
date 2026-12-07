@@ -2,13 +2,21 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import { ApiWorker } from "../../src/Api.ts"
 import { apiWorkerImplementation, apiWorkerProps } from "../../src/ApiWorker.ts"
-import { DiscordNetwork } from "../../src/Incoming/Inbound.ts"
+import { DiscordNetwork, INBOUND_REGISTRATION_ORIGIN_ENV } from "../../src/Incoming/Inbound.ts"
 
 export default ApiWorker.make(
 	Effect.gen(function* () {
 		const props = yield* apiWorkerProps
 		const discord = yield* Config.String("OAUTH_PROVIDER_URL")
-		return { ...props, main: import.meta.url, env: { ...props.env, OAUTH_PROVIDER_URL: discord } }
+		return {
+			...props,
+			main: import.meta.url,
+			env: {
+				...props.env,
+				OAUTH_PROVIDER_URL: discord,
+				[INBOUND_REGISTRATION_ORIGIN_ENV]: "https://inbound-registration.example.com",
+			},
+		}
 	}),
 	Effect.gen(function* () {
 		const discord = yield* Config.String("OAUTH_PROVIDER_URL")

@@ -116,6 +116,11 @@ export type InboundBindingConfirmParams = RequestBody<"inbound_bindings", "confi
 export type InboundBindingCreateParams = RequestBody<"inbound_bindings", "create">
 /** Parameters for `inboundBindings.list`. */
 export type InboundBindingListParams = RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>
+/** Parameters for `inboundBindings.registerSubscription`. */
+export type InboundBindingRegisterSubscriptionParams = RequestBody<
+	"inbound_bindings",
+	"register_subscription"
+>
 /** Parameters for `inboundBindings.setSigningSecret`. */
 export type InboundBindingSetSigningSecretParams = RequestBody<
 	"inbound_bindings",
@@ -301,6 +306,7 @@ export interface ParamsByOperation {
 	readonly "inboundBindings.confirm": InboundBindingConfirmParams
 	readonly "inboundBindings.create": InboundBindingCreateParams
 	readonly "inboundBindings.list": InboundBindingListParams
+	readonly "inboundBindings.registerSubscription": InboundBindingRegisterSubscriptionParams
 	readonly "inboundBindings.setSigningSecret": InboundBindingSetSigningSecretParams
 	readonly "inboundBindings.update": InboundBindingUpdateParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams

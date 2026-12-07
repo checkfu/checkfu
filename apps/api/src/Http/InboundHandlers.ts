@@ -128,14 +128,42 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						return yield* found(saved)
 					}),
 				)
+				.handle("register_subscription", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const result = yield* inbound.registerSubscription(
+							params.binding_id,
+							payload,
+							workspaceId,
+						)
+						if (result === "unavailable") {
+							return yield* reject(
+								503,
+								"Automatic webhook setup requires the deployment's public API origin.",
+							)
+						}
+						if (result === "refused") {
+							return yield* reject(
+								400,
+								"Choose a supported subscription and an available workspace Vault credential.",
+							)
+						}
+						if (result === "uncertain") {
+							return yield* reject(409, "Check the vendor's subscription before trying again.")
+						}
+						return yield* found(result)
+					}),
+				)
 				.handle("revoke", ({ params }) =>
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
-						if (!(yield* inbound.revoke(params.binding_id, workspaceId))) {
+						const revoked = yield* inbound.revoke(params.binding_id, workspaceId)
+						if (revoked === null) {
 							return yield* reject(404, "Incoming endpoint not found.")
 						}
-						return { id: params.binding_id, type: "inbound_binding_deleted" as const }
+						return { id: params.binding_id, type: "inbound_binding_deleted" as const, ...revoked }
 					}),
 				)
 		}),

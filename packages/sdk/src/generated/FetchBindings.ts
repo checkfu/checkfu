@@ -190,6 +190,12 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["inboundBindings.confirm", "POST", "/v1/inbound_bindings/{binding_id}/confirm", 24],
 	["inboundBindings.create", "POST", "/v1/inbound_bindings", 24],
 	["inboundBindings.list", "GET", "/v1/inbound_bindings", 0, ["page"]],
+	[
+		"inboundBindings.registerSubscription",
+		"POST",
+		"/v1/inbound_bindings/{binding_id}/subscription",
+		24,
+	],
 	["inboundBindings.retrieve", "GET", "/v1/inbound_bindings/{binding_id}", 0],
 	["inboundBindings.revoke", "DELETE", "/v1/inbound_bindings/{binding_id}", 0],
 	[

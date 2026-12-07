@@ -3296,6 +3296,17 @@ export const UpdateInboundBindingBody = Schema.Struct({
 })
 export type UpdateInboundBindingBody = typeof UpdateInboundBindingBody.Type
 
+export const RegisterInboundSubscriptionBody = Schema.Struct({
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	events: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(20),
+	),
+	inputs: Schema.optionalKey(ResourceMetadata),
+	settings: Schema.optionalKey(ResourceMetadata),
+})
+export type RegisterInboundSubscriptionBody = typeof RegisterInboundSubscriptionBody.Type
+
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
@@ -3409,6 +3420,21 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-forge-method-name": "setSigningSecret",
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "set_signing_secret" },
 				"x-checkfu-idempotent": false,
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("register_subscription", "/v1/inbound_bindings/:binding_id/subscription", {
+			params: InboundBindingParams,
+			payload: RegisterInboundSubscriptionBody,
+			success: InboundBinding,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Register an incoming endpoint through a workspace credential")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "registerSubscription",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "register_subscription" },
 				"x-checkfu-mcp": false,
 			}),
 	)

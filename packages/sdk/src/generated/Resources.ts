@@ -727,6 +727,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "list">,
 		EndpointJsonBody<"inbound_bindings", "list">
 	>
+	readonly "inboundBindings.registerSubscription": OperationShape<
+		EndpointParams<"inbound_bindings", "register_subscription">,
+		EndpointQuery<"inbound_bindings", "register_subscription">,
+		RequestBody<"inbound_bindings", "register_subscription">,
+		EndpointSuccess<"inbound_bindings", "register_subscription">,
+		EndpointJsonSuccess<"inbound_bindings", "register_subscription">,
+		EndpointJsonBody<"inbound_bindings", "register_subscription">
+	>
 	readonly "inboundBindings.retrieve": OperationShape<
 		EndpointParams<"inbound_bindings", "get">,
 		EndpointQuery<"inbound_bindings", "get">,
@@ -5283,6 +5291,59 @@ export class EffectInboundBindingsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Register an incoming endpoint through a workspace credential */
+	registerSubscription(
+		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
+		params: RequestBody<"inbound_bindings", "register_subscription">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "register_subscription">>,
+		CheckfuSdkError
+	>
+	registerSubscription(
+		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
+		params: RequestBody<"inbound_bindings", "register_subscription">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "register_subscription">, CheckfuSdkError>
+	registerSubscription(
+		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
+		params: RequestBody<"inbound_bindings", "register_subscription">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "register_subscription">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "register_subscription">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "register_subscription", {
+					binding_id: bindingId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.registerSubscription", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.registerSubscription",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.register_subscription({
+									params: pathParams,
+									payload: requestPayload("inbound_bindings", "register_subscription", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, {
+								group: "inbound_bindings",
+								endpoint: "register_subscription",
+							}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Retrieve an incoming endpoint by ID, without credential material. */
@@ -10575,6 +10636,20 @@ export class InboundBindingsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** Register an incoming endpoint through a workspace credential */
+	registerSubscription(
+		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
+		params: RequestBody<"inbound_bindings", "register_subscription">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "register_subscription">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).registerSubscription(bindingId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 

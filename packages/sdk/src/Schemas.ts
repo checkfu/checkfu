@@ -2584,6 +2584,7 @@ export const InboundBinding = Schema.Struct({
 	event: Schema.optionalKey(Schema.String),
 	source_account: Schema.optionalKey(Schema.String),
 	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
+	subscription: Schema.optionalKey(Schema.Literals(["registering", "registered", "uncertain"])),
 	metadata: ResourceMetadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 	created_at: Schema.NullOr(Schema.DateTimeUtc)
 		.annotate({ description: "Creation time, when recorded by the server." })
@@ -2601,6 +2602,7 @@ export type InboundBindingCreated = typeof InboundBindingCreated.Type
 export const InboundBindingDeleted = Schema.Struct({
 	id: InboundBindingId,
 	type: Schema.Literal("inbound_binding_deleted"),
+	subscription_cleanup: Schema.optionalKey(Schema.Literals(["removed", "uncertain"])),
 })
 export type InboundBindingDeleted = typeof InboundBindingDeleted.Type
 export const InboundBindingPage = Schema.Struct({
