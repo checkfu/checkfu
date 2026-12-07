@@ -788,6 +788,17 @@ export const isUsableGraphText = (
 		onSome: (graph) => graphProblems(graph, startingMessage ?? undefined, defaults).length === 0,
 	})
 
+export const isUsableGraphWithDefaults = (
+	graph: string,
+	startingMessage: string,
+	hasAgent: boolean,
+	hasEnvironment: boolean,
+): boolean =>
+	isUsableGraphText(graph, startingMessage, {
+		agent_id: hasAgent ? "configured" : null,
+		environment_id: hasEnvironment ? "configured" : null,
+	})
+
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)
 

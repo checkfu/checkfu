@@ -17,7 +17,7 @@ import type { AutomationState } from "./Automation.aggregate.ts"
 import type { AutomationId } from "./Automation.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
-import { isUsableGraphText } from "./Graph.ts"
+import { isUsableGraphWithDefaults } from "./Graph.ts"
 import {
 	automationScheduleFields,
 	isUsableAutomationSchedule,
@@ -41,6 +41,14 @@ type UpdateCommand =
 	| UpdateAutomationWithEnvironment
 type Defaults = Pick<AutomationUpdated, "agent_id" | "agent_version" | "environment_id">
 type StateChange = { readonly before: AutomationState; readonly after: AutomationState }
+
+const hasUsableGraph = (update: Pick<Update, "graph" | "text">, defaults: Defaults) =>
+	isUsableGraphWithDefaults(
+		update.graph,
+		update.text,
+		defaults.agent_id !== "",
+		defaults.environment_id !== "",
+	)
 
 const planUpdate = (
 	id: AutomationId,
@@ -80,7 +88,7 @@ const planUpdate = (
 			timezone: fields.schedule_timezone,
 		})
 	}
-	if (!isUsableGraphText(update.graph, update.text, defaults)) {
+	if (!hasUsableGraph(update, defaults)) {
 		return new AutomationGraphUnusable()
 	}
 	return { _tag: "Apply" as const, scheduleChanged }
@@ -180,11 +188,7 @@ const storesUsableGraph = (
 	{ before, after }: StateChange,
 	command: Pick<Update, "graph" | "text">,
 	defaults: Defaults,
-) =>
-	Boolean.some([
-		after.revision === before.revision,
-		isUsableGraphText(command.graph, command.text, defaults),
-	])
+) => Boolean.some([after.revision === before.revision, hasUsableGraph(command, defaults)])
 
 const updatesLiveRevision = ({ before, after }: StateChange, revision: number) =>
 	Boolean.some([
