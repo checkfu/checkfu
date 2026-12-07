@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "docusign",
-	"skipped": "templated",
-	"url": "https://{environment.mcp}/mcp"
-}

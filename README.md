@@ -119,6 +119,8 @@ Open the Dashboard URL printed by `checkfu deploy` and sign in with `CHECKFU_API
 
 Set `VITE_CHECKFU_INDEXED_MCP=true` when building the Dashboard to show servers from the public MCP registry under **Integrations → Catalog**. Indexed discovery is off by default. The Dashboard shows when each server last answered and lets you review its URL in the new Agent form before saving.
 
+The Integrations repository validates catalog definitions against shared protocol contracts. Checkfu tests representative sign-in, Vault, polling, and delivery journeys. Changes that add services with an existing protocol require no corresponding Checkfu fixture. Use native emulate.dev services for hosted-equivalent journeys where available.
+
 ## Resources
 
 | Resource | Endpoint | Purpose |

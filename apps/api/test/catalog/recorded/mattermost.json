@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "mattermost",
-	"skipped": "templated",
-	"url": "https://{host}/plugins/mattermost-ai/mcp-server/mcp"
-}

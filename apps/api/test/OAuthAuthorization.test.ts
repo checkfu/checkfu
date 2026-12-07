@@ -30,6 +30,7 @@ const fixture = (
 		readonly token?: Readonly<Record<string, Schema.Json>>
 		readonly challengeScope?: string | null
 		readonly resourceScopes?: ReadonlyArray<string>
+		readonly publicMcpResponse?: boolean
 	} = {},
 ) => {
 	const requests: Array<Request> = []
@@ -39,6 +40,13 @@ const fixture = (
 		expect(request.redirect).toBe("manual")
 		const url = new URL(request.url)
 		if (request.url === server) {
+			if (options.publicMcpResponse === true) {
+				return Response.json({
+					jsonrpc: "2.0",
+					id: "authorization-discovery",
+					error: { code: -32_601, message: "Unknown method" },
+				})
+			}
 			return new Response(null, {
 				status: 401,
 				headers: {
@@ -121,6 +129,27 @@ describe("OAuth authorization protocol", { tags: ["acceptance"] }, () => {
 		const prepared = await prepareOAuthAuthorization({ server, origin, scope: "", fetch: f.send })
 		expect(prepared.scope).toBe("read offline_access")
 		expect(prepared.scope).not.toContain("admin")
+	})
+	it("discovers OAuth metadata when the MCP endpoint answers without an authorization challenge", async () => {
+		const f = fixture({ publicMcpResponse: true })
+		const prepared = await f.prepare()
+		expect(prepared.profile).toMatchObject({
+			issuer,
+			resource: server,
+			client_id: origin + "/.well-known/oauth-client",
+		})
+		expect(f.requests.map(({ method, url }) => [method, url])).toEqual([
+			["POST", server],
+			["GET", "https://tools.example/.well-known/oauth-protected-resource/mcp"],
+			["GET", issuer + "/.well-known/oauth-authorization-server"],
+		])
+	})
+	it("requires an owner-supplied client when discovery advertises no registration method", async () => {
+		const f = fixture({ metadata: { client_id_metadata_document_supported: false } })
+		await expect(f.prepare()).rejects.toMatchObject({ _tag: "OAuthClientRequired" })
+		expect(f.requests.filter(({ method }) => method === "POST").map(({ url }) => url)).toEqual([
+			server,
+		])
 	})
 	it.each([
 		["the challenge's", "read", ["read", "write"], "read offline_access"],

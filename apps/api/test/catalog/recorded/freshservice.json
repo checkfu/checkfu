@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "freshservice",
-	"skipped": "templated",
-	"url": "https://{subdomain}.freshservice.com/mcp"
-}
