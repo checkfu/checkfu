@@ -43,6 +43,10 @@ export const repositoryResources = SessionResources.check(
 	),
 )
 
+// The prover cannot read that a list of repositories fits SessionCreated's resources, so the
+// proofs that admit a session take this as an opaque function.
+export const admittedResources = (resources: SessionResources): SessionResources => resources
+
 export const admissionFields = {
 	session_id: SessionId,
 	workspace_id: StoredWorkspaceId,

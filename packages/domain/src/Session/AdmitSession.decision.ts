@@ -2,7 +2,7 @@ import { sessionModelSpendLimitOf } from "./MarkSessionModelSpendBlocked.command
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
-import { AdmitSession } from "./AdmitSession.command.ts"
+import { AdmitSession, admittedResources } from "./AdmitSession.command.ts"
 import { admissionRefusal } from "./AdmissionRefusal.ts"
 import { SessionAlreadyExists, SessionCreated, sessionTagsOf } from "./CreateSession.command.ts"
 import { Session } from "./Session.aggregate.ts"
@@ -37,7 +37,7 @@ export class AdmitSessionDecision extends Domain.Decision(AdmitSession, {
 					...(cmd.machine_credentials === undefined
 						? {}
 						: { machine_credentials: cmd.machine_credentials }),
-					resources: cmd.resources,
+					resources: admittedResources(cmd.resources),
 				}),
 			),
 		]

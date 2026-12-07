@@ -106,6 +106,7 @@ import { MemoryView } from "../src/Memory/MemoryView.view.ts"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
+	admittedResources,
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../src/Session/AdmitSession.command.ts"
@@ -773,6 +774,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					toolResultImages,
 					toolResultText,
 					retainPublishedTurn,
+					admittedResources,
 				],
 				lock: "./Checkfu.verify.lock.json",
 				require: { proved: PROVED },
