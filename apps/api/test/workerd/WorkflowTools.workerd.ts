@@ -233,6 +233,31 @@ it(
 				{ tool: "echo", arguments: { text: "hello" }, token },
 				{ tool: "leak", arguments: {}, token },
 			])
+
+			const archived = await api.apiJson(
+				`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
+				{
+					method: "POST",
+				},
+			)
+			expect(archived).toMatchObject({ status: 200 })
+			const listsBefore = upstream.lists.length
+			const refused = await api.apiJson<{ readonly id: string }>(
+				`/v1/automations/${automation.id}/run_with_input`,
+				{ method: "POST", body: { input: { text: "later" } } },
+			)
+			expect(refused.status).toBe(201)
+			const refusedRun = await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+				`/v1/automation_runs/${refused.body.id}`,
+				(resource) => !["queued", "running", "waiting"].includes(resource.status),
+				30_000,
+				signal,
+			)
+			expect(refusedRun.steps).toMatchObject([
+				{ node: "echo", exit: "error", error: { type: "tool_credential_unavailable" } },
+			])
+			expect(upstream.calls).toHaveLength(2)
+			expect(upstream.lists).toHaveLength(listsBefore)
 		} finally {
 			releaseHttp.resolve()
 			await worker?.stop()

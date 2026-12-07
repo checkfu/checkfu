@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationHttpMethod, AutomationHttpNode } from "@checkfu/sdk/Schemas"
+import { AutomationHttpMethod, AutomationHttpNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { ErrorMessage, ErrorType } from "../Session/SessionTypes.ts"
 
@@ -19,7 +19,7 @@ export const WorkflowHttpRefused = Schema.TaggedStruct("WorkflowHttpRefused", {
 
 export class WorkflowHttp extends Domain.ExternalSystem("WorkflowHttp", {
 	send: {
-		args: { call_id: Schema.String, request: WorkflowHttpRequest },
+		args: { call_id: Schema.String, workspace_id: WorkspaceId, request: WorkflowHttpRequest },
 		success: { output: Schema.Struct({ status: Schema.Int, body: Schema.Json }) },
 		error: [WorkflowHttpRefused],
 	},

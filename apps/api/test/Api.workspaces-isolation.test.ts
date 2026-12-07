@@ -445,25 +445,98 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 							headers,
 						)
 						expect(envRes.status).toBe(201)
-						const autoRes = yield* call(
-							"POST",
-							"/v1/automations",
-							{
-								name: `${label} Inbound Automation`,
-								agent: decodeId(agentRes.body).id,
-								environment_id: decodeId(envRes.body).id,
-								initial_events: [
-									{ type: "user.message", content: [{ type: "text", text: "Handle event." }] },
-								],
-							},
-							headers,
-						)
+						const definition = {
+							name: `${label} Inbound Automation`,
+							agent: decodeId(agentRes.body).id,
+							environment_id: decodeId(envRes.body).id,
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Handle event." }] },
+							],
+						}
+						const autoRes = yield* call("POST", "/v1/automations", definition, headers)
 						expect(autoRes.status).toBe(201)
-						return decodeId(autoRes.body).id
+						return { ...decodeId(autoRes.body), definition }
 					})
 
-				const automationA = yield* createAutomationIn(headersA, "Alpha")
-				const automationB = yield* createAutomationIn(headersB, "Beta")
+				const { id: automationA, definition: definitionA } = yield* createAutomationIn(
+					headersA,
+					"Alpha",
+				)
+				const { id: automationB, definition: definitionB } = yield* createAutomationIn(
+					headersB,
+					"Beta",
+				)
+				const credential = { vault_id: vaultA, credential_id: credA }
+				const http = { type: "http", method: "GET", url: "https://api.alpha.example/", credential }
+				const tool = {
+					type: "tool",
+					...credential,
+					target: { type: "mcp", url: "https://api.alpha.example/mcp", name: "echo" },
+					arguments: {},
+				}
+				const each = { type: "each", items: "{{trigger.body.items}}", do: tool }
+				const graph = (action: typeof http | typeof tool | typeof each) => ({
+					start: "lookup",
+					nodes: {
+						lookup: { ...action, then: { out: "done", error: null } },
+						done: { type: "end", result: "Finished" },
+					},
+				})
+				const credentialProblem = (location: string) => ({
+					status: 400,
+					body: {
+						error: {
+							code: "automation_graph_unusable",
+							message: `${location}: choose an available workspace vault credential.`,
+						},
+					},
+				})
+				for (const action of [http, tool, each]) {
+					const attempted = yield* call(
+						"POST",
+						"/v1/automations",
+						{ ...definitionB, ...graph(action) },
+						headersB,
+					)
+					expect(attempted).toMatchObject(credentialProblem("lookup"))
+				}
+				const polling = { url: "https://api.alpha.example/poll", every_seconds: 300, credential }
+				expect(
+					yield* call("POST", "/v1/automations", { ...definitionB, polling }, headersB),
+				).toMatchObject(credentialProblem("Polling trigger"))
+				expect(
+					yield* call("POST", `/v1/automations/${automationB}`, graph(tool), headersB),
+				).toMatchObject(credentialProblem("lookup"))
+				expect(
+					yield* call("POST", `/v1/automations/${automationB}`, { polling }, headersB),
+				).toMatchObject(credentialProblem("Polling trigger"))
+				expect(
+					yield* call(
+						"POST",
+						"/v1/automations/test",
+						{ ...graph(http), trigger: { body: {} } },
+						headersB,
+					),
+				).toMatchObject(credentialProblem("lookup"))
+				expect(
+					yield* call("POST", "/v1/automations/test_tools", graph(tool), headersB),
+				).toMatchObject(credentialProblem("lookup"))
+				expect(
+					yield* call(
+						"POST",
+						"/v1/automations",
+						{ ...definitionA, ...graph(http), polling },
+						headersA,
+					),
+				).toMatchObject({ status: 201 })
+				expect(
+					yield* call(
+						"POST",
+						"/v1/automations/test",
+						{ ...graph(http), trigger: { body: {} } },
+						headersA,
+					),
+				).toMatchObject({ status: 200, body: { verdict: "waiting" } })
 
 				// Cross-workspace inbound binding to another workspace's automation is refused.
 				expect(

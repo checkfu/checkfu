@@ -216,7 +216,6 @@ bun run dev
 - `bun run test:bun` / `bun run test:workerd`: Bun and `workerd` integration tests
 - `bun run verify harnesses --full`: Full harness acceptance suite (`ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` on Apple silicon)
 - `bun run verify browser` exercises the Dashboard in Chrome. Set `CHROME_PATH` to the Chrome executable.
-- `bun run contract:check` compares the generated public API, SDK, CLI, and MCP contracts with the committed baseline.
 - `bun run persisted:check` compares persisted shape digests with the committed lock.
 - `bun run release:build --prepare <dir>` builds `checkfu` and `@checkfu/sdk` tarballs into an empty directory. Use `--qualify` in place of `--prepare` to run the package checks and write the qualification record.
 

@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { Automation } from "./Automation.aggregate.ts"
 import {
 	AutomationPollRequested,
@@ -82,6 +83,7 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 			const response = yield* http
 				.send({
 					call_id: `${source.id}/${automationPollKey(revision, activation, scheduled_at)}`,
+					workspace_id: WorkspaceId.make(current.workspace_id),
 					request: {
 						method: "GET",
 						url: automationPollUrl(config.url, config.cursor_parameter, cursor),
