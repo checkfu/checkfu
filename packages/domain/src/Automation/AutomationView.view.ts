@@ -95,8 +95,8 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						metadata: e.metadata,
-						...(e.graph === undefined ? {} : { graph: e.graph }),
-						...(e.polling === undefined ? {} : { polling: e.polling, polling_started_at: ctx.at }),
+						...(e.graph === "" ? {} : { graph: e.graph }),
+						...(e.polling === "" ? {} : { polling: e.polling, polling_started_at: ctx.at }),
 						...(e.platform_triggers === undefined
 							? {}
 							: { platform_triggers: e.platform_triggers }),
@@ -141,12 +141,12 @@ export class AutomationView extends Domain.View("AutomationView", {
 							"polling_started_at",
 							"last_poll",
 						]),
-						...(e.polling === undefined ? {} : { polling: e.polling, polling_started_at: ctx.at }),
-						...(e.polling === state.polling && state.last_poll !== undefined
+						...(e.polling === "" ? {} : { polling: e.polling, polling_started_at: ctx.at }),
+						...(e.polling === (state.polling ?? "") && state.last_poll !== undefined
 							? { last_poll: state.last_poll }
 							: {}),
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
-						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.graph === "" ? {} : { graph: e.graph }),
 						...(e.platform_triggers === undefined
 							? {}
 							: { platform_triggers: e.platform_triggers }),

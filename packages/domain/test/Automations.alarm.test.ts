@@ -95,6 +95,7 @@ describe("Automation alarms", () => {
 			text: "Read the feed.",
 			schedule: null,
 			polling: encodeAutomationPolling({ url: "https://example.com/feed", every_seconds: 60 }),
+			graph: "",
 		}
 		const request = { revision: 1, activation: 0, scheduled_at: requested }
 		return Effect.gen(function* () {
@@ -409,6 +410,8 @@ describe("Automation alarms", () => {
 				config: { type: "cloud", networking: { type: "unrestricted" } },
 			})
 			yield* domain.AdmitAutomation({
+				polling: "",
+				graph: "",
 				automation_id: id,
 				workspace_id: DEFAULT_WORKSPACE_ID,
 				capacity_id: AUTOMATION_CAPACITY,

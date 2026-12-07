@@ -406,6 +406,8 @@ describe("PublishWebhookEvents policy", () => {
 					request: "",
 				})
 				yield* domain.AdmitAutomation({
+					polling: "",
+					graph: "",
 					automation_id: automationId,
 					workspace_id: DEFAULT_WORKSPACE_ID,
 					capacity_id: AUTOMATION_CAPACITY,

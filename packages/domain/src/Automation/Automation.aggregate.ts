@@ -1,10 +1,10 @@
 import * as Domain from "@alchemy.run/domain"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import * as Boolean from "effect/Boolean"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
-import * as Struct from "effect/Struct"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import {
 	EMPTY_RESOURCE_TIMESTAMPS,
@@ -83,8 +83,9 @@ export const AutomationState = Schema.Struct({
 	schedule_expression: Schema.String,
 	schedule_timezone: Schema.String,
 	schedule_once_at: Schema.optionalKey(NonNegativeInt),
-	polling: Schema.optionalKey(AutomationPollingText),
+	polling: AutomationPollingText,
 	poll_cursor: Schema.optionalKey(Schema.NullOr(AutomationPollCursor)),
+	poll_cursor_for: AutomationPollingText,
 	poll_requested_at: Schema.optionalKey(NonNegativeInt),
 	poll_settled_at: Schema.optionalKey(NonNegativeInt),
 	...resourceTimestampFields,
@@ -93,65 +94,21 @@ export type AutomationState = typeof AutomationState.Type
 
 export const AUTOMATION_STATE_SCHEMA_VERSION = 3 as const
 
-const runLedgerFields = {
-	routed: Schema.optionalKey(Schema.Unknown),
-	pending_runs: Schema.optionalKey(Schema.Unknown),
-	routed_runs: Schema.optionalKey(Schema.Unknown),
-}
-
-const AutomationStateV2 = AutomationState.mapFields((fields) => ({
-	...Struct.omit(fields, ["reported_out_of_order"]),
-	...runLedgerFields,
-}))
-
-const AutomationStateV1 = AutomationState.mapFields((fields) => ({
-	...Struct.omit(fields, ["reported_out_of_order", "firing_window_start", "firing_window_count"]),
-	...runLedgerFields,
-	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
-}))
-
-export const AutomationStateSnapshot = Schema.Union([
-	Schema.Struct({
-		schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
-		state: AutomationState,
-	}),
-	Schema.Struct({ schema_version: Schema.Literal(2), state: AutomationStateV2 }),
-	Schema.Struct({ schema_version: Schema.Literal(1), state: AutomationStateV1 }),
-]).pipe(
+export const AutomationStateSnapshot = Schema.Struct({
+	schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
+	state: AutomationState,
+}).pipe(
 	Schema.decodeTo(
 		Schema.toType(AutomationState),
 		SchemaTransformation.transform({
-			decode: (snapshot) => {
-				if (snapshot.schema_version === AUTOMATION_STATE_SCHEMA_VERSION) {
-					return snapshot.state
-				}
-				if (snapshot.schema_version === 2) {
-					const {
-						routed: _routed,
-						pending_runs,
-						routed_runs: _routedRuns,
-						...state
-					} = snapshot.state
-					return { ...state, reported_out_of_order: pending_runs !== undefined }
-				}
-				const {
-					routed: _routed,
-					pending_runs,
-					routed_runs: _routedRuns,
-					recent_firings = [],
-					...state
-				} = snapshot.state
-				return {
-					...state,
-					reported_out_of_order: pending_runs !== undefined,
-					firing_window_start: recent_firings[0] ?? 0,
-					firing_window_count: recent_firings.length,
-				}
-			},
+			decode: (snapshot) => snapshot.state,
 			encode: (state) => ({ schema_version: AUTOMATION_STATE_SCHEMA_VERSION, state }),
 		}),
 	),
 )
+
+const pollCursorOf = (state: AutomationState) =>
+	state.poll_cursor_for === state.polling ? (state.poll_cursor ?? null) : null
 
 type FiringDetails = Pick<
 	AutomationFired,
@@ -245,6 +202,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 		environment_id: "",
 		schedule_expression: "",
 		schedule_timezone: "",
+		polling: "",
+		poll_cursor_for: "",
 		...EMPTY_RESOURCE_TIMESTAMPS,
 	},
 	commands: [
@@ -288,6 +247,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				[s.status === "", s.workspace_id === "", s.revision === 0].every((ok) => ok),
 				[s.status !== "", s.workspace_id !== "", s.revision > 0].every((ok) => ok),
 			].some((ok) => ok),
+		PinsAnAgentVersionOnceCreated: (s) => [s.status === "", s.agent_version > 0].some((ok) => ok),
 	},
 	transitions: {
 		WorkspaceImmutable: ({ before, after }) =>
@@ -507,7 +467,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
-				state.polling === undefined ||
+				state.polling === "" ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
 				cmd.scheduled_at <= (state.poll_requested_at ?? 0) ||
@@ -521,7 +481,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					activation: cmd.activation,
 					scheduled_at: cmd.scheduled_at,
 					config: state.polling,
-					cursor: state.poll_cursor ?? null,
+					cursor: pollCursorOf(state),
 				}),
 			]
 		},
@@ -536,7 +496,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				return []
 			}
 			const delivery =
-				cmd.problem === null && cmd.cursor !== null && cmd.cursor !== state.poll_cursor
+				cmd.problem === null && cmd.cursor !== null && cmd.cursor !== pollCursorOf(state)
 					? cmd.delivery
 					: undefined
 			const deferred =
@@ -547,7 +507,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					revision: cmd.revision,
 					activation: cmd.activation,
 					scheduled_at: cmd.scheduled_at,
-					cursor: deferred ? (state.poll_cursor ?? null) : cmd.cursor,
+					cursor: deferred ? pollCursorOf(state) : cmd.cursor,
 					problem: deferred
 						? "The automation reached its firing limit. The next poll will retry."
 						: cmd.problem,
@@ -605,7 +565,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 						status: "active" as const,
 						revision: 1,
 						...(e.capacity_id === undefined ? {} : { capacity_id: e.capacity_id }),
-						...(e.polling === undefined ? {} : { polling: e.polling }),
+						polling: e.polling,
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
@@ -627,18 +587,14 @@ export class Automation extends Domain.Aggregate("Automation", {
 					}
 				: state,
 		"automation.updated": (state, e, envelope) => {
-			if (![state.status === "active", state.status === "paused"].some((live) => live)) {
+			if (!Boolean.some([state.status === "active", state.status === "paused"])) {
 				return state
 			}
-			const { polling, ...current } = state
 			return {
-				...current,
+				...state,
 				updated_at: millisOf(envelope),
 				...(e.rescheduled ? { schedule_retry_at: 0 } : {}),
-				...(e.polling === undefined ? {} : { polling: e.polling }),
-				...(e.polling === polling
-					? {}
-					: { poll_cursor: null, poll_requested_at: 0, poll_settled_at: 0 }),
+				polling: e.polling,
 				revision: e.revision,
 				activation: e.activation,
 				agent_id: e.agent_id,
@@ -676,6 +632,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		"automation.poll_settled": (state, e) => ({
 			...state,
 			poll_cursor: e.cursor,
+			poll_cursor_for: state.polling,
 			poll_settled_at: e.scheduled_at,
 		}),
 		"automation.run_routed": (state) => state,

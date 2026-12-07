@@ -67,7 +67,6 @@ import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
 import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { isUsableGraphText } from "../src/Automation/Graph.ts"
-import { OpenAutomationSessionDecision } from "../src/Automation/OpenAutomationSession.decision.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -356,6 +355,7 @@ const STANDING = {
 	"Automation.ArchivedAutomationStaysArchived": "proved",
 	"Automation.ArchivedAutomationNeverFires": "proved",
 	"Automation.OnlyUnpauseResumesAPausedAutomation": "proved",
+	"Automation.PinsAnAgentVersionOnceCreated": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
@@ -748,10 +748,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 50_000,
-				decisionPathLimits: new Map<Domain.Decision.Any, number>([
-					[UpdateAutomationDecision, 32_768],
-					[OpenAutomationSessionDecision, 16_384],
-				]),
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 

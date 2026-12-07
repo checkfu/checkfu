@@ -73,6 +73,7 @@ const STANDING = {
 	"Automation.ArchivedAutomationStaysArchived": "proved",
 	"Automation.ArchivedAutomationNeverFires": "proved",
 	"Automation.OnlyUnpauseResumesAPausedAutomation": "proved",
+	"Automation.PinsAnAgentVersionOnceCreated": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",

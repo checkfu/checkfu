@@ -2,7 +2,11 @@ import * as Domain from "@alchemy.run/domain"
 import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
-import { agentRefusal, environmentRefusal } from "../Session/AdmissionRefusal.ts"
+import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
+import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
+import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
+import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
+import { AgentVersionNotFound } from "../Session/AdmitSession.command.ts"
 import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
@@ -61,19 +65,39 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (!isUsableGraphText(cmd.graph, cmd.text)) {
 			return new AutomationGraphUnusable()
 		}
-		const agentRefused = agentChanged
-			? agentRefusal(agent, agentVersion, current.workspace_id)
-			: undefined
-		if (agentRefused !== undefined) {
-			return agentRefused
+		if (
+			Boolean.every([
+				agentChanged,
+				Boolean.some([
+					agent.state.status === "",
+					agent.state.workspace_id !== current.workspace_id,
+				]),
+			])
+		) {
+			return new AgentNotFound({ agent_id: agent.id })
 		}
-		const environmentRefused = environmentChanged
-			? environmentRefusal(environment, current.workspace_id)
-			: undefined
-		if (environmentRefused !== undefined) {
-			return environmentRefused
+		if (Boolean.every([agentChanged, agent.state.status !== "active"])) {
+			return new AgentArchivedError({ agent_id: agent.id })
 		}
-		const rescheduled = [current.status === "active", scheduleChanged].every((ok) => ok)
+		if (Boolean.every([agentChanged, agentVersion > agent.state.version])) {
+			return new AgentVersionNotFound({ agent_id: agent.id, version: agentVersion })
+		}
+		if (
+			Boolean.every([
+				environmentChanged,
+				Boolean.some([
+					environment.state.status === "",
+					environment.state.status === "deleted",
+					environment.state.workspace_id !== current.workspace_id,
+				]),
+			])
+		) {
+			return new EnvironmentNotFound({ environment_id: environment.id })
+		}
+		if (Boolean.every([environmentChanged, environment.state.status !== "active"])) {
+			return new EnvironmentArchivedError({ environment_id: environment.id })
+		}
+		const rescheduled = Boolean.every([current.status === "active", scheduleChanged])
 		const {
 			_tag,
 			automation_id: _automationId,
@@ -98,47 +122,56 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 	reply: (states) => ({ revision: states.automation.revision }),
 	transitions: {
 		AChangedAgentIsActiveAndHasThePinnedVersion: ({ before, after, command }) =>
-			[
+			Boolean.some([
 				after.automation.revision === before.automation.revision,
-				[
+				Boolean.every([
 					command.agent_id === before.automation.agent_id,
 					(command.agent_version ?? before.agent.version) === before.automation.agent_version,
-				].every((ok) => ok),
-				[
+				]),
+				Boolean.every([
 					before.agent.status === "active",
 					(command.agent_version ?? before.agent.version) <= before.agent.version,
-				].every((ok) => ok),
-			].some((ok) => ok),
+				]),
+			]),
 		AChangedEnvironmentIsActive: ({ before, after, command }) =>
-			[
+			Boolean.some([
 				after.automation.revision === before.automation.revision,
 				command.environment_id === before.automation.environment_id,
 				before.environment.status === "active",
-			].some((ok) => ok),
+			]),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision ||
-			isUsableAutomationSchedule(command.schedule),
+			Boolean.some([
+				after.automation.revision === before.automation.revision,
+				isUsableAutomationSchedule(command.schedule),
+			]),
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision ||
-			isUsableGraphText(command.graph, command.text),
+			Boolean.some([
+				after.automation.revision === before.automation.revision,
+				isUsableGraphText(command.graph, command.text),
+			]),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision ||
-			[
-				command.expected_revision === before.automation.revision,
-				[before.automation.status === "active", before.automation.status === "paused"].some(
-					(live) => live,
-				),
-				after.automation.revision === before.automation.revision + 1,
-				after.automation.status === before.automation.status,
-			].every((ok) => ok),
-		OnlyANewScheduleOnAnActiveAutomationRestartsIt: ({ before, after, command }) =>
-			after.automation.activation ===
-			([
+			Boolean.some([
+				after.automation.revision === before.automation.revision,
+				Boolean.every([
+					command.expected_revision === before.automation.revision,
+					Boolean.some([
+						before.automation.status === "active",
+						before.automation.status === "paused",
+					]),
+					after.automation.revision === before.automation.revision + 1,
+					after.automation.status === before.automation.status,
+				]),
+			]),
+		OnlyANewScheduleOnAnActiveAutomationRestartsIt: ({ before, after, command }) => {
+			const restarts = Boolean.every([
 				before.automation.status === "active",
 				changesSchedule(command.schedule, before.automation),
 				after.automation.revision > before.automation.revision,
-			].every((ok) => ok)
-				? before.automation.activation + 1
-				: before.automation.activation),
+			])
+			return Boolean.some([
+				Boolean.every([restarts, after.automation.activation === before.automation.activation + 1]),
+				Boolean.every([!restarts, after.automation.activation === before.automation.activation]),
+			])
+		},
 	},
 }) {}

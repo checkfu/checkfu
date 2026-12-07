@@ -114,6 +114,8 @@ describe("ListResources", () => {
 			] as const
 			for (const [automation, agent] of automations) {
 				yield* domain.AdmitAutomation({
+					polling: "",
+					graph: "",
 					automation_id: AutomationId.make(automation),
 					workspace_id: DEFAULT_WORKSPACE_ID,
 					capacity_id: AUTOMATION_CAPACITY,

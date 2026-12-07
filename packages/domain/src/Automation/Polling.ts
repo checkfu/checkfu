@@ -1,8 +1,12 @@
 import { AutomationPolling, MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 export const AutomationPollingText = Schema.String.check(Schema.isMaxLength(16_384))
+export const AutomationPollingSetting = AutomationPollingText.pipe(
+	Schema.withConstructorDefault(Effect.succeed("")),
+)
 export const AutomationPollCursor = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(512),

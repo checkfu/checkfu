@@ -18,6 +18,10 @@
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t\ts.current_version_id === \"\",\n\t\t\t\t\ts.name === \"\",\n\t\t\t\t\ts.harness === \"pi\",\n\t\t\t\t\ts.model_id === \"\",\n\t\t\t\t\ts.provider_credential_id === \"\",\n\t\t\t\t\ts.model_effort === \"\",\n\t\t\t\t\t!s.has_system,\n\t\t\t\t\ts.system === \"\",\n\t\t\t\t\t!s.has_description,\n\t\t\t\t\ts.description === \"\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t\ts.current_version_id !== \"\",\n\t\t\t\t\ts.name !== \"\",\n\t\t\t\t\ts.model_id !== \"\",\n\t\t\t\t\t[s.has_system, s.system === \"\"].some((ok) => ok),\n\t\t\t\t\t[s.has_description, s.description === \"\"].some((ok) => ok),\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
+			"Agent.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
 			"Agent.VersionChangesUseAnAvailableHarness": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
@@ -49,6 +53,14 @@
 			"Environment.ConfiguredExactlyWhenCreated": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.description === null, s.config === null].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.config !== null].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Environment.RunnerKeyOnlyOnSelfHosted": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.runner_key_digest === \"\", s.runner_key_created_at === null].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.runner_key_digest !== \"\",\n\t\t\t\t\ts.runner_key_created_at !== null,\n\t\t\t\t\ts.config !== null && s.config.type === \"self_hosted\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Environment.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			},
 			"Environment.AnUpdateAppliesOnlyAtTheExpectedVersion": {
 				"kind": "transition",
@@ -290,6 +302,10 @@
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\t(event._tag !== \"session.status_idle\" && event._tag !== \"session.status_terminated\") ||\n\t\t\t\t\tevent.event_ids === (before._tag === \"Running\" ? before.awaiting_ids : NO_TOOL_USE_IDS),\n\t\t\t)"
 			},
+			"Session.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) ||\n\t\t\t!sessionWasAdmitted(after) ||\n\t\t\tbefore.workspace_id === after.workspace_id"
+			},
 			"SystemContext.LengthStaysWithinCapacity": {
 				"kind": "invariant",
 				"source": "(state) => state.length <= MAX_AGENT_SYSTEM_LENGTH"
@@ -409,6 +425,14 @@
 			"Automation.RevisedExactlyWhenCreated": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.status === \"\", s.workspace_id === \"\", s.revision === 0].every((ok) => ok),\n\t\t\t\t[s.status !== \"\", s.workspace_id !== \"\", s.revision > 0].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Automation.PinsAnAgentVersionOnceCreated": {
+				"kind": "invariant",
+				"source": "(s) => [s.status === \"\", s.agent_version > 0].some((ok) => ok)"
+			},
+			"Automation.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			},
 			"Automation.CreatedAutomationNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -566,6 +590,10 @@
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok)"
 			},
+			"Artifact.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
 			"Artifact.AWriteRecordsItsRequest": {
 				"kind": "transition",
 				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag === \"CreateArtifact\") {\n\t\t\t\treturn [after.version === before.version, after.creation_request === command.request].some(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t)\n\t\t\t}\n\t\t\tif (command._tag === \"AddArtifactVersion\") {\n\t\t\t\treturn [after.version === before.version, after.version_request === command.request].some(\n\t\t\t\t\t(ok) => ok,\n\t\t\t\t)\n\t\t\t}\n\t\t\treturn true\n\t\t}"
@@ -678,6 +706,10 @@
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[s.open_reservation === 0, s.open_reservation === s.reservations].some((ok) => ok)"
 			},
+			"File.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
 			"File.CreatedFileNeverReturnsToUninitialized": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.status !== \"\"].some((ok) => ok)"
@@ -746,6 +778,10 @@
 				"kind": "invariant",
 				"source": "(s) => s.layout_version >= s.memory_count"
 			},
+			"MemoryStore.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
+			},
 			"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\tafter.configuration_version ===\n\t\t\tbefore.configuration_version +\n\t\t\t\t(command._tag === \"UpdateMemoryStore\" && events.length > 0 ? 1 : 0)"
@@ -789,6 +825,10 @@
 			"Memory.PlacedExactlyWhenWritten": {
 				"kind": "invariant",
 				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[\n\t\t\t\t\ts.status === \"\",\n\t\t\t\t\ts.workspace_id === \"\",\n\t\t\t\t\ts.memory_store_id === \"\",\n\t\t\t\t\ts.path === \"\",\n\t\t\t\t\ts.content_sha256 === \"\",\n\t\t\t\t\ts.version === 0,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.status !== \"\",\n\t\t\t\t\ts.workspace_id !== \"\",\n\t\t\t\t\ts.memory_store_id !== \"\",\n\t\t\t\t\ts.path !== \"\",\n\t\t\t\t\ts.version >= 1,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+			},
+			"Memory.WorkspaceImmutable": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			},
 			"Memory.AMemoryNeverLeavesItsPlace": {
 				"kind": "transition",
@@ -1008,27 +1048,27 @@
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\t[\n\t\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t\t(command.agent_version ?? before.agent.version) === before.automation.agent_version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\t(command.agent_version ?? before.agent.version) <= before.agent.version,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t\t(command.agent_version ?? before.agent.version) === before.automation.agent_version,\n\t\t\t\t]),\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\t(command.agent_version ?? before.agent.version) <= before.agent.version,\n\t\t\t\t]),\n\t\t\t])"
 			},
 			"UpdateAutomation.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t])"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableAutomationSchedule(command.schedule)"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableAutomationSchedule(command.schedule),\n\t\t\t])"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphText(command.graph, command.text)"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableGraphText(command.graph, command.text),\n\t\t\t])"
 			},
 			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\t[\n\t\t\t\tcommand.expected_revision === before.automation.revision,\n\t\t\t\t[before.automation.status === \"active\", before.automation.status === \"paused\"].some(\n\t\t\t\t\t(live) => live,\n\t\t\t\t),\n\t\t\t\tafter.automation.revision === before.automation.revision + 1,\n\t\t\t\tafter.automation.status === before.automation.status,\n\t\t\t].every((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tcommand.expected_revision === before.automation.revision,\n\t\t\t\t\tBoolean.some([\n\t\t\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\t\t\tbefore.automation.status === \"paused\",\n\t\t\t\t\t]),\n\t\t\t\t\tafter.automation.revision === before.automation.revision + 1,\n\t\t\t\t\tafter.automation.status === before.automation.status,\n\t\t\t\t]),\n\t\t\t])"
 			},
 			"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.activation ===\n\t\t\t([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tchangesSchedule(command.schedule, before.automation),\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t].every((ok) => ok)\n\t\t\t\t? before.automation.activation + 1\n\t\t\t\t: before.automation.activation)"
+				"source": "({ before, after, command }) => {\n\t\t\tconst restarts = Boolean.every([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tchangesSchedule(command.schedule, before.automation),\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t])\n\t\t\treturn Boolean.some([\n\t\t\t\tBoolean.every([restarts, after.automation.activation === before.automation.activation + 1]),\n\t\t\t\tBoolean.every([!restarts, after.automation.activation === before.automation.activation]),\n\t\t\t])\n\t\t}"
 			},
 			"RequestToolAction.ARequestWaitsInItsOwnTurn": {
 				"kind": "transition",
@@ -1189,42 +1229,6 @@
 			"Checkfu.APresentMemoryIsInAStoreThatWasCreated": {
 				"kind": "relation",
 				"source": "({ memory, store }) =>\n\t\t\t\t[\n\t\t\t\t\tmemory.state.status !== \"present\",\n\t\t\t\t\tmemory.state.memory_store_id !== store.id,\n\t\t\t\t\tstore.state.status !== \"\",\n\t\t\t\t].some((ok) => ok)"
-			},
-			"Environment.RunnerKeyOnlyOnSelfHosted": {
-				"kind": "invariant",
-				"source": "(s) =>\n\t\t\t[\n\t\t\t\t[s.runner_key_digest === \"\", s.runner_key_created_at === null].every((ok) => ok),\n\t\t\t\t[\n\t\t\t\t\ts.runner_key_digest !== \"\",\n\t\t\t\t\ts.runner_key_created_at !== null,\n\t\t\t\t\ts.config !== null && s.config.type === \"self_hosted\",\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
-			},
-			"Agent.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
-			},
-			"Environment.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
-			},
-			"Session.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) ||\n\t\t\t!sessionWasAdmitted(after) ||\n\t\t\tbefore.workspace_id === after.workspace_id"
-			},
-			"Automation.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
-			},
-			"Artifact.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
-			},
-			"File.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
-			},
-			"MemoryStore.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
-			},
-			"Memory.WorkspaceImmutable": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[before.status === \"\", after.workspace_id === before.workspace_id].some((ok) => ok)"
 			},
 			"Checkfu.EveryPresentMemoryMatchesItsStoreWorkspace": {
 				"kind": "relation",

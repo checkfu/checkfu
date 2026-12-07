@@ -50,6 +50,9 @@ export const DEFAULT_GRAPH = DEFAULT_AUTOMATION_GRAPH
 export const AutomationGraphText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_GRAPH_TEXT_LENGTH),
 )
+export const AutomationGraphSetting = AutomationGraphText.pipe(
+	Schema.withConstructorDefault(Effect.succeed("")),
+)
 export const AutomationRunStepsText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS_TEXT_LENGTH),
 )
@@ -747,7 +750,7 @@ export const graphProblems = (
 }
 
 export const decodeGraph = (text: string | undefined): Option.Option<AutomationGraph> =>
-	text === undefined ? Option.some(DEFAULT_GRAPH) : decodeGraphJson(text)
+	text === undefined || text === "" ? Option.some(DEFAULT_GRAPH) : decodeGraphJson(text)
 
 export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 	Option.getOrUndefined(Option.filter(encodeGraphJson(graph), fitsGraphText))
