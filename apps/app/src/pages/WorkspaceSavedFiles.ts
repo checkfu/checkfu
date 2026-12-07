@@ -10,6 +10,7 @@ import { Schema } from "effect"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { namedOptions } from "../option-labels.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -76,6 +77,19 @@ export const WorkspaceSavedFiles = Html.component({
 			for (const { name } of items) {
 				names.set(name, (names.get(name) ?? 0) + 1)
 			}
+			const options = namedOptions(
+				items.map(({ id, name, size, origin, created_at }) => {
+					const label = `${name} · ${size} bytes · ${origin}`
+					if ((names.get(name) ?? 0) <= 1) {
+						return { id, label }
+					}
+					const saved = new Date(created_at).toLocaleString(undefined, {
+						dateStyle: "medium",
+						timeStyle: "medium",
+					})
+					return { id, label: `${label} · Saved ${saved}` }
+				}),
+			)
 			const error =
 				errorOf(h.queries.files) ??
 				(listing?.more._tag === "Failed" ? listing.more.error : undefined)
@@ -118,13 +132,8 @@ export const WorkspaceSavedFiles = Html.component({
 								.on("change", ({ value }) => ChooseMessage.SelectFile({ id: value }))
 								.children(
 									h.option.attrs({ value: "", disabled: "" }).children("Choose a saved File"),
-									items.map(({ id, name, size, origin }) =>
-										h.option
-											.key(id)
-											.attr("value", id)
-											.children(
-												`${name} · ${size} bytes · ${origin}${(names.get(name) ?? 0) > 1 ? ` · ${id}` : ""}`,
-											),
+									options.map(({ id, label }) =>
+										h.option.key(id).attr("value", id).children(label),
 									),
 								),
 						]),

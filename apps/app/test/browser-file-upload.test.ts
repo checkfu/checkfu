@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { Checkfu } from "@checkfu/sdk"
 import { FileId } from "@checkfu/sdk/Schemas"
 import { shortId } from "@checkfu/ui/format"
@@ -524,8 +525,12 @@ it.skipIf(!required && !chrome)(
 						}
 						expect(Buffer.byteLength(original)).toBe(Buffer.byteLength(other))
 						const first = await upload(original)
+						await delay(1100)
 						const second = await upload(other)
 						expect(first).not.toBe(second)
+						const saved = (
+							await Promise.all([owner.files.retrieve(first), owner.files.retrieve(second)])
+						).map(({ id, filename, size, created_at }) => ({ id, filename, size, created_at }))
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { click, fill, choose, text } = connectionControls(browser)
@@ -536,6 +541,21 @@ it.skipIf(!required && !chrome)(
 								await fill("#session-task", task)
 								await click("Choose a saved File")
 								await choose("workspace-saved-file", second)
+								const options = await evaluate<Record<string, string>>(`Object.fromEntries(
+									Array.from(document.getElementById("workspace-saved-file").options, (option) => [
+										option.value,
+										option.textContent,
+									]),
+								)`)
+								const expected = await evaluate<Record<string, string>>(`Object.fromEntries(
+									${JSON.stringify(saved)}.map(({ id, filename, size, created_at }) => [
+										id,
+										filename + " · " + size + " bytes · Upload · Saved " +
+											new Date(created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }),
+									]),
+								)`)
+								expect(new Set(Object.values(expected)).size).toBe(2)
+								expect(options).toMatchObject(expected)
 								await choose("workspace-saved-file", first)
 								await click(`Preview selected ${filename} (new tab)`, "a")
 
