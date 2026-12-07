@@ -47,6 +47,9 @@ export async function startGitHubEmulator() {
 			)
 		}
 		return {
+			baseUrl,
+			token,
+			hooks: () => request<ReadonlyArray<{ readonly id: number }>>("/hooks", 200),
 			repository: () => request<{ readonly id: number }>("", 200),
 			subscribe: (url: string, secret: string) =>
 				request<{ readonly id: number }>("/hooks", 201, {

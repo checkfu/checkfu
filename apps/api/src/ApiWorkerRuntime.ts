@@ -52,6 +52,7 @@ import {
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
+import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
 import { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
@@ -279,7 +280,14 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ProviderCredentialRegistryLive,
 	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
-	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
+	InboundObjectsLive.pipe(
+		Layer.provide([
+			CheckfuLive,
+			PlacedObjectHost,
+			InboundSecretsLive,
+			InboundSubscriptionLive.pipe(Layer.provide(VaultsLive)),
+		]),
+	),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,

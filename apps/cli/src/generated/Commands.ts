@@ -5141,6 +5141,90 @@ const inboundBindingsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
 ).pipe(CommandWithDescription("List incoming endpoints without credential material"))
 
+const inboundBindingsRegisterSubscriptionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings register-subscription",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "register_subscription",
+	hasBody: true,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "credential",
+			flagName: "credential",
+			wireName: "credential",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "events",
+			flagName: "events",
+			wireName: "events",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "inputs",
+			flagName: "inputs",
+			wireName: "inputs",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "settings",
+			flagName: "settings",
+			wireName: "settings",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsRegisterSubscriptionCommand = CommandMake(
+	"register-subscription",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+		credential: FlagString("credential").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		events: FlagString("events").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field events (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		inputs: FlagString("inputs").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field inputs (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		settings: FlagString("settings").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field settings (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsRegisterSubscriptionCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Register an incoming endpoint through a workspace credential (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const inboundBindingsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings retrieve",
 	apiGroup: "inbound_bindings",
@@ -9608,6 +9692,7 @@ export const buildGeneratedResourceCommands = <
 				inboundBindingsConfirmCommand,
 				inboundBindingsCreateCommand,
 				inboundBindingsListCommand,
+				inboundBindingsRegisterSubscriptionCommand,
 				inboundBindingsRetrieveCommand,
 				inboundBindingsRevokeCommand,
 				inboundBindingsSetSigningSecretCommand,
