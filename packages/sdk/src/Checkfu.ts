@@ -61,15 +61,17 @@ import {
 	EventStream,
 	EventStreamPromise,
 	PagePromise,
+	executeUnaryPromise,
 	makePromiseSdkRuntime,
 } from "./PromiseRuntime.ts"
 import type {
 	PromiseRequestOptions,
+	PromiseSdkRuntime,
 	PromiseStreamOptions,
 	PromiseWithResponse,
 } from "./PromiseRuntime.ts"
-import { snapshotRequestOptions } from "./Runtime.ts"
-import type { IsoDateTimes } from "./Runtime.ts"
+import { executeRequestEffect, snapshotRequestOptions } from "./Runtime.ts"
+import type { APIRequest, IsoDateTimes, RequestQuery } from "./Runtime.ts"
 import {
 	DEFAULT_API_URL,
 	DEFAULT_MAX_RETRIES,
@@ -84,6 +86,7 @@ import type { FetchRequestOptions, HeaderMap, HeadersLike, LogLevel, Logger } fr
 
 export { APIPromise, CursorPage, EventStream, EventStreamPromise, PagePromise }
 export type { IsoDateTimes, PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
+export type { APIRequest, RequestMethod, RequestQuery } from "./Runtime.ts"
 
 export type JsonAgent = IsoDateTimes<Agent>
 export type JsonEnvironment = IsoDateTimes<Environment>
@@ -105,8 +108,15 @@ export type JsonListSessionEventsResponse = IsoDateTimes<ListSessionEventsRespon
 export type EventsPage = CursorPage<JsonSessionEvent>
 export type EventPagePromise = PagePromise<CursorPage<JsonSessionEvent>, JsonSessionEvent>
 
+/** Query, body and request options for a call made with `client.get`, `client.post` and the other verbs. */
+export interface PromiseAPIRequestOptions extends PromiseRequestOptions {
+	readonly query?: RequestQuery | undefined
+	readonly body?: unknown
+}
+
 export interface CheckfuOptions {
-	readonly apiKey?: string | undefined
+	/** The API key, or a function called before every request that returns the current key. */
+	readonly apiKey?: string | (() => Promise<string>) | undefined
 	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
@@ -164,7 +174,7 @@ const readEnvVar = (
 }
 
 interface ResolvedCheckfuOptions {
-	readonly apiKey: string
+	readonly apiKey: string | (() => Promise<string>)
 	readonly baseURL: string
 	readonly allowInsecureHttp: boolean
 	readonly maxRetries: number
@@ -204,8 +214,8 @@ const resolveConstructorOptions = (
 	}
 
 	const rawApiKey = options?.apiKey ?? readEnvVar("CHECKFU_API_KEY")
-	const apiKey = rawApiKey?.trim() ?? ""
-	if (apiKey.length === 0) {
+	const apiKey = typeof rawApiKey === "function" ? rawApiKey : (rawApiKey?.trim() ?? "")
+	if (apiKey === "") {
 		throw new CheckfuConfigError({
 			message:
 				"Missing CHECKFU_API_KEY. Pass { apiKey } to new Checkfu(...) or export CHECKFU_API_KEY.",
@@ -296,6 +306,7 @@ export class Checkfu extends PromiseResources {
 	override readonly webhooks: Webhooks
 	readonly baseURL: string
 	readonly #config: ResolvedCheckfuOptions
+	readonly #runtime: PromiseSdkRuntime
 	readonly #dispose: () => Promise<void>
 
 	constructor(options?: CheckfuOptions) {
@@ -333,7 +344,38 @@ export class Checkfu extends PromiseResources {
 		this.artifacts = new ArtifactsWithContent(promiseRuntime)
 		this.#config = resolved
 		this.baseURL = resolved.baseURL
+		this.#runtime = promiseRuntime
 		this.#dispose = promiseRuntime.dispose
+	}
+
+	/** Call an API endpoint by method and path, with the same auth, retries, timeouts and errors as resource methods. */
+	request(
+		request: APIRequest & Omit<PromiseAPIRequestOptions, "query" | "body">,
+	): APIPromise<unknown> {
+		const { method, path, query, body, ...options } = request
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			executeRequestEffect(effectRuntime, { method, path, query, body }, effectOpts),
+		)
+	}
+
+	get(path: string, options?: Omit<PromiseAPIRequestOptions, "body">): APIPromise<unknown> {
+		return this.request({ ...options, method: "GET", path })
+	}
+
+	post(path: string, options?: PromiseAPIRequestOptions): APIPromise<unknown> {
+		return this.request({ ...options, method: "POST", path })
+	}
+
+	put(path: string, options?: PromiseAPIRequestOptions): APIPromise<unknown> {
+		return this.request({ ...options, method: "PUT", path })
+	}
+
+	patch(path: string, options?: PromiseAPIRequestOptions): APIPromise<unknown> {
+		return this.request({ ...options, method: "PATCH", path })
+	}
+
+	delete(path: string, options?: PromiseAPIRequestOptions): APIPromise<unknown> {
+		return this.request({ ...options, method: "DELETE", path })
 	}
 
 	withOptions(overrides: CheckfuOptions): Checkfu {

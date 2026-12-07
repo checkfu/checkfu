@@ -35,6 +35,7 @@ export type {
 } from "./generated/OperationBindings.ts"
 
 export type {
+	APIRequest,
 	BodyOf,
 	PageEnvelope,
 	EndpointBody,
@@ -49,6 +50,8 @@ export type {
 	OperationShape,
 	PathOf,
 	QueryOf,
+	RequestMethod,
+	RequestQuery,
 	ResultOf,
 } from "./Runtime.ts"
 

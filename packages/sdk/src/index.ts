@@ -12,6 +12,7 @@ export {
 } from "./Checkfu.ts"
 export type {
 	CheckfuOptions,
+	PromiseAPIRequestOptions,
 	EventPagePromise,
 	EventsPage,
 	JsonAgent,
