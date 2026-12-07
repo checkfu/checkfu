@@ -3240,6 +3240,11 @@ export const InboundBindingInput = Schema.Union([
 		type: Schema.Literal("webhook"),
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
+		catalog_source: Schema.optionalKey(
+			Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/u)),
+		),
+		event: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))),
+		source_account: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("discord"),

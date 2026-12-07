@@ -11,6 +11,7 @@ import * as Redacted from "effect/Redacted"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { catalogWebhook } from "../Incoming/CatalogWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -68,6 +69,27 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
+						if (payload.type === "webhook") {
+							if (payload.catalog_source === undefined) {
+								if (payload.event !== undefined || payload.source_account !== undefined) {
+									return yield* reject(400, "Choose a catalog source to pin an event or account.")
+								}
+							} else {
+								const definition = catalogWebhook(payload.catalog_source)
+								if (definition === undefined || payload.event === undefined) {
+									return yield* reject(400, "Choose a supported catalog source and an event.")
+								}
+								if (
+									(definition.fields.account === undefined) !==
+									(payload.source_account === undefined)
+								) {
+									return yield* reject(
+										400,
+										"Check the account field for the selected webhook source.",
+									)
+								}
+							}
+						}
 						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
 							const events: ReadonlyArray<string> = inboundWebhookEvents[payload.type]
 							if (!events.includes(payload.event)) {
