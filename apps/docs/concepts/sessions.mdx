@@ -98,6 +98,8 @@ Send `user.interrupt` to stop a running turn. Every event carries a monotonic `s
 
 Select the next turn's harness and model on an idle Session. A Session that is waiting for approval or a custom tool result returns HTTP 409. The Session keeps its pinned Agent version, Environment, mounts, and published events. The newly selected runtime starts with the most recent published user and assistant exchanges.
 
+A Session whose pinned Agent uses subagents can change models within Pi. Selecting another harness returns HTTP 409.
+
 ```ts
 await client.sessions.selectRuntime(session.id, {
 	harness: "codex",
