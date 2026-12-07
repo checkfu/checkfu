@@ -52,9 +52,10 @@ jobs:
         run: |
           free -m; nproc
           ( while :; do echo "$(date +%T) $(free -m | awk '/Mem:/{print $3"MB used "$7"MB avail"}') $(ps -eo rss=,comm= --sort=-rss | head -1)"; sleep 3; done ) > /tmp/mem.log 2>&1 &
-          /usr/bin/time -v bun run lint 2>&1 | tail -30
-          sort -k2 -n /tmp/mem.log | tail -3
-          awk 'NR%5==0' /tmp/mem.log
+          for setting in GOMEMLIMIT=6GiB GOMEMLIMIT=4GiB GOGC=50; do
+            echo "== $setting"
+            env $setting /usr/bin/time -v bun run lint 2>&1 | grep -E "Maximum resident|Elapsed|Found"
+          done
       - if: ${{ !cancelled() }}
         run: bun run test:hooks
       - if: ${{ !cancelled() }}
