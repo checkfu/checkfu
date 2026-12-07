@@ -597,12 +597,21 @@ describe("sending a message from a session's page", () => {
 		}
 	})
 
-	it("keeps approval locked after acceptance until the stream catches up", async () => {
+	it("locks an accepted approval and keeps its recorded answer in view", async () => {
 		const page = await open(waitingOnACall)
 		try {
-			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			const allow = await within(page.container).findByRole<HTMLButtonElement>("button", {
+				name: "Allow",
+			})
+			const card = allow.closest("details")
+			const summary = card?.querySelector("summary")
+			if (!card || !summary) {
+				throw new Error("Missing the approval card.")
+			}
+			await waitFor(() => expect(allow.disabled).toBe(false))
 			const previousReads = page.sessionReads()
-			button(page.container, "Allow").click()
+			allow.focus()
+			allow.click()
 			await waitFor(() => expect(page.messages()).toHaveLength(1))
 			await waitFor(() => expect(page.sessionReads()).toBeGreaterThan(previousReads))
 			await drain()
@@ -614,6 +623,30 @@ describe("sending a message from a session's page", () => {
 			expect(page.messages()).toHaveLength(1)
 			expect(page.messages()[0]?.body).toMatchObject({
 				events: [{ type: "user.tool_confirmation", tool_use_id: "tu_1", result: "allow" }],
+			})
+			page.sendEvent({
+				...envelope(4),
+				type: "user.tool_confirmation",
+				tool_use_id: "tu_1",
+				result: "allow",
+			})
+			await waitFor(() => {
+				expect(card.textContent).toContain("You allowed this call.")
+				expect(card.open).toBe(true)
+				expect(document.activeElement).toBe(summary)
+				expect(within(card).queryByRole("button", { name: "Allow" })).toBeNull()
+			})
+			summary.click()
+			page.sendEvent({
+				...envelope(5),
+				type: "agent.mcp_tool_result",
+				tool_use_id: "tu_1",
+				content: [{ type: "text", text: "Recorded." }],
+				is_error: false,
+			})
+			await waitFor(() => {
+				expect(card.textContent).toContain("Recorded.")
+				expect(card.open).toBe(false)
 			})
 		} finally {
 			await page.unmount()
