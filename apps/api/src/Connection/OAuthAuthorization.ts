@@ -87,10 +87,17 @@ export const prepareOAuthAuthorization = async (settings: {
 		challenge.resourceMetadataUrl === undefined
 			? undefined
 			: oauthEndpoint(challenge.resourceMetadataUrl.href)
-	const discovered = await sdk.discoverOAuthServerInfo(server, {
-		fetchFn: send,
-		...(resourceMetadataUrl === undefined ? {} : { resourceMetadataUrl }),
-	})
+	const discovered = await sdk
+		.discoverOAuthServerInfo(server, {
+			fetchFn: send,
+			...(resourceMetadataUrl === undefined ? {} : { resourceMetadataUrl }),
+		})
+		.catch((error: unknown) => {
+			if (error instanceof SyntaxError) {
+				throw new Error("The MCP server returned invalid OAuth metadata.")
+			}
+			throw error
+		})
 	const metadata = discovered.authorizationServerMetadata
 	if (
 		metadata === undefined ||

@@ -14,14 +14,17 @@
 | circleci | dynamic registration |
 | clerk | client-ID document (none) |
 | clickup | client-ID document (none) |
+| clockify | refused: The MCP server returned invalid OAuth metadata. |
 | cloudflare | client-ID document (none) |
 | coda | dynamic registration |
 | confluence | client-ID document (none) |
 | contentful | dynamic registration |
 | datadog | skipped: address has a placeholder |
+| deepl | client-ID document (none) |
 | digitalocean | dynamic registration |
 | docusign | skipped: address has a placeholder |
 | dropbox | dynamic registration |
+| dropcontact | client-ID document (none) |
 | figma | skipped: address has a placeholder |
 | freshdesk | skipped: address has a placeholder |
 | front | needs a pre-registered client |
