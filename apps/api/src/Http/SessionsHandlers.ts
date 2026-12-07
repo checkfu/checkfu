@@ -914,14 +914,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			messages: ReadonlyArray<{
 				readonly content: ReadonlyArray<TextBlock>
 				readonly images?: MessageImages
+				readonly commandId: string
 			}>,
 		) {
 			const session = yield* existing(id)
 			const running = session.status === "running"
-			const joining = running ? messages : messages.slice(1)
 			const state = running
 				? Option.getOrNull(yield* Effect.orDie(turnInputs.get(Session.ref(id))))
 				: null
+			// Exact retries still pass through Alchemy's command receipt check. Their
+			// queued bytes are already in this same snapshot.
+			const queued = new Set(state?.unsent_command_ids)
+			const joining = running
+				? messages.filter(({ commandId }) => !queued.has(commandId))
+				: messages.slice(1)
 			const images = [
 				...(state?.unsent_images ?? []),
 				...joining.flatMap((message) => message.images ?? []),
@@ -2259,12 +2265,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																const committed = receipt.events.find(
 																	(event) => event._tag === "user.message",
 																)
+																const committedImages = committed?.images ?? []
+																const requestedImages = item.images ?? []
 																if (
 																	committed?._tag !== "user.message" ||
 																	committed.content.length !== item.content.length ||
 																	committed.content.some(
 																		({ text }, index) => text !== item.content[index]?.text,
-																	)
+																	) ||
+																	committedImages.length !== requestedImages.length ||
+																	committedImages.some(({ file_id, media_type }, index) => {
+																		const requested = requestedImages[index]
+																		return (
+																			requested?.file_id !== file_id ||
+																			requested.media_type !== media_type
+																		)
+																	})
 																) {
 																	return eventConflict
 																}

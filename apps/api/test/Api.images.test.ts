@@ -409,14 +409,32 @@ describe("image input", () => {
 						events: [message([{ type: "text", text: "hold" }])],
 					})).status,
 				).toBe(200)
-				const first = yield* call("POST", `/v1/sessions/${id}/events`, { events: [withBig("one")] })
+				const queued = { ...withBig("one"), id: "queued-image-first" }
+				const oversized = { ...withBig("two"), id: "queued-image-second" }
+				const first = yield* call("POST", `/v1/sessions/${id}/events`, { events: [queued] })
 				expect(first.status, JSON.stringify(first.body)).toBe(200)
-				const second = yield* call("POST", `/v1/sessions/${id}/events`, {
-					events: [withBig("two")],
-				})
-				expect(second.status).toBe(400)
-				expect(second.body.error.message).toContain("queued messages")
-				release()
+				try {
+					const replay = yield* call("POST", `/v1/sessions/${id}/events`, { events: [queued] })
+					expect(replay.status, JSON.stringify(replay.body)).toBe(200)
+					expect(replay.body).toEqual(first.body)
+					const conflicting = yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [{ ...withBig("changed"), id: queued.id }],
+					})
+					expect(conflicting.status).toBe(409)
+					const mixed = yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [queued, { ...message([base64(PNG)]), id: "queued-image-small" }],
+					})
+					expect(mixed.status, JSON.stringify(mixed.body)).toBe(200)
+					expect(mixed.body.data[0]).toEqual(first.body.data[0])
+					expect(mixed.body.data).toHaveLength(2)
+					const second = yield* call("POST", `/v1/sessions/${id}/events`, {
+						events: [oversized],
+					})
+					expect(second.status).toBe(400)
+					expect(second.body.error.message).toContain("queued messages")
+				} finally {
+					release()
+				}
 				const all = yield* until(
 					call,
 					id,
@@ -426,7 +444,11 @@ describe("image input", () => {
 						).length === 2,
 				)
 				expect(all.some((e) => e.type === "session.error")).toBe(false)
-				expect(imagesOf(contexts.at(-1)!, "user")).toHaveLength(1)
+				expect(imagesOf(contexts.at(-1)!, "user")).toHaveLength(2)
+				const afterDrain = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [oversized],
+				})
+				expect(afterDrain.status, JSON.stringify(afterDrain.body)).toBe(200)
 			}),
 		)
 	}, 30_000)
