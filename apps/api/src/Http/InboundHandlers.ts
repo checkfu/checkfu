@@ -3,18 +3,21 @@ import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { allWebhookHeaders } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { InboundChannelId } from "@checkfu/sdk/Api"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
+import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -206,29 +209,102 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 
 const deliveryHeaders = [...allWebhookHeaders, ...interactionVerificationHeaders]
 
+const channelService = Effect.gen(function* () {
+	const channels = yield* InboundChannels
+	return channels === null ? yield* reject(503, "Incoming channels are unavailable.") : channels
+})
+
+export const InboundChannelsHandlersLive = HttpApiBuilder.group(
+	CheckfuApi,
+	"inbound_channels",
+	(handlers) =>
+		Effect.gen(function* () {
+			const random = yield* SecureRandom.SecureRandom
+			return handlers
+				.handle("create", ({ payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const { signing_secret, ...input } = payload
+						const created = yield* channels.create(
+							yield* randomId(random, "inc"),
+							input,
+							Redacted.value(signing_secret),
+							workspace,
+						)
+						if (created === "invalid_credential") {
+							return yield* reject(
+								400,
+								"Choose a bot credential for the specified team in this workspace.",
+							)
+						}
+						return created === null
+							? yield* reject(404, "Active agent or environment not found.")
+							: created
+					}),
+				)
+				.handle("get", ({ params }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const channel = yield* channels.get(params.channel_id, workspace)
+						return channel === null ? yield* reject(404, "Incoming channel not found.") : channel
+					}),
+				)
+				.handle("revoke", ({ params }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						return (yield* channels.revoke(params.channel_id, workspace))
+							? { id: params.channel_id, type: "inbound_channel_deleted" as const }
+							: yield* reject(404, "Incoming channel not found.")
+					}),
+				)
+		}),
+)
+
+const isChannelId = Schema.is(InboundChannelId)
+
 export const InboundDeliveriesLive = HttpApiBuilder.group(
 	CheckfuApi,
 	"inbound_deliveries",
 	(handlers) =>
 		handlers.handleRaw("receive", ({ params, request }) =>
 			Effect.gen(function* () {
-				const inbound = yield* service
 				const buffer = yield* request.arrayBuffer.pipe(
 					Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_INBOUND_BYTES)),
 					Effect.orDie,
 				)
+				const selectHeaders = (names: ReadonlyArray<string>) =>
+					Object.fromEntries(
+						names.flatMap((name) => {
+							const value = request.headers[name]
+							return typeof value === "string" && Object.hasOwn(request.headers, name)
+								? [[name, value]]
+								: []
+						}),
+					)
+				const bytes = new Uint8Array(buffer)
+				if (isChannelId(params.binding_id)) {
+					const channels = yield* channelService
+					const reply = yield* channels.receive(
+						params.binding_id,
+						selectHeaders(deliveryHeaders),
+						bytes,
+					)
+					return "text" in reply
+						? HttpServerResponse.text(reply.text, { status: reply.status, headers: reply.headers })
+						: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
+				}
+				const inbound = yield* service
 				const extraHeaders = yield* (
 					inbound.customVerificationHeaders?.(params.binding_id) ?? Effect.succeed([])
 				)
-				const headers = Object.fromEntries(
-					[...deliveryHeaders, ...extraHeaders].flatMap((name) => {
-						const value = request.headers[name]
-						return typeof value === "string" && Object.hasOwn(request.headers, name)
-							? [[name, value]]
-							: []
-					}),
+				const reply = yield* inbound.receive(
+					params.binding_id,
+					selectHeaders([...deliveryHeaders, ...extraHeaders]),
+					bytes,
 				)
-				const reply = yield* inbound.receive(params.binding_id, headers, new Uint8Array(buffer))
 				if (reply.retry_at !== undefined) {
 					const hint = yield* RetryHint
 					hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)

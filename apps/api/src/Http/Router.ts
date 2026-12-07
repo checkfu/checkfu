@@ -32,7 +32,11 @@ import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
 import { ErasureJobsLive } from "./ErasureHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
-import { InboundBindingsLive, InboundDeliveriesLive } from "./InboundHandlers.ts"
+import {
+	InboundBindingsLive,
+	InboundChannelsHandlersLive,
+	InboundDeliveriesLive,
+} from "./InboundHandlers.ts"
 import { ArtifactDataLive } from "./ArtifactDataHandlers.ts"
 import { EnvironmentsLive } from "./EnvironmentsHandlers.ts"
 import { RunnerAuthenticationLive, RunnerLive, WorkBodyLimitLive } from "./RunnerHandlers.ts"
@@ -108,6 +112,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	ModelsLive,
 	ProviderCredentialsLive,
 	InboundBindingsLive,
+	InboundChannelsHandlersLive,
 	InboundDeliveriesLive,
 	EnvironmentsLive,
 	SessionsLive,

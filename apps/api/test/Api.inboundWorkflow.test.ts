@@ -16,8 +16,11 @@ import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import { expect, it } from "vitest"
+import type { JsonObject } from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
+import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
+import { InboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
 import { InboundObjectsLive } from "../src/Incoming/InboundObjects.ts"
 import { InboundSecrets } from "../src/Incoming/InboundSecrets.ts"
 import {
@@ -25,7 +28,13 @@ import {
 	makeInboundSubscription,
 } from "../src/Incoming/InboundSubscription.ts"
 import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
-import { makePiDurableTestLayer, sendRequest, TEST_API_KEY } from "./helpers/ApiHarness.ts"
+import {
+	extractLastUserText,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+	TEST_API_KEY,
+} from "./helpers/ApiHarness.ts"
 
 const callbackHost = Effect.gen(function* () {
 	const storage = makeMemoryObjectStorage()
@@ -748,6 +757,202 @@ it(
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"persists signed Slack admissions across a Vault outage and fences replies after revocation",
+	{ timeout: 90_000 },
+	async () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		const platform = InMemory.make({ now: () => now })
+		const modelInputs: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const input = extractLastUserText(context)
+				modelInputs.push(input)
+				return makeAssistantReply(model, null, `Reply to ${input}`, 1, 1)
+			},
+			{ platform: platform.layer },
+		)
+		const replies: Array<{ thread: string | null; text: string }> = []
+		let access: "active" | "ended" | "unavailable" = "active"
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const context = yield* Layer.build(
+				InboundChannelsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSecrets, {
+							seal: (id, value) => Effect.succeed(`${id}/${value}`),
+							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
+						}),
+						Layer.succeed(InboundChannelVault, {
+							check: () =>
+								Effect.succeed({
+									authorization: "bound-vault",
+									installation: { team: "TLOCAL", botUser: "UBOT" },
+								}),
+							active: () => Effect.sync(() => access),
+							reply: (scope, _source, address, text) =>
+								Effect.sync(() => {
+									expect(scope.authorization).toBe("bound-vault")
+									replies.push({ thread: address.thread, text })
+									return true
+								}),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+			)
+			const api = (method: string, path: string, body?: unknown) =>
+				sendRequest(fetch, {
+					method,
+					path,
+					body,
+					headers: { authorization: `Bearer ${TEST_API_KEY}` },
+				})
+			const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+				const response = yield* api("POST", path, body)
+				const resource = (yield* Effect.promise(() => response.json())) as {
+					id: string
+					path?: string
+				}
+				expect(response.status, JSON.stringify(resource)).toBe(201)
+				return resource
+			})
+			const agent = yield* create("/v1/agents", { name: "Slack agent", model: "gpt-4o-mini" })
+			const environment = yield* create("/v1/environments", { name: "Slack environment" })
+			const secret = "slack-local-signed-callback"
+			const binding = yield* create("/v1/inbound_channels", {
+				type: "slack",
+				agent_id: agent.id,
+				environment_id: environment.id,
+				application_id: "ALOCAL",
+				team_id: "TLOCAL",
+				space: "DLOCAL",
+				signing_secret: secret,
+				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+			})
+			if (binding.path === undefined) {
+				return yield* Effect.die(new Error("Missing channel callback path."))
+			}
+			const path = binding.path
+			const signed = (body: JsonObject, tamper = false) => {
+				const raw = JSON.stringify(body)
+				const timestamp = String(Math.floor(now / 1000))
+				const digest = createHmac("sha256", secret)
+					.update(`v0:${timestamp}:`)
+					.update(raw)
+					.digest("hex")
+				return sendRequest(fetch, {
+					method: "POST",
+					path,
+					rawBody: tamper ? raw + " " : raw,
+					headers: { "x-slack-signature": `v0=${digest}`, "x-slack-request-timestamp": timestamp },
+				})
+			}
+			const challenge = { type: "url_verification", challenge: "signed-local-text" }
+			expect((yield* signed(challenge, true)).status).toBe(401)
+			const accepted = yield* signed(challenge)
+			expect(accepted.status).toBe(200)
+			expect(yield* Effect.promise(() => accepted.text())).toBe(challenge.challenge)
+			const root = "1750000000.000001"
+			const other = "1750000000.000003"
+			const message = (id: string, ts: string, text: string, parent?: string) => ({
+				type: "event_callback",
+				api_app_id: "ALOCAL",
+				team_id: "TLOCAL",
+				event_id: id,
+				is_ext_shared_channel: false,
+				authorizations: [
+					{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
+				],
+				event: {
+					type: "message",
+					channel_type: "im",
+					channel: "DLOCAL",
+					user: "UHUMAN",
+					text,
+					ts,
+					...(parent === undefined ? {} : { thread_ts: parent }),
+				},
+			})
+			const first = message("EONE", root, "Root")
+			const second = message("ETWO", "1750000000.000002", "Follow-up", root)
+			const advance = Effect.gen(function* () {
+				now += 3001
+				yield* host.fire
+				yield* platform.control.drain
+			})
+			access = "unavailable"
+			const queued = yield* Effect.all([signed(first), signed(first), signed(second)], {
+				concurrency: 3,
+			})
+			expect(queued.map((response) => response.status)).toEqual([200, 200, 200])
+			yield* advance
+			expect(modelInputs).toEqual([])
+			expect(host.storage.peek("pending")).toBe(2)
+
+			access = "active"
+			expect((yield* signed(message("ETHREE", other, "Another root"))).status).toBe(200)
+			yield* advance.pipe(
+				Effect.repeat({
+					times: 30,
+					schedule: Schedule.spaced("75 millis"),
+					until: () => replies.length >= 3,
+				}),
+			)
+			expect(
+				replies
+					.map((reply) => reply.thread ?? "")
+					.toSorted((left, right) => left.localeCompare(right)),
+			).toEqual([root, root, other])
+			expect(modelInputs.toSorted((left, right) => left.localeCompare(right))).toEqual([
+				"Another root",
+				"Follow-up",
+				"Root",
+			])
+			expect(host.storage.peek("pending")).toBe(0)
+			const response = yield* api("GET", "/v1/sessions")
+			expect(response.status).toBe(200)
+			expect(
+				(yield* Effect.promise(() => response.json()) as Effect.Effect<{ data: Array<unknown> }>)
+					.data,
+			).toHaveLength(2)
+
+			access = "ended"
+			expect((yield* signed(message("EFOUR", "1750000000.000004", "Do not admit"))).status).toBe(
+				200,
+			)
+			yield* advance
+			expect(host.storage.peek("pending")).toBe(0)
+			expect(replies).toHaveLength(3)
+			expect(modelInputs).toHaveLength(3)
+			expect((yield* api("DELETE", `/v1/inbound_channels/${binding.id}`)).status).toBe(200)
+			expect((yield* signed(second)).status).toBe(404)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.clockWith((clock) =>
+					test.pipe(
+						Effect.provideService(Clock.Clock, {
+							currentTimeMillisUnsafe: () => now,
+							currentTimeMillis: Effect.sync(() => now),
+							currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+							currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+							monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+							monotonicTimeNanos: clock.monotonicTimeNanos,
+							sleep: (duration) => clock.sleep(duration),
+						}),
+					),
+				).pipe(Effect.scoped, Effect.provide(layer)),
+			)
 		} finally {
 			await closeAll()
 		}

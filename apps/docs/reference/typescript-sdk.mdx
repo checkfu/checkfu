@@ -138,6 +138,7 @@ await client.agents.archive(agentId, { version: 2 })
 | `models`              |                                                             |
 | `providerCredentials` |                                                             |
 | `inboundBindings`     |                                                             |
+| `inboundChannels`     |                                                             |
 | `webhooks`            | `deliveries`                                                |
 | `workspaces`          |                                                             |
 | `apiKeys`             |                                                             |
@@ -146,7 +147,7 @@ await client.agents.archive(agentId, { version: 2 })
 | `audit`               |                                                             |
 | `erasureJobs`         |                                                             |
 
-Use `client.inboundBindings` to manage incoming endpoint bindings and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
+Use `client.inboundBindings` to manage incoming automation endpoints, `client.inboundChannels` to manage conversations bound to agents, and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 
 Use `client.sessions.usage.retrieve(sessionId)` for recorded model usage totals and `client.sessions.usage.requests.list(sessionId)` for individual request receipts. [Session usage](/concepts/sessions#usage)
 

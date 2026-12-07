@@ -479,6 +479,24 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/inbound_bindings/{binding_id}",
 			},
 			{
+				group: "inbound-channels",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/inbound_channels",
+			},
+			{
+				group: "inbound-channels",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/inbound_channels/{channel_id}",
+			},
+			{
+				group: "inbound-channels",
+				name: "revoke",
+				httpMethod: "DELETE",
+				path: "/v1/inbound_channels/{channel_id}",
+			},
+			{
 				group: "memory-stores",
 				name: "archive",
 				httpMethod: "POST",

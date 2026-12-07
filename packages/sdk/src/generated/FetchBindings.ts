@@ -214,6 +214,9 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	],
 	["inboundBindings.setup", "GET", "/v1/inbound_bindings/{binding_id}/setup", 0],
 	["inboundBindings.update", "POST", "/v1/inbound_bindings/{binding_id}", 24],
+	["inboundChannels.create", "POST", "/v1/inbound_channels", 24],
+	["inboundChannels.retrieve", "GET", "/v1/inbound_channels/{channel_id}", 0],
+	["inboundChannels.revoke", "DELETE", "/v1/inbound_channels/{channel_id}", 0],
 	[
 		"memoryStores.archive",
 		"POST",

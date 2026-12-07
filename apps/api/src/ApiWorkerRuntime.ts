@@ -51,6 +51,8 @@ import {
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
+import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
+import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
 import { ApiWorker } from "./Api.ts"
@@ -305,6 +307,16 @@ export const ApiWorkerLive = Layer.mergeAll(
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundSubscriptionLive.pipe(Layer.provide(VaultsLive)),
+		]),
+	),
+	InboundChannelsLive.pipe(
+		Layer.provide([
+			CheckfuLive,
+			VaultsLive,
+			ArtifactStoreLive,
+			PlacedObjectHost,
+			InboundSecretsLive,
+			InboundChannelVaultLive.pipe(Layer.provide(VaultsLive)),
 		]),
 	),
 	Layer.succeed(ViewEventsOverObjectSockets, true),

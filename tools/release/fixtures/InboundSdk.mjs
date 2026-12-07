@@ -83,6 +83,28 @@ const registered = {
 	subscription: "registered",
 	...stamps,
 }
+const channelCollection = "/v1/inbound_channels"
+const channelId = "inc_0123456789abcdef01234567"
+const channelTarget = {
+	type: "slack",
+	agent_id: "agt_fixture",
+	environment_id: "env_fixture",
+	application_id: "A0123456789",
+	team_id: "T0123456789",
+	space: "D0123456789",
+}
+const channelInput = {
+	...channelTarget,
+	credential: registration.credential,
+	signing_secret: signingSecret,
+}
+const channelReceipt = {
+	...channelTarget,
+	id: channelId,
+	bot_user_id: "U0123456789",
+	path: `/v1/incoming/${channelId}`,
+}
+const channelDeleted = { id: channelId, type: "inbound_channel_deleted" }
 const expected = [
 	[`GET ${collection}?page=${token}`, undefined, 200, wirePage],
 	[`POST ${collection}`, input, 201, receipt],
@@ -93,6 +115,9 @@ const expected = [
 	[`PUT ${collection}/${linearId}/signing_secret`, setSecret, 200, linear],
 	[`POST ${collection}/${githubId}/subscription`, registration, 200, registered],
 	[`DELETE ${collection}/${id}`, undefined, 200, deleted],
+	[`POST ${channelCollection}`, channelInput, 201, channelReceipt],
+	[`GET ${channelCollection}/${channelId}`, undefined, 200, channelReceipt],
+	[`DELETE ${channelCollection}/${channelId}`, undefined, 200, channelDeleted],
 ]
 
 assert.match(provenance.openapi.sha256, /^[a-f0-9]{64}$/u)
@@ -108,6 +133,9 @@ for (const [url, method] of [
 	[`${collection}/{binding_id}/confirm`, "post"],
 	[`${collection}/{binding_id}/signing_secret`, "put"],
 	[`${collection}/{binding_id}/subscription`, "post"],
+	[channelCollection, "post"],
+	[`${channelCollection}/{channel_id}`, "get"],
+	[`${channelCollection}/{channel_id}`, "delete"],
 ]) {
 	assert.equal(openapi.paths[url][method]["x-checkfu-mcp"], false)
 }
@@ -145,13 +173,20 @@ try {
 	)
 	assert.deepEqual(await bindings.registerSubscription(githubId, registration), registered)
 	assert.deepEqual(await bindings.revoke(id), deleted)
+	const channels = client.inboundChannels
+	assert.deepEqual(
+		await channels.create({ ...channelInput, signing_secret: secret(signingSecret) }),
+		channelReceipt,
+	)
+	assert.deepEqual(await channels.retrieve(channelId), channelReceipt)
+	assert.deepEqual(await channels.revoke(channelId), channelDeleted)
 } finally {
 	await client.close()
 }
 
 await Effect.runPromise(
 	Effect.gen(function* () {
-		const { inboundBindings: bindings } = yield* CheckfuClient
+		const { inboundBindings: bindings, inboundChannels: channels } = yield* CheckfuClient
 		assert.deepEqual(yield* bindings.list({ page: token }), {
 			...page,
 			data: [decoded(summary), legacyDecoded],
@@ -173,6 +208,12 @@ await Effect.runPromise(
 			decoded(registered),
 		)
 		assert.deepEqual(yield* bindings.revoke(id), deleted)
+		assert.deepEqual(
+			yield* channels.create({ ...channelInput, signing_secret: secret(signingSecret) }),
+			channelReceipt,
+		)
+		assert.deepEqual(yield* channels.retrieve(channelId), channelReceipt)
+		assert.deepEqual(yield* channels.revoke(channelId), channelDeleted)
 	}).pipe(
 		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
 	),
@@ -200,6 +241,15 @@ assert.deepEqual(
 	registered,
 )
 assert.deepEqual(await request("inboundBindings.revoke", { path: path(id) }), deleted)
+assert.deepEqual(await request("inboundChannels.create", { body: channelInput }), channelReceipt)
+assert.deepEqual(
+	await request("inboundChannels.retrieve", { path: { channel_id: channelId } }),
+	channelReceipt,
+)
+assert.deepEqual(
+	await request("inboundChannels.revoke", { path: { channel_id: channelId } }),
+	channelDeleted,
+)
 assert.equal(calls, expected.length * 3)
 
 const openingPage = { data: [], next_page: token }
@@ -297,18 +347,14 @@ try {
 	)
 	const execute = promisify(execFile)
 	const commands = []
-	const run = async (args, payload) => {
-		const running = execute(
-			process.execPath,
-			[cli, "--format", "json", "inbound-bindings", ...args],
-			{
-				env: { ...process.env, CHECKFU_CONFIG_DIR: config },
-				timeout: 5000,
-			},
-		)
+	const run = async (args, payload, group = "inbound-bindings") => {
+		const running = execute(process.execPath, [cli, "--format", "json", group, ...args], {
+			env: { ...process.env, CHECKFU_CONFIG_DIR: config },
+			timeout: 5000,
+		})
 		running.child.stdin.end(payload === undefined ? "" : JSON.stringify(payload))
 		const { stdout } = await running
-		commands.push(`inbound-bindings ${args[0]}`)
+		commands.push(`${group} ${args[0]}`)
 		return stdout
 	}
 	assert.deepEqual(JSON.parse(await run(["list", "--page", token])), decodedPage)
@@ -326,6 +372,18 @@ try {
 		registered,
 	)
 	assert.deepEqual(JSON.parse(await run(["revoke", "--binding-id", id])), deleted)
+	assert.deepEqual(
+		JSON.parse(await run(["create"], channelInput, "inbound-channels")),
+		channelReceipt,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["retrieve", "--channel-id", channelId], undefined, "inbound-channels")),
+		channelReceipt,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["revoke", "--channel-id", channelId], undefined, "inbound-channels")),
+		channelDeleted,
+	)
 	assert.equal(calls, expected.length * 4)
 	process.stdout.write(JSON.stringify({ commands }) + "\n")
 } finally {

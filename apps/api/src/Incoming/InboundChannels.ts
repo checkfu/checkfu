@@ -1,0 +1,601 @@
+import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
+import { AgentId } from "@checkfu/domain/Agent/Agent.id"
+import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
+import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
+import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
+import {
+	AdmitMountedSession,
+	AdmitMountedSessionDecision,
+} from "@checkfu/domain/Session/AdmitMountedSession.decision"
+import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
+import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
+import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
+import { receiveChannel } from "@checkfu/integrations/channel-messages"
+import { channels } from "@checkfu/integrations/channels"
+import { webhookHandshake } from "@checkfu/integrations/webhooks"
+import { statusOf } from "@checkfu/sdk/Api"
+import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
+import { truncateText } from "@checkfu/sdk/Schemas"
+import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Callback from "alchemy/Callback"
+import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as Effect from "effect/Effect"
+import * as Base64 from "effect/encoding/Base64"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Semaphore from "effect/Semaphore"
+import { idempotentCommandId, idempotentId } from "../Http/HttpHelpers.ts"
+import { makeSessionInputs } from "../Http/SessionInputs.ts"
+import { callPlacedObject } from "../Placement.ts"
+import { InboundChannelVault } from "./InboundChannelVault.ts"
+import { InboundSecrets } from "./InboundSecrets.ts"
+import { MAX_INBOUND_BYTES } from "./Inbound.ts"
+
+type ChannelInput = Omit<CreateInboundChannel, "signing_secret">
+type ChannelReply =
+	| {
+			readonly status: number
+			readonly body: { readonly status: "accepted" | "ignored" } | { readonly error: string }
+	  }
+	| {
+			readonly status: number
+			readonly text: string
+			readonly headers: Readonly<Record<string, string>>
+	  }
+
+interface Service {
+	readonly create: (
+		id: string,
+		input: ChannelInput,
+		secret: string,
+		workspace: WorkspaceId,
+	) => Effect.Effect<InboundChannel | "invalid_credential" | null>
+	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
+	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+	readonly receive: (
+		id: string,
+		headers: Readonly<Record<string, string>>,
+		bytes: Uint8Array,
+	) => Effect.Effect<ChannelReply>
+}
+
+export const InboundChannels = Context.Reference<Service | null>(
+	"@checkfu/api/Incoming/InboundChannels",
+	{
+		defaultValue: () => null,
+	},
+)
+
+interface Binding {
+	readonly channel: InboundChannel
+	readonly workspaceId: WorkspaceId
+	readonly credential: ChannelInput["credential"]
+	readonly authorization: string
+	readonly sealed: string
+	readonly sessionInputs: AutomationSessionInputs
+}
+
+interface DeliveryJob {
+	readonly deliveryId: string
+	readonly position: number
+	readonly thread: string
+	readonly text: string
+	readonly receivedAt: number
+}
+
+interface ReplyJob {
+	readonly session: SessionId
+	readonly thread: string
+	readonly turn: number
+	readonly receivedAt: number
+	readonly state: "pending" | "sending" | "sent" | "uncertain"
+}
+
+const BINDING = "binding"
+const REVOKED = "revoked"
+const PENDING = "pending"
+const MAX_PENDING = 32
+const MAX_THREAD_PENDING = 8
+interface ThreadQueue {
+	readonly head: number
+	readonly tail: number
+}
+const queueKey = (thread: string) => `queue:${thread}`
+const REPLY_MS = 10 * 60 * 1000
+const jobKey = (id: string) => `delivery:${id}`
+const seenKey = (deliveryId: string) => `received:${deliveryId}`
+const replyKey = (session: SessionId, turn: number) => `reply:${session}:${turn}`
+const missing: ChannelReply = { status: 404, body: { error: "Incoming channel not found." } }
+const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
+const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
+const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
+
+const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =>
+	Effect.gen(function* () {
+		const status = yield* callback.getStatus(id)
+		yield* callback.schedule(id, {
+			after: "2 seconds",
+			payload,
+			progress: (status?.progress ?? 0) + 1,
+		})
+	})
+
+const channelObject = Effect.gen(function* () {
+	const agents = yield* Agent
+	const environments = yield* Environment
+	const sessions = yield* Session
+	const views = yield* SessionView
+	const turns = yield* TurnInput
+	const admit = yield* AdmitMountedSessionDecision
+	const inputs = yield* makeSessionInputs
+	const vault = yield* InboundChannelVault
+	const digest = yield* Digest.Digest
+	const secrets = yield* InboundSecrets
+
+	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
+		const agent = {
+			id: AgentId.make(input.agent_id),
+			state: yield* agents.get(AgentId.make(input.agent_id)),
+		}
+		const environment = {
+			id: EnvironmentId.make(input.environment_id),
+			state: yield* environments.get(EnvironmentId.make(input.environment_id)),
+		}
+		return admissionRefusal(agent, environment, agent.state.version, {}, workspace) === undefined
+			? agent.state.version
+			: null
+	})
+
+	return { sessions, views, turns, admit, inputs, vault, digest, secrets, target }
+}).pipe(
+	Effect.map(({ sessions, views, turns, admit, inputs, vault, digest, secrets, target }) =>
+		Effect.gen(function* () {
+			const { storage } = yield* ObjectState
+			const hold = Semaphore.makeUnsafe(1)
+			const binding = storage.get<Binding>(BINDING)
+			const sessionFor = Effect.fnUntraced(function* (owned: Binding, job: DeliveryJob) {
+				const session = SessionId.make(
+					yield* idempotentId(digest, "sess", [
+						"channel",
+						owned.workspaceId,
+						owned.channel.id,
+						owned.channel.application_id,
+						owned.channel.team_id,
+						owned.channel.bot_user_id,
+						owned.channel.space,
+						job.thread,
+					]),
+				)
+				const current = yield* sessions.get(session)
+				if (sessionWasAdmitted(current)) {
+					if (current.workspace_id !== owned.workspaceId || current._tag === "Terminated") {
+						return null
+					}
+					const visible = yield* views
+						.waitFor(Session.ref(session), { id: session }, { timeout: "5 seconds" })
+						.pipe(Effect.orElseSucceed(() => null))
+					if (visible === null) {
+						return "retry" as const
+					}
+					return visible.agent_id === owned.channel.agent_id &&
+						visible.environment_id === owned.channel.environment_id
+						? session
+						: null
+				}
+				if (current._tag !== "Uninitialized") {
+					return null
+				}
+				const version = yield* target(
+					{ ...owned.channel, credential: owned.credential },
+					owned.workspaceId,
+				)
+				if (version === null) {
+					return null
+				}
+				const prepared = yield* inputs
+					.resolve(
+						session,
+						AgentId.make(owned.channel.agent_id),
+						version,
+						EnvironmentId.make(owned.channel.environment_id),
+						owned.sessionInputs,
+						undefined,
+						owned.workspaceId,
+					)
+					.pipe(Effect.result)
+				if (Result.isFailure(prepared)) {
+					const error = prepared.failure
+					return "type" in error && error.type === "error" && statusOf(error) >= 500
+						? ("retry" as const)
+						: null
+				}
+				const receipt = yield* admit
+					.send(
+						new AdmitMountedSession({
+							session_id: session,
+							workspace_id: owned.workspaceId,
+							agent_id: BoundedAgentId.make(owned.channel.agent_id),
+							agent_version: version,
+							environment_id: BoundedEnvironmentId.make(owned.channel.environment_id),
+							title: null,
+							...prepared.success,
+							vault_ids: owned.sessionInputs.vault_ids,
+							initial: { type: "idle" },
+						}),
+						{ commandId: session },
+					)
+					.pipe(Effect.option)
+				return Option.isSome(receipt) &&
+					receipt.value.events.some((event) => event._tag === "session.created")
+					? session
+					: ("retry" as const)
+			})
+
+			const runReply = Effect.fnUntraced(function* (key: string) {
+				const job = yield* storage.get<ReplyJob>(key)
+				if (job === undefined || job.state !== "pending") {
+					return
+				}
+				const owned = yield* binding
+				if (owned === undefined || (yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+					yield* storage.delete(key)
+					return
+				}
+				const access = yield* vault.active(owned)
+				if (access === "ended") {
+					yield* storage.delete(key)
+					return
+				}
+				if (access === "unavailable") {
+					yield* reschedule(reply, key, key)
+					return
+				}
+				const view = Option.getOrNull(yield* turns.get(Session.ref(job.session)))
+				const text = view?.published.find((turn) => turn.turn === job.turn)?.assistant
+				if (text === undefined) {
+					yield* reschedule(reply, key, key)
+					return
+				}
+				// Keep this durable fence before an external POST whose receipt can be lost.
+				yield* storage.put(key, { ...job, state: "sending" })
+				const channel = channels[owned.channel.type].channel
+				const sent = yield* vault.reply(
+					owned,
+					owned.channel.type,
+					{ space: owned.channel.space, thread: job.thread },
+					truncateText(text, channel.maxReplyCharacters),
+					key,
+				)
+				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
+			})
+			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
+				"replyToChannelTurn",
+				(key: string) => Effect.orDie(hold.withPermits(1)(runReply(key))),
+			)
+
+			const forget: Callback.Callback<string> = yield* Callback.makeCallback(
+				"expireChannelDelivery",
+				(key: string) => Effect.orDie(storage.delete(key)),
+			)
+
+			const admitMessage = Effect.fnUntraced(function* (
+				job: DeliveryJob,
+			): Effect.fn.Return<ReplyJob | "retry" | null> {
+				const owned = yield* binding
+				if (owned === undefined || (yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+					return null
+				}
+				const access = yield* vault.active(owned)
+				if (access !== "active") {
+					return access === "unavailable" ? "retry" : null
+				}
+				const session = yield* sessionFor(owned, job)
+				if (session === "retry") {
+					return "retry"
+				}
+				if (session === null) {
+					return null
+				}
+				const current = yield* vault.active(owned)
+				if (current !== "active") {
+					return current === "unavailable" ? "retry" : null
+				}
+				const commandId = yield* idempotentCommandId(digest, "channel-message", [
+					owned.channel.id,
+					job.deliveryId,
+				])
+				const sent = yield* sessions
+					.send(
+						new SendUserMessage({
+							session_id: session,
+							content: messageContent(job.text),
+						}),
+						{ commandId },
+					)
+					.pipe(Effect.result)
+				if (Result.isFailure(sent)) {
+					const { _tag } = sent.failure
+					return _tag === "SessionNotFound" ||
+						_tag === "SessionTerminated" ||
+						_tag === "CommandIdReused"
+						? null
+						: "retry"
+				}
+				const turn = sent.success.reply?.turn
+				return turn === undefined
+					? "retry"
+					: {
+							session,
+							thread: job.thread,
+							turn,
+							receivedAt: job.receivedAt,
+							state: "pending",
+						}
+			})
+			const work = Effect.fnUntraced(function* (id: string) {
+				const job = yield* storage.get<DeliveryJob>(jobKey(id))
+				if (job === undefined) {
+					return
+				}
+				const key = queueKey(job.thread)
+				const queue = yield* storage.get<ThreadQueue>(key)
+				if (queue === undefined || job.position < queue.head) {
+					return
+				}
+				if (job.position > queue.head) {
+					yield* reschedule(deliver, id, id)
+					return
+				}
+				const replyJob = yield* admitMessage(job).pipe(
+					Effect.catchDefect(() => Effect.succeed("retry" as const)),
+				)
+				if (replyJob === "retry") {
+					yield* reschedule(deliver, id, id)
+					return
+				}
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						if (replyJob !== null) {
+							const replyId = replyKey(replyJob.session, replyJob.turn)
+							if ((yield* storage.get<ReplyJob>(replyId)) === undefined) {
+								yield* storage.put(replyId, replyJob)
+								yield* reply.schedule(replyId, { after: "1 second", payload: replyId })
+								yield* forget.schedule(replyId, { after: "1 day", payload: replyId })
+							}
+						}
+						const head = yield* storage.get<ThreadQueue>(key)
+						if (head === undefined || head.head !== job.position) {
+							return
+						}
+						yield* storage.delete(jobKey(id))
+						if (head.head === head.tail) {
+							yield* storage.delete(key)
+						} else {
+							yield* storage.put(key, { ...head, head: head.head + 1 })
+						}
+						const count = (yield* storage.get<number>(PENDING)) ?? 1
+						yield* storage.put(PENDING, count - 1)
+					}),
+				)
+			})
+			const deliver: Callback.Callback<string> = yield* Callback.makeCallback(
+				"deliverChannelMessage",
+				(id: string) => Effect.orDie(hold.withPermits(1)(work(id))),
+			)
+
+			const create = Effect.fnUntraced(function* (
+				id: string,
+				input: ChannelInput,
+				secret: string,
+				workspaceId: WorkspaceId,
+			) {
+				if ((yield* target(input, workspaceId)) === null) {
+					return null
+				}
+				const proof = yield* vault.check(
+					{ workspaceId, credential: input.credential },
+					input.type,
+					`channel:${id}:check`,
+				)
+				if (proof === null || proof.installation.team !== input.team_id) {
+					return "invalid_credential" as const
+				}
+				const sealed = yield* secrets.seal(id, secret)
+				const channel: InboundChannel = {
+					id,
+					type: input.type,
+					agent_id: input.agent_id,
+					environment_id: input.environment_id,
+					application_id: input.application_id,
+					team_id: input.team_id,
+					space: input.space,
+					bot_user_id: proof.installation.botUser,
+					path: `/v1/incoming/${id}`,
+				}
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) !== undefined || (yield* storage.get(REVOKED)) !== undefined) {
+							return null
+						}
+						yield* storage.put(BINDING, {
+							channel,
+							workspaceId,
+							credential: input.credential,
+							authorization: proof.authorization,
+							sealed,
+							sessionInputs: {
+								resources: [],
+								custom_tools: "refuse",
+								approvals: "refuse",
+								vault_ids: input.vault_ids ?? [],
+								mcp_server_credentials: input.mcp_server_credentials ?? [],
+								machine_credentials: [],
+							},
+						} satisfies Binding)
+						return channel
+					}),
+				)
+			})
+			const receive = Effect.fnUntraced(function* (
+				headers: Readonly<Record<string, string>>,
+				encoded: string,
+			) {
+				const owned = yield* binding
+				if (owned === undefined) {
+					return missing
+				}
+				const decoded = Base64.decode(encoded)
+				if (Result.isFailure(decoded) || decoded.success.byteLength > MAX_INBOUND_BYTES) {
+					return { status: 413, body: { error: "Body is too large." } } satisfies ChannelReply
+				}
+				const now = yield* Clock.currentTimeMillis
+				const request = { body: decoded.success, headers: new Headers(headers) }
+				const secret = yield* secrets.open(owned.channel.id, owned.sealed)
+				const challenge = yield* Effect.promise(() =>
+					webhookHandshake(owned.channel.type, { ...request, method: "POST" }, secret, {
+						nowMs: now,
+					}),
+				)
+				if (challenge !== null && "respond" in challenge) {
+					if ((yield* binding) === undefined) {
+						return missing
+					}
+					return {
+						status: challenge.respond.status,
+						text: challenge.respond.body,
+						headers: challenge.respond.headers,
+					} satisfies ChannelReply
+				}
+				const event = yield* Effect.promise(() =>
+					receiveChannel(owned.channel.type, request, secret, { nowMs: now }),
+				)
+				if (event === null) {
+					return unauthorized
+				}
+				const {
+					admission,
+					messages: [message],
+				} = event
+				if (
+					admission === undefined ||
+					admission.appId !== owned.channel.application_id ||
+					admission.installation.team !== owned.channel.team_id ||
+					admission.installation.botUser !== owned.channel.bot_user_id ||
+					admission.reply.space !== owned.channel.space ||
+					message === undefined ||
+					message.text === "" ||
+					message.text.length > MAX_MESSAGE_TEXT_LENGTH
+				) {
+					return ignored
+				}
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) === undefined) {
+							return missing
+						}
+						const key = seenKey(admission.deliveryId)
+						if ((yield* storage.get(key)) !== undefined) {
+							return accepted
+						}
+						const thread = admission.reply.thread
+						const threadKey = queueKey(thread)
+						const queue = (yield* storage.get<ThreadQueue>(threadKey)) ?? { head: 1, tail: 0 }
+						const pending = (yield* storage.get<number>(PENDING)) ?? 0
+						const position = queue.tail + 1
+						if (pending >= MAX_PENDING || position - queue.head >= MAX_THREAD_PENDING) {
+							return {
+								status: 429,
+								body: { error: "The channel has too many pending messages." },
+							} satisfies ChannelReply
+						}
+						yield* storage.put(PENDING, pending + 1)
+						yield* storage.put(threadKey, { ...queue, tail: position })
+						yield* storage.put(key, true)
+						yield* storage.put(jobKey(admission.deliveryId), {
+							deliveryId: admission.deliveryId,
+							position,
+							thread,
+							text: message.text,
+							receivedAt: now,
+						} satisfies DeliveryJob)
+						yield* deliver.schedule(admission.deliveryId, {
+							after: "1 second",
+							payload: admission.deliveryId,
+						})
+
+						yield* forget.schedule(key, { after: "1 day", payload: key })
+						return accepted
+					}),
+				)
+			})
+			return {
+				create: (id: string, input: ChannelInput, secret: string, workspace: WorkspaceId) =>
+					reportDefects(Effect.orDie(create(id, input, secret, workspace))),
+				get: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.map(binding, (owned) =>
+								owned?.workspaceId === workspace ? owned.channel : null,
+							),
+						),
+					),
+				revoke: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							hold.withPermits(1)(
+								storage.transaction(
+									Effect.gen(function* () {
+										const owned = yield* binding
+										if (owned === undefined) {
+											return (yield* storage.get(REVOKED)) === workspace
+										}
+										if (owned.workspaceId !== workspace) {
+											return false
+										}
+										yield* storage.put(REVOKED, workspace)
+										yield* storage.delete(BINDING)
+										return true
+									}),
+								),
+							),
+						),
+					),
+				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
+					reportDefects(Effect.orDie(receive(headers, bytes))),
+			}
+		}),
+	),
+)
+
+export const InboundChannelsLive = Layer.effect(
+	InboundChannels,
+	Effect.gen(function* () {
+		const host = yield* ObjectHost
+		const objects = yield* host.declare("InboundChannels", yield* channelObject)
+		return {
+			create: (id, input, secret, workspace) =>
+				callPlacedObject<InboundChannel | "invalid_credential" | null>(
+					objects,
+					id,
+					"create",
+					id,
+					input,
+					secret,
+					workspace,
+				),
+			get: (id, workspace) =>
+				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
+			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),
+			receive: (id, headers, bytes) =>
+				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
+		}
+	}),
+)

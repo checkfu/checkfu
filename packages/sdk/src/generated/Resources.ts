@@ -799,6 +799,30 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "update">,
 		EndpointJsonBody<"inbound_bindings", "update">
 	>
+	readonly "inboundChannels.create": OperationShape<
+		EndpointParams<"inbound_channels", "create">,
+		EndpointQuery<"inbound_channels", "create">,
+		RequestBody<"inbound_channels", "create">,
+		EndpointSuccess<"inbound_channels", "create">,
+		EndpointJsonSuccess<"inbound_channels", "create">,
+		EndpointJsonBody<"inbound_channels", "create">
+	>
+	readonly "inboundChannels.retrieve": OperationShape<
+		EndpointParams<"inbound_channels", "get">,
+		EndpointQuery<"inbound_channels", "get">,
+		RequestBody<"inbound_channels", "get">,
+		EndpointSuccess<"inbound_channels", "get">,
+		EndpointJsonSuccess<"inbound_channels", "get">,
+		EndpointJsonBody<"inbound_channels", "get">
+	>
+	readonly "inboundChannels.revoke": OperationShape<
+		EndpointParams<"inbound_channels", "revoke">,
+		EndpointQuery<"inbound_channels", "revoke">,
+		RequestBody<"inbound_channels", "revoke">,
+		EndpointSuccess<"inbound_channels", "revoke">,
+		EndpointJsonSuccess<"inbound_channels", "revoke">,
+		EndpointJsonBody<"inbound_channels", "revoke">
+	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
@@ -5713,6 +5737,131 @@ export class EffectInboundBindingsResource {
 	}
 }
 
+export class EffectInboundChannelsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Bind an agent to a Slack direct-message conversation */
+	create(
+		params: RequestBody<"inbound_channels", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"inbound_channels", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"inbound_channels", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "create">
+		| WithResponse<EndpointSuccess<"inbound_channels", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundChannels.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundChannels.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.inbound_channels.create({
+							payload: requestPayload("inbound_channels", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve a bound incoming channel */
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get", "channel_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "get">>, CheckfuSdkError>
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get", "channel_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "get">, CheckfuSdkError>
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get", "channel_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "get">
+		| WithResponse<EndpointSuccess<"inbound_channels", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "get", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Revoke a bound incoming channel */
+	revoke(
+		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "revoke">>, CheckfuSdkError>
+	revoke(
+		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "revoke">, CheckfuSdkError>
+	revoke(
+		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "revoke">
+		| WithResponse<EndpointSuccess<"inbound_channels", "revoke">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "revoke", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.revoke", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.revoke",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.revoke({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectMemoryStoresMemoriesResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -9375,6 +9524,7 @@ export class EffectResources {
 	readonly erasureJobs: EffectErasureJobsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
+	readonly inboundChannels: EffectInboundChannelsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly providerCredentials: EffectProviderCredentialsResource
@@ -9396,6 +9546,7 @@ export class EffectResources {
 		this.erasureJobs = new EffectErasureJobsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
+		this.inboundChannels = new EffectInboundChannelsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
@@ -10911,6 +11062,53 @@ export class InboundBindingsResource {
 	}
 }
 
+export class InboundChannelsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Bind an agent to a Slack direct-message conversation */
+	create(
+		params: RequestBody<"inbound_channels", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_channels", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundChannelsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Retrieve a bound incoming channel */
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get", "channel_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_channels", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundChannelsResource(effectRuntime).retrieve(channelId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Revoke a bound incoming channel */
+	revoke(
+		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_channels", "revoke">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundChannelsResource(effectRuntime).revoke(channelId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class MemoryStoresMemoriesResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -12199,6 +12397,7 @@ export class PromiseResources {
 	readonly erasureJobs: ErasureJobsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
+	readonly inboundChannels: InboundChannelsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly providerCredentials: ProviderCredentialsResource
@@ -12220,6 +12419,7 @@ export class PromiseResources {
 		this.erasureJobs = new ErasureJobsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
+		this.inboundChannels = new InboundChannelsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)
