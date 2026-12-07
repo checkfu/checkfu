@@ -72,6 +72,8 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 						environment_id: BoundedEnvironmentId.make(environmentId),
 						text: "Write a report.",
 						schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+						graph: "",
+						polling: "",
 					}),
 				)
 			}).pipe(Effect.orDie)
