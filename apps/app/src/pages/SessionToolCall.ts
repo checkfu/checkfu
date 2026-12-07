@@ -12,6 +12,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
+import { showArguments, showScript } from "../approval-text.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { TOOL_REJECTIONS } from "../tool-calls.ts"
 import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
@@ -192,6 +193,7 @@ function toolCard<M>(
 		call.name === "codemode" && typeof call.input["code"] === "string"
 			? call.input["code"]
 			: undefined
+	const shownInput = script === undefined ? showArguments(call.input) : showScript(script)
 	const outcome = call.outcome
 	const elapsedLabel =
 		call.kind === "custom"
@@ -247,12 +249,17 @@ function toolCard<M>(
 						: h.p
 								.attrs(sx(ui.controlHint))
 								.children(`${elapsedLabel}: ${(elapsed / 1000).toLocaleString()} s`),
-					block(
-						h,
-						script === undefined ? "Input" : "Script",
-						script ?? JSON.stringify(call.input, null, 2),
-						call.inputTruncated,
-					),
+					block(h, script === undefined ? "Input" : "Script", shownInput.text, call.inputTruncated),
+					waiting && shownInput.changed
+						? h.p
+								.attrs(sx(ui.controlHint))
+								.children(String.raw`Hidden or invisible characters are shown as \u escapes.`)
+						: null,
+					waiting && call.inputTruncated
+						? Callout(h, "error", [
+								"The log keeps only part of this input. Allowing it runs the whole call, including what is not shown.",
+							])
+						: null,
 					call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting
 						? h.p.attrs(sx(ui.controlHint)).children("This call needed approval.")
 						: null,
