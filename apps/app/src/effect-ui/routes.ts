@@ -31,10 +31,6 @@ export const AgentDetailSearch = Schema.Struct({
 	from: optionalTextKey,
 	...SessionHistorySearch.fields,
 })
-export const NewAgentSearch = Schema.Struct({
-	connection: optionalTextKey,
-	server: optionalTextKey,
-})
 export const ArtifactDetailSearch = Schema.Struct({ version: optionalText, path: optionalText })
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
@@ -76,9 +72,12 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Agents: Route.make("/agents", { search: catalogSearch }),
-	NewAgent: Route.make("/agents/new", {
-		search: { connection: optionalTextKey, server: optionalTextKey },
-	}),
+	NewAgent:
+		import.meta.env.VITE_CHECKFU_INDEXED_MCP === "true"
+			? Route.make("/agents/new", {
+					search: { connection: optionalTextKey, server: optionalTextKey },
+				})
+			: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
 		search: AgentDetailSearch.fields,

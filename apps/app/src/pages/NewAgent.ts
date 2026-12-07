@@ -6,7 +6,6 @@ import { Schema } from "effect"
 import { agentStyles } from "../agent-styles.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
-import { NewAgentSearch } from "../effect-ui/routes.ts"
 
 const AgentForm = Component.lazy("NewAgentForm", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
@@ -25,7 +24,10 @@ type Message = typeof Message.Type
 
 export const NewAgent = Html.component({
 	name: "NewAgent",
-	props: NewAgentSearch,
+	props: Schema.Struct({
+		connection: Schema.optionalKey(Schema.String),
+		server: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Null,
 	message: Message,
 	events: Events,
