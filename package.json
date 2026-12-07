@@ -96,6 +96,7 @@
 		"typescript": "catalog:"
 	},
 	"overrides": {
+		"@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/362f1a1b95002e2343fa502124537bf9507130d2",
 		"@opencode/util": {
 			"glob": "14.0.6",
 			"minimatch": "11.0.9"
