@@ -35,7 +35,8 @@ import {
 	verifyQualifiedPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
-import type { JsonSession } from "@checkfu/sdk/client"
+import type { File as FileResource } from "@checkfu/sdk/Api"
+import type { IsoDateTimes, JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
@@ -990,6 +991,118 @@ it(
 				}
 				const page: { readonly data: ReadonlyArray<JsonSession> } = await result.json()
 				return Response.json({ ...page, data: page.data.map(toReleasedWire) })
+			},
+		)
+	},
+)
+
+it(
+	"reads core resources from the released wire format through both installed clients",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		const omitted = {
+			agents: ["skills", "subagents"],
+			environments: ["runner_key"],
+			files: ["expires_at"],
+		}
+		const readPaths: Array<string> = []
+		await withTestApi(
+			async (url) => {
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+				try {
+					const agent = await owner.agents.create({
+						name: "Reading room reviewer",
+						model: "gpt-4o-mini",
+					})
+					const environment = await owner.environments.create({ name: "Reading room" })
+					const file = await owner.files.upload({
+						body: Buffer.from("Borrowed notes.\n"),
+						filename: "notes.txt",
+						content_type: "text/plain",
+					})
+					const cases = [
+						{
+							group: "agents",
+							flag: "--agent-id",
+							expected: { id: agent.id, skills: [], subagents: null },
+						},
+						{
+							group: "environments",
+							flag: "--environment-id",
+							expected: { id: environment.id, runner_key: null },
+						},
+						{ group: "files", flag: "--file-id", expected: { id: file.id, expires_at: null } },
+					]
+					const sdkRead = `
+						import { Checkfu } from '@checkfu/sdk'
+						const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
+						const [group, op, id] = process.argv.slice(1)
+						try {
+							const resource = group === 'agents:versions' ? client.agents.versions : client[group]
+							console.log(JSON.stringify(id === undefined ? await resource[op]() : await resource[op](id)))
+						} finally { await client.close() }
+					`
+					const options = {
+						cwd: consumer,
+						env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
+						timeout: 10_000,
+					}
+					for (const { group, flag, expected } of cases) {
+						for (const [args, list] of [
+							[["--input-type=module", "--eval", sdkRead, group, "retrieve", expected.id], false],
+							[[cli, "--format", "json", group, "retrieve", flag, expected.id], false],
+							[["--input-type=module", "--eval", sdkRead, group, "list"], true],
+							[[cli, "--format", "json", group, "list"], true],
+						] as const) {
+							const { stdout } = await execute(consumerNode, args, options)
+							expect(JSON.parse(stdout)).toMatchObject(list ? { data: [expected] } : expected)
+						}
+					}
+					for (const args of [
+						["--input-type=module", "--eval", sdkRead, "agents:versions", "list", agent.id],
+						[cli, "--format", "json", "agents:versions", "list", "--agent-id", agent.id],
+					]) {
+						const { stdout } = await execute(consumerNode, args, options)
+						expect(JSON.parse(stdout)).toMatchObject({
+							data: [{ id: agent.id, version: 1, skills: [], subagents: null }],
+						})
+					}
+					expect(readPaths).toEqual([
+						...cases.flatMap(({ group, expected }) => [
+							`/v1/${group}/${expected.id}`,
+							`/v1/${group}/${expected.id}`,
+							`/v1/${group}`,
+							`/v1/${group}`,
+						]),
+						`/v1/agents/${agent.id}/versions`,
+						`/v1/agents/${agent.id}/versions`,
+					])
+				} finally {
+					await owner.close()
+				}
+			},
+			async (request, apiFetch) => {
+				const result = await apiFetch(request)
+				const { pathname } = new URL(request.url)
+				const match = /^\/v1\/(agents|environments|files)(?:\/[^/]+(\/versions)?)?$/u.exec(pathname)
+				const group = match?.[1]
+				if (
+					request.method !== "GET" ||
+					!result.ok ||
+					(group !== "agents" && group !== "environments" && group !== "files")
+				) {
+					return result
+				}
+				const fields: ReadonlyArray<string> = omitted[group]
+				type Resource = JsonAgent | JsonEnvironment | IsoDateTimes<FileResource>
+				const toReleasedWire = (resource: Resource) =>
+					Object.fromEntries(Object.entries(resource).filter(([field]) => !fields.includes(field)))
+				readPaths.push(pathname)
+				if (pathname === `/v1/${group}` || match?.[2] !== undefined) {
+					const page: { readonly data: ReadonlyArray<Resource> } = await result.json()
+					return Response.json({ ...page, data: page.data.map(toReleasedWire) })
+				}
+				return Response.json(toReleasedWire(await result.json()))
 			},
 		)
 	},

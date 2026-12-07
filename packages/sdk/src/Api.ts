@@ -1531,12 +1531,22 @@ export const SendSessionEventsBody = Schema.Struct({
 })
 export type SendSessionEventsBody = typeof SendSessionEventsBody.Type
 
-export const AgentResource = Schema.Struct(
-	Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
-)
+export const AgentResource = Schema.Struct({
+	...Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
+	skills: AgentSnapshot.fields.skills.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+	subagents: AgentSnapshot.fields.subagents.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
+})
 export type Agent = typeof AgentResource.Type
 
-export type Environment = EnvironmentSnapshot
+const EnvironmentResource = Schema.Struct({
+	...EnvironmentSnapshot.fields,
+	runner_key: EnvironmentSnapshot.fields.runner_key.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
+})
+export type Environment = typeof EnvironmentResource.Type
 
 export const RunnerKeyCreated = Schema.Struct({
 	type: Schema.Literal("runner_key"),
@@ -2224,9 +2234,11 @@ export const FileResource = Schema.Struct({
 	sha256: Sha256Hex,
 	origin: FileOrigin,
 	created_at: Schema.DateTimeUtc,
-	expires_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
-		description: "When the file is deleted automatically, or null when it is kept until deleted",
-	}),
+	expires_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description: "When the file is deleted automatically, or null when it is kept until deleted",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type File = typeof FileResource.Type
 
@@ -2722,7 +2734,7 @@ export type ListArtifactVersionsResponse = typeof ListArtifactVersionsResponse.T
 export const ListAgentsResponse = listResponse(AgentResource)
 export type ListAgentsResponse = typeof ListAgentsResponse.Type
 
-export const ListEnvironmentsResponse = listResponse(EnvironmentSnapshot)
+export const ListEnvironmentsResponse = listResponse(EnvironmentResource)
 export const ListMemoryStoresResponse = listResponse(MemoryStoreSnapshot)
 export type ListEnvironmentsResponse = typeof ListEnvironmentsResponse.Type
 
@@ -3682,7 +3694,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("create", "/v1/environments", {
 			headers: IdempotencyHeaders,
 			payload: CreateEnvironmentBody,
-			success: EnvironmentSnapshot.pipe(HttpApiSchema.status(201)),
+			success: EnvironmentResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an environment")
@@ -3737,7 +3749,7 @@ const Environments = HttpApiGroup.make("environments")
 	.add(
 		HttpApiEndpoint.get("get", "/v1/environments/:environment_id", {
 			params: environmentParams,
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Retrieve an environment")
@@ -3753,7 +3765,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("update", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			payload: UpdateEnvironmentBody,
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update an environment")
@@ -3790,7 +3802,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("archive", "/v1/environments/:environment_id/archive", {
 			params: environmentParams,
 			query: { version: Schema.optionalKey(ArchiveVersionFromString) },
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an environment")
@@ -3828,7 +3840,7 @@ const Environments = HttpApiGroup.make("environments")
 	.add(
 		HttpApiEndpoint.delete("deleteRunnerKey", "/v1/environments/:environment_id/runner_key", {
 			params: environmentParams,
-			success: EnvironmentSnapshot,
+			success: EnvironmentResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Revoke a runner key")
