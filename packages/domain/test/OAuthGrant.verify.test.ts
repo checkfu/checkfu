@@ -14,6 +14,8 @@ const rules = [
 	"RefreshRequiresTheCurrentReadyGrant",
 	"ReplacementInvalidatesTheGrant",
 	"EraseAlwaysEndsTheGrant",
+	"SettlingARefreshKeepsTheGrant",
+	"OnlyARefusalEndsARefresh",
 ]
 
 it(

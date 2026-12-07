@@ -60,13 +60,13 @@ const fixture = () => {
 describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 	it("refuses an old refresh reply while a newer authorized grant is itself refreshing", () => {
 		const { grants, authorize } = fixture()
-		const first = grants.beginRefresh(credential, authorize())
+		const first = grants.beginRefresh(credential, authorize(), 0)
 		const authorized = grants.beginAuthorization(credential, profile)
 		if (first === null || authorized === null) {
 			throw new Error("Authorization was refused")
 		}
 		expect(grants.commitAuthorization(credential, authorized, rotated)).toBe(true)
-		const second = grants.beginRefresh(credential, authorized)
+		const second = grants.beginRefresh(credential, authorized, 0)
 		if (second === null) {
 			throw new Error("Refresh was refused")
 		}
@@ -104,7 +104,7 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 			throw new Error("Reauthorization was refused")
 		}
 		expect(grants.commitAuthorization(credential, next, rotated)).toBe(true)
-		expect(grants.beginRefresh(credential, original)).toBeNull()
+		expect(grants.beginRefresh(credential, original, 0)).toBeNull()
 		expect(grants.read(credential)).toMatchObject({
 			type: "held",
 			grant: { lifecycle: { phase: "ready", epoch: next }, refresh_token: rotated.refresh_token },
@@ -114,7 +114,7 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 	it("fences old code exchanges and rotating refresh replies across replacement and reauthorization", () => {
 		const { custody, grants, authorize, stored } = fixture()
 		const original = authorize()
-		const refreshing = grants.beginRefresh(credential, original)
+		const refreshing = grants.beginRefresh(credential, original, 0)
 		expect(refreshing?.lifecycle.epoch).toBeGreaterThan(original)
 		if (refreshing === null) {
 			throw new Error("Refresh was refused")
@@ -153,7 +153,7 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 		(kind) => {
 			const { custody, grants, authorize, stored } = fixture()
 			const original = authorize()
-			const refreshing = grants.beginRefresh(credential, original)
+			const refreshing = grants.beginRefresh(credential, original, 0)
 			if (refreshing === null) {
 				throw new Error("Refresh was refused")
 			}
@@ -175,12 +175,12 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 	it("retains a durable refresh intent so eviction cannot silently replay a rotating token", () => {
 		const { db, custody, grants, authorize } = fixture()
 		const original = authorize()
-		const inFlight = grants.beginRefresh(credential, original)
+		const inFlight = grants.beginRefresh(credential, original, 0)
 		if (inFlight === null) {
 			throw new Error("Refresh was refused")
 		}
 		const reopened = makeOAuthGrantStore(db.sql, custody)
-		expect(reopened.beginRefresh(credential, original)).toBeNull()
+		expect(reopened.beginRefresh(credential, original, 0)).toBeNull()
 		expect(reopened.lose(credential, inFlight.lifecycle.epoch)).toBe(true)
 		expect(grants.commitRefresh(credential, inFlight.lifecycle.epoch, rotated)).toBe(false)
 		expect(reopened.read(credential)).toMatchObject({

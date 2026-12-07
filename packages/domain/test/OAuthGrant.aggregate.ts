@@ -61,6 +61,16 @@ export class OAuthGrant extends Domain.Aggregate("OAuthGrant", {
 				: after.phase === "static" && after.epoch === before.epoch + 1),
 		EraseAlwaysEndsTheGrant: ({ after, command }) =>
 			command.operation !== "erase" || after.phase === "erased",
+		SettlingARefreshKeepsTheGrant: ({ before, after, command }) =>
+			command.operation !== "refreshed" ||
+			before.phase === "reauthorize" ||
+			after.phase !== "reauthorize",
+		OnlyARefusalEndsARefresh: ({ before, after, command }) =>
+			before.phase !== "refreshing" ||
+			after.phase !== "reauthorize" ||
+			command.operation === "lose" ||
+			command.operation === "replace" ||
+			command.operation === "erase",
 	},
 	decide: {
 		ChangeOAuthGrant: (state, command) => {
