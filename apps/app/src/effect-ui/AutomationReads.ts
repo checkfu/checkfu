@@ -83,6 +83,7 @@ const Run = Schema.Struct({
 	first_turn: Schema.optionalKey(FirstTurn),
 	created_at: Schema.String,
 })
+export const AutomationRunRow = Run
 export type AutomationRunRow = typeof Run.Type
 export const RunPage = Schema.Struct({
 	rows: Schema.Array(Run),
