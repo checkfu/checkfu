@@ -75,7 +75,30 @@ it.skipIf(!required && !chrome)(
 									() => evaluate<boolean>("location.pathname === '/automations'"),
 									"the Automation list after discarding the draft",
 								)
-								await openDashboardLink(evaluate, draftPath)
+								const filename = "Auditorium notes.txt"
+								const fileBytes = new TextEncoder().encode(
+									"West aisle, row four: inspect the seat backs.\n",
+								)
+								const upload = await apiFetch(
+									`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+									{
+										method: "POST",
+										headers: {
+											authorization: `Bearer ${TEST_API_KEY}`,
+											"content-type": "text/plain",
+											"content-length": String(fileBytes.byteLength),
+										},
+										body: fileBytes,
+									},
+								)
+								expect(upload.status).toBe(201)
+								const file = await until(
+									async () => (await owner.files.list({ filename })).data[0],
+									"the saved file",
+								)
+								await openDashboardLink(evaluate, "/files")
+								await click(filename, "a")
+								await click("Use in new automation", "a")
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -86,6 +109,22 @@ it.skipIf(!required && !chrome)(
 								await fill("#automation-name", name)
 								await fill("#automation-message", task)
 
+								const draftDocument = await evaluate<number>("performance.timeOrigin")
+								await click(`Preview ${filename} (new tab)`, "a")
+								const preview = await browser.waitForTab(`${origin}/files?file=${file.id}`)
+								await until(
+									() =>
+										preview.evaluate<boolean>(
+											`document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(new TextDecoder().decode(fileBytes))}`,
+										),
+									"the Automation attachment's saved bytes in the preview tab",
+								)
+								await send("Page.bringToFront")
+								expect(
+									await evaluate(
+										`[location.pathname, performance.timeOrigin, document.getElementById('automation-name').value, document.getElementById('automation-message').value]`,
+									),
+								).toEqual([draftPath, draftDocument, name, task])
 								await click("Create automation")
 								const resource = await until(async () => {
 									const [row] = (await owner.automations.list()).data
@@ -95,6 +134,7 @@ it.skipIf(!required && !chrome)(
 									name,
 									environment_id: environment.id,
 									agent: { id: agent.id, version: 1 },
+									resources: [{ type: "file", file_id: file.id }],
 									initial_events: [
 										{ type: "user.message", content: [{ type: "text", text: task }] },
 									],

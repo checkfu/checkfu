@@ -138,6 +138,39 @@ it.skipIf(!required && !chrome)(
 								)
 								const task = "Prepare the reading room for tomorrow."
 								await fill("#session-task", task)
+								const documentStart = await evaluate<number>("performance.timeOrigin")
+								const draftUrl = await evaluate<string>("location.href")
+								const previewHref = `/files?file=${file.id}`
+								const previewLabel = `Preview ${filename} (new tab)`
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const preview = document.querySelector(${JSON.stringify(`a[aria-label="${previewLabel}"]`)});
+										if (preview?.getAttribute('href') !== ${JSON.stringify(previewHref)} || preview.target !== '_blank') return false;
+										preview.focus();
+										return document.activeElement === preview;
+									})()`),
+									"the exact attached File’s preview link",
+									5000,
+								)
+								const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+								await send("Input.dispatchKeyEvent", { type: "keyDown", ...enter })
+								await send("Input.dispatchKeyEvent", { type: "keyUp", ...enter })
+								const preview = await browser.waitForTab(origin + previewHref)
+								await until(
+									() =>
+										preview.evaluate<boolean>(
+											`document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(new TextDecoder().decode(fileBytes))}`,
+										),
+									"the original saved bytes in a separate preview tab",
+								)
+								expect(await preview.evaluate<boolean>("window.opener === null")).toBe(true)
+								await send("Page.bringToFront")
+								expect(
+									await evaluate(
+										`[location.href, performance.timeOrigin, document.getElementById('session-task').value]`,
+									),
+								).toEqual([draftUrl, documentStart, task])
 								await click("Remove file")
 								await until(
 									() =>

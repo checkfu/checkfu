@@ -1846,7 +1846,9 @@ it.each([undefined, "choices"])(
 				)
 			} else {
 				await screen.findByText("This saved file is no longer available.")
-				await screen.findByText("report.csv · read-only")
+				const preview = await screen.findByRole("link", { name: "Preview report.csv (new tab)" })
+				expect(preview.getAttribute("href")).toBe("/files?file=file_output")
+				expect(preview.closest("p")?.textContent).toBe("report.csv · read-only")
 				expect(button(container, START).disabled).toBe(true)
 				expect(api.started()).toEqual([])
 			}

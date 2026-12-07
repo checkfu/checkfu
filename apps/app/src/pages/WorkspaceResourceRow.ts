@@ -15,6 +15,7 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith } from "../effect-ui/Navigation.ts"
 import {
 	ListWorkspaceItems,
 	MountStatus,
@@ -334,7 +335,7 @@ function resourceFields<M>(
 	}
 	if (draft.type === "file") {
 		return [
-			savedFileNotice(h, check, retry),
+			savedFileNotice(h, draft.fileId, check, retry),
 			text(
 				h,
 				`${id}-path`,
@@ -422,10 +423,27 @@ function resourceFields<M>(
 	]
 }
 
-function savedFileNotice<M>(h: Html.H<M>, check: MountStatus | undefined, retry: M) {
+function savedFileNotice<M>(
+	h: Html.H<M>,
+	fileId: string,
+	check: MountStatus | undefined,
+	retry: M,
+) {
 	switch (check?._tag) {
 		case "Active":
-			return h.p.attrs(sx(ui.body, ui.breakAnywhere)).children(`${check.label} · read-only`)
+			return h.p.attrs(sx(ui.body, ui.breakAnywhere)).children(
+				h.a
+					.attrs({
+						href: hrefWith("/files", { file: fileId }),
+						target: "_blank",
+						rel: "noopener noreferrer",
+						"aria-label": `Preview ${check.label} (new tab)`,
+						title: "Open file preview in a new tab",
+						...sx(ui.underlined),
+					})
+					.children(check.label),
+				" · read-only",
+			)
 		case "Gone":
 			return Callout(h, "error", ["This saved file is no longer available."])
 		case "Failed":
