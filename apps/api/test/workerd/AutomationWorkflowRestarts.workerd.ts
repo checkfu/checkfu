@@ -40,6 +40,92 @@ describe("automation workflow recovery through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"continues a child iteration after restart without firing the first child again",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const child = await createWorkflow(
+				{
+					name: "Confirm a result",
+					start: "review",
+					nodes: {
+						review: reviewGraph.nodes.review,
+						done: { type: "end", result: "{{trigger.body.item}}" },
+					},
+				},
+				signal,
+			)
+			const parent = await createWorkflow(
+				{
+					name: "Confirm both results",
+					start: "delegate",
+					nodes: {
+						delegate: {
+							type: "each",
+							items: "{{trigger.body.items}}",
+							do: { type: "run", automation_id: child, input: { item: "{{trigger.item}}" } },
+							then: { out: "done", error: null },
+						},
+						done: {
+							type: "end",
+							result: "{{nodes.delegate.output.0.result}} then {{nodes.delegate.output.1.result}}",
+						},
+					},
+				},
+				signal,
+			)
+			const queued = await apiJson<AutomationRunQueued>(
+				`/v1/automations/${parent}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { items: ["first", "second"] } },
+					signal,
+				},
+			)
+			expect(queued.status).toBe(201)
+			const history = async () =>
+				(await apiJson<ListAutomationRunsResponse>(`/v1/automations/${child}/runs`, { signal }))
+					.body.data
+			const waiting = async (count: number) => {
+				await expect.poll(history, { timeout: 40_000 }).toMatchObject([
+					{ status: "waiting", parent_run_id: queued.body.id },
+					...Array.from({ length: count - 1 }, () => ({
+						status: "succeeded",
+						parent_run_id: queued.body.id,
+					})),
+				])
+				const latest = (await history())[0]
+				if (latest === undefined) {
+					throw new Error("The waiting child disappeared.")
+				}
+				return latest.id
+			}
+			const approve = async (id: string) =>
+				expect(
+					await apiJson(`/v1/automation_runs/${id}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+						signal,
+					}),
+				).toMatchObject({ status: 200 })
+			const first = await waiting(1)
+			const { stage } = worker()
+			await worker().crash()
+			await start(stage, signal)
+			expect(await waiting(1)).toBe(first)
+			await approve(first)
+			const second = await waiting(2)
+			expect(second).not.toBe(first)
+			await approve(second)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${queued.body.id}`, { signal }), {
+					timeout: 35_000,
+				})
+				.toMatchObject({ status: 200, body: { status: "succeeded", result: "first then second" } })
+			expect((await history()).map(({ id }) => id)).toEqual([second, first])
+		},
+	)
+
+	it(
 		"fires a one-time workflow once after the Worker misses its scheduled instant",
 		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
 		async ({ signal }) => {

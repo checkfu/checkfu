@@ -1,6 +1,7 @@
 import { isWorkflowListReference } from "@checkfu/domain/Automation/Graph"
 import {
 	AutomationHttpNode,
+	AutomationResourceAction,
 	MAX_AUTOMATION_CODE_LENGTH,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS,
@@ -132,6 +133,7 @@ const scriptTimeoutLimit = (tools: EachDraft["tools"]) =>
 
 const eachResourceDraft = (draft: EachDraft, kind: ResourceStepKind) =>
 	draft.resource?.kind === kind ? draft.resource : emptyResourceDraft(kind)
+const readInlineResource = Schema.decodeUnknownOption(AutomationResourceAction)
 
 function actionOf(draft: EachDraft, parent: string): Action | undefined {
 	switch (draft.action) {
@@ -175,7 +177,8 @@ function actionOf(draft: EachDraft, parent: string): Action | undefined {
 		}
 		default: {
 			const node = resourceNodeOf(eachResourceDraft(draft, draft.action))
-			return node === undefined ? undefined : inlineAction(node)
+			const decoded = readInlineResource(node === undefined ? undefined : inlineAction(node))
+			return decoded._tag === "Some" ? decoded.value : undefined
 		}
 	}
 }

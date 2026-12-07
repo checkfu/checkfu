@@ -1467,7 +1467,7 @@ const runEach = <R>(
 	effects: AutomationEffects<R>,
 	connections: AutomationGraph["connections"],
 	position: number,
-) =>
+): Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> =>
 	Effect.gen(function* () {
 		const results = yield* Effect.forEach(
 			items,

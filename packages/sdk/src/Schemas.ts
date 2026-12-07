@@ -2667,10 +2667,10 @@ const InlineActionFields = {
 	guard: Schema.optionalKey(Schema.Never),
 } as const
 
-const InlineResource = AutomationResourceNode.mapMembers(
+export const AutomationResourceAction = AutomationResourceNode.mapMembers(
 	Tuple.map(Schema.fieldsAssign(InlineActionFields)),
 )
-export type AutomationResourceAction = typeof InlineResource.Type
+export type AutomationResourceAction = typeof AutomationResourceAction.Type
 
 const AutomationChildNode = Schema.Struct({
 	type: Schema.Literal("run"),
@@ -2696,7 +2696,7 @@ const AutomationEachNode = Schema.Struct({
 		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
 		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
 		AutomationChildNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		...InlineResource.members,
+		...AutomationResourceAction.members,
 	]).annotate({
 		description:
 			"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
