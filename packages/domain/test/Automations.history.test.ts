@@ -13,6 +13,8 @@ const createdBeforeDescriptions = {
 	text: "Write the morning report.",
 	schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
 	metadata: "{}",
+	graph: "",
+	polling: "",
 }
 
 describe("automation event decoding", () => {
