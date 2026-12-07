@@ -44,6 +44,13 @@ const readBody = async (request: IncomingMessage): Promise<string> => {
 
 type GetResponse = string | { readonly body: string; readonly status: number } | undefined
 
+interface WorkflowRunFixture {
+	readonly id: number
+	readonly conclusion: string
+	readonly name: string
+	readonly html_url: string
+}
+
 export const startFakeMcpServer = async (
 	accepted: ReadonlyArray<string> | null,
 	options: {
@@ -59,6 +66,7 @@ export const startFakeMcpServer = async (
 		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool> | undefined
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
+		readonly listWorkflowRuns?: () => ReadonlyArray<WorkflowRunFixture>
 		readonly get?: (url: string, token: string | undefined) => GetResponse | Promise<GetResponse>
 	} = {},
 ): Promise<FakeMcpServer> => {
@@ -121,6 +129,23 @@ export const startFakeMcpServer = async (
 					return {
 						content: [{ type: "text", text: "Report status." }],
 						structuredContent: { status: "ready", count: 42 },
+					}
+				},
+			)
+		}
+		const listWorkflowRuns = options.listWorkflowRuns
+		if (listWorkflowRuns !== undefined) {
+			server.registerTool(
+				"list_workflow_runs",
+				{
+					description: "List recent CI workflow runs.",
+					inputSchema: z.object({ repo: z.string(), branch: z.string() }),
+				},
+				(args) => {
+					recordCall({ tool: "list_workflow_runs", arguments: args, token, session: session() })
+					return {
+						content: [{ type: "text", text: "Recent CI runs." }],
+						structuredContent: { workflow_runs: listWorkflowRuns() },
 					}
 				},
 			)
