@@ -258,6 +258,9 @@ export const contractSuite = (shard: "core" | "native") => {
 				const parked = await idleAfter(opened.session, seq, "requires_action")
 				const call = parked.findLast(({ type }) => type === "agent.mcp_tool_use")
 				expect(call?.tool_use_id).toBeDefined()
+				expect(call?.permission_source, story(parked)).toBe(
+					setups[name].fixtures.includes("large") ? "configured" : "default",
+				)
 				seq = parked.at(-1)?.seq ?? 0
 				await send(opened.session, {
 					type: "user.tool_confirmation",

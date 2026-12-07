@@ -79,6 +79,15 @@ export const toolRecordsOf = (events: ReadonlyArray<ToolEvent>): Array<ToolRecor
 				...(event.evaluated_permission === undefined
 					? {}
 					: { evaluated_permission: event.evaluated_permission }),
+				display: {
+					...(event.tool_title === undefined ? {} : { tool_title: event.tool_title }),
+					...(event.tool_annotations === undefined
+						? {}
+						: { tool_annotations: event.tool_annotations }),
+					...(event.permission_source === undefined
+						? {}
+						: { permission_source: event.permission_source }),
+				},
 				content: result.content,
 				is_error: result.is_error,
 				...(result.truncated === true ? { result_truncated: true as const } : {}),

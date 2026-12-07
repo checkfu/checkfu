@@ -249,6 +249,7 @@ export const makeTestServer = (
 											input: call.input,
 											awaits: "confirmation",
 											mcp_server_name: call.mcp_server_name,
+											display: {},
 										}),
 										{ commandId: `action:${args.session_id}:${call.tool_use_id}` },
 									)

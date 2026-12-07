@@ -116,7 +116,12 @@ const started = (id: string) => {
 	}
 }
 
-const ask = (session_id: SessionId, tool_use_id: string, request: string) =>
+const ask = (
+	session_id: SessionId,
+	tool_use_id: string,
+	request: string,
+	display: RequestToolAction["display"] = {},
+) =>
 	new RequestToolAction({
 		session_id,
 		confirmation_id: toolConfirmationId(session_id, tool_use_id),
@@ -127,7 +132,14 @@ const ask = (session_id: SessionId, tool_use_id: string, request: string) =>
 		input: { query: "kiwi" },
 		awaits: "confirmation",
 		mcp_server_name: "docs",
+		display,
 	})
+
+const shown = {
+	tool_title: "Search docs",
+	tool_annotations: { destructive: true },
+	permission_source: "annotation",
+} as const
 
 describe("Sessions: a turn that waits on its calls", () => {
 	it.effect(
@@ -138,7 +150,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 			const req2 = `${segmentKey(session.id, 1, 2)}:req:2`
 			return story(
 				...steps,
-				Story.when(ask(session.id, "tu_7", req1)),
+				Story.when(ask(session.id, "tu_7", req1, shown)),
 				Story.then(
 					call,
 					new ToolConfirmationRequested({
@@ -157,6 +169,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 						name: "search",
 						input: { query: "kiwi" },
 						evaluated_permission: "ask",
+						...shown,
 					}),
 				),
 				Story.fail(Harness.runTurn, {
@@ -433,6 +446,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					input: { order: 42 },
 					awaits: "result",
 					mcp_server_name: "",
+					display: {},
 				}),
 			),
 			Story.then(
@@ -708,6 +722,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					input: { order: 42 },
 					awaits: "result",
 					mcp_server_name: "",
+					display: {},
 				}),
 			),
 			Story.then(

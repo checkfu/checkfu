@@ -12,7 +12,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
-import { showArguments, showScript } from "../approval-text.ts"
+import { quoteServerText, showArguments, showScript } from "../approval-text.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { TOOL_REJECTIONS } from "../tool-calls.ts"
 import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
@@ -64,6 +64,45 @@ const statusOf: Record<ToolCallStatus, { readonly label: string; readonly tone: 
 	rejected: { label: "Not run", tone: "gray" },
 	denied: { label: "Denied", tone: "red" },
 	cancelled: { label: "Cancelled", tone: "gray" },
+}
+
+const hintLabels = [
+	["read_only", "Read-only"],
+	["destructive", "Destructive"],
+	["idempotent", "Idempotent"],
+] as const
+
+const permissionReasons: Record<
+	NonNullable<ToolCall["permissionSource"]>,
+	{ readonly allow: string; readonly ask: string }
+> = {
+	configured: { allow: "Set on this tool", ask: "Set on this tool" },
+	default: { allow: "Toolset default", ask: "Toolset default" },
+	annotation: { allow: "Server marks it read-only", ask: "Not marked read-only" },
+	method: { allow: "GET or HEAD request", ask: "Changes data (POST, PUT, PATCH or DELETE)" },
+}
+
+function serverHints<M>(h: Html.H<M>, call: ToolCall): View.Content<M> | null {
+	const hints = hintLabels.flatMap(([key, label]) =>
+		call.annotations?.[key] === true ? [Chip(h, label, "neutral")] : [],
+	)
+	return hints.length === 0
+		? null
+		: h.div
+				.attrs(sx(styles.row))
+				.children(h.span.attrs(sx(ui.controlHint)).children("Server says:"), ...hints)
+}
+
+function permissionReason<M>(h: Html.H<M>, call: ToolCall, waiting: boolean) {
+	if (call.permissionSource === undefined || call.kind !== "mcp") {
+		return null
+	}
+	const reasons = permissionReasons[call.permissionSource]
+	return waiting
+		? h.p.attrs(sx(ui.controlHint)).children(`Why it asks: ${reasons.ask}.`)
+		: call.ranWithoutAsking
+			? h.p.attrs(sx(ui.controlHint)).children(`Why it ran without asking: ${reasons.allow}.`)
+			: null
 }
 
 function block<M>(h: Html.H<M>, label: string, contents: string, truncated = false) {
@@ -229,6 +268,9 @@ function toolCard<M>(
 				.onMount(focusSummary)
 				.children(
 					h.span.attrs(sx(ui.code)).children(call.name),
+					call.title === undefined
+						? null
+						: h.span.attrs(sx(ui.muted)).children(quoteServerText(call.title).text),
 					call.server === undefined
 						? null
 						: h.span
@@ -249,6 +291,8 @@ function toolCard<M>(
 						: h.p
 								.attrs(sx(ui.controlHint))
 								.children(`${elapsedLabel}: ${(elapsed / 1000).toLocaleString()} s`),
+					serverHints(h, call),
+					permissionReason(h, call, waiting),
 					block(h, script === undefined ? "Input" : "Script", shownInput.text, call.inputTruncated),
 					waiting && shownInput.changed
 						? h.p

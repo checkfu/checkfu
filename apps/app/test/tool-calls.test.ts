@@ -140,6 +140,50 @@ describe("tool calls", () => {
 		expect(html).toContain("<details open")
 	})
 
+	it("shows the server's title, its hints and why a waiting call asks", async () => {
+		const byAnnotation = await render(
+			[
+				mcpUse("tu_1", "delete_repo", {
+					evaluated_permission: "ask",
+					tool_title: "Delete\u202erepo",
+					tool_annotations: { destructive: true, idempotent: true, read_only: false },
+					permission_source: "annotation",
+				}),
+				waitingOn("tu_1"),
+			],
+			noSend,
+		)
+		expect(byAnnotation).toContain(String.raw`Delete\u202erepo`)
+		expect(byAnnotation).not.toContain("\u202e")
+		expect(byAnnotation).toContain("Server says:")
+		expect(byAnnotation).toContain(">Destructive<")
+		expect(byAnnotation).toContain(">Idempotent<")
+		expect(byAnnotation).not.toContain(">Read-only<")
+		expect(byAnnotation).toContain("Why it asks: Not marked read-only.")
+		const byMethod = await render(
+			[
+				mcpUse("tu_2", "create_issue", {
+					evaluated_permission: "ask",
+					permission_source: "method",
+				}),
+				waitingOn("tu_2"),
+			],
+			noSend,
+		)
+		expect(byMethod).toContain("Why it asks: Changes data (POST, PUT, PATCH or DELETE).")
+		expect(byMethod).not.toContain("Server says:")
+		const allowed = await render([
+			mcpUse("tu_3", "list_issues", {
+				evaluated_permission: "allow",
+				tool_annotations: { read_only: true },
+				permission_source: "annotation",
+			}),
+			result("tu_3", "none"),
+		])
+		expect(allowed).toContain(">Read-only<")
+		expect(allowed).toContain("Why it ran without asking: Server marks it read-only.")
+	})
+
 	it("offers a result form on a waiting client tool", async () => {
 		const html = await render([customUse("tu_1", "refund_order"), waitingOn("tu_1")], noSend)
 		expect(html).toContain("in your application")

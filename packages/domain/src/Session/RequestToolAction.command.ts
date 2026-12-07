@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { ToolDisplay } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { AgentCustomToolUse, AgentMcpToolUse } from "./RecordToolCall.command.ts"
 import { SessionId } from "./Session.id.ts"
@@ -25,6 +26,7 @@ export class RequestToolAction extends Domain.Command("RequestToolAction", {
 		input: ActionInput,
 		awaits: ToolCallAwaits,
 		mcp_server_name: Schema.String,
+		display: ToolDisplay,
 		subagent_id: Schema.optionalKey(ResourceId),
 	},
 	events: [

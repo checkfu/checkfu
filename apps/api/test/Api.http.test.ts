@@ -1039,6 +1039,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"evaluated_permission",
 				"truncated",
 				"subagent_id",
+				"tool_title",
+				"tool_annotations",
+				"permission_source",
 			],
 			"agent.mcp_tool_result": [
 				"tool_use_id",

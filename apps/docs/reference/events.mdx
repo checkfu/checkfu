@@ -70,15 +70,15 @@ A `system.message` affects turns that start after it in the event history. Each 
 
 ## Agent events
 
-| Type                    | Fields                                                                                 | Meaning                                                   |
-| :---------------------- | :------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
-| `agent.message`         | `content`, `truncated`                                                                 | The agent's reply in text blocks.                         |
-| `agent.thinking`        |                                                                                        | Marks the start of a thinking step.                       |
-| `agent.tool_use`        | `tool_use_id`, `name`, `input`, `truncated`                                            | A built-in tool call.                                     |
-| `agent.tool_result`     | `tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                          | Its result.                                               |
-| `agent.mcp_tool_use`    | `tool_use_id`, `mcp_server_name`, `name`, `input`, `evaluated_permission`, `truncated` | An MCP tool call. `ask` means it pauses for confirmation. |
-| `agent.mcp_tool_result` | `mcp_tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                      | Its result.                                               |
-| `agent.custom_tool_use` | `tool_use_id`, `name`, `input`                                                         | A custom tool call for your application to run.           |
+| Type                    | Fields                                                                                                                                        | Meaning                                                                                                                                                          |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.message`         | `content`, `truncated`                                                                                                                        | The agent's reply in text blocks.                                                                                                                                |
+| `agent.thinking`        |                                                                                                                                               | Marks the start of a thinking step.                                                                                                                              |
+| `agent.tool_use`        | `tool_use_id`, `name`, `input`, `truncated`                                                                                                   | A built-in tool call.                                                                                                                                            |
+| `agent.tool_result`     | `tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                                                                                 | Its result.                                                                                                                                                      |
+| `agent.mcp_tool_use`    | `tool_use_id`, `mcp_server_name`, `name`, `input`, `evaluated_permission`, `permission_source`, `tool_title`, `tool_annotations`, `truncated` | An MCP tool call. `ask` means it pauses for confirmation. `permission_source` says why; the title and annotations come from the MCP server and are not verified. |
+| `agent.mcp_tool_result` | `mcp_tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                                                                             | Its result.                                                                                                                                                      |
+| `agent.custom_tool_use` | `tool_use_id`, `name`, `input`                                                                                                                | A custom tool call for your application to run.                                                                                                                  |
 
 On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `invalid_arguments`, or `blocked`. `truncated: true` marks shortened text or tool inputs.
 

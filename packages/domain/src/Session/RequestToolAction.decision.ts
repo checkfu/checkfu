@@ -57,6 +57,7 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 						name: cmd.name,
 						input: cmd.input,
 						evaluated_permission: "ask",
+						...cmd.display,
 						...subagent,
 					})
 		return [
