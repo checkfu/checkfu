@@ -3,6 +3,7 @@ import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automat
 import { Checkfu } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { AutomationToolCatalog } from "../../api/src/Workflow/AutomationTool.ts"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
@@ -46,6 +47,17 @@ it.skipIf(!required && !chrome)(
 					})
 					const agent = await client.agents.create({ name: "Reviewer", model: "fixture" })
 					const env = await client.environments.create({ name: "Workspace" })
+					const mcpUrl = "https://tools.example.com/mcp"
+					const vault = await client.vaults.create({ display_name: "Workflow tools" })
+					const credential = await client.vaults.credentials.create(vault.id, {
+						display_name: "Workflow tool account",
+						auth: {
+							type: "static_secret",
+							scope: { match: "exact", targets: [mcpUrl] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token: Redacted.make("workflow-preview-fixture"),
+						},
+					})
 					const automation = await client.automations.create(
 						{
 							name: "Incoming issue workflow",
@@ -293,9 +305,9 @@ it.skipIf(!required && !chrome)(
 									"nodes:",
 									"  lookup:",
 									"    type: tool",
-									"    vault_id: vault_fixture",
-									"    credential_id: cred_fixture",
-									"    target: { type: mcp, url: 'https://tools.example.com/mcp', name: missing_tool }",
+									`    vault_id: ${vault.id}`,
+									`    credential_id: ${credential.id}`,
+									`    target: { type: mcp, url: '${mcpUrl}', name: missing_tool }`,
 									"    arguments: {}",
 									"    then: { out: finish, error: null }",
 									"  finish: { type: end }",
