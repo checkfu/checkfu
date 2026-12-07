@@ -48,8 +48,12 @@ jobs:
       - run: bun run generate:check
       - if: ${{ !cancelled() }}
         run: bun run format:check
+      # Type-aware lint's Go checker peaked at 13.6 GB of the runner's 16 GB, and the runner shut
+      # down mid-lint. The soft limit makes it collect sooner: 9 GB peak for about 20 s more.
       - if: ${{ !cancelled() }}
         run: bun run lint
+        env:
+          GOMEMLIMIT: 6GiB
       - if: ${{ !cancelled() }}
         run: bun run test:hooks
       - if: ${{ !cancelled() }}
