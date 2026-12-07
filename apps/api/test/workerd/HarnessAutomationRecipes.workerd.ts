@@ -467,8 +467,8 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 				modelFree(sameFailure)
 				expect(sameFailure.status).toBe("skipped")
 				expect(connection.mcp.calls.slice(checkCount)).toHaveLength(3)
-				await sdk.automations.archive(check.id)
 				await checkReply(sdk, red.session_id, recipe, "Investigate the failing CI run.")
+				await sdk.automations.archive(check.id)
 				break
 			}
 			case "Proactivity": {
