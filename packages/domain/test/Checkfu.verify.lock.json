@@ -536,7 +536,7 @@
 			},
 			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined ||\n\t\t\t(before.delegation === after.delegation &&\n\t\t\t\tbefore.parallel_children === after.parallel_children)"
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined ||\n\t\t\t(before.delegation === after.delegation && before.parallel === after.parallel)"
 			},
 			"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": {
 				"kind": "transition",
@@ -1348,7 +1348,7 @@
 			},
 			"AutomationRunControl.ParallelAndSerialDelegationsDoNotOverlap": {
 				"kind": "invariant",
-				"source": "(state) =>\n\t\t\tstate.delegation === undefined || state.parallel_children === undefined"
+				"source": "(state) =>\n\t\t\tstate.delegation === undefined || state.parallel === undefined"
 			}
 		}
 	}

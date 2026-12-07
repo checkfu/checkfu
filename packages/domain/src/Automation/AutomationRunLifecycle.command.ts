@@ -42,8 +42,6 @@ export const ParallelWorkflowChild = Schema.Struct({
 	branch: ParallelBranchIndex,
 	child_run_id: ResourceId,
 })
-export type ParallelWorkflowChild = typeof ParallelWorkflowChild.Type
-
 export const parallelChildActivity = (position: number, branch: number) =>
 	`parallel/${position}/${branch}`
 

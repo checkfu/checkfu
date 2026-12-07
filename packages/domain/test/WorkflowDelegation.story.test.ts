@@ -11,7 +11,10 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
-import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import {
+	AutomationRunControl,
+	parallelWorkflowChildren,
+} from "../src/Automation/AutomationRunControl.aggregate.ts"
 import { RecordAutomationRunStartedDecision } from "../src/Automation/RecordAutomationRunStarted.decision.ts"
 import {
 	OpenAutomationRunExecution,
@@ -315,7 +318,9 @@ it.effect("claims each parallel branch once within its owner's workspace and bra
 		).toBe("None")
 		expect((yield* branches.send(start(3), { commandId: "old-branch" })).events).toEqual([])
 		const control = yield* controls.get(run_id)
-		expect(control.parallel_children).toHaveLength(MAX_AUTOMATION_PARALLEL_BRANCHES)
+		expect(parallelWorkflowChildren(control.parallel)).toHaveLength(
+			MAX_AUTOMATION_PARALLEL_BRANCHES,
+		)
 		expect(control.delegation).toBeUndefined()
 		expect((yield* automations.get(child)).runs).toBe(MAX_AUTOMATION_PARALLEL_BRANCHES)
 	}).pipe(

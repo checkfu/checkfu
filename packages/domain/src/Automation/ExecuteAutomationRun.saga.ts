@@ -81,7 +81,11 @@ import {
 	ClaimAutomationSessionCursorsDecision,
 } from "./ClaimAutomationSessionCursors.decision.ts"
 import type { StatefulCodeOutput } from "./AutomationRunActivities.ts"
-import { AutomationRunControl, executionDeadlineReached } from "./AutomationRunControl.aggregate.ts"
+import {
+	AutomationRunControl,
+	executionDeadlineReached,
+	parallelWorkflowChildren,
+} from "./AutomationRunControl.aggregate.ts"
 import { AutomationRunDeadline, workflowRunDeadlineSeconds } from "./AutomationRunDeadline.ts"
 import { makeAutomationRunProgressReader } from "./AutomationRunProgress.view.ts"
 import {
@@ -1439,9 +1443,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (stop !== "finished") {
 				yield* stopWorkflowDelegation(
 					Effect.gen(function* () {
-						const { delegation, parallel_children } = yield* controls.get(key)
+						const { delegation, parallel } = yield* controls.get(key)
 						yield* Effect.forEach(
-							parallel_children ?? [],
+							parallelWorkflowChildren(parallel),
 							({ child_run_id }) => cancelChild(child_run_id),
 							{
 								discard: true,

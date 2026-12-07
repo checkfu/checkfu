@@ -22,6 +22,7 @@ import { Automation, manualAutomationFired } from "./Automation.aggregate.ts"
 import { hasAutomationFiringCapacity } from "./AutomationFiringLimits.ts"
 import { AutomationId, automationRunId } from "./Automation.id.ts"
 import { AutomationRunControl, runCanDelegate } from "./AutomationRunControl.aggregate.ts"
+import type { ParallelWorkflowDelegations } from "./AutomationRunControl.aggregate.ts"
 import {
 	AutomationRunDelegationStarted,
 	AutomationRunParallelChildStarted,
@@ -29,7 +30,6 @@ import {
 	ParallelBranchIndex,
 	parallelChildActivity,
 } from "./AutomationRunLifecycle.command.ts"
-import type { ParallelWorkflowChild } from "./AutomationRunLifecycle.command.ts"
 import { AutomationDelivery } from "./Graph.ts"
 import { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
@@ -72,7 +72,7 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 		const now = DateTime.toEpochMillis(ctx.now)
 		if (
 			run.state.delegation !== undefined ||
-			run.state.parallel_children !== undefined ||
+			run.state.parallel !== undefined ||
 			!runCanDelegate(run.state, position, now) ||
 			!childCanFire(automation.state, workspace_id, now)
 		) {
@@ -97,7 +97,7 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 				before.run.cancellation_requested !== true,
 				before.run.execution_deadline !== undefined,
 				before.run.delegation === undefined,
-				before.run.parallel_children === undefined,
+				before.run.parallel === undefined,
 				command.position === (before.run.step_count ?? 0) + 1,
 			]),
 		AChildFiringRecordsItsOwnerInTheSameDecision: ({ before, after, command, events }) =>
@@ -126,10 +126,10 @@ export class StartParallelWorkflowChild extends Domain.Command("StartParallelWor
 	events: [AutomationFired, AutomationRunParallelChildStarted],
 }) {}
 
-const branchIsAvailable = (children: ReadonlyArray<ParallelWorkflowChild> = [], branch: number) =>
+const branchIsAvailable = (parallel: ParallelWorkflowDelegations | undefined, branch: number) =>
 	Boolean.every([
-		MAX_AUTOMATION_PARALLEL_BRANCHES > children.length,
-		branch > (children.at(-1)?.branch ?? 0),
+		MAX_AUTOMATION_PARALLEL_BRANCHES - 1 > (parallel?.earlier.length ?? -1),
+		branch > (parallel?.latest.branch ?? 0),
 	])
 
 export class StartParallelWorkflowChildDecision extends Domain.Decision(
@@ -147,7 +147,7 @@ export class StartParallelWorkflowChildDecision extends Domain.Decision(
 				!Boolean.every([
 					run.state.delegation === undefined,
 					runCanDelegate(run.state, position, now),
-					branchIsAvailable(run.state.parallel_children, branch),
+					branchIsAvailable(run.state.parallel, branch),
 					childCanFire(automation.state, workspace_id, now),
 				])
 			) {
@@ -179,21 +179,21 @@ export class StartParallelWorkflowChildDecision extends Domain.Decision(
 					before.run.execution_deadline !== undefined,
 					before.run.delegation === undefined,
 					command.position === (before.run.step_count ?? 0) + 1,
-					branchIsAvailable(before.run.parallel_children, command.branch),
+					branchIsAvailable(before.run.parallel, command.branch),
 				]),
 			AParallelChildFiringRecordsItsOwnerInTheSameDecision: ({ before, after, command, events }) =>
 				events.length === 0 ||
 				Boolean.every([
 					before.automation.workspace_id === command.workspace_id,
 					after.automation.runs === before.automation.runs + 1,
-					after.run.parallel_children?.at(-1)?.branch === command.branch,
-					after.run.parallel_children?.at(-1)?.child_run_id ===
+					after.run.parallel?.latest.branch === command.branch,
+					after.run.parallel?.latest.child_run_id ===
 						automationRunId(command.automation_id, after.automation.runs),
 					events.some(
 						(event) =>
 							event._tag === "automation.fired" &&
 							event.parent?.run_id === command.parent.run_id &&
-							event.parent.activity === after.run.parallel_children?.at(-1)?.activity,
+							event.parent.activity === after.run.parallel?.latest.activity,
 					),
 				]),
 		},
