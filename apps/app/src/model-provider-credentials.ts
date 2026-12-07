@@ -1,3 +1,4 @@
+import { providerNames as catalogProviderNames } from "@checkfu/integrations/providers"
 import type {
 	ProviderCredential,
 	ProviderCredentialId,
@@ -7,11 +8,11 @@ import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
 
 export const providerNames = {
-	openai: "OpenAI",
-	anthropic: "Anthropic",
-	openrouter: "OpenRouter",
+	openai: catalogProviderNames.openai,
+	anthropic: catalogProviderNames.anthropic,
+	openrouter: catalogProviderNames.openrouter,
 	typesafe: "TypeSafe System One",
-	deepseek: "DeepSeek",
+	deepseek: catalogProviderNames.deepseek,
 } as const satisfies Record<ProviderCredentialProvider, string>
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
