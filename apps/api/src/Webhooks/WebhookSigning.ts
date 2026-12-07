@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { signStandardWebhook as signDelivery } from "@checkfu/integrations/webhooks"
 import { Random } from "alchemy/Random"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
@@ -9,7 +10,6 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
-import * as Result from "effect/Result"
 
 export const WebhookSigningSecret = Random("WebhookSigningSecret")
 
@@ -88,23 +88,6 @@ export const deriveWebhookSigningSecret = (
 		(bytes) => `${WEBHOOK_SECRET_PREFIX}${Base64.encode(bytes)}`,
 	)
 
-const decodeSigningSecretBytes = (secret: string): Uint8Array | null => {
-	const encoded = secret.startsWith(WEBHOOK_SECRET_PREFIX)
-		? secret.slice(WEBHOOK_SECRET_PREFIX.length)
-		: secret
-	if (encoded.length === 0) {
-		return null
-	}
-	const decoded = Base64.decode(encoded)
-	return Result.isSuccess(decoded) && decoded.success.byteLength > 0 ? decoded.success : null
-}
-
-const signedContentOf = (
-	webhookId: string,
-	timestampSeconds: number,
-	payload: string,
-): Uint8Array => utf8.encode(`${webhookId}.${timestampSeconds}.${payload}`)
-
 export interface SignStandardWebhookInput {
 	readonly secrets: ReadonlyArray<string>
 	readonly webhookId: string
@@ -112,21 +95,10 @@ export interface SignStandardWebhookInput {
 	readonly payload: string
 }
 
-export const signStandardWebhook = (
-	mac: Mac.Mac["Service"],
-	input: SignStandardWebhookInput,
-): Effect.Effect<string> =>
-	Effect.gen(function* () {
-		const content = signedContentOf(input.webhookId, input.timestampSeconds, input.payload)
-		const signatures: Array<string> = []
-		for (const secret of input.secrets) {
-			const bytes = decodeSigningSecretBytes(secret)
-			if (bytes === null) {
-				return yield* Effect.die(new Error("Invalid webhook signing secret."))
-			}
-			const key = yield* Mac.key(Mac.hmacSha256, bytes).pipe(Effect.orDie)
-			const tag = yield* mac.sign(key, content).pipe(Effect.orDie)
-			signatures.push(`v1,${Base64.encode(tag)}`)
-		}
-		return signatures.join(" ")
-	})
+export const signStandardWebhook = ({
+	secrets,
+	webhookId,
+	timestampSeconds,
+	payload,
+}: SignStandardWebhookInput): Effect.Effect<string> =>
+	Effect.promise(() => signDelivery({ id: webhookId, timestampSeconds, payload, secrets }))

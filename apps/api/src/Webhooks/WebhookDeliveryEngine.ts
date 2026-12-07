@@ -818,7 +818,7 @@ export const makeWebhookDeliveryEngine = (
 					const secrets = yield* deriveSecretsForAttempt(deps, cachedMasterKey, endpoint, attemptAt)
 					const timestampSeconds = Math.floor(attemptAt / 1000)
 					const signingId = signingIdForDelivery(row)
-					const signature = yield* signStandardWebhook(deps.mac, {
+					const signature = yield* signStandardWebhook({
 						secrets,
 						webhookId: signingId,
 						timestampSeconds,
