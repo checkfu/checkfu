@@ -442,8 +442,12 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					if (action === "useYaml") {
 						return Message.Decoded({ graph: config })
 					}
+					const hasPrompt = prompt.trim() !== ""
 					if (action === "test") {
-						const result = await workflowApi.test({ ...config, text: prompt, trigger }, signal)
+						const result = await workflowApi.test(
+							{ ...config, ...(hasPrompt ? { text: prompt } : {}), trigger },
+							signal,
+						)
 						return Message.Tested({ result })
 					}
 					if (action === "testTools") {
@@ -455,9 +459,11 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						...(prompt === savedPrompt
 							? {}
 							: {
-									initial_events: [
-										{ type: "user.message", content: [{ type: "text", text: prompt }] },
-									] as const,
+									initial_events: hasPrompt
+										? ([
+												{ type: "user.message", content: [{ type: "text", text: prompt }] },
+											] as const)
+										: null,
 								}),
 					}
 					if (Object.keys(changes).length === 0) {
