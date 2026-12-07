@@ -25,6 +25,7 @@ it.skipIf(!required && !chrome)(
 						baseURL: "https://api.test",
 						fetch: apiFetch,
 					})
+					const laterResponse = Promise.withResolvers<void>()
 					try {
 						const agent = await client.agents.create({
 							name: "Order assistant",
@@ -74,6 +75,9 @@ it.skipIf(!required && !chrome)(
 									{ error: { type: "api_error", message: "The run receipt was lost." } },
 									{ status: 503 },
 								)
+							}
+							if (requests.length === 4) {
+								await laterResponse.promise
 							}
 							return response
 						}
@@ -191,6 +195,47 @@ it.skipIf(!required && !chrome)(
 								expect((await list()).data).toMatchObject([
 									{ id: receipt.id, result: "Queued Handwritten notes", session_id: null },
 								])
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.getAttribute('aria-label') === 'Latest requested run'`,
+										),
+									"keyboard focus on the accepted run confirmation",
+									5000,
+								)
+								const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }
+								await send("Input.dispatchKeyEvent", { type: "keyDown", ...tab })
+								await send("Input.dispatchKeyEvent", { type: "keyUp", ...tab })
+								expect(await evaluate<string>("document.activeElement?.getAttribute('href')")).toBe(
+									`/automations/${automation.id}/runs/${receipt.run}`,
+								)
+
+								await click("Run with input")
+								await fill("#automation-run-json", JSON.stringify({ label: "Printed maps" }))
+								await click("Start run")
+								await until(
+									() => acknowledgements.length === 3,
+									"the later accepted run with its response held",
+								)
+								const agentHref = `/agents/${agent.id}?version=1`
+								const pinnedAgent = `document.querySelector(${JSON.stringify(`main a[href="${agentHref}"]`)})`
+								await evaluate(`${pinnedAgent}.focus()`)
+								expect(await evaluate<string>("document.activeElement?.getAttribute('href')")).toBe(
+									agentHref,
+								)
+								laterResponse.resolve()
+								await text("Run #2 completed.")
+								await evaluate(
+									"new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+								)
+								expect(await evaluate<string>("document.activeElement?.getAttribute('href')")).toBe(
+									agentHref,
+								)
+								expect((await list()).data).toMatchObject([
+									{ id: acknowledgements[2], result: "Queued Printed maps" },
+									{ id: receipt.id, result: "Queued Handwritten notes" },
+								])
+
 								await send("Page.navigate", {
 									url: `${origin}/automations/${automation.id}/runs/${receipt.run}`,
 								})
@@ -206,6 +251,7 @@ it.skipIf(!required && !chrome)(
 							}),
 						)
 					} finally {
+						laterResponse.resolve()
 						await client.close()
 					}
 				})

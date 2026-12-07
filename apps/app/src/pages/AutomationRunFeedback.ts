@@ -10,6 +10,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { actionLink, CollectionError, routeLink } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 
 const styles = stylex.create({
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
@@ -77,7 +78,13 @@ export const RequestedAutomationRun = Html.component({
 			routeLink(h, href, Events.Link({ href })).attrs(sx(ui.underlined)).children(text)
 		return Callout(h, failed ? "error" : "info", [
 			h.div
-				.attrs({ role: "group", "aria-label": "Latest requested run", ...sx(styles.row) })
+				.attrs({
+					role: "group",
+					"aria-label": "Latest requested run",
+					tabindex: "-1",
+					...sx(styles.row),
+				})
+				.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
 				.children(
 					h.span
 						.attr("role", failed ? undefined : "status")

@@ -1267,6 +1267,7 @@ export const Automation = Html.component({
 							}),
 					showRequestedRun
 						? RequestedAutomationRun(h, {
+								key: String(queued),
 								props: {
 									run: queued,
 									status: requested?.status ?? null,
