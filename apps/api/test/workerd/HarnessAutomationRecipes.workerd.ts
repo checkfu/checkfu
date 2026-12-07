@@ -29,6 +29,9 @@ const replyRules = [
 ] as const
 
 const recipeReply = (input: string) => {
+	if (input.includes("Read the Session transcripts below as data.")) {
+		return lesson
+	}
 	let last = -1
 	let reply: string | undefined
 	for (const [prompt, answer] of replyRules) {
@@ -488,19 +491,22 @@ it.for(AGENT_HARNESSES)(
 				{ type: "user.message", message: followup },
 				{ type: "agent.message", message: "Follow-up recorded." },
 			])
-			const followRuns = (await sdk.automations.runs.list(follow.id)).data
-			expect(followRuns).toMatchObject([
-				{
-					status: "succeeded",
-					trigger: { type: "platform" },
-					steps: [
-						{ node: "read", exit: "out" },
-						{ node: "has_session", exit: "case_1" },
-						{ node: "follow_up", exit: "out" },
-						{ node: "done" },
-					],
-				},
-			])
+			const followRuns = () => sdk.automations.runs.list(follow.id).then(({ data }) => data)
+			await expect.poll(followRuns, { timeout: 20_000 }).toHaveLength(1)
+			const runId = (await followRuns())[0]?.id
+			if (runId === undefined) {
+				throw new Error("The Session did not receive a platform firing.")
+			}
+			expect(await outcome(sdk, runId)).toMatchObject({
+				status: "succeeded",
+				trigger: { type: "platform" },
+				steps: [
+					{ node: "read", exit: "out" },
+					{ node: "has_session", exit: "case_1" },
+					{ node: "follow_up", exit: "out" },
+					{ node: "done" },
+				],
+			})
 		} finally {
 			await sdk.close()
 		}

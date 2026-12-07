@@ -45,7 +45,6 @@ import type { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { incomingSetupHref, newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { AutomationRecipeSeed } from "./AutomationRecipeSeed.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
 import {
@@ -175,7 +174,7 @@ const Props = Schema.Struct({
 	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	workflow: Schema.optionalKey(Schema.Boolean),
-	recipe: Schema.optionalKey(AutomationRecipeSeed),
+	recipe: Schema.optionalKey(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
 	frequentSchedule: Schema.optionalKey(Schema.Boolean),
 	source: Schema.optionalKey(Schema.String),
 })
@@ -370,25 +369,11 @@ export const AutomationForm = Html.component({
 })
 	.make({
 		init: ({ props }) => {
-			const recipe = props.recipe
-			const recipeDraft =
-				recipe === undefined
-					? undefined
-					: {
-							...emptyDraft(localTimezone()),
-							name: recipe.name,
-							agentId: recipe.agent,
-							environmentId: recipe.environment,
-							message: recipe.prompt,
-							expression: recipe.expression,
-							timezone: recipe.timezone,
-							workflow: true,
-						}
 			const draft =
 				props.initial !== null
 					? { ...draftOf(props.initial), ...(props.workflow === true ? { workflow: true } : {}) }
 					: (props.seed?.draft ??
-						recipeDraft ?? {
+						props.recipe?.draft ?? {
 							...emptyDraft(localTimezone()),
 							environmentId: props.environmentId ?? "",
 						})
@@ -399,7 +384,7 @@ export const AutomationForm = Html.component({
 						? (props.initial.schedule?.type ?? "manual")
 						: props.seed?.draft.onceAt
 							? "once"
-							: props.seed?.draft.expression || recipe?.expression
+							: props.seed?.draft.expression || props.recipe?.draft.expression
 								? "cron"
 								: (props.initialTrigger ?? "manual")
 			const mounted = props.mountSetup

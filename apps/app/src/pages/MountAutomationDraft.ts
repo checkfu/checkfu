@@ -2,7 +2,7 @@ import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { UiSchema } from "effect/ui"
+import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { artifactMountPath, artifactMountRow, readArtifactMount } from "../artifact-mount-setup.ts"
@@ -10,7 +10,10 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { automationMountSearch } from "../effect-ui/routes.ts"
 import { memoryStoreMount } from "../effect-ui/WorkspaceData.ts"
-import { AutomationForm } from "./AutomationForm.ts"
+
+const AutomationForm = Component.lazy("MountAutomationForm", () =>
+	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
+)
 
 const Message = UiSchema.TaggedEnum({
 	OpenAutomations: {},
