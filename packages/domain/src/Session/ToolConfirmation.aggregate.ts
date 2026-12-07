@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	DenyMessage,
@@ -33,9 +34,12 @@ export class McpToolResultPublished extends Domain.Event(
 	"tool_confirmation.mcp_result_published",
 ) {}
 
+// Released tool confirmations contain text-only results.
+const StoredToolResultImages = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")))
+
 export class ToolResultReturned extends Domain.Event("tool_confirmation.returned", {
 	text: ToolResultText,
-	images: Schema.String,
+	images: StoredToolResultImages,
 	is_error: Schema.Boolean,
 }) {}
 
@@ -48,7 +52,7 @@ export const ToolConfirmationState = Schema.Struct({
 	deny_message: Schema.String,
 	result_text: Schema.String,
 	result_is_error: Schema.Boolean,
-	result_images: Schema.String,
+	result_images: StoredToolResultImages,
 	mcp_result_published: Schema.optionalKey(Schema.Boolean),
 })
 export type ToolConfirmationState = typeof ToolConfirmationState.Type
