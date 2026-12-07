@@ -168,7 +168,7 @@
     },
     "packages/sdk": {
       "name": "@checkfu/sdk",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "dependencies": {
         "effect": "catalog:",
       },

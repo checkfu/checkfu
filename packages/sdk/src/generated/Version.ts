@@ -1,2 +1,2 @@
 // Generated from packages/sdk/package.json.
-export const VERSION = "0.0.3"
+export const VERSION = "0.0.4"
