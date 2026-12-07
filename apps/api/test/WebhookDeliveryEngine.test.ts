@@ -1374,4 +1374,83 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(delivered?.status).toBe("succeeded")
 			}).pipe(Effect.provide(CryptoLive)),
 	)
+
+	it.effect("skips pending deliveries without HTTP dispatch when canDispatch returns false", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const webhookId = WebhookId.make("whe_guard")
+			const { engine } = engineOver(webhookId)
+			const mac = yield* Mac.Mac
+			const masterKey = yield* makeWebhookMasterKey("guard-master")
+			const endpoint = activeEndpoint()
+			const sent: Array<WebhookHttpRequest> = []
+			let allowDispatch = true
+
+			for (const i of [1, 2]) {
+				engine.enqueue(
+					{
+						delivery_id: WebhookDeliveryId.make(`wdel_guard_${i}`),
+						event_id: WebhookEventId.make(`evt_guard_${i}`),
+						event_type: "agent.created",
+						dedupe_key: `evt_guard_${i}`,
+						payload_json: JSON.stringify({ id: `evt_guard_${i}`, type: "agent.created" }),
+					},
+					T0 + i,
+				)
+			}
+			yield* TestClock.setTime(T0 + 5)
+
+			const drain = yield* engine.drainDue({
+				readEndpoint: Effect.succeed(endpoint),
+				recordOutcome: () => Effect.succeed(endpoint),
+				mac,
+				masterKey: Effect.succeed(masterKey),
+				canDispatch: () => Effect.sync(() => allowDispatch),
+				sender: {
+					send: (req) =>
+						Effect.sync(() => {
+							sent.push(req)
+							allowDispatch = false
+							return { kind: "response", status: 200 }
+						}),
+				},
+			})
+
+			expect(drain.processed).toBe(1)
+			expect(sent).toHaveLength(1)
+			expect(engine.getDelivery(WebhookDeliveryId.make("wdel_guard_1"))?.status).toBe("succeeded")
+			expect(engine.getDelivery(WebhookDeliveryId.make("wdel_guard_2"))?.status).toBe("skipped")
+
+			engine.enqueue(
+				{
+					delivery_id: WebhookDeliveryId.make("wdel_guard_3"),
+					event_id: WebhookEventId.make("evt_guard_3"),
+					event_type: "agent.created",
+					dedupe_key: "evt_guard_3",
+					payload_json: JSON.stringify({ id: "evt_guard_3", type: "agent.created" }),
+				},
+				T0 + 10,
+			)
+			yield* TestClock.setTime(T0 + 15)
+
+			const blocked = yield* engine.drainDue({
+				readEndpoint: Effect.succeed(endpoint),
+				recordOutcome: () => Effect.succeed(endpoint),
+				mac,
+				masterKey: Effect.succeed(masterKey),
+				canDispatch: () => Effect.succeed(false),
+				sender: {
+					send: (req) =>
+						Effect.sync(() => {
+							sent.push(req)
+							return { kind: "response", status: 200 }
+						}),
+				},
+			})
+
+			expect(blocked.processed).toBe(0)
+			expect(sent).toHaveLength(1)
+			expect(engine.getDelivery(WebhookDeliveryId.make("wdel_guard_3"))?.status).toBe("skipped")
+		}).pipe(Effect.provide(CryptoLive)),
+	)
 })

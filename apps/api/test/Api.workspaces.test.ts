@@ -248,4 +248,34 @@ describe("Workspaces API and X-Checkfu-Workspace middleware", () => {
 			}),
 		)
 	})
+
+	it("scopes GET /v1/artifacts/:artifact_id/versions to the caller's workspace", async () => {
+		const world = makeWorld()
+		await world.run(({ call }) =>
+			Effect.gen(function* () {
+				const otherRes = yield* call("POST", "/v1/workspaces", { name: "Other" })
+				expect(otherRes.status).toBe(201)
+				const other = decodeWorkspace(otherRes.body)
+				const otherHeader = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: other.id }
+
+				const created = yield* call("POST", "/v1/artifacts", {
+					name: "Scoped artifact",
+					files: [{ path: "index.txt", content: "hello" }],
+				})
+				expect(created.status).toBe(201)
+				const artifactId = (created.body as { readonly id: string }).id
+
+				const ownerVersions = yield* call("GET", `/v1/artifacts/${artifactId}/versions`)
+				expect(ownerVersions.status).toBe(200)
+
+				const crossWorkspaceVersions = yield* call(
+					"GET",
+					`/v1/artifacts/${artifactId}/versions`,
+					undefined,
+					otherHeader,
+				)
+				expect(crossWorkspaceVersions.status).toBe(404)
+			}),
+		)
+	})
 })

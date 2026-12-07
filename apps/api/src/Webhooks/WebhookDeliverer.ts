@@ -1,5 +1,6 @@
 import { RecordWebhookOutcome } from "@checkfu/domain/Webhook/RecordWebhookOutcome.command"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
@@ -15,11 +16,19 @@ import { callPlacedObject } from "../Placement.ts"
 import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
 import type * as WebhookDeliveryEngineModule from "./WebhookDeliveryEngine.ts"
 import type { WebhookDeliveryEngine, WebhookHttpSender } from "./WebhookDeliveryEngine.ts"
-import { WebhookDeliveryStore, WebhookDeliveryStoreError } from "./WebhookDeliveryStore.ts"
+import {
+	WebhookDeliveryStore,
+	WebhookDeliveryStoreError,
+	WebhookDispatchGuard,
+} from "./WebhookDeliveryStore.ts"
 import type {
 	EnqueueWebhookDeliveryInput,
 	ListWebhookDeliveriesQuery,
+	WebhookDispatchGuardFn,
 } from "./WebhookDeliveryStore.ts"
+
+export { WebhookDispatchGuard }
+export type { WebhookDispatchGuardFn }
 import type * as WebhookEgressModule from "./WebhookEgress.ts"
 import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
@@ -61,9 +70,10 @@ const webhookDelivererObject = Effect.map(
 		const random = yield* SecureRandom.SecureRandom
 		const masterKey = yield* WebhookSigningMasterKey
 		const requireProxy = yield* WebhookDeliveryRequiresProxy
-		return { webhooks, mac, random, masterKey, requireProxy }
+		const dispatchGuard = yield* WebhookDispatchGuard
+		return { webhooks, mac, random, masterKey, requireProxy, dispatchGuard }
 	}),
-	({ webhooks, mac, random, masterKey, requireProxy }) =>
+	({ webhooks, mac, random, masterKey, requireProxy, dispatchGuard }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const readRetained = yield* RetainedQueue
@@ -142,6 +152,7 @@ const webhookDelivererObject = Effect.map(
 							mac,
 							masterKey: masterKey.key,
 							sender: yield* sender,
+							canDispatch: (endpoint) => dispatchGuard(WorkspaceId.make(endpoint.workspace_id)),
 							jitterFraction: randomJitterFraction(random),
 						})
 						.pipe(Effect.orDie)

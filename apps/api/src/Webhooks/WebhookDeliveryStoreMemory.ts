@@ -1,6 +1,6 @@
 import { RecordWebhookOutcome } from "@checkfu/domain/Webhook/RecordWebhookOutcome.command"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import { WebhookId } from "@checkfu/sdk/Schemas"
+import { WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
@@ -13,7 +13,7 @@ import type {
 	WebhookHttpResult,
 	WebhookHttpSender,
 } from "./WebhookDeliveryEngine.ts"
-import { WebhookDeliveryStore } from "./WebhookDeliveryStore.ts"
+import { WebhookDeliveryStore, WebhookDispatchGuard } from "./WebhookDeliveryStore.ts"
 import type {
 	EnqueueWebhookDeliveryInput,
 	WebhookDeliveryRecord,
@@ -73,6 +73,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 			if (entry === undefined) {
 				return 0
 			}
+			const dispatchGuard = yield* WebhookDispatchGuard
 			const result = yield* entry.engine
 				.drainDue({
 					readEndpoint: webhooks.get(webhookId),
@@ -94,6 +95,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 					mac,
 					masterKey: masterKeyService.key,
 					sender: recordingSender,
+					canDispatch: (endpoint) => dispatchGuard(WorkspaceId.make(endpoint.workspace_id)),
 				})
 				.pipe(Effect.orDie)
 			if (result.purged) {
