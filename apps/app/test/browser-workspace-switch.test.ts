@@ -18,11 +18,19 @@ it.skipIf(!required && !chrome)(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
-					const options = { baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch }
+					const options = {
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					}
 					const owner = new Checkfu(options)
 					try {
 						const destination = await owner.workspaces.create({ name: "Reading room" })
-						const scoped = new Checkfu({ ...options, workspace: destination.id })
+						const scoped = new Checkfu({
+							...options,
+							workspace: destination.id,
+						})
 						try {
 							const defaultAgent = await owner.agents.create({
 								name: "Main catalog",

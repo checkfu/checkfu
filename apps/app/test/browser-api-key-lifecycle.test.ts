@@ -21,7 +21,12 @@ it.skipIf(!required && !chrome)(
 					const { apiFetch } = yield* makeTestServer
 					yield* Effect.promise(async () => {
 						const baseURL = "https://api.test"
-						const owner = new Checkfu({ baseURL, apiKey: TEST_API_KEY, fetch: apiFetch })
+						const owner = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL,
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
 						const authorizedAt = async (key: string, path: string) => {
 							const response = await apiFetch(new URL(path, baseURL), {
 								headers: { authorization: `Bearer ${key}` },

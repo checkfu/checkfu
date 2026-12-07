@@ -16,7 +16,11 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)
 		try {
-			const client = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
+			const client = new Checkfu({
+				dangerouslyAllowBrowser: true,
+				baseURL: fixture.baseUrl,
+				apiKey: TEST_API_KEY,
+			})
 			const originalTitle = "Reading list review"
 			const name = "River Maps availability"
 			const session = await client.sessions.create({

@@ -52,7 +52,11 @@ it.skipIf(!required && !chrome)(
 		try {
 			const installed = await installCodingClients()
 			cleanup.unshift(installed.close)
-			const owner = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
+			const owner = new Checkfu({
+				dangerouslyAllowBrowser: true,
+				baseURL: fixture.baseUrl,
+				apiKey: TEST_API_KEY,
+			})
 			cleanup.unshift(() => owner.close())
 			const agent = await owner.agents.retrieve(fixture.agentId)
 			const original = await owner.automations.create(

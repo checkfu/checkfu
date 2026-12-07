@@ -19,6 +19,7 @@ it.skipIf(!required && !chrome)(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
 				const owner = new Checkfu({
+					dangerouslyAllowBrowser: true,
 					baseURL: "https://api.test",
 					apiKey: TEST_API_KEY,
 					fetch: apiFetch,

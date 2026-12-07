@@ -22,7 +22,11 @@ it.skipIf(!required && !chrome)(
 		try {
 			const session = await fixture.createSession()
 			const quiet = await fixture.createSession()
-			const client = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
+			const client = new Checkfu({
+				dangerouslyAllowBrowser: true,
+				baseURL: fixture.baseUrl,
+				apiKey: TEST_API_KEY,
+			})
 			const submissions: Array<{ key: string | null; body: unknown; status: number }> = []
 			let pageLinkedHistory = false
 			const linkedHistoryPages: Array<string | null> = []

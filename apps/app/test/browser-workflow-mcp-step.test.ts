@@ -29,7 +29,11 @@ it.skipIf(!required && !chrome)(
 					},
 				})
 				fixture.attach(worker.baseUrl)
-				const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+				const client = new Checkfu({
+					dangerouslyAllowBrowser: true,
+					baseURL: worker.baseUrl,
+					apiKey: TEST_API_KEY,
+				})
 				try {
 					const agent = await client.agents.create({ name: "Order intake", model: "gpt-4o-mini" })
 					const environment = await client.environments.create({ name: "Order desk" })

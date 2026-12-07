@@ -63,6 +63,7 @@ it.skipIf(!required && !chrome)(
 								),
 							)
 						const client = new Checkfu({
+							dangerouslyAllowBrowser: true,
 							baseURL: "https://api.test",
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,

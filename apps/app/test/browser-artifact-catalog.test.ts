@@ -22,7 +22,12 @@ it.skipIf(!required && !chrome)(
 					const owner = yield* Effect.acquireRelease(
 						Effect.sync(
 							() =>
-								new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch }),
+								new Checkfu({
+									dangerouslyAllowBrowser: true,
+									baseURL: "https://api.test",
+									apiKey: TEST_API_KEY,
+									fetch: apiFetch,
+								}),
 						),
 						(client) => Effect.promise(() => client.close()),
 					)

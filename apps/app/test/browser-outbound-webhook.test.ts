@@ -68,6 +68,7 @@ it.skipIf(!required && !chrome)(
 						)
 					}
 					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: fetchApi,

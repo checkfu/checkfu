@@ -68,6 +68,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarde
 					)
 					yield* Effect.promise(async () => {
 						const sdk = new Checkfu({
+							dangerouslyAllowBrowser: true,
 							baseURL: "https://api.test",
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
