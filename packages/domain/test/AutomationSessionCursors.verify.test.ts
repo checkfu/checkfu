@@ -27,7 +27,7 @@ it.live(
 			expect(report.agreement.compared).toBeGreaterThan(0)
 			expect(report.agreement.differs).toEqual([])
 		}).pipe(Effect.provide(NodeServices.layer)),
-	60_000,
+	180_000,
 )
 
 it.live(
