@@ -1,5 +1,6 @@
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
-import { Html } from "effect/ui/html"
+import { Component } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { sx } from "@checkfu/ui/sx"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
@@ -14,6 +15,7 @@ import { WorkspaceResources } from "./WorkspaceResources.ts"
 import { Message } from "./automation-form-messages.ts"
 
 const styles = stylex.create({ contents: { display: "contents" } })
+const SavedFilesTrigger = Html.ref("AutomationContextEditor.savedFiles", "button")
 
 export const AutomationContextEditor = Html.component({
 	name: "AutomationContextEditor",
@@ -38,7 +40,10 @@ export const AutomationContextEditor = Html.component({
 	restore: false,
 }).make({
 	init: () => null,
-	update: ($, message) => $.emit(message),
+	update: ($, message) =>
+		message._tag === "FileSelected" && message.fromPicker
+			? $.emit(message).run(HtmlCommand.focus(SavedFilesTrigger, () => Component.noop))
+			: $.emit(message),
 	view: (h) => {
 		const {
 			workspace,
@@ -73,6 +78,7 @@ export const AutomationContextEditor = Html.component({
 				},
 			}),
 			Button(h, { size: "sm", variant: "outline" })
+				.ref(SavedFilesTrigger)
 				.attr("aria-expanded", choosingFile ? "true" : "false")
 				.on("click", Message.ToggleFiles())
 				.children(choosingFile ? "Close saved Files" : "Choose a saved File"),
@@ -83,7 +89,7 @@ export const AutomationContextEditor = Html.component({
 								row.type === "file" ? [row.fileId] : [],
 							),
 						},
-						onEmit: { Picked: ({ id }) => Message.FileSelected({ id }) },
+						onEmit: { Picked: ({ id }) => Message.FileSelected({ id, fromPicker: true }) },
 					})
 				: null,
 			WorkspaceCredentialFields(

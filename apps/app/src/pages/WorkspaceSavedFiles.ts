@@ -7,6 +7,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { hrefWith } from "../effect-ui/Navigation.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
@@ -17,7 +18,8 @@ const styles = stylex.create({
 })
 
 const ChooseMessage = UiSchema.TaggedEnum({
-	Choose: { id: Schema.String },
+	SelectFile: { id: Schema.String },
+	UseFile: {},
 	EditSearch: { text: Schema.String },
 	Search: {},
 	ClearSearch: {},
@@ -25,8 +27,12 @@ const ChooseMessage = UiSchema.TaggedEnum({
 	Retry: {},
 })
 const Chosen = UiSchema.TaggedEnum({ Picked: { id: Schema.String } })
-const Model = Schema.Struct({ draft: Schema.String, filename: Schema.String })
-const empty = { draft: "", filename: "" }
+const Model = Schema.Struct({
+	draft: Schema.String,
+	filename: Schema.String,
+	selected: Schema.String,
+})
+const empty = { draft: "", filename: "", selected: "" }
 export const WorkspaceSavedFiles = Html.component({
 	name: "WorkspaceSavedFiles",
 	props: Schema.Struct({ excluded: Schema.Array(Schema.String) }),
@@ -45,10 +51,16 @@ export const WorkspaceSavedFiles = Html.component({
 	.make({
 		init: () => empty,
 		update: {
-			Choose: ($, { id }) =>
-				$.props.excluded.includes(id) ? $.model : $.emit(Chosen.Picked({ id })),
+			SelectFile: ($, { id }) => ({ ...$.model, selected: id }),
+			UseFile: ($) => {
+				const id = $.model.selected
+				return !$.props.excluded.includes(id) &&
+					valueOf($.queries.files)?.items.some((file) => file.id === id)
+					? $.emit(Chosen.Picked({ id }))
+					: $.model
+			},
 			EditSearch: ($, { text }) => ({ ...$.model, draft: text }),
-			Search: ($) => ({ ...$.model, filename: $.model.draft.trim() }),
+			Search: ($) => ({ ...$.model, filename: $.model.draft.trim(), selected: "" }),
 			ClearSearch: () => empty,
 			More: ($) => $.loadMore("files"),
 			Retry: ($) =>
@@ -59,6 +71,7 @@ export const WorkspaceSavedFiles = Html.component({
 		view: (h, model) => {
 			const listing = valueOf(h.queries.files)
 			const items = (listing?.items ?? []).filter(({ id }) => !h.props.excluded.includes(id))
+			const selected = items.find(({ id }) => id === model.selected)
 			const names = new Map<string, number>()
 			for (const { name } of items) {
 				names.set(name, (names.get(name) ?? 0) + 1)
@@ -101,8 +114,8 @@ export const WorkspaceSavedFiles = Html.component({
 					: Field(h, { id: "workspace-saved-file", label: "Saved File" }, (attrs) => [
 							Select(h)
 								.attrs(attrs)
-								.value("")
-								.on("change", ({ value }) => ChooseMessage.Choose({ id: value }))
+								.value(selected?.id ?? "")
+								.on("change", ({ value }) => ChooseMessage.SelectFile({ id: value }))
 								.children(
 									h.option.attrs({ value: "", disabled: "" }).children("Choose a saved File"),
 									items.map(({ id, name, size, origin }) =>
@@ -115,6 +128,25 @@ export const WorkspaceSavedFiles = Html.component({
 									),
 								),
 						]),
+				items.length === 0
+					? null
+					: h.div.attrs(sx(styles.search)).children(
+							Button(h, { type: "button", size: "sm" })
+								.disabled(selected === undefined)
+								.on("click", ChooseMessage.UseFile())
+								.children("Use file"),
+							selected === undefined
+								? null
+								: h.a
+										.attrs({
+											href: hrefWith("/files", { file: selected.id }),
+											target: "_blank",
+											rel: "noopener noreferrer",
+											"aria-label": `Preview selected ${selected.name} (new tab)`,
+											...sx(ui.underlined),
+										})
+										.children("Preview file"),
+						),
 				listing?.more._tag === "End" && items.length === 0
 					? h.p
 							.attr("role", "status")

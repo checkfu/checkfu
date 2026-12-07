@@ -1782,6 +1782,7 @@ it.each([undefined, "choices"])(
 		const api = server()
 		const fetch = globalThis.fetch
 		const reads: Array<string | null> = []
+		const mountChecks: Array<string> = []
 		const files = [
 			{
 				id: "file_upload",
@@ -1821,7 +1822,11 @@ it.each([undefined, "choices"])(
 				)
 			}
 			const file = files.find(({ id }) => url.pathname === `/v1/files/${id}`)
-			return file === undefined ? fetch(input, init) : Response.json(file)
+			if (file === undefined) {
+				return fetch(input, init)
+			}
+			mountChecks.push(file.id)
+			return Response.json(file)
 		})
 		const mounted = await open(deepLink)
 		try {
@@ -1833,7 +1838,15 @@ it.each([undefined, "choices"])(
 			const picker = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Saved File" })
 			expect(picker.options[1]?.textContent).toContain("19 bytes · Upload · file_upload")
 			expect(picker.options[2]?.textContent).toContain("11 bytes · Session output · file_output")
+			expect(button(container, "Use file").disabled).toBe(true)
 			await choose(picker, "file_output")
+			const candidate = await screen.findByRole("link", {
+				name: "Preview selected report.csv (new tab)",
+			})
+			expect(candidate.getAttribute("href")).toBe("/files?file=file_output")
+			expect(candidate.getAttribute("target")).toBe("_blank")
+			expect(mountChecks).toEqual([])
+			await click(button(container, "Use file"))
 			if (deepLink === undefined) {
 				await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
 				await submit(container.querySelector("form"))

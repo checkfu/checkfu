@@ -203,6 +203,7 @@ it.skipIf(!required && !chrome)(
 										await choose("Access", memory.access)
 										await click("Choose a saved File")
 										await choose("Saved File", file.file_id)
+										await click("Use file")
 										await field("File mount path", file.mount_path)
 										await choose("Application tools", "wait")
 										await click("Create automation")

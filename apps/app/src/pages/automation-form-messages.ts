@@ -32,7 +32,7 @@ export const Message = UiSchema.TaggedEnum({
 	RemovedResource: { key: Schema.String },
 	ToggleContext: {},
 	ToggleFiles: {},
-	FileSelected: { id: Schema.String },
+	FileSelected: { id: Schema.String, fromPicker: Schema.optional(Schema.Boolean) },
 	UploadBlocked: { blocked: Schema.Boolean },
 	AttachmentSignInRequired: { key: Schema.String },
 	AttachmentAuthenticated: {},
