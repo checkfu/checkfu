@@ -24,6 +24,7 @@ import {
 	changesSchedule,
 } from "./Schedule.ts"
 import {
+	AutomationDefaultAgentChangeNeedsAdmission,
 	AutomationDefaultReferencesUnavailable,
 	AutomationRevisionConflict,
 	AutomationUpdated,
@@ -373,6 +374,18 @@ export class UpdateAutomationWithAgentDecision extends Domain.Decision(UpdateAut
 	},
 }) {}
 
+const retainsOrClearsAgent = (
+	current: AutomationState,
+	defaults: Pick<Defaults, "agent_id" | "agent_version">,
+) =>
+	Boolean.some([
+		Boolean.every([defaults.agent_id === "", defaults.agent_version === 0]),
+		Boolean.every([
+			defaults.agent_id === current.agent_id,
+			defaults.agent_version === current.agent_version,
+		]),
+	])
+
 export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 	UpdateAutomationWithEnvironment,
 	{
@@ -382,16 +395,17 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 			environment: command.environment_id,
 		}),
 		decide: ({ automation, environment }, command) => {
-			const defaults = {
-				...retainedAgent(automation.state, command.clear_agent),
-				environment_id: command.environment_id,
-			}
+			const { agent_id, agent_version, environment_id } = command
+			const defaults = { agent_id, agent_version, environment_id }
 			const updated = planUpdate(automation.id, automation.state, command, defaults)
 			if (updated === null) {
 				return []
 			}
 			if (updated._tag !== "Apply") {
 				return updated
+			}
+			if (!retainsOrClearsAgent(automation.state, defaults)) {
+				return new AutomationDefaultAgentChangeNeedsAdmission({ automation_id: automation.id })
 			}
 			return (
 				validateEnvironment(automation.state, command.environment_id, environment.state) ?? [
@@ -414,10 +428,12 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 					command.schedule,
 				),
 			AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
-				storesUsableGraph({ before: before.automation, after: after.automation }, command, {
-					...retainedAgent(before.automation, command.clear_agent),
-					environment_id: command.environment_id,
-				}),
+				storesUsableGraph({ before: before.automation, after: after.automation }, command, command),
+			AnEnvironmentUpdateOnlyRetainsOrClearsTheAgent: ({ before, after }) =>
+				Boolean.some([
+					after.automation.revision === before.automation.revision,
+					retainsOrClearsAgent(before.automation, after.automation),
+				]),
 			AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 				updatesLiveRevision(
 					{ before: before.automation, after: after.automation },

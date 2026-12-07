@@ -2080,7 +2080,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								new UpdateAutomationWithEnvironment({
 									...changes,
 									environment_id: nextEnvironment,
-									clear_agent,
+									agent_id: agent_id ?? "",
+									agent_version: clear_agent ? 0 : agentVersion,
 								}),
 							)
 					: !setEnvironment

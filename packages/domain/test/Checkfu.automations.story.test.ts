@@ -64,6 +64,7 @@ import {
 import { AutomationPaused, PauseAutomation } from "../src/Automation/PauseAutomation.command.ts"
 import { AutomationArchivedError } from "../src/Automation/AutomationArchived.rejection.ts"
 import {
+	AutomationDefaultAgentChangeNeedsAdmission,
 	AutomationRevisionConflict,
 	AutomationUpdated,
 	UpdateAutomation,
@@ -213,7 +214,8 @@ const update = (changes: Partial<typeof config>, expected_revision = 1, base = c
 		return new UpdateAutomationWithEnvironment({
 			...updateFields,
 			...environment,
-			clear_agent: false,
+			agent_id,
+			agent_version,
 		})
 	}
 	return new UpdateAutomationWithoutDefaults({
@@ -569,6 +571,43 @@ describe("Checkfu automations", () => {
 						activation: 0,
 						rescheduled: false,
 					}),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"requires Agent admission when replacing a pinned Agent during an Environment update",
+		() => {
+			const nextEnvironment = Environment.ref(EnvironmentId.make("env_replacement"))
+			return story(
+				...created(),
+				Story.given(
+					nextEnvironment,
+					new EnvironmentCreated({
+						version: 1,
+						name: "Replacement Environment",
+						description: null,
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					}),
+				),
+				Story.when(
+					new UpdateAutomationWithEnvironment({
+						...config,
+						automation_id: automation.id,
+						expected_revision: 1,
+						content_changed: false,
+						agent_id: "agent_unadmitted",
+						environment_id: BoundedEnvironmentId.make(nextEnvironment.id),
+					}),
+				),
+				Story.rejected(
+					new AutomationDefaultAgentChangeNeedsAdmission({ automation_id: automation.id }),
+				),
+				Story.when(update({ environment_id: nextEnvironment.id })),
+				Story.then(
+					automation,
+					updated({ environment_id: nextEnvironment.id }, { activation: 0, rescheduled: false }),
 				),
 			)
 		},
