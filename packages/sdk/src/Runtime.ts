@@ -2,8 +2,10 @@ import * as Clock from "effect/Clock"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import type * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
-import type * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -262,6 +264,7 @@ export type { AnySessionEventsStreamOptions } from "./Sse.ts"
 export interface EffectSdkRuntime {
 	readonly baseUrl: string
 	readonly raw: CheckfuHttpApiClient
+	readonly httpClient: HttpClient.HttpClient
 	readonly defaultHeaders: HeaderMap | undefined
 	readonly maxRetries: number
 	readonly timeout: Duration.Duration | null
@@ -681,3 +684,73 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 		}),
 	)
 }
+
+export type RequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+
+export type RequestQuery = Readonly<
+	Record<string, string | number | boolean | ReadonlyArray<string | number | boolean> | undefined>
+>
+
+/** An API call the resource methods do not cover yet. `path` is relative to the base URL, such as `/v1/agents`. */
+export interface APIRequest {
+	readonly method: RequestMethod
+	readonly path: string
+	readonly query?: RequestQuery | undefined
+	readonly body?: unknown
+}
+
+const decodeRequestResult = (
+	response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<unknown, HttpClientError.HttpClientError> => {
+	if (response.status === 204 || response.status === 205) {
+		return Effect.undefined
+	}
+	const contentType = (response.headers["content-type"] ?? "").toLowerCase()
+	return contentType.includes("json")
+		? response.json
+		: Effect.map(response.text, (text) => (text.length === 0 ? undefined : text))
+}
+
+export const executeRequestEffect = (
+	runtime: EffectSdkRuntime,
+	request: APIRequest,
+	options?: AnyRequestOptions,
+): Effect.Effect<WithResponse<unknown>, CheckfuSdkError> =>
+	Effect.suspend(() => {
+		if (!request.path.startsWith("/") || request.path.startsWith("//")) {
+			return Effect.fail(
+				new BadRequestError({
+					status: 400,
+					errorType: "invalid_request_error",
+					message: `Request paths start with one slash, such as /v1/agents; got ${JSON.stringify(request.path)}.`,
+				}),
+			)
+		}
+		const base = HttpClientRequest.make(request.method)(runtime.baseUrl + request.path, {
+			...(request.query === undefined ? {} : { urlParams: request.query }),
+			acceptJson: true,
+		})
+		const httpRequest =
+			request.body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, request.body)
+		const safety: RetrySafety =
+			request.method === "POST" || request.method === "PATCH"
+				? options?.idempotencyKey === undefined
+					? "pre-commit-only"
+					: "idempotent"
+				: "idempotent"
+		return executeWithRetries(
+			runtime,
+			`${request.method} ${request.path}`,
+			safety,
+			options?.idempotencyKey === undefined
+				? options
+				: withResolvedIdempotencyKey(options, options.idempotencyKey),
+			() =>
+				runtime.httpClient.execute(httpRequest).pipe(
+					Effect.flatMap(HttpClientResponse.filterStatusOk),
+					Effect.flatMap((response) =>
+						Effect.map(decodeRequestResult(response), (data) => [data, response] as const),
+					),
+				),
+		)
+	})

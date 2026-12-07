@@ -6242,6 +6242,72 @@ describe("requests the SDK sends", () => {
 		}
 	})
 
+	it("reach any endpoint through the generic request methods", async () => {
+		const { client, requests } = recordingClient((request) =>
+			new URL(request.url).pathname === "/v1/agents/agent_missing"
+				? jsonResponse(apiErrorBody("not_found_error", "missing"), 404)
+				: request.method === "DELETE"
+					? new Response(null, { status: 204 })
+					: jsonResponse({ ok: request.method }, 200, { "request-id": "req_generic" }),
+		)
+		try {
+			expect(await client.get("/v1/agents", { query: { limit: 2, tag: ["a", "b"] } })).toEqual({
+				ok: "GET",
+			})
+			const posted = await client
+				.post("/v1/agents", { body: { name: "Generic" }, idempotencyKey: "key_generic" })
+				.withResponse()
+			expect([posted.data, posted.request_id]).toEqual([{ ok: "POST" }, "req_generic"])
+			expect(await client.request({ method: "PATCH", path: "/v1/agents/agent_1" })).toEqual({
+				ok: "PATCH",
+			})
+			expect(await client.delete("/v1/agents/agent_1")).toBeUndefined()
+			await expect(client.get("/v1/agents/agent_missing")).rejects.toBeInstanceOf(NotFoundError)
+			await expect(client.get("v1/agents")).rejects.toBeInstanceOf(BadRequestError)
+			const [listed, created] = requests
+			expect(new URL(listed?.url ?? "").search).toBe("?limit=2&tag=a&tag=b")
+			expect(listed?.headers.get("authorization")).toBe("Bearer ck_test")
+			expect(created?.headers.get("idempotency-key")).toBe("key_generic")
+			expect(await created?.json()).toEqual({ name: "Generic" })
+			expect(requests.map((request) => request.method)).toEqual([
+				"GET",
+				"POST",
+				"PATCH",
+				"DELETE",
+				"GET",
+			])
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("ask a key function for the API key before every request", async () => {
+		const seen: Array<string | null> = []
+		let issued = 0
+		const client = new Checkfu({
+			apiKey: async () => `ck_rotated_${++issued}`,
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				seen.push(new Request(input, init).headers.get("authorization"))
+				return jsonResponse({ data: [], next_page: null })
+			},
+		})
+		const failing = new Checkfu({
+			apiKey: () => Promise.reject(new Error("vault offline")),
+			maxRetries: 0,
+			fetch: async () => jsonResponse({ data: [], next_page: null }),
+		})
+		try {
+			await client.agents.list()
+			await client.get("/v1/agents")
+			expect(seen).toEqual(["Bearer ck_rotated_1", "Bearer ck_rotated_2"])
+			await expect(failing.agents.list()).rejects.toBeInstanceOf(APIConnectionError)
+		} finally {
+			await client.close()
+			await failing.close()
+		}
+	})
+
 	it("identify the SDK and its platform", async () => {
 		const { client, requests } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
 		try {

@@ -15,12 +15,13 @@ import { CheckfuApi } from "./Api.ts"
 import { EffectFiles } from "./FileTransfer.ts"
 import { EffectWebhooks } from "./Webhooks.ts"
 import type { CheckfuHttpApiClient } from "./Api.ts"
-import type { CheckfuConfigError } from "./Errors.ts"
+import type { CheckfuConfigError, CheckfuSdkError } from "./Errors.ts"
 import { EffectResources } from "./generated/Resources.ts"
 import { platformHeaders } from "./Platform.ts"
 import type { Op } from "./generated/Resources.ts"
-import { normalizeMaxRetries, resolveTimeout } from "./Runtime.ts"
+import { executeRequestEffect, normalizeMaxRetries, resolveTimeout } from "./Runtime.ts"
 import type {
+	APIRequest,
 	AnyRequestOptions,
 	BodyOf,
 	EffectSdkRuntime,
@@ -48,7 +49,14 @@ import {
 	resolveWorkspaceId,
 	withWorkspaceHeader,
 } from "./Transport.ts"
-import type { FetchRequestOptions, HeaderMap, HeadersLike, LogLevel, Logger } from "./Transport.ts"
+import type {
+	ApiKeySource,
+	FetchRequestOptions,
+	HeaderMap,
+	HeadersLike,
+	LogLevel,
+	Logger,
+} from "./Transport.ts"
 
 export type {
 	AnyRequestOptions,
@@ -68,7 +76,8 @@ export type SessionEventsListParams = QueryOf<Op<"sessions.events.list">>
 export type SessionEventsStreamParams = QueryOf<Op<"sessions.events.stream">>
 
 export interface CheckfuClientConfig {
-	readonly apiKey: string | Redacted.Redacted<string>
+	/** The API key, or a function called before every request that returns the current key. */
+	readonly apiKey: string | Redacted.Redacted<string> | (() => Promise<string>)
 	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
@@ -89,7 +98,7 @@ export interface CheckfuClientConfig {
 }
 
 export interface CheckfuClientEnvConfig {
-	readonly apiKey?: string | Redacted.Redacted<string> | undefined
+	readonly apiKey?: string | Redacted.Redacted<string> | (() => Promise<string>) | undefined
 	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
@@ -152,6 +161,20 @@ export class CheckfuSdkClient extends EffectResources {
 	): Effect.Effect<CheckfuClientService, CheckfuConfigError> {
 		return this.#withOptionsImpl(overrides)
 	}
+
+	/** Call an API endpoint by method and path, with the same auth, retries, timeouts and errors as resource methods. */
+	request(request: APIRequest, options?: RequestOptions): Effect.Effect<unknown, CheckfuSdkError>
+	request(
+		request: APIRequest,
+		options: WithResponseRequestOptions,
+	): Effect.Effect<WithResponse<unknown>, CheckfuSdkError>
+	request(
+		request: APIRequest,
+		options?: AnyRequestOptions,
+	): Effect.Effect<unknown, CheckfuSdkError> {
+		const response = executeRequestEffect(this[INTERNAL_EFFECT_RUNTIME], request, options)
+		return options?.withResponse === true ? response : Effect.map(response, (res) => res.data)
+	}
 }
 
 export type CheckfuClientService = CheckfuSdkClient
@@ -182,7 +205,7 @@ const CaptureWriteRequestLive = HttpApiMiddleware.layerClient(
 )
 
 const buildCheckfuClient = (params: {
-	readonly apiKey: Redacted.Redacted<string>
+	readonly apiKey: ApiKeySource
 	readonly baseUrl: string
 	readonly allowInsecureHttp: boolean
 	readonly maxRetries: number
@@ -219,6 +242,7 @@ const buildCheckfuClient = (params: {
 		const runtime: EffectSdkRuntime = {
 			baseUrl: params.baseUrl,
 			raw,
+			httpClient: authedHttpClient,
 			defaultHeaders,
 			maxRetries: params.maxRetries,
 			timeout: params.timeout,

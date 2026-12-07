@@ -413,8 +413,11 @@ export const resolveBaseUrl = (
 	})
 
 export const normalizeApiKey = (
-	raw: string | Redacted.Redacted<string>,
-): Effect.Effect<Redacted.Redacted<string>, CheckfuConfigError> => {
+	raw: string | Redacted.Redacted<string> | (() => Promise<string>),
+): Effect.Effect<ApiKeySource, CheckfuConfigError> => {
+	if (typeof raw === "function") {
+		return Effect.succeed(raw)
+	}
 	const value = (typeof raw === "string" ? raw : Redacted.value(raw)).trim()
 	if (value.length === 0) {
 		return Effect.fail(
@@ -428,8 +431,8 @@ export const normalizeApiKey = (
 }
 
 export const resolveApiKey = (
-	override: string | Redacted.Redacted<string> | undefined,
-): Effect.Effect<Redacted.Redacted<string>, CheckfuConfigError> => {
+	override: string | Redacted.Redacted<string> | (() => Promise<string>) | undefined,
+): Effect.Effect<ApiKeySource, CheckfuConfigError> => {
 	if (override !== undefined) {
 		return normalizeApiKey(override)
 	}
@@ -641,6 +644,32 @@ export const applyHeaders = (
 	return next
 }
 
+/** A fixed API key, or a function the client calls before every request so the key can rotate. */
+export type ApiKeySource = Redacted.Redacted<string> | (() => Promise<string>)
+
+const resolveBearer = (
+	apiKey: ApiKeySource,
+	request: HttpClientRequest.HttpClientRequest,
+): Effect.Effect<string, HttpClientError.HttpClientError> => {
+	if (typeof apiKey !== "function") {
+		return Effect.succeed(Redacted.value(apiKey))
+	}
+	const missingKey = (cause: unknown) =>
+		new HttpClientError.HttpClientError({
+			reason: new HttpClientError.TransportError({
+				request,
+				cause,
+				description: "The apiKey function did not provide an API key",
+			}),
+		})
+	return Effect.tryPromise({ try: apiKey, catch: missingKey }).pipe(
+		Effect.flatMap((key) => {
+			const trimmed = typeof key === "string" ? key.trim() : ""
+			return trimmed.length > 0 ? Effect.succeed(trimmed) : Effect.fail(missingKey(key))
+		}),
+	)
+}
+
 export interface MakeAuthorizedHttpClientOptions {
 	readonly defaultHeaders?: HeadersLike | undefined
 	readonly existingRequestInit?: globalThis.RequestInit | undefined
@@ -650,10 +679,9 @@ export interface MakeAuthorizedHttpClientOptions {
 
 export const makeAuthorizedHttpClient = (
 	rawHttpClient: HttpClient.HttpClient,
-	apiKey: Redacted.Redacted<string>,
+	apiKey: ApiKeySource,
 	options?: MakeAuthorizedHttpClientOptions,
 ): HttpClient.HttpClient => {
-	const bearerValue = Redacted.value(apiKey)
 	const defaultHeaders = options?.defaultHeaders
 	const existingRequestInit = options?.existingRequestInit
 	const logger = options?.logger
@@ -699,8 +727,10 @@ export const makeAuthorizedHttpClient = (
 			}),
 		),
 		HttpClient.mapRequestEffect((request) =>
-			Effect.map(CurrentRequestTransportMeta, (meta) => {
-				let next = HttpClientRequest.bearerToken(request, bearerValue)
+			Effect.gen(function* () {
+				const meta = yield* CurrentRequestTransportMeta
+				const bearer = yield* resolveBearer(apiKey, request)
+				let next = HttpClientRequest.bearerToken(request, bearer)
 				next = applyHeaders(next, defaultHeaders)
 				next = applyHeaders(next, meta?.headers)
 				return next
