@@ -812,6 +812,10 @@ it.skipIf(!required && !chrome)(
 							version: original.version,
 							system: "Describe the changes to the reading list.",
 						})
+						const intermediate = await owner.agents.update(original.id, {
+							version: reviewed.version,
+							system: "Check which titles are duplicates.",
+						})
 						const environment = await owner.environments.create({ name: "Reading room" })
 						const detail = `/agents/${original.id}`
 						const inHistory = (version?: number) =>
@@ -828,6 +832,10 @@ it.skipIf(!required && !chrome)(
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (url.pathname === `/v1${detail}/versions`) {
+								url.searchParams.set("limit", "2")
+								return apiFetch(new Request(url, request))
+							}
 							if (holdAgent && url.pathname === `/v1${detail}`) {
 								heldRevision ||= url.searchParams.get("version") === String(reviewed.version)
 								await releaseAgent.promise
@@ -870,7 +878,14 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("button", "Sign in")
 									await click("button", "Version history")
-									const label = `Version ${reviewed.version} (current)`
+									await click("button", "Older versions")
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('section[aria-label="Agent version history"] li a')]
+											.some(link => link.textContent === 'Version ${original.version}')`),
+										"the original revision on the second page of history",
+									)
+									const label = `Version ${reviewed.version}`
 									await until(
 										() =>
 											evaluate<boolean>(`(() => {
@@ -883,7 +898,7 @@ it.skipIf(!required && !chrome)(
 										"keyboard focus on the displayed numbered revision",
 									)
 									const latest = await owner.agents.update(original.id, {
-										version: reviewed.version,
+										version: intermediate.version,
 										system: "Verify the publication dates instead.",
 									})
 									expect((await owner.agents.retrieve(original.id)).version).toBe(latest.version)
