@@ -21,12 +21,12 @@ import {
 } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
 import {
 	createBinding,
 	isUnconfirmedEndpointCreate,
-	providerEvents,
 	revealsSigningSecret,
 	revokeBinding,
 } from "../inbound-endpoints.ts"
@@ -290,7 +290,7 @@ export const Integrations = Html.component({
 			const page = valueOf(h.queries.endpoints)
 			const url = valueOf(h.queries.api)
 			const error = errorOf(h.queries.endpoints)
-			const events = providerEvents(source)
+			const events = inboundWebhookEvents[source]
 			const destinationPage = valueOf(h.queries.destination)
 			const destinations = destinationPage?.items ?? []
 			const destination = destinations.find(({ id }) => id === automation)

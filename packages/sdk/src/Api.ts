@@ -17,7 +17,12 @@ import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
 import { AutomationRunIncoming } from "./AutomationRuns.ts"
-import { EndpointWebhookSource } from "./InboundSources.ts"
+import {
+	EndpointWebhookSource,
+	GitHubWebhookEvents,
+	LinearWebhookEvents,
+	NotionWebhookEvents,
+} from "./InboundSources.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
@@ -3234,26 +3239,21 @@ export const InboundBindingInput = Schema.Union([
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
 		repository_id: DiscordSnowflake,
-		event: Schema.Literals([
-			"issues.opened",
-			"issues.closed",
-			"pull_request.opened",
-			"pull_request.closed",
-		]),
+		event: Schema.Literals(GitHubWebhookEvents),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("linear"),
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
 		organization_id: InboundAccountId,
-		event: Schema.Literals(["Issue.create", "Issue.update"]),
+		event: Schema.Literals(LinearWebhookEvents),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("notion"),
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
 		workspace_id: InboundAccountId,
-		event: Schema.Literals(["page.created", "page.content_updated"]),
+		event: Schema.Literals(NotionWebhookEvents),
 	}),
 	Schema.Struct({
 		type: EndpointWebhookSource,

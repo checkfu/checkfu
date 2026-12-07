@@ -20,12 +20,10 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
-import { verifyWebhookDelivery } from "@checkfu/integrations/triggers"
 import {
 	isWebhookEndpointSecret,
 	readNotionChallenge,
-	verifyNativeWebhook,
-	WEBHOOK_ENDPOINT_ACCOUNT,
+	verifyWebhook,
 	webhooks,
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
@@ -86,47 +84,37 @@ const isResourceMetadata = Schema.is(ResourceMetadata)
 const isLinearIssueEvent = Schema.is(LinearIssueEvent)
 const uuid = Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
 const readLinearIssue = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ id: LinearIssueId.check(uuid) }) })),
+	Schema.Struct({ data: Schema.Struct({ id: LinearIssueId.check(uuid) }) }),
 )
 const isGitHubTriggerEvent = Schema.is(GitHubTriggerEvent)
 const gitHubRepository = GitHubTriggerRepository.check(
 	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u),
 )
 const readGitHubObject = Schema.decodeUnknownOption(
-	Schema.fromJsonString(
-		Schema.Struct({
-			repository: Schema.Struct({ full_name: gitHubRepository }),
-			issue: Schema.optionalKey(Schema.Struct({ number: GitHubTriggerNumber })),
-			number: Schema.optionalKey(GitHubTriggerNumber),
-		}),
-	),
+	Schema.Struct({
+		repository: Schema.Struct({ full_name: gitHubRepository }),
+		issue: Schema.optionalKey(Schema.Struct({ number: GitHubTriggerNumber })),
+		number: Schema.optionalKey(GitHubTriggerNumber),
+	}),
 )
 const isNotionPageEvent = Schema.is(NotionPageEvent)
 const readNotionPage = Schema.decodeUnknownOption(
-	Schema.fromJsonString(
-		Schema.Struct({
-			entity: Schema.Struct({ type: Schema.Literal("page"), id: NotionPageId.check(uuid) }),
-		}),
-	),
+	Schema.Struct({
+		entity: Schema.Struct({ type: Schema.Literal("page"), id: NotionPageId.check(uuid) }),
+	}),
 )
 
 const incomingContext = (
 	source: NativeWebhookSource,
 	event: string,
-	bytes: Uint8Array,
+	payload: unknown,
 ): IncomingAutomationEvent | undefined => {
-	let body: string
-	try {
-		body = decodeBody.decode(bytes)
-	} catch {
-		return undefined
-	}
 	if (source === "linear" && isLinearIssueEvent(event)) {
-		const issue = readLinearIssue(body)
+		const issue = readLinearIssue(payload)
 		return Option.isSome(issue) ? { source, event, issue_id: issue.value.data.id } : undefined
 	}
 	if (source === "github" && isGitHubTriggerEvent(event)) {
-		const object = readGitHubObject(body)
+		const object = readGitHubObject(payload)
 		if (Option.isSome(object)) {
 			const { repository, issue, number } = object.value
 			const ref = event.startsWith("issues.") ? issue?.number : number
@@ -136,7 +124,7 @@ const incomingContext = (
 		}
 	}
 	if (source === "notion" && isNotionPageEvent(event)) {
-		const page = readNotionPage(body)
+		const page = readNotionPage(payload)
 		return Option.isSome(page) ? { source, event, page_id: page.value.entity.id } : undefined
 	}
 	return undefined
@@ -173,10 +161,14 @@ type EventRoute = StoredTarget & {
 
 interface NativeBinding {
 	readonly type: NativeWebhookSource
-	readonly account: string
+	readonly account: string | null
 	readonly sealed: string | null
 	readonly pendingUntil: number | null
 }
+
+// Older endpoint-specific bindings stored a sentinel for an absent account.
+const boundAccount = (binding: NativeBinding): string | null =>
+	isEndpointWebhookSource(binding.type) && binding.account === "endpoint" ? null : binding.account
 
 interface Stamps {
 	readonly workspace_id?: WorkspaceId
@@ -408,13 +400,12 @@ const inboundObject = Effect.gen(function* () {
 					return { ...base, automation_id: targetAutomationId(binding) }
 				}
 				const route = yield* loadRoute(id, binding)
+				const account = boundAccount(binding)
 				return route === undefined
 					? null
 					: ({
 							...base,
-							...(binding.account === WEBHOOK_ENDPOINT_ACCOUNT
-								? {}
-								: { source_account: binding.account }),
+							...(account === null ? {} : { source_account: account }),
 							...(webhooks[binding.type].setup === "import"
 								? { needs_signing_secret: binding.sealed === null }
 								: {}),
@@ -631,14 +622,14 @@ const inboundObject = Effect.gen(function* () {
 							binding = {
 								...stamps,
 								type: input.type,
-								account: (input.type === "github"
-									? input.repository_id
-									: input.type === "linear"
-										? input.organization_id
-										: input.type === "notion"
-											? input.workspace_id
-											: WEBHOOK_ENDPOINT_ACCOUNT
-								).toLowerCase(),
+								account:
+									input.type === "github"
+										? input.repository_id.toLowerCase()
+										: input.type === "linear"
+											? input.organization_id.toLowerCase()
+											: input.type === "notion"
+												? input.workspace_id.toLowerCase()
+												: null,
 								sealed,
 								pendingUntil,
 							}
@@ -829,9 +820,11 @@ const inboundObject = Effect.gen(function* () {
 						const secret =
 							"secret" in binding ? binding.secret : yield* secrets.open(id, binding.sealed)
 						const delivery = yield* Effect.promise(() =>
-							verifyWebhookDelivery(bytes, signedHeaders, secret, now),
+							verifyWebhook("webhook", { body: bytes, headers: signedHeaders }, secret, {
+								nowMs: now,
+							}),
 						)
-						if (delivery === null) {
+						if (!delivery.ok || delivery.id === null) {
 							return unauthorized
 						}
 						if ((yield* loadBinding(id))?.type !== "webhook") {
@@ -840,7 +833,7 @@ const inboundObject = Effect.gen(function* () {
 						return yield* dispatch(
 							targetAutomationId(binding),
 							id,
-							delivery,
+							delivery.id,
 							undefined,
 							deliveryOf("webhook", undefined, bytes),
 						)
@@ -882,9 +875,11 @@ const inboundObject = Effect.gen(function* () {
 						}
 						const secret = yield* secrets.open(id, binding.sealed)
 						const delivery = yield* Effect.promise(() =>
-							verifyNativeWebhook(binding.type, bytes, signedHeaders, secret, now),
+							verifyWebhook(binding.type, { body: bytes, headers: signedHeaders }, secret, {
+								nowMs: now,
+							}),
 						)
-						if (delivery.type === "invalid") {
+						if (!delivery.ok) {
 							return unauthorized
 						}
 						const current = yield* loadBinding(id)
@@ -899,13 +894,13 @@ const inboundObject = Effect.gen(function* () {
 							return unauthorized
 						}
 						if (
-							delivery.type !== "event" ||
-							delivery.account !== binding.account ||
+							delivery.id === null ||
+							delivery.account !== boundAccount(binding) ||
 							delivery.event !== route.event
 						) {
 							return response(200, { status: "ignored" })
 						}
-						const incoming = incomingContext(binding.type, delivery.event, bytes)
+						const incoming = incomingContext(binding.type, delivery.event, delivery.payload)
 						return yield* dispatch(
 							targetAutomationId(route),
 							id,

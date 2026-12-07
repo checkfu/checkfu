@@ -32,6 +32,7 @@ export {
 	DEFAULT_AUTOMATION_GRAPH,
 } from "./AutomationRuns.ts"
 export { InboundBindingId, AutomationIncomingTrigger } from "./AutomationTriggers.ts"
+export { GitHubWebhookEvents, LinearWebhookEvents, NotionWebhookEvents } from "./InboundSources.ts"
 export {
 	AutomationPolling,
 	MAX_AUTOMATION_POLL_SECONDS,
