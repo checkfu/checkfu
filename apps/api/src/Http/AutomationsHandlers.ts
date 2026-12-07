@@ -2015,7 +2015,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						: payload.polling === null
 							? undefined
 							: encodeAutomationPolling(payload.polling)
-			yield* validateCatalogPoll(payload.polling)
+				yield* validateCatalogPoll(payload.polling)
 				yield* checkWorkflowCredentials(
 					graph,
 					workspaceId,
