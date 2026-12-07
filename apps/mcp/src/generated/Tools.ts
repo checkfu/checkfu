@@ -4200,7 +4200,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -4307,6 +4307,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			$defs: {
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -5848,6 +5851,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					maxProperties: 16,
 					description: "Named public HTTPS servers used by workflow tools.",
+				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
 				},
 				AutomationCriteria: {
 					type: "object",
@@ -7136,7 +7196,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						automation_id: {
 							type: "string",
@@ -7193,6 +7253,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				},
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -8720,6 +8783,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							additionalProperties: false,
 						},
 					],
+				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
 				},
 				AutomationCriteria: {
 					type: "object",
@@ -9614,7 +9734,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 					},
 					required: ["start", "nodes"],
@@ -9640,6 +9760,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				},
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -11167,6 +11290,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							additionalProperties: false,
 						},
 					],
+				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
 				},
 				AutomationCriteria: {
 					type: "object",
@@ -12587,7 +12767,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -12685,6 +12865,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			$defs: {
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -14226,6 +14409,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					maxProperties: 16,
 					description: "Named public HTTPS servers used by workflow tools.",
+				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
 				},
 				AutomationCriteria: {
 					type: "object",

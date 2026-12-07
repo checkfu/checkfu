@@ -63160,7 +63160,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"automation_id": {
 										"type": "string",
@@ -63745,7 +63745,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									}
 								},
 								"required": ["start", "nodes"],
@@ -64275,7 +64275,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -65492,7 +65492,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
@@ -66174,7 +66174,7 @@
 														"additionalProperties": {
 															"$ref": "#/components/schemas/AutomationNode_1"
 														},
-														"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+														"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 													},
 													"connections": {
 														"$ref": "#/components/schemas/AutomationConnections"
@@ -67392,7 +67392,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -68583,7 +68583,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -69840,7 +69840,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
@@ -71347,7 +71347,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -72540,7 +72540,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -73743,7 +73743,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -120553,7 +120553,8 @@
 							"file",
 							"artifact",
 							"sessions",
-							"message"
+							"message",
+							"model"
 						]
 					},
 					"exit": {
@@ -120606,6 +120607,11 @@
 						"type": "number"
 					},
 					"input_tokens": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"output_tokens": {
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991
@@ -120977,6 +120983,9 @@
 			},
 			"AutomationNode_1": {
 				"anyOf": [
+					{
+						"$ref": "#/components/schemas/AutomationModelNode_1"
+					},
 					{
 						"type": "object",
 						"properties": {
@@ -123341,8 +123350,68 @@
 				"required": ["checks"],
 				"additionalProperties": false
 			},
+			"AutomationModelNode_1": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["model"]
+					},
+					"model": {
+						"type": "string",
+						"maxLength": 128
+					},
+					"provider_credential_id": {
+						"type": "string",
+						"pattern": "^pcrd_[0-9a-f]{32}$"
+					},
+					"prompt": {
+						"type": "string",
+						"maxLength": 4096
+					},
+					"output_schema": {
+						"type": "object"
+					},
+					"then": {
+						"type": "object",
+						"properties": {
+							"out": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"error": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": ["out", "error"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["type", "model", "provider_credential_id", "prompt", "then"],
+				"additionalProperties": false
+			},
 			"AutomationNode": {
 				"anyOf": [
+					{
+						"$ref": "#/components/schemas/AutomationModelNode"
+					},
 					{
 						"type": "object",
 						"properties": {
@@ -125573,6 +125642,63 @@
 				"required": ["checks"],
 				"additionalProperties": false
 			},
+			"AutomationModelNode": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["model"]
+					},
+					"model": {
+						"type": "string",
+						"maxLength": 128
+					},
+					"provider_credential_id": {
+						"type": "string",
+						"pattern": "^pcrd_[0-9a-f]{32}$"
+					},
+					"prompt": {
+						"type": "string",
+						"maxLength": 4096
+					},
+					"output_schema": {
+						"type": "object"
+					},
+					"then": {
+						"type": "object",
+						"properties": {
+							"out": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"error": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": ["out", "error"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["type", "model", "provider_credential_id", "prompt", "then"],
+				"additionalProperties": false
+			},
 			"AutomationToolReadiness": {
 				"type": "object",
 				"properties": {
@@ -125682,7 +125808,8 @@
 							"file",
 							"artifact",
 							"sessions",
-							"message"
+							"message",
+							"model"
 						]
 					},
 					"exit": {
@@ -125735,6 +125862,11 @@
 						"type": "number"
 					},
 					"input_tokens": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"output_tokens": {
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { Redacted } from "effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -10,16 +11,17 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"adds workspace resource steps from the workflow editor and saves their exits",
+	"adds workspace resource and model steps from the workflow editor and saves their exits",
 	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
 			signal,
+			oauthProviderUrl: "http://127.0.0.1:1",
 			waitForApply: true,
 			fixture: {
-				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
-				stack: "AutomationWorkflowFixture",
+				config: "apps/api/test/workerd/WorkflowModelFixture.stack.ts",
+				stack: "WorkflowModelFixture",
 				worker: "ApiWorker",
 			},
 		})
@@ -29,7 +31,7 @@ it.skipIf(!required && !chrome)(
 			dangerouslyAllowBrowser: true,
 		})
 		try {
-			const [automation, store, artifact, agent] = await Promise.all([
+			const [automation, store, artifact, agent, provider] = await Promise.all([
 				sdk.automations.create({
 					name: "Workspace workflow",
 					start: "done",
@@ -41,6 +43,11 @@ it.skipIf(!required && !chrome)(
 					files: [{ path: "notes.md", content: "Initial" }],
 				}),
 				sdk.agents.create({ name: "Support", model: "gpt-4o-mini" }),
+				sdk.providerCredentials.create({
+					provider: "openrouter",
+					display_name: "Workflow model key",
+					key: Redacted.make("fixture-model-key"),
+				}),
 			])
 			const run = await sdk.automations.run(automation.id)
 			await expect
@@ -77,11 +84,19 @@ it.skipIf(!required && !chrome)(
 						await click("Add connection")
 						await click("Add step", "summary")
 
-						const add = async (kind: string, id: string, fields: Record<string, string>) => {
+						const add = async (
+							kind: string,
+							id: string,
+							fields: Record<string, string>,
+							selections: Record<string, string> = {},
+						) => {
 							await choose("workflow-step-kind", kind)
 							await choose("workflow-step-position", "entry")
 							for (const [name, value] of Object.entries(fields)) {
 								await fill(`#workflow-${kind}-add-${name}`, value)
+							}
+							for (const [name, value] of Object.entries(selections)) {
+								await choose(`workflow-${kind}-add-${name}`, value)
 							}
 							await click("Insert step")
 							await until(
@@ -117,14 +132,38 @@ it.skipIf(!required && !chrome)(
 						})
 						await add("memory_read", "memory_3", { memory_store_id: store.id, path: "/notes.md" })
 						await choose("workflow-memory_3-missing", "memory_2")
+						const outputSchema = {
+							type: "object",
+							properties: { summary: { type: "string" } },
+							required: ["summary"],
+							additionalProperties: false,
+						}
+						await add(
+							"model",
+							"model_1",
+							{
+								model: "openai/gpt-4o-mini",
+								prompt: "Summarize the notes.",
+								schema: JSON.stringify(outputSchema),
+							},
+							{ credential: provider.id },
+						)
 						await click("Save workflow")
 						await expect
 							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
 							.toMatchObject({
 								revision: automation.revision + 1,
 								connections: { tracker: "https://tools.example.com/mcp" },
-								start: "memory_3",
+								start: "model_1",
 								nodes: {
+									model_1: {
+										type: "model",
+										model: "openai/gpt-4o-mini",
+										provider_credential_id: provider.id,
+										prompt: "Summarize the notes.",
+										output_schema: outputSchema,
+										then: { out: "memory_3", error: null },
+									},
 									memory_3: {
 										type: "memory",
 										action: "read",

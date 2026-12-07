@@ -35,6 +35,7 @@ import {
 	callStoredTool,
 	closeRunExecution,
 	commitScriptState,
+	completeWorkflowModel,
 	executeStatefulCode,
 	executeStoredCode,
 	executeWorkflowCode,
@@ -120,6 +121,7 @@ import {
 	ClaimWorkflowActionDispatch,
 	WorkflowActionDispatch,
 } from "./WorkflowActionDispatch.aggregate.ts"
+import { WorkflowModel, WorkflowModelRefused } from "./WorkflowModel.external.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import type { WorkflowHttpRequest } from "./WorkflowHttp.external.ts"
 import {
@@ -218,6 +220,8 @@ const compactRunOutput = (
 
 const runOutputStorage = (outputs: WorkflowOutputs["Service"], owner: WorkflowOutputOwner) => ({
 	compact: (step: string, output: Schema.Json) => compactRunOutput(outputs, owner, step, output),
+	reference: (step: string) =>
+		outputs.find({ ...owner, step }).pipe(Effect.map(({ reference }) => reference)),
 	beforeDispatch: <E, R>(step: string, send: Effect.Effect<Schema.Json, E, R>) =>
 		Effect.gen(function* () {
 			const { reference } = yield* outputs.find({ ...owner, step })
@@ -298,6 +302,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
+		const model = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowModel))
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const resources = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowResources))
 		const cancelChild = (run_id: string) =>
@@ -1040,6 +1045,45 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 											),
 										),
 							}),
+					model: (step, request) =>
+						Effect.gen(function* () {
+							if (model === undefined || storage === undefined) {
+								return yield* Effect.fail(
+									WorkflowModelRefused.make({
+										error_type: "workflow_model_unavailable",
+										message: "Workflow model steps are unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const complete = interruptibleAction(
+								key,
+								model.complete({ workspace_id: snapshot.workspace_id, request }),
+								(failure) => WorkflowModelRefused.make({ ...failure, unrecoverable: false }),
+							)
+							const guarded = dispatchOnce(
+								`${key}/${step}`,
+								complete,
+								WorkflowModelRefused.make({
+									error_type: "workflow_model_outcome_unconfirmed",
+									message:
+										"The model request was already sent and its result could not be confirmed.",
+									unrecoverable: false,
+								}),
+							)
+							const { value, ...usage } = yield* completeWorkflowModel(
+								step,
+								Effect.gen(function* () {
+									const reference = yield* storage.reference(step)
+									if (reference !== null) {
+										return { value: { stored_output: reference } }
+									}
+									const { output, ...usage } = yield* guarded
+									return { value: yield* storage.compact(step, output), ...usage }
+								}),
+							)
+							return { ...(yield* storage.restore(value)), ...usage }
+						}),
 					resource: (node, step, request) =>
 						Effect.gen(function* () {
 							if (resources === undefined || storage === undefined) {

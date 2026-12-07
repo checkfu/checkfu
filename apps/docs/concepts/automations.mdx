@@ -147,6 +147,32 @@ An `http` response that exceeds the 256 KiB workflow limit takes `then.error` wi
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
 
+### Generate text or JSON with a model
+
+A `model` step sends one prompt to an OpenRouter model using a provider credential from the Automation's workspace. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
+
+Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
+
+```yaml
+start: summarize
+nodes:
+  summarize:
+    type: model
+    model: openai/gpt-4o-mini
+    provider_credential_id: pcrd_00000000000000000000000000000000
+    prompt: "Summarize this report in one sentence: {{trigger.body.report}}"
+    output_schema:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: { type: string }
+    then: { out: done, error: null }
+  done:
+    type: end
+    result: "{{nodes.summarize.output.summary}}"
+```
+
 ### Reuse named connections
 
 A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. Send `connections: {}` to clear the map once its references have been removed.

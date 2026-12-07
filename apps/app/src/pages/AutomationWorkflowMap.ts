@@ -37,6 +37,11 @@ export const toolPaths = [
 	["refused", "When the guard refuses", "End workflow"],
 ] as const
 
+export const modelPaths = [
+	["out", "On success", "End workflow"],
+	["error", "On model error", "Fail run"],
+] as const
+
 export const childPaths = [
 	["out", "On completion", "End workflow"],
 	["error", "On child run error", "Fail run"],
@@ -136,6 +141,7 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	agent: "Agent",
 	if: "Condition",
 	decide: "Decision",
+	model: "Model",
 	http: "HTTP request",
 	tool: "Tool call",
 	code: "Script",
@@ -154,6 +160,9 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 export const workflowModelUse = (node: typeof AutomationNode.Encoded): string => {
 	if (node.type === "agent") {
 		return node.criteria === undefined ? "Agent model turn" : "Agent model turns and judgments"
+	}
+	if (node.type === "model") {
+		return "One model call"
 	}
 	if (node.type === "decide") {
 		return "Model judgment"
@@ -506,6 +515,21 @@ function selectedStep<M>(
 						]),
 			]),
 			workflowAgentChecks(h, node.criteria),
+			details,
+		)
+	}
+	if (node?.type === "model") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Model", [node.model]),
+				...Description(h, "Prompt", [h.p.attrs(sx(styles.detail)).children(node.prompt)]),
+				...modelPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
+			]),
 			details,
 		)
 	}

@@ -100,6 +100,7 @@ export const groups = {
 		"AutomationWorkflows",
 		"AutomationWorkflowRestarts",
 		"WorkflowJudgment",
+		"WorkflowModel",
 	]),
 	domain: {
 		cwd: "packages/domain",

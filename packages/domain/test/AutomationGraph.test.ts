@@ -67,6 +67,36 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it.effect("pauses Preview before calling a model step", () =>
+		Effect.gen(function* () {
+			const graph = {
+				start: "extract",
+				nodes: {
+					extract: {
+						type: "model",
+						model: "openai/gpt-4o-mini",
+						provider_credential_id: "pcrd_" + "0".repeat(32),
+						prompt: "Extract the title from {{trigger.body.issue.title}}",
+						output_schema: {
+							type: "object",
+							properties: { title: { type: "string" } },
+							required: ["title"],
+							additionalProperties: false,
+						},
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "{{nodes.extract.output.title}}" },
+				},
+			}
+			const decoded = decodeGraph(JSON.stringify(graph))
+			expect(decoded._tag).toBe("Some")
+			const preview = yield* walkGraph(Option.getOrThrow(decoded), () => issue, answering([]))
+			expect(preview).toEqual({
+				kind: "waiting",
+				steps: [{ node: "extract", type: "model", exit: null }],
+			})
+		}),
+	)
 	it("validates named servers used by tool nodes and script tools", () => {
 		const url = "connection:tracker"
 		const credential = { vault_id: "vlt_tracker", credential_id: "vcrd_tracker" }

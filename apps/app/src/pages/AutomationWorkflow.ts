@@ -61,6 +61,7 @@ import {
 	httpPaths,
 	scriptPaths,
 	toolPaths,
+	modelPaths,
 	waitExitLabel,
 	workflowModelUse,
 } from "./AutomationWorkflowMap.ts"
@@ -159,6 +160,13 @@ import {
 	workflowResourceFields,
 } from "./WorkflowResourceEditor.ts"
 import { ScriptSourceInput, workflowScriptSource } from "./WorkflowScriptSource.ts"
+import {
+	emptyModelDraft,
+	modelDraftOf,
+	modelNodeOf,
+	ModelDraft,
+	workflowModelFields,
+} from "./WorkflowModelEditor.ts"
 import { WorkflowConnectionsEditor } from "./WorkflowConnectionsEditor.ts"
 import { WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
@@ -260,16 +268,19 @@ const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
 	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
 	Schema.Struct({ kind: Schema.Literal("each"), value: EachDraft }),
+	Schema.Struct({ kind: Schema.Literal("model"), value: ModelDraft }),
 	Schema.Struct({ kind: Schema.Literal("resource"), value: ResourceDraft }),
 ])
 type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
 function initialStepDraft(
-	kind: "mcp" | "openapi" | "run" | "each" | typeof ResourceDraft.Type.kind,
+	kind: "mcp" | "openapi" | "run" | "each" | "model" | typeof ResourceDraft.Type.kind,
 ): ConfiguredStepDraft {
 	if (isResourceStepKind(kind)) {
 		return { kind: "resource", value: emptyResourceDraft(kind) }
 	}
 	switch (kind) {
+		case "model":
+			return { kind, value: emptyModelDraft }
 		case "mcp":
 			return { kind, value: emptyMcpDraft }
 		case "openapi":
@@ -282,6 +293,8 @@ function initialStepDraft(
 }
 function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 	switch (draft.kind) {
+		case "model":
+			return modelNodeOf(draft.value)
 		case "mcp":
 			return mcpNodeOf(draft.value)
 		case "openapi":
@@ -1593,7 +1606,10 @@ const AutomationWorkflow = Html.component({
 		credentials: {
 			query: AgentCredentials,
 			args: ({ model }) =>
-				Object.values(model.graph.nodes).some((node) => node.type === "decide" || canGuard(node))
+				model.stepInsertKind === "model" ||
+				Object.values(model.graph.nodes).some(
+					(node) => node.type === "decide" || node.type === "model" || canGuard(node),
+				)
 					? {}
 					: undefined,
 		},
@@ -1808,6 +1824,7 @@ const AutomationWorkflow = Html.component({
 					next === undefined
 						? undefined
 						: (next.type === "run" && previous.type === "run") ||
+							  (next.type === "model" && previous.type === "model") ||
 							  (next.type === "each" && previous.type === "each")
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
@@ -2344,13 +2361,18 @@ const AutomationWorkflow = Html.component({
 											title: "Would run another Automation",
 											description: "Preview stops before starting the child run.",
 										}
-									: previewStep === "each"
+									: previewStep === "model"
 										? {
-												title: "Would run an action for each item",
-												description:
-													"Preview checks the list and stops before running any actions.",
+												title: "Would call model",
+												description: "Preview stops before sending a model request.",
 											}
-										: undefined
+										: previewStep === "each"
+											? {
+													title: "Would run an action for each item",
+													description:
+														"Preview checks the list and stops before running any actions.",
+												}
+											: undefined
 					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
@@ -2380,6 +2402,7 @@ const AutomationWorkflow = Html.component({
 			const configuringStep =
 				model.stepInsertKind === "mcp" ||
 				model.stepInsertKind === "openapi" ||
+				model.stepInsertKind === "model" ||
 				model.stepInsertKind === "each" ||
 				model.stepInsertKind === "run" ||
 				isResourceStepKind(model.stepInsertKind)
@@ -2421,6 +2444,10 @@ const AutomationWorkflow = Html.component({
 			) => {
 				const field = `workflow-${fieldId}`
 				switch (draft.kind) {
+					case "model":
+						return workflowModelFields(h, field, draft.value, credentials, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "model", value } }),
+						)
 					case "mcp":
 						return workflowMcpFields(h, field, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
@@ -2674,6 +2701,29 @@ const AutomationWorkflow = Html.component({
 									),
 								),
 							),
+					]
+				}
+				if (node.type === "model") {
+					const targets = forwardDestinations(graph, id)
+					return [
+						...editConfiguredStep(
+							id,
+							id,
+							model.configuredDrafts[id] ?? { kind: "model", value: modelDraftOf(node) },
+						),
+						...modelPaths.map(([exit, label, endLabel]) =>
+							workflowDestination(
+								h,
+								`${id}-${exit}`,
+								label,
+								node.then[exit],
+								targets,
+								model.busy,
+								(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
+								false,
+								endLabel,
+							),
+						),
 					]
 				}
 				if (node.type === "tool" || node.type === "run" || node.type === "each") {

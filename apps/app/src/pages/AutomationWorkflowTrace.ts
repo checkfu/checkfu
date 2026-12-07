@@ -172,6 +172,9 @@ export function automationTrace<M>(
 					step.input_tokens === undefined
 						? null
 						: h.small.attrs(sx(ui.muted)).children(`${step.input_tokens} input tokens`),
+					step.output_tokens === undefined
+						? null
+						: h.small.attrs(sx(ui.muted)).children(`${step.output_tokens} output tokens`),
 					step.started_at === undefined || step.finished_at === undefined
 						? null
 						: h.small

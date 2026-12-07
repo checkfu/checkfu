@@ -557,6 +557,22 @@ const workflowCredentialValidation = (hasCredential: WorkspaceCredentialCheck) =
 						}),
 			)
 		for (const [id, node] of Object.entries(graph.nodes)) {
+			if (node.type === "model") {
+				const registry = yield* ProviderCredentialRegistry
+				const credential =
+					registry === null
+						? null
+						: yield* registry.getProviderCredential(node.provider_credential_id, workspaceId)
+				if (credential?.provider !== "openrouter") {
+					return yield* reject(
+						400,
+						`${id}: choose an available OpenRouter provider credential in this workspace.`,
+						{
+							code: ERROR_CODES.automationGraphUnusable,
+						},
+					)
+				}
+			}
 			const action = node.type === "each" ? node.do : node
 			if (action.type === "tool") {
 				yield* check(id, action)

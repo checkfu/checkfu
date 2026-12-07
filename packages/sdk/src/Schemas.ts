@@ -2672,7 +2672,20 @@ export const AutomationResourceNode = Schema.Union([
 ])
 export type AutomationResourceNode = typeof AutomationResourceNode.Type
 
+export const AutomationModelNode = Schema.Struct({
+	type: Schema.Literal("model"),
+	model: Schema.String.check(
+		Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH),
+		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]*$/),
+	),
+	provider_credential_id: ProviderCredentialId,
+	prompt: AutomationTemplate,
+	output_schema: Schema.optionalKey(Schema.JsonObject),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({ identifier: "AutomationModelNode" })
+
 export const AutomationNode = Schema.Union([
+	AutomationModelNode,
 	AutomationAgentNode,
 	AutomationHttpNode,
 	AutomationToolNode,

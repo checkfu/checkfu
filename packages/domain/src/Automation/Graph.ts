@@ -40,6 +40,8 @@ import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import type { AutomationStepStart } from "./AutomationRunActivities.ts"
 import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
+import type { WorkflowModelRequest } from "./WorkflowModel.external.ts"
+import { isWorkflowOutputSchema } from "./WorkflowModelSchema.ts"
 import { branchExits, followRepeat, nodeVisitKey, repeatExits } from "./WorkflowLoop.ts"
 
 export { AutomationGraph, AutomationRunStep }
@@ -450,6 +452,9 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "each") {
 		return [node.items, ...templatesOf(node.do)]
 	}
+	if (node.type === "model") {
+		return [node.prompt]
+	}
 	if (node.type === "run") {
 		return argumentTemplates(node.input ?? null)
 	}
@@ -629,7 +634,7 @@ export const resolveWorkflowToolUrl = (
 
 const connectionProblems = (
 	id: string,
-	node: AutomationNode,
+	node: typeof AutomationNode.Encoded,
 	connections: AutomationGraph["connections"],
 ) => {
 	const action = node.type === "each" ? node.do : node
@@ -647,7 +652,10 @@ const connectionProblems = (
 		: []
 }
 
-export const firstWorkflowConnectionProblem = ({ nodes, connections }: AutomationGraph) => {
+export const firstWorkflowConnectionProblem = ({
+	nodes,
+	connections,
+}: typeof AutomationGraph.Encoded) => {
 	for (const [id, node] of Object.entries(nodes)) {
 		const issue = connectionProblems(id, node, connections)[0]
 		if (issue !== undefined) {
@@ -860,6 +868,11 @@ export const graphProblems = (
 			...httpProblems(id, node),
 			...eachProblems(id, node),
 			...connectionProblems(id, node, graph.connections),
+			...(node.type === "model" &&
+			node.output_schema !== undefined &&
+			!isWorkflowOutputSchema(node.output_schema)
+				? [`${id}: give a closed JSON output schema with required properties.`]
+				: []),
 			...scriptProblems(id, node),
 			...retryProblems(id, node),
 			...guardProblems(id, node),
@@ -1145,6 +1158,14 @@ export interface AutomationEffects<R> {
 		step: string,
 		node: AutomationResourceNode,
 	) => Effect.Effect<ResourceResult, JudgmentFailure, R>
+	readonly model?: (
+		id: string,
+		request: WorkflowModelRequest,
+	) => Effect.Effect<
+		WorkflowActionResult & Pick<AutomationRunStep, "input_tokens" | "output_tokens">,
+		JudgmentFailure,
+		R
+	>
 	readonly recordToolCalls?: boolean
 	readonly storeOutput?: (
 		id: string,
@@ -1583,6 +1604,47 @@ export const walkGraph = <R>(
 					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
 				}
 				startedAt = started.at
+			}
+			if (node.type === "model") {
+				if (effects?.model === undefined) {
+					yield* append({ node: id, type: "model", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const result = yield* Effect.result(
+					effects.model(activity, {
+						model: node.model,
+						provider_credential_id: node.provider_credential_id,
+						prompt: renderTemplate(node.prompt, context(), inputs),
+						...(node.output_schema === undefined ? {} : { output_schema: node.output_schema }),
+					}),
+				)
+				if (Result.isSuccess(result)) {
+					const { input_tokens, output_tokens, ...output } = result.success
+					yield* appendOutput(
+						{
+							node: id,
+							type: "model",
+							exit: "out",
+							...(input_tokens === undefined ? {} : { input_tokens }),
+							...(output_tokens === undefined ? {} : { output_tokens }),
+						},
+						output,
+					)
+					at = node.then.out
+				} else {
+					const failure = result.failure
+					yield* append({
+						node: id,
+						type: "model",
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
+				continue
 			}
 			if (node.type === "agent") {
 				const exits:

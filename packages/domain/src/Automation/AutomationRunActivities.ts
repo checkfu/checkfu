@@ -7,6 +7,7 @@ import { NonNegativeInt } from "./AutomationTypes.ts"
 import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCodeOutput, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
+import { WorkflowModelRefused, WorkflowModelUsage } from "./WorkflowModel.external.ts"
 import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import { WorkflowResourceRefused, WorkflowResourceResult } from "./WorkflowResources.external.ts"
@@ -31,6 +32,8 @@ const StatefulCodeOutput = Schema.Struct({
 	commit: Schema.optionalKey(Schema.Struct({ revision: NonNegativeInt, values: Schema.String })),
 })
 export type StatefulCodeOutput = typeof StatefulCodeOutput.Type
+
+const ModelCheckpoint = Schema.Struct({ value: WorkflowOutputValue, ...WorkflowModelUsage.fields })
 
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
@@ -96,6 +99,11 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 		name: "stage-session-cursor",
 		success: Schema.Void,
 		error: WorkflowResourceRefused,
+	},
+	modelStep: {
+		name: "complete-workflow-model",
+		success: ModelCheckpoint,
+		error: Schema.Union([WorkflowModelRefused, WorkflowOutputRefused]),
 	},
 	resourceStep: {
 		name: "workflow-resource",
@@ -255,6 +263,20 @@ export const sendStoredHttp = <R>(
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.storedHttp,
 		name: `http-request-stored/${node}`,
+		execute,
+	})
+
+export const completeWorkflowModel = <R>(
+	node: string,
+	execute: Effect.Effect<
+		typeof ModelCheckpoint.Type,
+		WorkflowModelRefused | WorkflowOutputRefused,
+		R
+	>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.modelStep,
+		name: `complete-workflow-model/${node}`,
 		execute,
 	})
 

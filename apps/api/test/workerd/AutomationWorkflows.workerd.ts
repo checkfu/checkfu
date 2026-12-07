@@ -45,7 +45,11 @@ describe("automation workflows through native Workers", () => {
 			})
 			expect(queued.status).toBe(201)
 			const path = `/v1/automation_runs/${queued.body.id}`
-			const get = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			const get = () =>
+				apiJson<{ readonly status: string; readonly wait?: { readonly expires_at: string } }>(
+					path,
+					{ signal },
+				)
 			await expect
 				.poll(get, { timeout: 20_000 })
 				.toMatchObject({ status: 200, body: { status: "waiting" } })

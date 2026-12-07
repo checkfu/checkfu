@@ -1,0 +1,254 @@
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { text } from "node:stream/consumers"
+import { Checkfu } from "@checkfu/sdk"
+import { Redacted, Schema } from "effect"
+import { afterAll, beforeAll, expect, it } from "vitest"
+import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
+
+const modelRequests: Array<{ readonly body: Schema.JsonObject; readonly authorization?: string }> =
+	[]
+const modelInputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const proxy = createServer((request, response) => {
+	void (async () => {
+		if (
+			request.headers["x-fixture-provider-url"] !== "https://openrouter.ai/api/v1/chat/completions"
+		) {
+			response.writeHead(404).end()
+			return
+		}
+		const content = await text(request)
+		const body = modelInputOf(content)
+		const authorization = request.headers.authorization
+		modelRequests.push({ body, ...(authorization === undefined ? {} : { authorization }) })
+		if (content.includes("wait for restart")) {
+			return
+		}
+		const reply = content.includes("plain")
+			? "Verified report"
+			: content.includes("invalid")
+				? '{"title":42}'
+				: '{"title":"Verified report"}'
+		response.writeHead(200, { "content-type": "application/json" }).end(
+			JSON.stringify({
+				choices: [{ finish_reason: "stop", message: { content: reply } }],
+				usage: { prompt_tokens: 8, completion_tokens: 3 },
+			}),
+		)
+	})().catch(() => {
+		if (response.headersSent) {
+			response.destroy()
+		} else {
+			response.writeHead(500).end()
+		}
+	})
+})
+
+let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+let root: Checkfu
+const start = (stage?: string) => {
+	const address = proxy.address()
+	if (address === null || typeof address === "string") {
+		throw new Error("The workflow model provider fixture has no address.")
+	}
+	return startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+		waitForApply: true,
+		fixture: {
+			config: "apps/api/test/workerd/WorkflowModelFixture.stack.ts",
+			stack: "WorkflowModelFixture",
+			worker: "ApiWorker",
+		},
+	})
+}
+
+beforeAll(async () => {
+	proxy.listen(0, "127.0.0.1")
+	await once(proxy, "listening")
+	worker = await start()
+	root = new Checkfu({
+		baseURL: worker.baseUrl,
+		apiKey: TEST_API_KEY,
+		dangerouslyAllowBrowser: true,
+	})
+}, 480_000)
+
+afterAll(async () => {
+	try {
+		await root?.close()
+		await worker?.stop()
+	} finally {
+		proxy.closeAllConnections()
+		proxy.close()
+	}
+}, 120_000)
+
+const outcome = async (sdk: Checkfu, id: string) => {
+	const read = () => sdk.automationRuns.retrieve(id)
+	await expect
+		.poll(async () => (await read()).status, { timeout: 40_000 })
+		.toMatch(/^(succeeded|skipped|started|failed|cancelled)$/)
+	return read()
+}
+
+it(
+	"completes text and validated JSON with a workspace model credential and no Session",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await root.workspaces.create({ name: "Model step" })
+		const other = await root.workspaces.create({ name: "Separate workspace" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		const outside = root.withOptions({ workspace: other.id })
+		try {
+			const credential = await sdk.providerCredentials.create({
+				provider: "openrouter",
+				display_name: "Workflow model fixture",
+				key: Redacted.make("workflow-provider-fixture"),
+			})
+			const outputSchema = {
+				type: "object",
+				properties: { title: { type: "string" } },
+				required: ["title"],
+				additionalProperties: false,
+			} as const
+			const model = {
+				type: "model",
+				model: "openai/gpt-4o-mini",
+				provider_credential_id: credential.id,
+				prompt: "Extract the report title. Return {{trigger.body.mode}}.",
+				then: { out: "done", error: null },
+			} as const
+			const graph = {
+				start: "extract",
+				nodes: {
+					extract: { ...model, output_schema: outputSchema },
+					done: { type: "end", result: "{{nodes.extract.output.title}}" },
+				},
+			} as const
+			const calls = modelRequests.length
+			const preview = await sdk.automations.test({
+				...graph,
+				trigger: { body: { mode: "structured" } },
+			})
+			expect(preview).toMatchObject({
+				verdict: "waiting",
+				steps: [{ node: "extract", type: "model", exit: null }],
+			})
+			await expect(
+				outside.automations.create({ name: "Foreign model credential", ...graph }),
+			).rejects.toMatchObject({ status: 400 })
+			expect(modelRequests).toHaveLength(calls)
+			const automation = await sdk.automations.create({ name: "Extract report", ...graph })
+			const fire = async (id: string, mode: string) =>
+				outcome(sdk, (await sdk.automations.runWithInput(id, { input: { mode } })).id)
+			const structured = await fire(automation.id, "structured")
+			expect(structured).toMatchObject({
+				status: "succeeded",
+				session_id: null,
+				result: "Verified report",
+				steps: [
+					{
+						node: "extract",
+						exit: "out",
+						output: { title: "Verified report" },
+						input_tokens: 8,
+						output_tokens: 3,
+					},
+					{ node: "done" },
+				],
+			})
+			expect(modelRequests.at(-1)).toMatchObject({
+				body: {
+					model: model.model,
+					response_format: {
+						type: "json_schema",
+						json_schema: { schema: outputSchema, strict: true },
+					},
+					provider: { require_parameters: true, allow_fallbacks: false },
+				},
+				authorization: "Bearer workflow-provider-fixture",
+			})
+			const invalid = await fire(automation.id, "invalid")
+			expect(invalid).toMatchObject({
+				status: "failed",
+				session_id: null,
+				error: { type: "workflow_model_output_invalid" },
+			})
+			const plain = await sdk.automations.create({
+				name: "Read the report",
+				start: "extract",
+				nodes: {
+					extract: model,
+					done: { type: "end", result: "{{nodes.extract.output}}" },
+				},
+			})
+			expect(await fire(plain.id, "plain")).toMatchObject({
+				status: "succeeded",
+				session_id: null,
+				result: "Verified report",
+			})
+			expect(modelRequests).toHaveLength(calls + 3)
+			await sdk.providerCredentials.delete(credential.id)
+			expect(await fire(automation.id, "structured")).toMatchObject({
+				status: "failed",
+				error: { type: "workflow_model_unavailable" },
+			})
+			expect(modelRequests).toHaveLength(calls + 3)
+		} finally {
+			await Promise.all([sdk.close(), outside.close()])
+		}
+	},
+)
+
+it(
+	"does not repeat an unconfirmed model request after a Worker restart",
+	{ timeout: 480_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await root.workspaces.create({ name: "Model request restart" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		const credential = await sdk.providerCredentials.create({
+			provider: "openrouter",
+			display_name: "Workflow restart fixture",
+			key: Redacted.make("workflow-provider-fixture"),
+		})
+		const automation = await sdk.automations.create({
+			name: "Read an external report",
+			start: "read",
+			nodes: {
+				read: {
+					type: "model",
+					model: "openai/gpt-4o-mini",
+					provider_credential_id: credential.id,
+					prompt: "Please wait for restart.",
+					then: { out: null, error: null },
+				},
+			},
+		})
+		const calls = modelRequests.length
+		const queued = await sdk.automations.run(automation.id)
+		await expect.poll(() => modelRequests.length, { timeout: 30_000 }).toBe(calls + 1)
+		const { stage } = worker
+		await worker.crash()
+		await sdk.close()
+		await root.close()
+		worker = await start(stage)
+		root = new Checkfu({
+			baseURL: worker.baseUrl,
+			apiKey: TEST_API_KEY,
+			dangerouslyAllowBrowser: true,
+		})
+		const restarted = root.withOptions({ workspace: workspace.id })
+		try {
+			expect(await outcome(restarted, queued.id)).toMatchObject({
+				status: "failed",
+				error: { type: "workflow_model_outcome_unconfirmed" },
+				steps: [
+					{ node: "read", exit: "error", error: { type: "workflow_model_outcome_unconfirmed" } },
+				],
+			})
+			expect(modelRequests).toHaveLength(calls + 1)
+		} finally {
+			await restarted.close()
+		}
+	},
+)

@@ -1,4 +1,10 @@
-import { CredentialAuth, EnvironmentConfig, OpenApiSelection } from "@checkfu/sdk/Schemas"
+import {
+	CredentialAuth,
+	EnvironmentConfig,
+	OpenApiSelection,
+	ProviderCredentialId,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
 	HarnessActionAnswer,
@@ -24,6 +30,10 @@ export const SessionHostCalls = {
 	...OAuthHarnessCalls,
 	...ProviderCredentialCalls,
 	...CloudflareDecisionCalls,
+	dispatchWorkflowModel: {
+		args: Schema.Tuple([WorkspaceId, ProviderCredentialId, Schema.String]),
+		result: Schema.Struct({ status: Schema.Int, text: Schema.String }),
+	},
 	recoverTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
 		result: HarnessRecoveredTurn,
