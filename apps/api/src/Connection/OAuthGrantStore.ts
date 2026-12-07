@@ -57,6 +57,7 @@ export const StoredOAuthGrant = Schema.Struct({
 	refresh_token: Schema.NullOr(PrivateText),
 	expires_at: Schema.NullOr(Schema.Int),
 	refresh_at: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+	refresh_retry_at: Schema.optionalKey(Schema.Int),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
@@ -79,6 +80,17 @@ const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
 	expires_at: null,
 	scope: "",
 })
+
+const withTokens =
+	(tokens: OAuthTokenPair) =>
+	({ refresh_retry_at, ...grant }: StoredOAuthGrant): StoredOAuthGrant => ({
+		...grant,
+		access_token: tokens.access_token,
+		refresh_token: tokens.refresh_token,
+		expires_at: tokens.expires_at,
+		refresh_at: tokens.refresh_at ?? null,
+		scope: tokens.scope,
+	})
 
 type ReadGrant =
 	| { readonly type: "missing" }
@@ -148,7 +160,7 @@ export const makeOAuthGrantStore = (
 	const commit = (
 		credentialId: string,
 		epoch: number,
-		tokens: OAuthTokenPair | null,
+		change: (grant: StoredOAuthGrant) => StoredOAuthGrant,
 		transition: (state: OAuthLifecycle, epoch: number) => OAuthLifecycle,
 		hooks?: { readonly admitted?: () => boolean; readonly committed?: () => void },
 	): boolean =>
@@ -167,24 +179,10 @@ export const makeOAuthGrantStore = (
 			if (next === grant.lifecycle) {
 				return false
 			}
-			const updated = { ...grant, lifecycle: next }
-			write(
-				credentialId,
-				tokens === null
-					? updated
-					: {
-							...updated,
-							access_token: tokens.access_token,
-							refresh_token: tokens.refresh_token,
-							expires_at: tokens.expires_at,
-							refresh_at: tokens.refresh_at ?? null,
-							scope: tokens.scope,
-						},
-			)
+			write(credentialId, { ...change(grant), lifecycle: next })
 			hooks?.committed?.()
 			return true
 		})
-
 	return {
 		read: (credentialId: string) =>
 			secrets.ended(credentialId)
@@ -257,7 +255,7 @@ export const makeOAuthGrantStore = (
 			epoch: number,
 			tokens: OAuthTokenPair,
 			hooks?: { readonly admitted?: () => boolean; readonly committed?: () => void },
-		) => commit(credentialId, epoch, tokens, oauthAuthorizationCommitted, hooks),
+		) => commit(credentialId, epoch, withTokens(tokens), oauthAuthorizationCommitted, hooks),
 		beginRefresh: (credentialId: string, epoch: number): StoredOAuthGrant | null =>
 			sql.transaction(() => {
 				const current = read(credentialId)
@@ -277,9 +275,14 @@ export const makeOAuthGrantStore = (
 				return grant
 			}),
 		commitRefresh: (credentialId: string, epoch: number, tokens: OAuthTokenPair) =>
-			commit(credentialId, epoch, tokens, oauthRefreshCommitted),
-		deferRefresh: (credentialId: string, epoch: number) =>
-			commit(credentialId, epoch, null, oauthRefreshCommitted),
+			commit(credentialId, epoch, withTokens(tokens), oauthRefreshCommitted),
+		deferRefresh: (credentialId: string, epoch: number, retryAt: number | null) =>
+			commit(
+				credentialId,
+				epoch,
+				(grant) => (retryAt === null ? grant : { ...grant, refresh_retry_at: retryAt }),
+				oauthRefreshCommitted,
+			),
 		rejectAccess: (credentialId: string, epoch: number, token: string): boolean =>
 			sql.transaction(() => {
 				const current = read(credentialId)

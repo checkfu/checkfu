@@ -1,3 +1,5 @@
+import * as Data from "effect/Data"
+import * as Predicate from "effect/Predicate"
 import type { OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
@@ -85,6 +87,33 @@ export const oauthFetch =
 		return bounded(await fetchFn(input, { ...init, redirect: "manual", signal: deadline }))
 	}
 
+export class OAuthRefreshRefused extends Data.TaggedError("OAuthRefreshRefused")<{
+	readonly status: number
+	readonly error: string | null
+	readonly retryAfter: string | null
+}> {}
+
+export const isRefreshRefused = (error: unknown): error is OAuthRefreshRefused =>
+	Predicate.isTagged(error, "OAuthRefreshRefused")
+
+const refusal = async (response: Response): Promise<OAuthRefreshRefused | null> => {
+	const body: unknown = await response
+		.clone()
+		.json()
+		.catch(() => null)
+	const error =
+		typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
+			? body.error
+			: null
+	return response.ok && error === null
+		? null
+		: new OAuthRefreshRefused({
+				status: response.status,
+				error,
+				retryAfter: response.headers.get("retry-after"),
+			})
+}
+
 export const refreshOAuthTokens = async (
 	grant: StoredOAuthGrant,
 	options: {
@@ -137,20 +166,25 @@ export const refreshOAuthTokens = async (
 			options.signal.throwIfAborted()
 			dispatched = true
 			sentAt = options.now()
-			return bounded(
+			const response = await bounded(
 				await options.fetch(input, {
 					...init,
 					redirect: "manual",
 					signal: AbortSignal.any([options.signal, AbortSignal.timeout(HTTP_TIMEOUT_MS)]),
 				}),
 			)
+			const refused = await refusal(response)
+			if (refused !== null) {
+				throw refused
+			}
+			return response
 		},
 	})
 	if (
 		tokens.token_type.toLowerCase() !== "bearer" ||
 		(scopeBound && oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope)))
 	) {
-		throw new Error("The authorization server changed the approved grant.")
+		throw new OAuthRefreshRefused({ status: 200, error: "grant_changed", retryAfter: null })
 	}
 	const expiresAt =
 		tokens.expires_in === undefined ? null : Math.floor(sentAt + tokens.expires_in * 1000)
@@ -158,7 +192,7 @@ export const refreshOAuthTokens = async (
 		expiresAt !== null &&
 		(!Number.isSafeInteger(expiresAt) || expiresAt < sentAt || tokens.expires_in === 0)
 	) {
-		throw new Error("The authorization server returned an unusable expiry.")
+		throw new OAuthRefreshRefused({ status: 200, error: "grant_changed", retryAfter: null })
 	}
 	return {
 		access_token: tokens.access_token,
