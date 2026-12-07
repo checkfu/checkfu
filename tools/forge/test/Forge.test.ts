@@ -641,12 +641,6 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/usage",
 			},
 			{
-				group: "sessions:usage",
-				name: "set-limit",
-				httpMethod: "POST",
-				path: "/v1/sessions/{session_id}/usage/limit",
-			},
-			{
 				group: "sessions:usage:requests",
 				name: "list",
 				httpMethod: "GET",

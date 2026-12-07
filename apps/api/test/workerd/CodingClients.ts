@@ -302,10 +302,10 @@ export const installCodingClients = async () => {
 									})
 						},
 						set: (id: string, limit: number | null) => {
-							const body = { limit_micro_usd: limit }
+							const body = { model_spend_limit_micro_usd: limit }
 							return surface === "sdk"
-								? sdk("setSpendLimit", { id, body })
-								: cli(["sessions:usage", "set-limit", "--session-id", id], body, {
+								? sdk("update", { id, body })
+								: cli(["sessions", "update", "--session-id", id], body, {
 										yaml: surface === "yaml",
 									})
 						},
@@ -686,9 +686,9 @@ export const codingMcpClient = async (
 					}),
 				),
 			set: (session_id: string, limit: number | null) =>
-				call("sessions_setModelSpendLimit", {
+				call("sessions_updateSession", {
 					path: { session_id },
-					body: { limit_micro_usd: limit },
+					body: { model_spend_limit_micro_usd: limit },
 				}),
 		},
 		usageRequests: (session_id: string) =>

@@ -690,10 +690,13 @@ describe("Agent model credentials through public clients", () => {
 					await api.waitForSession(session.id, (state) => state.status === "idle")
 					await checkSavedLimit(initialLimit)
 					for (const limit of [0, null]) {
-						expect(await spendLimit.set(session.id, limit)).toMatchObject({
-							session_id: session.id,
-							limit_micro_usd: limit,
-						})
+						const updated = await spendLimit.set(session.id, limit)
+						expect(updated).toMatchObject({ id: session.id, type: "session" })
+						if (limit === null) {
+							expect(updated).not.toHaveProperty("model_spend_limit_micro_usd")
+						} else {
+							expect(updated).toHaveProperty("model_spend_limit_micro_usd", limit)
+						}
 						await checkSavedLimit(limit ?? undefined)
 					}
 					expect(await api.apiJson(`${path}/usage/requests`)).toMatchObject({
@@ -758,11 +761,14 @@ describe("Agent model credentials through public clients", () => {
 					readonly next_page: string | null
 				}>(`${usagePath}/requests`)
 			const setLimit = async (amount: number) => {
-				const saved = await api.apiJson(`${usagePath}/limit`, {
+				const saved = await api.apiJson(path, {
 					method: "POST",
-					body: { limit_micro_usd: amount },
+					body: { model_spend_limit_micro_usd: amount },
 				})
-				expect(saved).toMatchObject({ status: 200, body: { limit_micro_usd: amount } })
+				expect(saved).toMatchObject({
+					status: 200,
+					body: { id: session.id, model_spend_limit_micro_usd: amount },
+				})
 				expect(await api.apiJson(path)).toMatchObject({
 					status: 200,
 					body: { model_spend_limit_micro_usd: amount },
@@ -1023,17 +1029,16 @@ describe("Agent model credentials through public clients", () => {
 			expectDispatches([unpricedPrompt])
 			expect(await receipts()).toEqual(settled)
 
-			const limitPath = `${path}/usage/limit`
 			expect(await api.apiJson(path)).toMatchObject({
 				status: 200,
 				body: { model_spend_limit_micro_usd: limit, status: "idle", turn: 2 },
 			})
 			expect(
-				await api.apiJson(limitPath, {
+				await api.apiJson(path, {
 					method: "POST",
-					body: { limit_micro_usd: null },
+					body: { model_spend_limit_micro_usd: null },
 				}),
-			).toMatchObject({ status: 200, body: { session_id: session.id, limit_micro_usd: null } })
+			).toMatchObject({ status: 200, body: { id: session.id, status: "idle", turn: 2 } })
 			const cleared = await api.apiJson(path)
 			expect(cleared).toMatchObject({ status: 200, body: { status: "idle", turn: 2 } })
 			expect(cleared.body).not.toHaveProperty("model_spend_limit_micro_usd")

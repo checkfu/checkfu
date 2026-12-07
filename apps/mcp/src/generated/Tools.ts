@@ -15600,65 +15600,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
-		name: "sessions_setModelSpendLimit",
-		title: "Set or remove a session model spend limit",
-		description:
-			"The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn.",
-		method: "POST",
-		path: "/v1/sessions/{session_id}/usage/limit",
-		readOnly: false,
-		idempotent: false,
-		destructive: false,
-		inputSchema: {
-			type: "object",
-			properties: {
-				path: {
-					type: "object",
-					properties: {
-						session_id: {
-							type: "string",
-							minLength: 1,
-							maxLength: 256,
-							description: "Session ID",
-							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
-						},
-					},
-					required: ["session_id"],
-					additionalProperties: false,
-				},
-				body: {
-					type: "object",
-					properties: {
-						limit_micro_usd: {
-							anyOf: [
-								{
-									type: "integer",
-									minimum: 0,
-									maximum: 999999999999999,
-									description:
-										"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
-								},
-								{
-									type: "null",
-								},
-							],
-							description:
-								"Limit in millionths of one US dollar. Send a JSON or YAML null to clear it.",
-						},
-					},
-					required: ["limit_micro_usd"],
-					additionalProperties: false,
-				},
-			},
-			required: ["path", "body"],
-			additionalProperties: false,
-		},
-	},
-	{
 		name: "sessions_updateSession",
 		title: "Update a session",
 		description:
-			"Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed.",
+			"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}",
 		readOnly: false,
@@ -16451,6 +16396,22 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxItems: 40,
 							description:
 								"Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session's vaults.",
+						},
+						model_spend_limit_micro_usd: {
+							anyOf: [
+								{
+									type: "integer",
+									minimum: 0,
+									maximum: 999999999999999,
+									description:
+										"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
 						},
 					},
 					additionalProperties: false,

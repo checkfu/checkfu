@@ -456,10 +456,13 @@ assert.deepEqual((await get(`sessions/${session.id}`)).resources, session.resour
 const sessionId = ["--session-id", session.id]
 const sessionPath = `sessions/${session.id}`
 assert.equal((await get(sessionPath)).model_spend_limit_micro_usd, 20_000)
-const setSpendLimit = ["sessions:usage", "set-limit", ...sessionId]
-await run([...setSpendLimit, "--limit-micro-usd", "0"])
+const updateSession = ["sessions", "update", ...sessionId]
+assert.equal(
+	(await run([...updateSession, "--model-spend-limit-micro-usd", "0"])).model_spend_limit_micro_usd,
+	0,
+)
 assert.equal((await get(sessionPath)).model_spend_limit_micro_usd, 0)
-await run(setSpendLimit, { limit_micro_usd: null })
+await run(updateSession, { model_spend_limit_micro_usd: null })
 const cleared = await get(sessionPath)
 assert.equal(Object.hasOwn(cleared, "model_spend_limit_micro_usd"), false)
 assert.equal(cleared.status, "idle")

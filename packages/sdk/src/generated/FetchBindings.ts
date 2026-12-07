@@ -319,7 +319,6 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["sessions.resources.retrieve", "GET", "/v1/sessions/{session_id}/resources/{resource_id}", 0],
 	["sessions.resources.update", "POST", "/v1/sessions/{session_id}/resources/{resource_id}", 24],
 	["sessions.usage.retrieve", "GET", "/v1/sessions/{session_id}/usage", 0],
-	["sessions.usage.setLimit", "POST", "/v1/sessions/{session_id}/usage/limit", 24],
 	[
 		"sessions.usage.requests.list",
 		"GET",

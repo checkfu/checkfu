@@ -23,10 +23,10 @@ import { PROVED, SESSIONS_PROOF_DEADLINE_MS, STANDING } from "./Sessions.verify.
 
 const RERUN_WALKS = 100
 
-// The spend controls the API and the model-request path send, explored beside the caller commands.
-class SessionSpendLimitApi extends Domain.Api("SessionSpendLimitApi", {
+// The spend stop the model-request path sends, explored beside the caller commands.
+class SessionSpendStopApi extends Domain.Api("SessionSpendStopApi", {
 	model: Sessions,
-	commands: ["SetSessionModelSpendLimit", "MarkSessionModelSpendBlocked"],
+	commands: ["MarkSessionModelSpendBlocked"],
 }) {}
 
 describe("Sessions Z3 formal verification", () => {
@@ -35,7 +35,7 @@ describe("Sessions Z3 formal verification", () => {
 		() =>
 			Effect.gen(function* () {
 				const report = yield* Verify.model(Sessions, {
-					apis: [SessionsApi, SessionSpendLimitApi],
+					apis: [SessionsApi, SessionSpendStopApi],
 					instances: 1,
 					// Replay exhausts depth two without step reruns. The longer walks exercise reruns.
 					depth: 1,

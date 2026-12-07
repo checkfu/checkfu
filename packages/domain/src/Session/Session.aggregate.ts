@@ -74,10 +74,9 @@ import {
 	ModelSpendStopReason,
 	SessionModelSpendBlocked,
 	SessionModelSpendLimitChanged,
-	SetSessionModelSpendLimit,
 	sessionModelSpendLimitFields,
 	sessionModelSpendLimitOf,
-} from "./SetSessionModelSpendLimit.command.ts"
+} from "./MarkSessionModelSpendBlocked.command.ts"
 import { SessionId } from "./Session.id.ts"
 import {
 	RemoveSessionResource,
@@ -286,7 +285,6 @@ export class Session extends Domain.Aggregate("Session", {
 		CreateSession,
 		SendUserMessage,
 		SelectSessionRuntime,
-		SetSessionModelSpendLimit,
 		UpdateSession,
 		RemoveSessionResource,
 		MarkSessionModelSpendBlocked,
@@ -696,20 +694,16 @@ export class Session extends Domain.Aggregate("Session", {
 			state.model_spend_stop !== undefined
 				? []
 				: [new SessionModelSpendBlocked({ turn, reason })],
-		SetSessionModelSpendLimit: (state, command, ctx) => {
-			const active = requireActive(state, ctx.id)
-			if (active._tag !== "Idle" && active._tag !== "Running") {
-				return active
-			}
-			return (active.model_spend_limit_micro_usd ?? null) === command.limit_micro_usd
-				? []
-				: [new SessionModelSpendLimitChanged({ limit_micro_usd: command.limit_micro_usd })]
-		},
 		UpdateSession: (state, { changes }, ctx) => {
 			if (!sessionWasAdmitted(state)) {
 				return new SessionNotFound({ session_id: ctx.id })
 			}
-			if (state._tag === "Terminated" && (state.archived || changes.configuration !== undefined)) {
+			if (
+				state._tag === "Terminated" &&
+				(state.archived ||
+					changes.configuration !== undefined ||
+					changes.model_spend_limit_micro_usd !== undefined)
+			) {
 				return new SessionTerminated({ session_id: ctx.id })
 			}
 			if (changes.configuration !== undefined) {
@@ -720,19 +714,27 @@ export class Session extends Domain.Aggregate("Session", {
 					return new InitialMessagesPending({ session_id: ctx.id })
 				}
 			}
-			return changes.title === undefined &&
+			const limit = changes.model_spend_limit_micro_usd
+			const limitChanged =
+				limit !== undefined &&
+				(state._tag === "Idle" || state._tag === "Running") &&
+				(state.model_spend_limit_micro_usd ?? null) !== limit
+			return [
+				...(changes.title === undefined &&
 				changes.metadata === undefined &&
 				changes.configuration === undefined
-				? []
-				: [
-						new SessionUpdated({
-							...(changes.title === undefined ? {} : { title: changes.title }),
-							...(changes.metadata === undefined ? {} : { metadata: changes.metadata }),
-							...(changes.configuration === undefined
-								? {}
-								: { configuration: changes.configuration }),
-						}),
-					]
+					? []
+					: [
+							new SessionUpdated({
+								...(changes.title === undefined ? {} : { title: changes.title }),
+								...(changes.metadata === undefined ? {} : { metadata: changes.metadata }),
+								...(changes.configuration === undefined
+									? {}
+									: { configuration: changes.configuration }),
+							}),
+						]),
+				...(limitChanged ? [new SessionModelSpendLimitChanged({ limit_micro_usd: limit })] : []),
+			]
 		},
 		RemoveSessionResource: (state, { resource_id }, ctx) => {
 			const active = requireActive(state, ctx.id)

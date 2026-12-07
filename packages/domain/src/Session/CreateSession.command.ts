@@ -13,7 +13,7 @@ import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
 import { SessionOverridesText } from "./SessionRuntime.ts"
-import { sessionModelSpendLimitFields } from "./SetSessionModelSpendLimit.command.ts"
+import { sessionModelSpendLimitFields } from "./MarkSessionModelSpendBlocked.command.ts"
 import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionTypes.ts"
 
 export const SessionVaultIds = Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS))
