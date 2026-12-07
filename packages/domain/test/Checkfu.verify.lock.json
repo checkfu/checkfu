@@ -1040,11 +1040,11 @@
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tchangedAgentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.agent,\n\t\t\t\tcommand,\n\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\tchangedAgentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.agent,\n\t\t\t\tcommand.agent_version,\n\t\t\t)"
 			},
 			"UpdateAutomation.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tchangedEnvironmentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.environment,\n\t\t\t\tcommand.environment_id,\n\t\t\t)"
+				"source": "({ before, after }) =>\n\t\t\tchangedEnvironmentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.environment,\n\t\t\t)"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
@@ -1240,7 +1240,7 @@
 			},
 			"UpdateAutomationWithAgent.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tchangedAgentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.agent,\n\t\t\t\tcommand,\n\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\tchangedAgentIsAvailable(\n\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\tbefore.agent,\n\t\t\t\tcommand.agent_version,\n\t\t\t)"
 			},
 			"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
@@ -1248,7 +1248,7 @@
 			},
 			"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\tagent_id: command.agent_id,\n\t\t\t\tagent_version: command.agent_version,\n\t\t\t\tenvironment_id: \"\",\n\t\t\t})"
+				"source": "({ before, after, command }) =>\n\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\tagent_id: command.agent_id,\n\t\t\t\tagent_version: command.agent_version,\n\t\t\t\tenvironment_id: retainedEnvironment(before.automation, command.clear_environment),\n\t\t\t})"
 			},
 			"UpdateAutomationWithAgent.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
@@ -1260,7 +1260,7 @@
 			},
 			"UpdateAutomationWithEnvironment.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tchangedEnvironmentIsAvailable(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tbefore.environment,\n\t\t\t\t\tcommand.environment_id,\n\t\t\t\t)"
+				"source": "({ before, after }) =>\n\t\t\t\tchangedEnvironmentIsAvailable(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tbefore.environment,\n\t\t\t\t)"
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
@@ -1268,7 +1268,7 @@
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\t\tagent_id: \"\",\n\t\t\t\t\tagent_version: 0,\n\t\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t\t})"
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\t\t...retainedAgent(before.automation, command.clear_agent),\n\t\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t\t})"
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
@@ -1284,7 +1284,7 @@
 			},
 			"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand,\n\t\t\t\t\twithoutDefaults,\n\t\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand,\n\t\t\t\t\tretainedDefaults(before.automation, command),\n\t\t\t\t)"
 			},
 			"UpdateAutomationWithoutDefaults.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",

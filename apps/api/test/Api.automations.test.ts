@@ -375,6 +375,30 @@ it("clears workflow defaults and removes the Automation from the default Agent f
 			expect((yield* list("/v1/automations")).body.data.map(({ id }) => id)).toEqual(
 				expect.arrayContaining([saved.body.id, delegated.body.id]),
 			)
+			const route = `/v1/automations/${saved.body.id}`
+			const withAgent = yield* call<AutomationBody>(apiFetch, "POST", route, { agent: agentId })
+			expect(withAgent).toMatchObject({
+				status: 200,
+				body: { agent: { id: agentId, version: 1 }, environment_id: null },
+			})
+			const withBoth = yield* call<AutomationBody>(apiFetch, "POST", route, {
+				environment_id: environmentId,
+			})
+			expect(withBoth).toMatchObject({
+				status: 200,
+				body: { agent: { id: agentId, version: 1 }, environment_id: environmentId },
+			})
+			const replacement = yield* call<{ id: string }>(apiFetch, "POST", "/v1/environments", {
+				name: "Replacement workflow Environment",
+			})
+			const switched = yield* call<AutomationBody>(apiFetch, "POST", route, {
+				agent: null,
+				environment_id: replacement.body.id,
+			})
+			expect(switched).toMatchObject({
+				status: 200,
+				body: { agent: null, environment_id: replacement.body.id },
+			})
 		}),
 	))
 

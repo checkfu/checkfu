@@ -2060,21 +2060,36 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					content_changed,
 				}
 				const { agent_id, environment_id: nextEnvironment } = next
-				const receipt = yield* agent_id === null
-					? nextEnvironment === null
-						? updatesWithoutDefaults.send(new UpdateAutomationWithoutDefaults(changes))
+				const setAgent =
+					agent_id !== null &&
+					(agent_id !== current.agent_id || agentVersion !== current.agent_version)
+				const setEnvironment =
+					nextEnvironment !== null && nextEnvironment !== current.environment_id
+				const clear_agent = agent_id === null
+				const clear_environment = nextEnvironment === null
+				const receipt = yield* !setAgent
+					? !setEnvironment
+						? updatesWithoutDefaults.send(
+								new UpdateAutomationWithoutDefaults({
+									...changes,
+									clear_agent,
+									clear_environment,
+								}),
+							)
 						: updatesWithEnvironment.send(
 								new UpdateAutomationWithEnvironment({
 									...changes,
 									environment_id: nextEnvironment,
+									clear_agent,
 								}),
 							)
-					: nextEnvironment === null
+					: !setEnvironment
 						? updatesWithAgent.send(
 								new UpdateAutomationWithAgent({
 									...changes,
 									agent_id,
 									agent_version: agentVersion,
+									clear_environment,
 								}),
 							)
 						: updates.send(

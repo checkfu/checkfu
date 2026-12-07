@@ -76,6 +76,8 @@ const updateFields = {
 }
 const updateAgentFields = { agent_id: BoundedAgentId, agent_version: PositiveInt }
 const updateEnvironmentFields = { environment_id: BoundedEnvironmentId }
+const clearAgent = { clear_agent: Schema.Boolean }
+const clearEnvironment = { clear_environment: Schema.Boolean }
 const changes = {
 	events: [AutomationUpdated],
 	reply: { revision: PositiveInt },
@@ -98,7 +100,7 @@ export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
 
 export class UpdateAutomationWithAgent extends Domain.Command("UpdateAutomationWithAgent", {
 	...changes,
-	input: { ...updateFields, ...updateAgentFields },
+	input: { ...updateFields, ...updateAgentFields, ...clearEnvironment },
 	rejects: [...updateRejects, ...agentRejects],
 }) {}
 
@@ -106,7 +108,7 @@ export class UpdateAutomationWithEnvironment extends Domain.Command(
 	"UpdateAutomationWithEnvironment",
 	{
 		...changes,
-		input: { ...updateFields, ...updateEnvironmentFields },
+		input: { ...updateFields, ...updateEnvironmentFields, ...clearAgent },
 		rejects: [...updateRejects, ...environmentRejects],
 	},
 ) {}
@@ -115,7 +117,7 @@ export class UpdateAutomationWithoutDefaults extends Domain.Command(
 	"UpdateAutomationWithoutDefaults",
 	{
 		...changes,
-		input: updateFields,
+		input: { ...updateFields, ...clearAgent, ...clearEnvironment },
 		rejects: updateRejects,
 	},
 ) {}

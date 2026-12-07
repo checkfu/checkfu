@@ -92,15 +92,16 @@ const automationUpdated = (
 	scheduleChanged: boolean,
 ) => {
 	const rescheduled = Boolean.every([current.status === "active", scheduleChanged])
-	const {
-		_tag,
-		automation_id: _id,
-		expected_revision: _expected,
-		content_changed: _changed,
-		...configuration
-	} = update
 	return new AutomationUpdated({
-		...configuration,
+		name: update.name,
+		description: update.description,
+		text: update.text,
+		schedule: update.schedule,
+		session_inputs: update.session_inputs,
+		metadata: update.metadata,
+		graph: update.graph,
+		platform_triggers: update.platform_triggers,
+		polling: update.polling,
 		...defaults,
 		revision: current.revision + 1,
 		activation: rescheduled ? current.activation + 1 : current.activation,
@@ -108,33 +109,15 @@ const automationUpdated = (
 	})
 }
 
-const agentIsAvailable = (
-	current: AutomationState,
-	agent: AgentState,
-	agentId: string,
-	version: number,
-) =>
-	Boolean.some([
-		Boolean.every([agentId === current.agent_id, version === current.agent_version]),
-		Boolean.every([
-			agent.status === "active",
-			agent.workspace_id === current.workspace_id,
-			version <= agent.version,
-		]),
+const agentIsAvailable = (workspace: string, agent: AgentState, version: number) =>
+	Boolean.every([
+		agent.status === "active",
+		agent.workspace_id === workspace,
+		version <= agent.version,
 	])
 
-const environmentIsAvailable = (
-	current: AutomationState,
-	environment: EnvironmentState,
-	environmentId: string,
-) =>
-	Boolean.some([
-		environmentId === current.environment_id,
-		Boolean.every([
-			environment.status === "active",
-			environment.workspace_id === current.workspace_id,
-		]),
-	])
+const environmentIsAvailable = (workspace: string, environment: EnvironmentState) =>
+	Boolean.every([environment.status === "active", environment.workspace_id === workspace])
 
 const validateAgent = (
 	current: AutomationState,
@@ -142,7 +125,7 @@ const validateAgent = (
 	version: number,
 	agent: AgentState,
 ) => {
-	if (agentIsAvailable(current, agent, agent_id, version)) {
+	if (agentIsAvailable(current.workspace_id, agent, version)) {
 		return null
 	}
 	if (Boolean.some([agent.status === "", agent.workspace_id !== current.workspace_id])) {
@@ -158,7 +141,7 @@ const validateEnvironment = (
 	environment_id: EnvironmentId,
 	environment: EnvironmentState,
 ) => {
-	if (environmentIsAvailable(current, environment, environment_id)) {
+	if (environmentIsAvailable(current.workspace_id, environment)) {
 		return null
 	}
 	return Boolean.some([
@@ -173,21 +156,20 @@ const validateEnvironment = (
 const changedAgentIsAvailable = (
 	{ before, after }: StateChange,
 	agent: AgentState,
-	command: Pick<UpdateAutomation, "agent_id" | "agent_version">,
+	version: number,
 ) =>
 	Boolean.some([
 		after.revision === before.revision,
-		agentIsAvailable(before, agent, command.agent_id, command.agent_version),
+		agentIsAvailable(before.workspace_id, agent, version),
 	])
 
 const changedEnvironmentIsAvailable = (
 	{ before, after }: StateChange,
 	environment: EnvironmentState,
-	environment_id: string,
 ) =>
 	Boolean.some([
 		after.revision === before.revision,
-		environmentIsAvailable(before, environment, environment_id),
+		environmentIsAvailable(before.workspace_id, environment),
 	])
 
 const storesUsableSchedule = ({ before, after }: StateChange, schedule: Update["schedule"]) =>
@@ -229,7 +211,18 @@ const activeScheduleChangeRestarts = (
 	])
 }
 
-const withoutDefaults = { agent_id: "", agent_version: 0, environment_id: "" }
+const retainedAgent = (state: AutomationState, clear: boolean) =>
+	clear
+		? { agent_id: "", agent_version: 0 }
+		: { agent_id: state.agent_id, agent_version: state.agent_version }
+
+const retainedEnvironment = (state: AutomationState, clear: boolean) =>
+	clear ? "" : state.environment_id
+
+const retainedDefaults = (state: AutomationState, command: UpdateAutomationWithoutDefaults) => ({
+	...retainedAgent(state, command.clear_agent),
+	environment_id: retainedEnvironment(state, command.clear_environment),
+})
 
 export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, {
 	reads: { automation: Automation, agent: Agent, environment: Environment },
@@ -263,13 +256,12 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			changedAgentIsAvailable(
 				{ before: before.automation, after: after.automation },
 				before.agent,
-				command,
+				command.agent_version,
 			),
-		AChangedEnvironmentIsActive: ({ before, after, command }) =>
+		AChangedEnvironmentIsActive: ({ before, after }) =>
 			changedEnvironmentIsAvailable(
 				{ before: before.automation, after: after.automation },
 				before.environment,
-				command.environment_id,
 			),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 			storesUsableSchedule(
@@ -302,7 +294,7 @@ export class UpdateAutomationWithAgentDecision extends Domain.Decision(UpdateAut
 		const defaults = {
 			agent_id: command.agent_id,
 			agent_version: command.agent_version,
-			environment_id: "",
+			environment_id: retainedEnvironment(automation.state, command.clear_environment),
 		}
 		const updated = planUpdate(automation.id, automation.state, command, defaults)
 		if (updated === null) {
@@ -325,7 +317,7 @@ export class UpdateAutomationWithAgentDecision extends Domain.Decision(UpdateAut
 			changedAgentIsAvailable(
 				{ before: before.automation, after: after.automation },
 				before.agent,
-				command,
+				command.agent_version,
 			),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 			storesUsableSchedule(
@@ -336,7 +328,7 @@ export class UpdateAutomationWithAgentDecision extends Domain.Decision(UpdateAut
 			storesUsableGraph({ before: before.automation, after: after.automation }, command, {
 				agent_id: command.agent_id,
 				agent_version: command.agent_version,
-				environment_id: "",
+				environment_id: retainedEnvironment(before.automation, command.clear_environment),
 			}),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			updatesLiveRevision(
@@ -360,7 +352,10 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 			environment: command.environment_id,
 		}),
 		decide: ({ automation, environment }, command) => {
-			const defaults = { agent_id: "", agent_version: 0, environment_id: command.environment_id }
+			const defaults = {
+				...retainedAgent(automation.state, command.clear_agent),
+				environment_id: command.environment_id,
+			}
 			const updated = planUpdate(automation.id, automation.state, command, defaults)
 			if (updated === null) {
 				return []
@@ -378,11 +373,10 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 		},
 		reply: (states) => ({ revision: states.automation.revision }),
 		transitions: {
-			AChangedEnvironmentIsActive: ({ before, after, command }) =>
+			AChangedEnvironmentIsActive: ({ before, after }) =>
 				changedEnvironmentIsAvailable(
 					{ before: before.automation, after: after.automation },
 					before.environment,
-					command.environment_id,
 				),
 			AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 				storesUsableSchedule(
@@ -391,8 +385,7 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 				),
 			AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 				storesUsableGraph({ before: before.automation, after: after.automation }, command, {
-					agent_id: "",
-					agent_version: 0,
+					...retainedAgent(before.automation, command.clear_agent),
 					environment_id: command.environment_id,
 				}),
 			AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
@@ -415,7 +408,8 @@ export class UpdateAutomationWithoutDefaultsDecision extends Domain.Decision(
 		reads: { automation: Automation },
 		keyOf: (command) => ({ automation: command.automation_id }),
 		decide: ({ automation }, command) => {
-			const updated = planUpdate(automation.id, automation.state, command, withoutDefaults)
+			const defaults = retainedDefaults(automation.state, command)
+			const updated = planUpdate(automation.id, automation.state, command, defaults)
 			if (updated === null) {
 				return []
 			}
@@ -424,7 +418,7 @@ export class UpdateAutomationWithoutDefaultsDecision extends Domain.Decision(
 			}
 			return [
 				automation.record(
-					automationUpdated(automation.state, command, withoutDefaults, updated.scheduleChanged),
+					automationUpdated(automation.state, command, defaults, updated.scheduleChanged),
 				),
 			]
 		},
@@ -439,7 +433,7 @@ export class UpdateAutomationWithoutDefaultsDecision extends Domain.Decision(
 				storesUsableGraph(
 					{ before: before.automation, after: after.automation },
 					command,
-					withoutDefaults,
+					retainedDefaults(before.automation, command),
 				),
 			AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 				updatesLiveRevision(
