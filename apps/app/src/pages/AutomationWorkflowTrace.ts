@@ -139,11 +139,18 @@ export function automationTrace<M>(
 									),
 								),
 							),
-					...(step.criteria ?? []).map(({ attempt, checks }) =>
+					...(step.criteria ?? []).map(({ attempt, checks, artifact }) =>
 						h.div
 							.key(String(attempt))
 							.children(
 								h.strong.children(`Attempt ${attempt}`),
+								artifact === undefined
+									? null
+									: h.small
+											.attrs(sx(ui.muted))
+											.children(
+												`${artifact.artifact_id} · ${artifact.path} · Version ${artifact.version}`,
+											),
 								h.ul.children(
 									Object.entries(checks).map(([name, check]) =>
 										h.li

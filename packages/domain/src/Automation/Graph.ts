@@ -446,7 +446,11 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 		return []
 	}
 	if (node.type === "agent") {
-		return node.prompt === undefined ? [] : [node.prompt]
+		const source = node.criteria?.source
+		return [
+			...(node.prompt === undefined ? [] : [node.prompt]),
+			...(source === undefined ? [] : [source.artifact_id, source.path, source.revision_prompt]),
+		]
 	}
 	if (node.type === "end") {
 		return node.result === undefined ? [] : [node.result]
@@ -755,6 +759,14 @@ const agentProblems = (id: string, node: AutomationNode): ReadonlyArray<string> 
 	}
 	if (node.criteria !== undefined && node.then?.not_met === undefined) {
 		return [`${id}: wire the "not_met" exit when using criteria.`]
+	}
+	const source = node.criteria?.source
+	if (
+		source !== undefined &&
+		!hasWorkflowTemplateReference(source.path) &&
+		!Schema.is(ArtifactPath)(source.path)
+	) {
+		return [`${id}: use a criteria path relative to the Artifact root.`]
 	}
 	return node.criteria === undefined && node.then?.not_met !== undefined
 		? [`${id}: the "not_met" exit requires criteria.`]
@@ -1740,7 +1752,24 @@ export const walkGraph = <R>(
 					yield* append({ node: id, type: "agent", exit: null })
 					return { kind: "agent", steps } satisfies GraphOutcome
 				}
-				const reply: AutomationAgentResult = yield* effects.agent(id, node, inputs, visit)
+				const source = node.criteria?.source
+				const render = (text: string) => renderTemplate(text, context(), inputs)
+				const resolved =
+					source === undefined || node.criteria === undefined
+						? node
+						: {
+								...node,
+								criteria: {
+									...node.criteria,
+									source: {
+										...source,
+										artifact_id: render(source.artifact_id),
+										path: render(source.path),
+										revision_prompt: render(source.revision_prompt),
+									},
+								},
+							}
+				const reply: AutomationAgentResult = yield* effects.agent(id, resolved, inputs, visit)
 				const content =
 					reply.output === undefined
 						? undefined

@@ -3,6 +3,7 @@ import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import type { AutomationRunResource } from "@checkfu/sdk/Api"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -422,6 +423,190 @@ it(
 			} finally {
 				await Promise.all([provider.close(), model.close(), removeCrashedRuntimes(stages)])
 			}
+		}
+	},
+)
+
+it(
+	"judges the Artifact version written for each attempt and records the revision prompt",
+	{ tags: ["acceptance"], timeout: 480_000 },
+	async ({ signal }) => {
+		const judged: Array<string> = []
+		const provider = await startJudgmentProvider((body) => {
+			const { state } = JSON.parse(body) as { readonly state: string }
+			judged.push(state)
+			return {
+				answers: { ready: { type: "noul", noul: state === "Approved report" ? 0.98 : 0.04 } },
+				usage: { input_tokens: 7 },
+			}
+		})
+		const revisionPrompt = "Update draft.md in the report Artifact."
+		const write = Promise.withResolvers<void>()
+		const model = await startFakeOpenAIResponsesServer(async ({ lastUserText }) => {
+			if (lastUserText.startsWith(revisionPrompt)) {
+				await write.promise
+				return { kind: "reply", text: "The Artifact was updated." }
+			}
+			return { kind: "reply", text: "The draft is ready for review." }
+		})
+		let worker: Awaited<ReturnType<typeof startJudgmentWorker>> | undefined
+		try {
+			worker = await startAlchemyDev(model.baseUrl, provider.url, undefined, {
+				signal,
+				oauthProviderUrl: provider.url,
+				oauthProviderOrigin: "https://api.typesafe.ai",
+				waitForApply: true,
+				fixture: {
+					config: "apps/api/test/workerd/WorkflowModelFixture.stack.ts",
+					stack: "WorkflowModelFixture",
+					worker: "ApiWorker",
+				},
+			})
+			const { apiJson, createResource, pollResourceReady } = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [artifact, agent, environment, providerCredential] = await Promise.all([
+				createResource("/v1/artifacts", {
+					name: "Report",
+					files: [{ path: "draft.md", content: "Incomplete report" }],
+				}),
+				createResource("/v1/agents", { name: "Report writer", model: "gpt-4o-mini" }),
+				createResource("/v1/environments", { name: "Reports" }),
+				createResource("/v1/provider_credentials", {
+					provider: "typesafe",
+					display_name: "Artifact review",
+					key: "artifact-judgment-fixture",
+				}),
+			])
+			const definition = (artifactId: string) => ({
+				name: "Review the report Artifact",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [userMessage("Prepare the report Artifact.")],
+				start: "draft",
+				nodes: {
+					draft: {
+						type: "agent",
+						criteria: {
+							provider_credential_id: providerCredential.id,
+							checks: [{ name: "ready", ask: "Does the report meet the rubric?" }],
+							source: {
+								type: "artifact",
+								artifact_id: artifactId,
+								path: "draft.md",
+								revision_prompt: revisionPrompt,
+							},
+							max_attempts: 2,
+						},
+						then: { done: "end", needs_action: null, not_met: null, error: null },
+					},
+					end: { type: "end", result: "{{nodes.draft.output.text}}" },
+				},
+			})
+			const automation = await createResource("/v1/automations", definition(artifact.id))
+			const queued = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${automation.id}/run`,
+				{
+					method: "POST",
+					signal,
+				},
+			)
+			expect(queued.status).toBe(201)
+			const runPath = `/v1/automation_runs/${queued.body.id}`
+			const revision = await model
+				.waitForRequest(({ lastUserText }) => lastUserText.startsWith(revisionPrompt), 40_000)
+				.catch(async (error: unknown) => {
+					const run = await apiJson(runPath, { signal })
+					throw new Error(
+						`The Agent revision was not requested. ${JSON.stringify({ run: run.body, prompts: model.requests.map(({ lastUserText }) => lastUserText), judged })}`,
+						{ cause: error },
+					)
+				})
+			expect(revision.lastUserText).toContain("Does the report meet the rubric?")
+			expect(judged).toEqual(["Incomplete report"])
+			const revised = await apiJson(`/v1/artifacts/${artifact.id}/versions`, {
+				method: "POST",
+				body: { version: 1, files: [{ path: "draft.md", content: "Approved report" }] },
+				signal,
+			})
+			expect(revised.status).toBe(201)
+			write.resolve()
+			const run = await pollResourceReady<typeof AutomationRunResource.Encoded>(
+				runPath,
+				({ status }) => status === "succeeded",
+				35_000,
+				signal,
+			)
+			expect(judged).toEqual(["Incomplete report", "Approved report"])
+			expect(run).toMatchObject({
+				result: "The Artifact was updated.",
+				steps: [
+					{
+						node: "draft",
+						exit: "done",
+						criteria: [
+							{ attempt: 1, artifact: { artifact_id: artifact.id, path: "draft.md", version: 1 } },
+							{ attempt: 2, artifact: { artifact_id: artifact.id, path: "draft.md", version: 2 } },
+						],
+					},
+					{ node: "end" },
+				],
+			})
+			const owner = await createResource("/v1/workspaces", { name: "Separate reports" })
+			const foreign = await apiJson<{ readonly id: string }>("/v1/artifacts", {
+				method: "POST",
+				headers: { [WORKSPACE_HEADER]: owner.id },
+				body: {
+					name: "Separate report",
+					files: [{ path: "draft.md", content: "Another team's report" }],
+				},
+				signal,
+			})
+			expect(foreign.status).toBe(201)
+			expect(
+				await apiJson("/v1/automations", {
+					method: "POST",
+					body: definition(foreign.body.id),
+					signal,
+				}),
+			).toMatchObject({
+				status: 400,
+				body: { error: { message: "draft: choose an available resource in this workspace." } },
+			})
+			const withReference = await createResource(
+				"/v1/automations",
+				definition("{{trigger.body.artifact_id}}"),
+			)
+			const denied = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${withReference.id}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { artifact_id: foreign.body.id } },
+					signal,
+				},
+			)
+			expect(denied.status).toBe(201)
+			const unavailable = await pollResourceReady<typeof AutomationRunResource.Encoded>(
+				`/v1/automation_runs/${denied.body.id}`,
+				({ status }) => status === "failed",
+				35_000,
+				signal,
+			)
+			expect(unavailable.steps).toMatchObject([
+				{
+					node: "draft",
+					exit: "error",
+					error: { type: "workflow_resource_unavailable" },
+				},
+			])
+			expect(judged).toEqual(["Incomplete report", "Approved report"])
+		} finally {
+			write.resolve()
+			await worker?.stop()
+			await model.close()
+			await provider.close()
 		}
 	},
 )

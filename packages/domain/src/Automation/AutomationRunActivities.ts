@@ -1,6 +1,6 @@
 import type * as Effect from "effect/Effect"
 import type { SessionId } from "@checkfu/sdk/Schemas"
-import { AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Activity, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
@@ -18,6 +18,10 @@ import { AutomationExecutionStop } from "./AutomationRunLifecycle.command.ts"
 const JudgmentAnswer = Schema.Struct({
 	probabilities: Schema.Array(Schema.Finite),
 	input_tokens: Schema.optionalKey(NonNegativeInt),
+})
+const CriteriaAnswer = Schema.Struct({
+	...JudgmentBatchAnswer.fields,
+	artifact: Schema.optionalKey(AutomationCriterionArtifact),
 })
 
 export const AutomationAgentCompletion = Schema.Struct({
@@ -66,7 +70,7 @@ export type AutomationStepStart = typeof AutomationStepStart.Type
 
 export const AUTOMATION_RUN_ACTIVITIES = {
 	askDecision: { name: "ask-decision", success: JudgmentAnswer, error: JudgmentRefused },
-	askCriteria: { name: "ask-criteria", success: JudgmentBatchAnswer, error: JudgmentRefused },
+	askCriteria: { name: "ask-criteria", success: CriteriaAnswer, error: JudgmentRefused },
 	reviseAgent: { name: "revise-agent", success: Schema.NullOr(NonNegativeInt) },
 	sendHttp: { name: "http-request", success: Schema.Json, error: WorkflowHttpRefused },
 	runCode: { name: "execute-code", success: Schema.Json, error: WorkflowCodeRefused },
@@ -142,7 +146,7 @@ export const recordRunResult = <R>(execute: Effect.Effect<void, never, R>) =>
 export const askWorkflowCriteria = <R>(
 	node: string,
 	attempt: number,
-	execute: Effect.Effect<JudgmentBatchAnswer, JudgmentRefused, R>,
+	execute: Effect.Effect<typeof CriteriaAnswer.Type, JudgmentRefused, R>,
 ) =>
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.askCriteria,

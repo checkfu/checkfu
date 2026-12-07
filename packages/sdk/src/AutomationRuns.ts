@@ -52,6 +52,12 @@ export const AutomationStoredOutput = Schema.Struct({
 }).annotate({ identifier: "AutomationStoredOutput" })
 export type AutomationStoredOutput = typeof AutomationStoredOutput.Type
 
+export const AutomationCriterionArtifact = Schema.Struct({
+	artifact_id: ResourceId,
+	path: Schema.String,
+	version: PositiveInt,
+})
+
 export const AutomationRunStep = Schema.Struct({
 	node: AutomationNodeId,
 	type: Schema.Literals([
@@ -124,6 +130,7 @@ export const AutomationRunStep = Schema.Struct({
 					}),
 				),
 				input_tokens: Schema.optionalKey(NonNegativeInt),
+				artifact: Schema.optionalKey(AutomationCriterionArtifact),
 			}),
 		).check(Schema.isMaxLength(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
 	),

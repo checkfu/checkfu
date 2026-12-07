@@ -1,6 +1,7 @@
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { criteriaArtifactRead } from "@checkfu/domain/Automation/AgentCriteria"
 import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
@@ -683,7 +684,9 @@ const workflowResourceValidation = (
 ) =>
 	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
 		for (const [id, node] of Object.entries(graph.nodes)) {
-			const action = node.type === "each" ? node.do : node
+			const candidate = node.type === "each" ? node.do : node
+			const source = node.type === "agent" ? node.criteria?.source : undefined
+			const action = source === undefined ? candidate : criteriaArtifactRead(source)
 			if (node.type === "each" && action.type === "run") {
 				const child = yield* automations.get(action.automation_id)
 				if (

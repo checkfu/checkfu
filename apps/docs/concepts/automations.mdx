@@ -95,6 +95,20 @@ On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a diffe
 
 Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt.
 
+Set `criteria.source` to review an Artifact file. Each attempt reads the current version of that file and records the version with its answers. The revision prompt tells the Agent where to save a revised version. The Agent reply remains available to later steps through `{{nodes.<id>.output.text}}`.
+
+```yaml
+criteria:
+  checks:
+    - name: next_action
+      ask: Does the draft explain the reader's next action?
+  source:
+    type: artifact
+    artifact_id: art_report
+    path: draft.md
+    revision_prompt: Update draft.md in the report Artifact to address the checks below.
+```
+
 Use an `http` node to send a request to a public HTTPS endpoint. Attach a vault credential to authenticate the request. `out` exposes the response status and a bounded body as `{{nodes.<id>.output}}`. Request failures take `error`, or fail the run if that exit is `null`. Preview stops before sending the request.
 
 Add `guard: { ask: "…" }` and wire `then.refused` to check an HTTP request, script, or tool call before it runs. The guard sends the rendered action and trigger to the judgment provider. A confident `run` proceeds. `review` and `unsure` wait for approval. `refuse`, a decline, or an approval timeout takes `refused`. The trace records the guard's probabilities and any approval outcome.

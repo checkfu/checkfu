@@ -31,6 +31,7 @@ export {
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	AutomationNodeId,
 	AutomationRunStep,
+	AutomationCriterionArtifact,
 	AutomationStoredOutput,
 	AutomationScriptCall,
 	AutomationActionAttempt,
@@ -1651,6 +1652,16 @@ export const AutomationGuard = Schema.Struct({
 })
 export type AutomationGuard = typeof AutomationGuard.Type
 
+export const AutomationCriteriaArtifactSource = Schema.Struct({
+	type: Schema.Literal("artifact"),
+	artifact_id: ResourceId,
+	path: AutomationTemplate,
+	revision_prompt: MessageText,
+}).annotate({
+	description:
+		"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
+})
+
 export const AutomationCriteria = Schema.Struct({
 	checks: Schema.Array(
 		Schema.Struct({ name: AutomationNodeId, ask: AutomationQuestionText }),
@@ -1669,6 +1680,7 @@ export const AutomationCriteria = Schema.Struct({
 	on_unsure: Schema.optionalKey(Schema.Literals(["accept", "revise"])),
 	sure_at: Schema.optionalKey(AutomationSureAt),
 	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
+	source: Schema.optionalKey(AutomationCriteriaArtifactSource),
 }).annotate({ identifier: "AutomationCriteria" })
 export type AutomationCriteria = typeof AutomationCriteria.Type
 

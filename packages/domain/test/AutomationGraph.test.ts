@@ -93,6 +93,34 @@ describe("automation graph", () => {
 		expect(graphProblems(graph(1))).toEqual([])
 		expect(graphProblems(graph(2))).toContain("delegate: run each child with a concurrency of 1.")
 	})
+	it("keeps an explicit Artifact source and revision prompt on Agent criteria", () => {
+		const source = {
+			type: "artifact",
+			artifact_id: "art_report",
+			path: "draft.md",
+			revision_prompt: "Revise draft.md in the report Artifact.",
+		}
+		const graph = Option.getOrThrow(
+			decodeGraph(
+				JSON.stringify({
+					start: "draft",
+					nodes: {
+						draft: {
+							type: "agent",
+							criteria: {
+								checks: [{ name: "clear", ask: "Does the draft identify the action?" }],
+								source,
+							},
+							then: { done: "end", error: null, needs_action: null, not_met: null },
+						},
+						end: { type: "end" },
+					},
+				}),
+			),
+		)
+		expect(graph.nodes.draft).toMatchObject({ criteria: { source } })
+		expect(graphProblems(graph)).toEqual([])
+	})
 	it.effect("pauses Preview before calling a model step", () =>
 		Effect.gen(function* () {
 			const graph = {

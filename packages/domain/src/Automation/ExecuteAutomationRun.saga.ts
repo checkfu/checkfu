@@ -13,16 +13,24 @@ import { DurableClock, DurableDeferred } from "effect/workflow"
 import {
 	MAX_AUTOMATION_CHILD_DEPTH,
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+	PositiveInt,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationNode, AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type {
+	AutomationCriteria,
+	AutomationNode,
+	AutomationRunStep,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import { FenceSessionAdmission } from "../Session/ArchiveSession.command.ts"
 import { SendUserInterrupt } from "../Session/SendUserInterrupt.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
-import { criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
+import { MessageText } from "../Session/SessionTypes.ts"
+import { criteriaArtifactRead, criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
 import { AutomationId, automationRunId } from "./Automation.id.ts"
 import {
 	askDecision,
@@ -201,6 +209,11 @@ const cursorLimit = WorkflowResourceRefused.make({
 })
 
 const utf8 = new TextEncoder()
+const criteriaArtifactContent = Schema.is(
+	Schema.Struct({ content: Schema.String, version: PositiveInt }),
+)
+const criteriaRefusal = (error_type: string, message: string) =>
+	JudgmentRefused.make({ error_type, message, unrecoverable: false })
 
 type WorkflowOutputOwner = {
 	readonly workspace_id: WorkspaceId
@@ -833,6 +846,61 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			}
 			return settled
 		})
+		const readCriteriaArtifact = Effect.fnUntraced(function* (
+			key: string,
+			snapshot: AutomationSnapshot,
+			step: string,
+			source: NonNullable<AutomationCriteria["source"]>,
+		) {
+			if (resources === undefined) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_unavailable",
+						"Artifact criteria are unavailable.",
+					),
+				)
+			}
+			if (
+				!Schema.is(ResourceId)(source.artifact_id) ||
+				!Schema.is(MessageText)(source.revision_prompt)
+			) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_invalid",
+						"Render a valid Artifact ID and revision prompt for criteria.",
+					),
+				)
+			}
+			const { exit, output } = yield* resources
+				.execute({
+					workspace_id: snapshot.workspace_id,
+					automation_id: snapshot.id,
+					run_id: key,
+					step,
+					request: criteriaArtifactRead(source),
+				})
+				.pipe(Effect.mapError((failure) => criteriaRefusal(failure.error_type, failure.message)))
+			if (exit !== "out" || !criteriaArtifactContent(output)) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_missing",
+						"The Artifact file for criteria is missing.",
+					),
+				)
+			}
+			if (utf8.encode(output.content).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_too_large",
+						"The Artifact file for criteria exceeds 64 KiB.",
+					),
+				)
+			}
+			return {
+				state: output.content,
+				artifact: { artifact_id: source.artifact_id, path: source.path, version: output.version },
+			}
+		})
 		const runAgent = Effect.fn(function* (
 			key: string,
 			trigger: AutomationRunTrigger & { readonly state: AutomationSnapshot },
@@ -907,16 +975,28 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				}
 				const review = interruptibleAction(
 					key,
-					judgment.askMany({
-						automation_id: trigger.source.id,
-						run: trigger.event.run,
-						node: id,
-						model: DEFAULT_DECIDE_MODEL,
-						state: reply.output ?? "",
-						questions: criteriaQuestions(criteria),
-						...(criteria.provider_credential_id === undefined
-							? {}
-							: { provider_credential_id: criteria.provider_credential_id }),
+					Effect.gen(function* () {
+						const { state, ...source } =
+							criteria.source === undefined
+								? { state: reply.output ?? "" }
+								: yield* readCriteriaArtifact(
+										key,
+										trigger.state,
+										`${activity}/criteria/${attempt}`,
+										criteria.source,
+									)
+						const answer = yield* judgment.askMany({
+							automation_id: trigger.source.id,
+							run: trigger.event.run,
+							node: id,
+							model: DEFAULT_DECIDE_MODEL,
+							state,
+							questions: criteriaQuestions(criteria),
+							...(criteria.provider_credential_id === undefined
+								? {}
+								: { provider_credential_id: criteria.provider_credential_id }),
+						})
+						return { ...answer, ...source }
 					}),
 					(failure) => JudgmentRefused.make(failure),
 				)
@@ -956,9 +1036,21 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					} satisfies AutomationAgentResult
 				}
 				const message = [
-					"Revise your previous reply to meet these checks.",
+					criteria.source?.revision_prompt ?? "Revise your previous reply to meet these checks.",
 					...reviewed.revise,
 				].join("\n")
+				if (!Schema.is(MessageText)(message)) {
+					return {
+						...reply,
+						exit: "error",
+						...admitted,
+						criteria: trace,
+						error: {
+							type: "workflow_criteria_revision_invalid",
+							message: "The rendered revision prompt and checks exceed the Session message limit.",
+						},
+					} satisfies AutomationAgentResult
+				}
 				const next = yield* reviseWorkflowAgent(
 					activity,
 					attempt,

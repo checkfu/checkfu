@@ -346,6 +346,7 @@ export const automationDependencyIds = (body: {
 					...(action.environment_id === undefined ? [] : [action.environment_id]),
 					...(action.vault_ids ?? []),
 					...mountedMemoryStores(action.resources),
+					...(action.criteria?.source === undefined ? [] : [action.criteria.source.artifact_id]),
 				]
 			case "approve":
 			case "code":

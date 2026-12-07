@@ -143,6 +143,10 @@ import {
 	workflowChildFields,
 } from "./WorkflowChildEditor.ts"
 import {
+	ArtifactCriteriaDraft,
+	workflowArtifactCriteriaFields,
+} from "./WorkflowArtifactCriteriaEditor.ts"
+import {
 	EachDraft,
 	eachDraftOf,
 	eachNodeOf,
@@ -334,6 +338,7 @@ const Message = UiSchema.TaggedEnum({
 	HttpHeaders: { id: Schema.String, text: Schema.String },
 	HttpMethod: { id: Schema.String, method: AutomationHttpMethod },
 	FocusHttp: { id: Schema.String, field: Schema.Literals(["url", "headers"]) },
+	ArtifactCriteriaDraftEdited: { id: Schema.String, draft: ArtifactCriteriaDraft },
 	ConfiguredStepDraftEdited: { id: Schema.NullOr(Schema.String), draft: ConfiguredStepDraft },
 	CancelConfiguredStepDraft: {},
 	EditActionGuard: { id: Schema.String, draft: ActionGuardDraft },
@@ -1381,6 +1386,37 @@ function approvalFields(
 	]
 }
 
+const agentCriteriaFields = (
+	h: Html.H<Message>,
+	id: string,
+	node: AgentStep,
+	busy: boolean,
+	draft: ArtifactCriteriaDraft | undefined,
+) => {
+	const criteria = node.criteria
+	if (criteria === undefined) {
+		return []
+	}
+	return [
+		workflowAgentChecks(h, criteria),
+		workflowArtifactCriteriaFields(
+			h,
+			id,
+			criteria.source,
+			draft,
+			busy,
+			(next) => Message.ArtifactCriteriaDraftEdited({ id, draft: next }),
+			(source) => {
+				const { source: _previous, ...checks } = criteria
+				return Message.Replace({
+					id,
+					node: { ...node, criteria: source === null ? checks : { ...checks, source } },
+				})
+			},
+		),
+	]
+}
+
 function agentFields(
 	h: Html.H<Message>,
 	id: string,
@@ -1389,6 +1425,7 @@ function agentFields(
 	targets: ReadonlyArray<string>,
 	invalidTimeout: string | undefined,
 	busy: boolean,
+	criteriaDraft: ArtifactCriteriaDraft | undefined,
 ) {
 	const update = (node: AgentStep) => Message.Replace({ id, node })
 	const then = node.then
@@ -1465,7 +1502,7 @@ function agentFields(
 						? h.div.attrs(sx(styles.row)).children(mode(false, "Hand off to the Session"))
 						: null,
 				]),
-		workflowAgentChecks(h, node.criteria),
+		...agentCriteriaFields(h, id, node, busy, criteriaDraft),
 		h.details.children(
 			h.summary.children("Step JSON"),
 			h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2)),
@@ -1480,6 +1517,7 @@ function stepFields(
 	fields: ReadonlyArray<string>,
 	busy: boolean,
 	editDecision: (id: string, node: DecisionNode) => ReturnType<typeof decisionFields<Message>>,
+	criteriaDraft: ArtifactCriteriaDraft | undefined,
 ) {
 	const next = successor(node)
 	const update = (changed: Node) => Message.Replace({ id, node: changed })
@@ -1499,6 +1537,9 @@ function stepFields(
 					h.option.attr("value", "stop").children("Stop"),
 				),
 		])
+	if (node.type === "agent") {
+		return agentCriteriaFields(h, id, node, busy, criteriaDraft)
+	}
 	if (node.type === "decide") {
 		return [
 			...editDecision(id, node),
@@ -1549,6 +1590,7 @@ const WorkflowEditorModel = Schema.Struct({
 	newStep: Schema.NullOr(ConfiguredStepDraft),
 	guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 	decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
+	artifactCriteriaDrafts: Schema.Record(Schema.String, ArtifactCriteriaDraft),
 	criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 	stepInsertKind: WorkflowStepKind,
 	stepInsertPosition: Schema.NullOr(Schema.String),
@@ -1632,6 +1674,7 @@ const AutomationWorkflow = Html.component({
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
+				artifactCriteriaDrafts: {},
 				stepInsertKind: "if",
 				stepInsertPosition: null,
 				prompt: props.prompt,
@@ -1691,6 +1734,7 @@ const AutomationWorkflow = Html.component({
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
+					artifactCriteriaDrafts: {},
 					stepInsertKind: "if",
 					stepInsertPosition: null,
 					selected: recipe.graph.start,
@@ -1800,6 +1844,12 @@ const AutomationWorkflow = Html.component({
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
+			ArtifactCriteriaDraftEdited: ($, { id, draft }) =>
+				$.model.busy
+					? $.model
+					: $.evolve({
+							artifactCriteriaDrafts: { ...$.model.artifactCriteriaDrafts, [id]: draft },
+						}),
 			ConfiguredStepDraftEdited: ($, { id, draft }) => {
 				const { busy, graph, configuredDrafts } = $.model
 				if (busy) {
@@ -2218,6 +2268,7 @@ const AutomationWorkflow = Html.component({
 					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
+					artifactCriteriaDrafts: withoutStep($.model.artifactCriteriaDrafts, id),
 				}).run(
 					revealWorkflowCard(selected),
 					HtmlCommand.focus(StepHeading.at(selected), () => Component.noop),
@@ -2309,6 +2360,7 @@ const AutomationWorkflow = Html.component({
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
+					artifactCriteriaDrafts: {},
 					stepInsertKind: "if",
 					stepInsertPosition: null,
 					source: null,
@@ -2601,6 +2653,7 @@ const AutomationWorkflow = Html.component({
 						forwardDestinations(graph, id),
 						model.invalidTimeouts[id],
 						model.busy,
+						model.artifactCriteriaDrafts[id],
 					)
 				}
 				if (node.type === "approve") {
@@ -2819,7 +2872,15 @@ const AutomationWorkflow = Html.component({
 					])
 				}
 				return order !== null
-					? stepFields(h, id, node, fields, model.busy, editDecision)
+					? stepFields(
+							h,
+							id,
+							node,
+							fields,
+							model.busy,
+							editDecision,
+							model.artifactCriteriaDrafts[id],
+						)
 					: h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2))
 			}
 			const text = (
@@ -3085,7 +3146,15 @@ const AutomationWorkflow = Html.component({
 													.children(
 														stepHeader(id, node),
 														id === selected ? removalPanel : null,
-														...stepFields(h, id, node, fields, model.busy, editDecision),
+														...stepFields(
+															h,
+															id,
+															node,
+															fields,
+															model.busy,
+															editDecision,
+															model.artifactCriteriaDrafts[id],
+														),
 													)
 									}),
 								),

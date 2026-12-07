@@ -5952,6 +5952,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
 						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
+						},
 					},
 					required: ["checks"],
 					additionalProperties: false,
@@ -9258,6 +9285,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
 						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
+						},
 					},
 					required: ["checks"],
 					additionalProperties: false,
@@ -12138,6 +12192,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						provider_credential_id: {
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
 						},
 					},
 					required: ["checks"],
@@ -15631,6 +15712,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						provider_credential_id: {
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
 						},
 					},
 					required: ["checks"],
