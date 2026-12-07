@@ -735,6 +735,7 @@ it.each(["stuck", "advanced", "interrupted"] as const)(
 				} else {
 					expect(ran).toEqual([])
 					if (runtime === "interrupted") {
+						expect(harness.resets).toEqual([])
 						expect(idles(all).at(-1)?.stop_reason.type).toBe("interrupted")
 						expect(all.some(({ type }) => type === "session.error")).toBe(false)
 					} else {

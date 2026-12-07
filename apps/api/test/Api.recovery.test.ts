@@ -159,6 +159,7 @@ describe("one Pi conversation per session", () => {
 					}
 					return makeAssistantReply(model, null, `Echo: ${text}`, 1, 1)
 				},
+				{ abortGrace: "30 millis" },
 			)
 
 			return Effect.gen(function* () {
@@ -224,14 +225,17 @@ describe("one Pi conversation per session", () => {
 		() => {
 			const gate = Latch.makeUnsafe(false)
 			const started = Latch.makeUnsafe(false)
-			const { layer, conversations, resets } = makePiDurableTestLayer(async (model, context) => {
-				const text = extractLastUserText(context)
-				if (text === "stuck") {
-					started.openUnsafe()
-					await Effect.runPromise(gate.await)
-				}
-				return makeAssistantReply(model, null, `Echo: ${text}`, 1, 1)
-			})
+			const { layer, conversations, resets } = makePiDurableTestLayer(
+				async (model, context) => {
+					const text = extractLastUserText(context)
+					if (text === "stuck") {
+						started.openUnsafe()
+						await Effect.runPromise(gate.await)
+					}
+					return makeAssistantReply(model, null, `Echo: ${text}`, 1, 1)
+				},
+				{ abortGrace: "30 millis" },
+			)
 
 			return Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
