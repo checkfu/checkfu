@@ -151,6 +151,12 @@ jobs:
           chrome=$(command -v google-chrome)
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+      - if: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: packages/domain/.z3-answers
+          key: z3-answers-checkfu-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: z3-answers-checkfu-
       - name: Run the journey group
         # Allow the provider suite to complete even when the container image cache is cold.
         timeout-minutes: ${{ (matrix.group == 'harnesses' || matrix.group == 'tool-contract-native') && 42 || matrix.group == 'tool-contract' && 30 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'harness-automations' && 24 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
@@ -172,6 +178,22 @@ jobs:
           git diff --exit-code
         env:
           CHECKFU_PROVE: "1"
+      - if: ${{ !cancelled() && matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
+        id: z3-answers
+        name: Keep only the Z3 answers this run used
+        run: |
+          cd packages/domain/.z3-answers 2>/dev/null || exit 0
+          if [ -d next ]; then
+            find . -maxdepth 1 -name '*.json' -delete
+            mv next/*.json .
+            rmdir next
+            echo "used=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !cancelled() && steps.z3-answers.outputs.used == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: packages/domain/.z3-answers
+          key: z3-answers-checkfu-${{ github.run_id }}-${{ github.run_attempt }}
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
