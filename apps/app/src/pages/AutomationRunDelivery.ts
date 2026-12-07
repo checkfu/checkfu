@@ -133,7 +133,7 @@ export const AutomationRunDelivery = Html.component({
 														: model.confirming
 															? h.div.children(
 																	h.p.children(
-																		"Delete this run’s stored input? The run will remain in history, and its delivery can no longer be replayed.",
+																		"Delete this run’s stored input? This also deletes its stored step outputs and prevents delivery replay.",
 																	),
 																	h.div.attrs(sx(styles.actions)).children(
 																		Button(h, { size: "sm", variant: "outline" })

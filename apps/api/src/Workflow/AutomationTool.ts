@@ -8,6 +8,7 @@ import type { AutomationToolNode, AutomationGraph } from "@checkfu/sdk/Schemas"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -148,7 +149,7 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 export const makeAutomationTool = (
 	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">,
 	hasCredential: WorkspaceCredentialCheck,
-	outputLimit = MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
+	legacyOutputLimit = MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 ) => {
 	const list = readAutomationToolCatalog(harness)
 	const callMcp = Effect.fn(function* (
@@ -186,6 +187,7 @@ export const makeAutomationTool = (
 		request: WorkflowToolRequest,
 		url: string,
 		callId: string,
+		outputLimit: number,
 	) {
 		if (request.target.type !== "openapi") {
 			return yield* Effect.fail(failed)
@@ -225,7 +227,9 @@ export const makeAutomationTool = (
 		}
 	})
 	return WorkflowTool.of({
-		call: Effect.fn(function* ({ call_id, workspace_id, request }) {
+		call: Effect.fn(function* ({ call_id, workspace_id, request, large_outputs }) {
+			const outputLimit =
+				large_outputs === true ? MAX_AUTOMATION_STORED_OUTPUT_BYTES : legacyOutputLimit
 			const url = parsePublicHttpsWebhookUrl(request.target.url)
 			if (url === null) {
 				return yield* Effect.fail(
@@ -246,7 +250,7 @@ export const makeAutomationTool = (
 			}
 			const output = yield* request.target.type === "mcp"
 				? callMcp(request, url, call_id, request.target.name)
-				: callOpenApi(request, url, call_id)
+				: callOpenApi(request, url, call_id, outputLimit)
 			if (utf8.encode(JSON.stringify(output)).length > outputLimit) {
 				return yield* Effect.fail(oversized(outputLimit))
 			}

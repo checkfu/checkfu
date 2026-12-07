@@ -176,6 +176,7 @@ const fired = (
 		trigger,
 		scheduled_at: scheduledAt,
 		stateful_scripts: true,
+		stored_outputs: true,
 	})
 
 export const manualAutomationFired = (

@@ -14,6 +14,7 @@ import {
 	EraseAutomationState,
 	SealAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
+import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
 import { ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
@@ -109,6 +110,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const environments = yield* Environment
 	const automations = yield* Automation
 	const automationStates = yield* AutomationState
+	const workflowOutputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 	const artifacts = yield* Artifact
 	const files = yield* File
 	const memoryStores = yield* MemoryStore
@@ -317,6 +319,9 @@ export const makeErasureExecutor = Effect.gen(function* () {
 
 					for (const id of automationIds) {
 						const automation_id = AutomationId.make(id)
+						if (workflowOutputs !== undefined) {
+							yield* workflowOutputs.eraseAutomation({ workspace_id: workspaceId, automation_id })
+						}
 						yield* automationStates.send(new SealAutomationState({ automation_id }))
 						const receipt = yield* automationStates.rewrite(
 							automation_id,

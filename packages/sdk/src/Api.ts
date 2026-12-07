@@ -4962,6 +4962,32 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.get(
+			"getStepOutput",
+			"/v1/automation_runs/:automation_run_id/steps/:position/output",
+			{
+				params: {
+					automation_run_id: ResourceId,
+					position: positiveIntegerFromString("Step position starting at 1"),
+				},
+				success: Schema.Struct({ output: Schema.Json }),
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Retrieve the full output of an automation step")
+			.annotate(
+				OpenApi.Description,
+				"Read a step's JSON output by its one-based position in the run trace.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "stepOutput",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "getStepOutput" },
+				"x-checkfu-mcp": { name: "automationRuns_stepOutput" },
+			}),
+	)
+
+	.add(
 		HttpApiEndpoint.get("getRunDelivery", "/v1/automation_runs/:automation_run_id/delivery", {
 			params: { automation_run_id: ResourceId },
 			success: AutomationDeliveryResource,
@@ -4988,7 +5014,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Delete the stored delivery from a finished Automation run")
 			.annotate(
 				OpenApi.Description,
-				"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+				"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

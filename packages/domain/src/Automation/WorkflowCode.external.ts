@@ -24,6 +24,7 @@ export const WorkflowCodeRequest = Schema.Struct({
 	),
 	timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS)),
 	input: Schema.JsonObject,
+	large_outputs: Schema.optionalKey(Schema.Literal(true)),
 	state: Schema.optionalKey(Schema.JsonObject),
 	tools: Schema.optionalKey(AutomationScriptTools),
 	max_calls: Schema.optionalKey(AutomationScriptCallLimit),

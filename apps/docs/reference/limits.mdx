@@ -133,18 +133,21 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Workflow run deadline                  | 24 hours                                                                            |
 | Agent output in a workflow             | First 2,048 characters of the last reply                                            |
 | Wait and approval timeout              | 30 days maximum                                                                     |
-| HTTP response in a workflow            | 2 KiB                                                                               |
+| HTTP response in a workflow            | 256 KiB                                                                             |
 | Workflow script source                 | 16,384 characters                                                                   |
 | Workflow script timeout                | 30 seconds maximum, 5 seconds by default                                            |
-| Workflow script input / output         | 64 KiB / 2 KiB                                                                      |
+| Workflow script input / output         | 1 MiB / 256 KiB                                                                     |
 | Declared tools / calls per script      | 16 tools / 8 calls by default, up to 16 calls                                       |
 | Script tool arguments / result         | 64 KiB / 256 KiB                                                                    |
 | Script timeout with tools              | 5 seconds by default, up to 300 seconds                                             |
 | Script calls in a single each step     | 400, based on item limit × calls per script × attempts per call                     |
-| Workflow tool arguments / result       | 64 KiB / 2 KiB                                                                      |
+| Workflow tool arguments / result       | 64 KiB / 256 KiB                                                                    |
 | Workflow steps                         | 100 per run, including each item action                                             |
 | Workflow each items / concurrency      | 50 items / 8 concurrent actions, 1 by default                                       |
-| Workflow each combined result          | 16 KiB                                                                              |
+| Workflow each combined result          | 1 MiB                                                                               |
+| Inline output in a workflow trace      | 2 KiB per step                                                                      |
+| Stored workflow outputs                | 8 MiB per run                                                                       |
+| Polling page                           | 64 KiB / 50 items                                                                   |
 | Workflow nested automation depth       | 3 child calls from the original run                                                 |
 | Workflow action retry attempts / delay | 3 total attempts / 1 to 30 seconds                                                  |
 | Automation state                       | 32 keys, 64 KiB total, 128 characters per key                                       |

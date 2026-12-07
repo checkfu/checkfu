@@ -141,7 +141,7 @@ If the `run` node reaches its timeout, the workflow requests cancellation of tha
 
 An `if` or `decide` can repeat an earlier section. Wire an exit back to a node that always precedes it, then set `repeat` with `exit`, `max_attempts`, and `exhausted`. For example, `repeat: { exit: "case_1", max_attempts: 3, exhausted: "review" }` redirects the third match to `review`. Each visit counts toward the run's step limit. When a wait or approval recurs, use the `visit` from the current wait when answering it.
 
-An `http` response that exceeds the 2 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
+An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
 
@@ -212,6 +212,12 @@ The workflow can read the event ID at `trigger.body.id`, its event name at `trig
 
 Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
 
+### Step outputs
+
+Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat.
+
+Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
+
 ### Polling
 
 Use a polling trigger to fetch new records from a public HTTPS endpoint. In the dashboard, choose **Edit triggers** and fill in **Polling endpoint**. The same settings are available in the automation definition.
@@ -223,7 +229,7 @@ polling:
   cursor_parameter: after
 ```
 
-The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Keep the page at 50 items or fewer and within the 2 KiB workflow HTTP result limit. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
+The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Keep the page at 50 items or fewer and within the 64 KiB delivery limit. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
 
 Retrieve an automation to see its `triggers` summary, including any registered incoming endpoints.
 

@@ -62,6 +62,10 @@ import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
+import {
+	WorkflowOutputObjectsLive,
+	WorkflowOutputsR2,
+} from "./Workflow/WorkflowOutputObjects.do.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
 import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import {
@@ -211,6 +215,11 @@ const VaultsLive = Vaults.layer(
 	Layer.provide(PlacedDurableObjects),
 )
 
+const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
+	Layer.provide(WorkflowOutputObjectsLive),
+	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+)
+
 const WorkflowCodeLive = AutomationCodeLive.pipe(
 	Layer.provide(VaultsLive),
 	Layer.provide(PlacedDurableObjects),
@@ -231,6 +240,7 @@ const CheckfuLive = Checkfu.layer(
 		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(WorkflowCodeLive),
+		Layer.provide(WorkflowOutputsLive),
 		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
@@ -288,6 +298,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,
+	WorkflowOutputsLive,
 	InboundObjectsLive.pipe(
 		Layer.provide([
 			CheckfuLive,

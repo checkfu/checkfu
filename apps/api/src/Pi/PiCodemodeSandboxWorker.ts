@@ -2,6 +2,7 @@ import { WorkflowStateWrites } from "@checkfu/domain/Automation/WorkflowCode.ext
 import { withScriptBounds } from "@checkfu/harnesses/pi"
 import {
 	MAX_AUTOMATION_CODE_OUTPUT_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 } from "@checkfu/sdk/Schemas"
 import {
@@ -27,7 +28,7 @@ const supports = { script_tools_supported: true, automation_state_supported: tru
 
 export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 	async executeWorkflow(
-		{ script, input, timeout, tools, state }: SandboxWorkflowRequest,
+		{ script, input, timeout, tools, state, large_outputs }: SandboxWorkflowRequest,
 		call?: SandboxWorkflowCall,
 	): Promise<SandboxWorkflowResult> {
 		const sandbox = withScriptBounds(
@@ -77,7 +78,9 @@ export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 		if (Option.isNone(output)) {
 			return { ...supports, error: "code_result_invalid" }
 		}
-		if (utf8.encode(JSON.stringify(output.value)).length > MAX_AUTOMATION_CODE_OUTPUT_BYTES) {
+		const limit =
+			large_outputs === true ? MAX_AUTOMATION_STORED_OUTPUT_BYTES : MAX_AUTOMATION_CODE_OUTPUT_BYTES
+		if (utf8.encode(JSON.stringify(output.value)).length > limit) {
 			return { ...supports, error: "code_result_too_large" }
 		}
 		if (state === undefined || execution.storeWrites === undefined) {

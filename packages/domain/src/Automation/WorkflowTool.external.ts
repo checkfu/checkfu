@@ -36,7 +36,12 @@ export const workflowToolOutcomeUnconfirmed = WorkflowToolRefused.make({
 
 export class WorkflowTool extends Domain.ExternalSystem("WorkflowTool", {
 	call: {
-		args: { call_id: ResourceId, workspace_id: WorkspaceId, request: WorkflowToolRequest },
+		args: {
+			call_id: ResourceId,
+			workspace_id: WorkspaceId,
+			request: WorkflowToolRequest,
+			large_outputs: Schema.optionalKey(Schema.Literal(true)),
+		},
 		success: { output: Schema.Json },
 		error: [WorkflowToolRefused],
 	},

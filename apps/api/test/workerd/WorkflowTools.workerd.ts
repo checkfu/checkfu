@@ -1,5 +1,5 @@
 import {
-	MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
@@ -19,15 +19,23 @@ it(
 		const origin = "https://tools.example.com"
 		const fetched: Array<{ url: string; token: string | undefined }> = []
 		const retries = new Map<string, number>()
+		const largeReport = "catalog".repeat(15 * 1024)
 		const releaseHttp = Promise.withResolvers<void>()
 		let oversizedScriptResponse = false
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
+			readIssue: (id) => (id === "large-report" ? largeReport : undefined),
 			get: async (url, token) => {
 				if (url.startsWith(`${origin}/retry-`)) {
 					const count = (retries.get(url) ?? 0) + 1
 					retries.set(url, count)
 					return count === 1 ? { status: 503, body: "Recovering" } : "Ready"
+				}
+				if (url === `${origin}/script-openapi`) {
+					return (
+						"é".repeat(oversizedScriptResponse ? MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES : 4096) +
+						token
+					)
 				}
 				if (url !== `${origin}/large-http` && url !== `${origin}/large-openapi`) {
 					return undefined
@@ -36,10 +44,7 @@ it(
 				if (url === `${origin}/large-http`) {
 					await releaseHttp.promise
 				}
-				const size = oversizedScriptResponse
-					? MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES
-					: MAX_AUTOMATION_HTTP_OUTPUT_BYTES
-				return "é".repeat(size) + token
+				return "é".repeat(MAX_AUTOMATION_STORED_OUTPUT_BYTES / 2) + token
 			},
 		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -271,7 +276,7 @@ it(
 										name: "readDetails",
 										description: "Read a larger response.",
 										method: "get",
-										path: "/large-openapi",
+										path: "/script-openapi",
 										parameters: [],
 										input_schema: {},
 									},
@@ -475,6 +480,82 @@ it(
 				["http", "tool", "script"].map((type) => [`${origin}/retry-${type}`, 2]),
 			)
 
+			const [reportAgent, reportEnvironment] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Report reviewer", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Report environment" }),
+			])
+			const report = await api.createResource("/v1/automations", {
+				name: "Review a complete MCP report",
+				start: "report",
+				nodes: {
+					report: {
+						...base,
+						target: { type: "mcp", url: toolUrl, name: "get_issue" },
+						arguments: { id: "large-report" },
+						then: { out: "measure", error: null },
+					},
+					measure: {
+						type: "code",
+						script: "return nodes.report.output[0].text.length;",
+						then: { out: "check", error: null },
+					},
+					check: {
+						type: "if",
+						cases: [
+							{
+								when: {
+									all: [
+										{ value: "{{nodes.measure.output}}", op: "equals", to: largeReport.length },
+									],
+								},
+								then: "review",
+							},
+						],
+						else: null,
+					},
+					review: {
+						type: "agent",
+						agent: { type: "agent", id: reportAgent.id, version: 1 },
+						environment_id: reportEnvironment.id,
+						prompt: "Review the {{nodes.measure.output}}-character report. It begins with catalog.",
+					},
+				},
+			})
+			const reportQueued = await api.apiJson<typeof AutomationRunQueued.Encoded>(
+				`/v1/automations/${report.id}/run`,
+				{ method: "POST", signal },
+			)
+			expect(reportQueued.status).toBe(201)
+			const reportRun = await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+				`/v1/automation_runs/${reportQueued.body.id}`,
+				(resource) => !["queued", "running", "waiting"].includes(resource.status),
+				30_000,
+				signal,
+			)
+			expect(reportRun).toMatchObject({
+				status: "started",
+				steps: [
+					{ node: "report", exit: "out" },
+					{ node: "measure", output: largeReport.length },
+					{ node: "check", exit: "case_1" },
+					{ node: "review", type: "agent" },
+				],
+			})
+			expect(reportRun.steps?.[0]?.stored_output?.size_bytes).toBeGreaterThan(100 * 1024)
+			const reportEvents = await api.apiJson<{
+				readonly data: Parameters<typeof historyMessages>[0]
+			}>(`/v1/sessions/${reportRun.session_id}/events`, { signal })
+			expect(historyMessages(reportEvents.body.data)[0]).toMatchObject({
+				type: "user.message",
+				content: [
+					{
+						type: "text",
+						text: `Review the ${largeReport.length}-character report. It begins with catalog.`,
+					},
+				],
+			})
+			expect(upstream.calls.filter(({ tool }) => tool === "get_issue")).toHaveLength(1)
+
 			const archived = await api.apiJson(
 				`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
 				{
@@ -482,6 +563,7 @@ it(
 				},
 			)
 			expect(archived).toMatchObject({ status: 200 })
+			const callsBefore = upstream.calls.length
 			const listsBefore = upstream.lists.length
 			const refused = await api.apiJson<{ readonly id: string }>(
 				`/v1/automations/${automation.id}/run_with_input`,
@@ -497,7 +579,7 @@ it(
 			expect(refusedRun.steps).toMatchObject([
 				{ node: "echo", exit: "error", error: { type: "tool_credential_unavailable" } },
 			])
-			expect(upstream.calls).toHaveLength(5)
+			expect(upstream.calls).toHaveLength(callsBefore)
 			expect(upstream.lists).toHaveLength(listsBefore)
 		} finally {
 			releaseHttp.resolve()
