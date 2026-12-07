@@ -113,7 +113,7 @@ export const makeOAuthCredentials = (
 				})
 				received = true
 				if (!(await options.live(credentialId))) {
-					grants.lose(credentialId, epoch)
+					grants.lose(credentialId, epoch, { reason: "credential_removed", at: options.now() })
 					return refused
 				}
 				return grants.commitRefresh(credentialId, epoch, tokens) ? null : refused
@@ -134,11 +134,19 @@ export const makeOAuthCredentials = (
 						credentialId,
 						epoch,
 						dispatched ? options.now() + outcome.retryAfterMs : null,
+						{ reason: outcome.reason, at: options.now() },
 					)
 				) {
 					return RETRY_REFRESH
 				}
-				grants.lose(credentialId, epoch)
+				grants.lose(credentialId, epoch, {
+					reason: received
+						? "refresh_unconfirmed"
+						: unsent || abort.signal.aborted
+							? "credential_removed"
+							: outcome.reason,
+					at: options.now(),
+				})
 				return refused
 			} finally {
 				if (flights.get(credentialId)?.epoch === epoch) {
@@ -285,7 +293,7 @@ export const makeOAuthCredentials = (
 				}
 				const promise = inFlight?.epoch === epoch ? inFlight.promise : refresh(credentialId, grant)
 				if (promise === null) {
-					grants.lose(credentialId, epoch)
+					grants.lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
 					return credentialRefused(reauthorize(grant))
 				}
 				const refused = await waiting(promise, signal)
@@ -327,14 +335,15 @@ export const makeOAuthCredentials = (
 			return status(credentialId)
 		}
 		if (phase === "ready" && grant.refresh_token === null && unusable(grant)) {
-			grants.lose(credentialId, epoch)
-			return { ...empty, state: "reconnect" }
+			grants.lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
+			return { ...empty, state: "reconnect", reason: "no_refresh_token" }
 		}
 		return {
 			state: phase === "ready" ? "connected" : phase === "reauthorize" ? "reconnect" : phase,
 			expires_at: grant.expires_at,
 			issuer: grant.profile?.issuer ?? null,
 			server_url: grant.profile?.server_url ?? null,
+			...(grant.last_failure === undefined ? {} : { reason: grant.last_failure.reason }),
 		}
 	}
 	return {

@@ -18,6 +18,28 @@ export const oauthStatusLabels = new Map([
 	["authorizing", "Awaiting sign-in"],
 	["reconnect", "Sign-in required"],
 ])
+const oauthFailureSentences = new Map([
+	["client_rejected", "The provider no longer recognises this app. Reconnect to register again."],
+	[
+		"grant_changed",
+		"The provider changed what this sign-in allows. Reconnect to approve it again.",
+	],
+	[
+		"no_refresh_token",
+		"This sign-in expired and the provider gave no way to renew it. Reconnect to continue.",
+	],
+	["attempt_failed", "The last sign-in did not finish. Reconnect to try again."],
+	["refresh_unconfirmed", "The renewed sign-in could not be saved. Reconnect to continue."],
+	[
+		"unrecognised",
+		"The provider refused to renew this sign-in. Reconnect if this keeps happening.",
+	],
+])
+export const oauthFailureSentence = (state: string, reason: string | null): string | null =>
+	reason === null
+		? null
+		: (oauthFailureSentences.get(reason) ??
+			(state === "reconnect" ? "The provider ended this sign-in. Reconnect to continue." : null))
 export const loadOAuthStatus = async (vault: string, credential: string, signal?: AbortSignal) => {
 	const query = new URLSearchParams({ vault, credential })
 	const response = await fetch(`/connections/status?${query}`, {
@@ -33,8 +55,12 @@ export const loadOAuthStatus = async (vault: string, credential: string, signal?
 		body !== null &&
 		"state" in body &&
 		typeof body.state === "string"
-		? { state: body.state, managedByApi: "managed_by" in body && body.managed_by === "api" }
-		: { state: "unavailable", managedByApi: false }
+		? {
+				state: body.state,
+				managedByApi: "managed_by" in body && body.managed_by === "api",
+				reason: "reason" in body && typeof body.reason === "string" ? body.reason : null,
+			}
+		: { state: "unavailable", managedByApi: false, reason: null }
 }
 export const startOAuthConnection = async (body: URLSearchParams, signal?: AbortSignal) => {
 	const response = await fetch("/connections/start", {

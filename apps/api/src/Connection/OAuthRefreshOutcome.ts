@@ -1,8 +1,6 @@
-export type RefreshOutcome =
-	| { readonly kind: "ended"; readonly reason: string }
-	| { readonly kind: "retry"; readonly reason: string; readonly retryAfterMs: number }
+import * as Schema from "effect/Schema"
 
-export const DEAD_GRANT_ERRORS: ReadonlySet<string> = new Set([
+const DEAD_GRANT = [
 	"invalid_grant",
 	"refresh_token_already_used",
 	"refresh_token_not_found",
@@ -15,7 +13,10 @@ export const DEAD_GRANT_ERRORS: ReadonlySet<string> = new Set([
 	"USER_CREDENTIALS_CHANGED",
 	"login_required",
 	"grant_changed",
-])
+] as const
+type DeadGrant = (typeof DEAD_GRANT)[number]
+export const DEAD_GRANT_ERRORS: ReadonlySet<string> = new Set(DEAD_GRANT)
+const isDeadGrant = (error: string): error is DeadGrant => DEAD_GRANT_ERRORS.has(error)
 
 const SECOND_MS = 1000
 const HOUR_MS = 3_600_000
@@ -27,6 +28,26 @@ const DEFAULT_RETRY_MS = {
 	client_rejected: 60 * SECOND_MS,
 	unrecognised: 60 * SECOND_MS,
 } as const
+type RetryReason = keyof typeof DEFAULT_RETRY_MS
+
+export const OAuthFailureReason = Schema.Literals([
+	...DEAD_GRANT,
+	"network",
+	"server_error",
+	"timeout",
+	"rate_limited",
+	"client_rejected",
+	"unrecognised",
+	"credential_removed",
+	"attempt_failed",
+	"no_refresh_token",
+	"refresh_unconfirmed",
+])
+export type OAuthFailureReason = typeof OAuthFailureReason.Type
+
+export type RefreshOutcome =
+	| { readonly kind: "ended"; readonly reason: DeadGrant }
+	| { readonly kind: "retry"; readonly reason: RetryReason; readonly retryAfterMs: number }
 
 const retryAfterMs = (raw: string | null, now: number): number | null => {
 	if (raw === null || raw.trim() === "") {
@@ -44,7 +65,7 @@ export const classifyRefreshFailure = (input: {
 	readonly now: number
 }): RefreshOutcome => {
 	const { status, error } = input
-	const retry = (reason: keyof typeof DEFAULT_RETRY_MS): RefreshOutcome => ({
+	const retry = (reason: RetryReason): RefreshOutcome => ({
 		kind: "retry",
 		reason,
 		retryAfterMs: retryAfterMs(input.retryAfter, input.now) ?? DEFAULT_RETRY_MS[reason],
@@ -61,7 +82,7 @@ export const classifyRefreshFailure = (input: {
 	if (status === 408) {
 		return retry("timeout")
 	}
-	if (error !== null && DEAD_GRANT_ERRORS.has(error)) {
+	if (error !== null && isDeadGrant(error)) {
 		return { kind: "ended", reason: error }
 	}
 	return retry(

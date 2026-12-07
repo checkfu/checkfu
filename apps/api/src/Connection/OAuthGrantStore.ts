@@ -24,6 +24,9 @@ import type {
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
+import { OAuthFailureReason } from "./OAuthRefreshOutcome.ts"
+
+export type OAuthFailure = { readonly reason: OAuthFailureReason; readonly at: number }
 
 const PrivateText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536))
 
@@ -61,6 +64,9 @@ export const StoredOAuthGrant = Schema.Struct({
 	refresh_retry_at: Schema.optionalKey(Schema.Int),
 	rejected: Schema.optionalKey(Schema.Literal(true)),
 	rejection_refresh_at: Schema.optionalKey(Schema.Int),
+	last_failure: Schema.optionalKey(
+		Schema.Struct({ reason: OAuthFailureReason, at: Schema.Int, ended: Schema.Boolean }),
+	),
 	scope: Schema.String.check(Schema.isMaxLength(8192)),
 })
 export type StoredOAuthGrant = typeof StoredOAuthGrant.Type
@@ -86,7 +92,7 @@ const cleared = (lifecycle: OAuthLifecycle): StoredOAuthGrant => ({
 
 const withTokens =
 	(tokens: OAuthTokenPair) =>
-	({ refresh_retry_at, rejected, ...grant }: StoredOAuthGrant): StoredOAuthGrant => ({
+	({ refresh_retry_at, rejected, last_failure, ...grant }: StoredOAuthGrant): StoredOAuthGrant => ({
 		...grant,
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token,
@@ -342,11 +348,20 @@ export const makeOAuthGrantStore = (
 			commit(credentialId, epoch, withTokens(tokens), oauthRefreshCommitted),
 		resumeRefresh: (credentialId: string, epoch: number) =>
 			commit(credentialId, epoch, (grant) => grant, oauthRefreshCommitted),
-		deferRefresh: (credentialId: string, epoch: number, retryAt: number | null) =>
+		deferRefresh: (
+			credentialId: string,
+			epoch: number,
+			retryAt: number | null,
+			failure: OAuthFailure,
+		) =>
 			commit(
 				credentialId,
 				epoch,
-				(grant) => (retryAt === null ? grant : { ...grant, refresh_retry_at: retryAt }),
+				(grant) => ({
+					...grant,
+					...(retryAt === null ? {} : { refresh_retry_at: retryAt }),
+					last_failure: { ...failure, ended: false },
+				}),
 				oauthRefreshCommitted,
 			),
 		rejectAccess: (credentialId: string, epoch: number, token: string): boolean =>
@@ -364,7 +379,7 @@ export const makeOAuthGrantStore = (
 				write(credentialId, { ...current.grant, rejected: true })
 				return true
 			}),
-		lose: (credentialId: string, epoch: number): boolean =>
+		lose: (credentialId: string, epoch: number, failure: OAuthFailure): boolean =>
 			sql.transaction(() => {
 				const current = read(credentialId)
 				if (current.type !== "held") {
@@ -378,6 +393,7 @@ export const makeOAuthGrantStore = (
 				write(credentialId, {
 					...cleared(next),
 					profile: profile?.supplied === true ? profile : null,
+					last_failure: { ...failure, ended: true },
 				})
 				return true
 			}),

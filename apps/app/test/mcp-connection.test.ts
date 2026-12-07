@@ -288,4 +288,45 @@ describe("connecting an MCP server from a vault", { tags: ["acceptance"] }, () =
 			await page.unmount()
 		}
 	})
+
+	it.each([
+		["reconnect", "client_rejected", "The provider no longer recognises this app."],
+		["reconnect", "invalid_grant", "The provider ended this sign-in."],
+		["connected", "client_rejected", "The provider no longer recognises this app."],
+	])("says why a %s connection needs attention (%s)", async (state, reason, sentence) => {
+		vi.stubGlobal("fetch", async () =>
+			Response.json({ state, reason, expires_at: null, issuer: null, server_url: null }),
+		)
+		const page = await mountOAuth({
+			credentialId: "vcrd_tools",
+			serverUrl: "https://tools.resource.test/mcp",
+		})
+		try {
+			await within(page.container).findByText(new RegExp(sentence, "u"))
+		} finally {
+			await page.unmount()
+		}
+	})
+
+	it("says nothing while a connected sign-in waits out a short provider outage", async () => {
+		vi.stubGlobal("fetch", async () =>
+			Response.json({
+				state: "connected",
+				reason: "server_error",
+				expires_at: null,
+				issuer: null,
+				server_url: null,
+			}),
+		)
+		const page = await mountOAuth({
+			credentialId: "vcrd_tools",
+			serverUrl: "https://tools.resource.test/mcp",
+		})
+		try {
+			await within(page.container).findByText("Connected")
+			expect(page.container.textContent).not.toMatch(/provider/u)
+		} finally {
+			await page.unmount()
+		}
+	})
 })

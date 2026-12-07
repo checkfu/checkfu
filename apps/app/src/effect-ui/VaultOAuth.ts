@@ -11,6 +11,7 @@ import { errorMessage } from "../api.ts"
 import {
 	loadOAuthStatus,
 	oauthReasons,
+	oauthFailureSentence,
 	oauthStatusLabels,
 	startOAuthConnection,
 } from "../mcp-connection-api.ts"
@@ -82,7 +83,11 @@ const Events = UiSchema.TaggedEnum({ ChangedConnection: {} })
 
 class OAuthStatus extends Query.Service<OAuthStatus>()("dashboard/VaultOAuthStatus", {
 	args: { vaultId: Schema.String, credentialId: Schema.String },
-	success: Schema.Struct({ state: Schema.String, managedByApi: Schema.Boolean }),
+	success: Schema.Struct({
+		state: Schema.String,
+		managedByApi: Schema.Boolean,
+		reason: Schema.NullOr(Schema.String),
+	}),
 	error: Schema.String,
 	staleTime: 0,
 }) {
@@ -345,6 +350,7 @@ export const VaultOAuth = Html.component({
 					? "Reconnect"
 					: "Connect with OAuth"
 			const target = reservation?.server ?? serverUrl ?? serverDraft
+			const failure = oauthFailureSentence(status, connection?.reason ?? null)
 			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.row)).children(
 					oauthStatusLabels.has(status)
@@ -359,6 +365,7 @@ export const VaultOAuth = Html.component({
 						.on("click", Message.Toggled())
 						.children(credentialId === undefined ? "Connect an MCP server" : label),
 				),
+				failure === null ? null : h.p.attrs(sx(ui.controlHint)).children(failure),
 				!open
 					? null
 					: h.form

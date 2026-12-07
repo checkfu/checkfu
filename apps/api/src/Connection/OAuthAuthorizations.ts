@@ -100,7 +100,7 @@ export const makeOAuthAuthorizations = (
 	const failed = (id: string, attempt: Attempt) => {
 		write(id, { ...attempt, code: null, verifier: null, issuer: null, phase: "failed" })
 		if (attempt.reconnect === undefined) {
-			grants.lose(attempt.credential, attempt.epoch)
+			grants.lose(attempt.credential, attempt.epoch, { reason: "attempt_failed", at: now() })
 		}
 	}
 	return {
