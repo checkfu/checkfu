@@ -4,17 +4,12 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { radius, space, color } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Schema } from "effect"
-import { apiRequest } from "../api.ts"
-import {
-	CatalogChanged,
-	CollectionError,
-	collectionError,
-	routeLink,
-} from "../effect-ui/Collection.ts"
+import { Schema } from "effect"
+import { AgentId, ListVersions, RefreshVersions } from "../effect-ui/AgentVersionData.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -49,48 +44,6 @@ const styles = stylex.create({
 	},
 	footer: { justifySelf: "start" },
 })
-
-const AgentId = Schema.Struct({ id: Schema.String })
-const Page = Schema.Struct({
-	rows: Schema.Array(Schema.Struct({ version: Schema.Finite, updated_at: Schema.String })),
-	cursor: Schema.NullOr(Schema.String),
-	next: Schema.NullOr(Schema.String),
-})
-class ListVersions extends Query.InfiniteService<ListVersions>()("dashboard/ListAgentVersions", {
-	args: AgentId,
-	page: Page,
-	items: (page: typeof Page.Type) => page.rows,
-	key: ({ version }) => String(version),
-	cursor: Schema.String,
-	next: ({ next }, pages) =>
-		next === null || pages.some(({ cursor }) => cursor === next)
-			? Option.none()
-			: Option.some(next),
-	error: CollectionError,
-	tags: [CatalogChanged],
-	staleTime: 0,
-}) {
-	static readonly layer = this.toLayer(({ id }, cursor) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const result = await apiRequest("agents.versions.list", {
-					path: { agent_id: id },
-					query: { page: Option.getOrUndefined(cursor), limit: 10 },
-					signal,
-				})
-				return { rows: result.data, cursor: Option.getOrNull(cursor), next: result.next_page }
-			},
-			catch: collectionError,
-		}),
-	)
-}
-
-class RefreshVersions extends Command.Service<RefreshVersions>()("dashboard/RefreshAgentVersions", {
-	args: AgentId,
-	invalidates: (args) => [ListVersions.entry(args)],
-}) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
 
 const revisionHref = (id: string, version: number, compare?: number, from?: string) =>
 	hrefWith(`/agents/${encodeURIComponent(id)}`, {

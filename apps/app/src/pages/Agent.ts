@@ -533,7 +533,6 @@ const AgentDetail = Html.component({
 				versions: showVersionHistory,
 				...(compare === undefined ? {} : { compare }),
 			})
-			const allVersions = agentSessionsPath(agent.id, undefined, { from })
 			const historyPath = agentSessionsPath(agent.id, h.props.version, { ...historySearch, from })
 			const catalog = from === undefined ? "/agents" : withAnchor(from, agent.id)
 			const sectionLink = (href: string, label: string, selected: boolean) =>
@@ -600,20 +599,12 @@ const AgentDetail = Html.component({
 					}),
 					editing
 						? null
-						: h.nav.attrs({ "aria-label": "Agent sections", ...sx(styles.sectionNav) }).children(
-								sectionLink(configurationPath, "Configuration", !showingSessions),
-								sectionLink(historyPath, "Sessions", showingSessions),
-								showingSessions
-									? h.span.attrs(sx(styles.historyScope, ui.hint)).children(
-											h.props.version === undefined ? "All versions" : `Version ${h.props.version}`,
-											h.props.version === undefined
-												? null
-												: routeLink<Message>(h, allVersions, Message.Link({ href: allVersions }))
-														.attrs(sx(ui.underlined))
-														.children("Show all versions"),
-										)
-									: null,
-							),
+						: h.nav
+								.attrs({ "aria-label": "Agent sections", ...sx(styles.sectionNav) })
+								.children(
+									sectionLink(configurationPath, "Configuration", !showingSessions),
+									sectionLink(historyPath, "Sessions", showingSessions),
+								),
 				),
 				state.resumeNavigation === null
 					? null

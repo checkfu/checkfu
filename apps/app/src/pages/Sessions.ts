@@ -170,6 +170,7 @@ class GetAgentScope extends Query.Service<GetAgentScope>()("dashboard/GetSession
 
 const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedStatus: { value: Schema.String },
+	ChangedVersion: { version: Schema.NullOr(Schema.Int) },
 	ChangedArchiveFilter: { checked: Schema.Boolean },
 	ChangedTitle: { value: Schema.String },
 	Searched: { title: Schema.String },
@@ -190,6 +191,9 @@ const SessionIdLookup = Component.lazy("SessionIdLookup", () =>
 )
 const SessionAgentFilter = Component.lazy("SessionAgentFilter", () =>
 	import("./SessionAgentFilter.ts").then(({ SessionAgentFilter }) => SessionAgentFilter),
+)
+const SessionVersionFilter = Component.lazy("SessionVersionFilter", () =>
+	import("./SessionVersionFilter.ts").then(({ SessionVersionFilter }) => SessionVersionFilter),
 )
 
 class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/ReloadSessions", {
@@ -251,6 +255,12 @@ const Sessions = Html.component({
 						page: undefined,
 						status: sessionListSearch({ status: value }).status,
 					}),
+				}),
+			),
+		ChangedVersion: ($, { version }) =>
+			$.run(
+				Navigate.make({
+					href: sessionListHref($.props, { page: undefined, agent_version: version ?? undefined }),
 				}),
 			),
 		ChangedTitle: ($, { value }) =>
@@ -399,15 +409,6 @@ const Sessions = Html.component({
 									breadcrumb: [
 										routeLink(h, agentPath, link(agentPath)).children(agent?.name ?? "Agent"),
 									],
-									accessory: [
-										Chip(
-											h,
-											props.agent_version === undefined
-												? "All versions"
-												: `Version ${props.agent_version}`,
-											"gray",
-										),
-									],
 								}),
 						actions: [
 							Button(h, { size: "sm", variant: "outline" })
@@ -490,6 +491,18 @@ const Sessions = Html.component({
 									),
 							],
 						),
+						props.agent === undefined
+							? null
+							: SessionVersionFilter(h, {
+									props: {
+										id: props.agent,
+										...(props.agent_version === undefined ? {} : { version: props.agent_version }),
+									},
+									onEmit: (event) =>
+										event._tag === "Selected"
+											? SessionsMessage.ChangedVersion({ version: event.version })
+											: SessionsMessage.ChangedSessionsQuery({ signedOut: true }),
+								}),
 						embedded === true
 							? null
 							: Button(h, { variant: "outline" })
