@@ -274,7 +274,8 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + path })
 									}
 									await see(defaultText)
-									const target = `main a[href="${path}/${archived.id}"]`
+									const detailPath = `${path}/${archived.id}`
+									const target = `main a:is([href="${detailPath}"], [href^="${detailPath}?"])`
 									expect(
 										await evaluate<boolean>(`!!document.querySelector(${JSON.stringify(target)})`),
 									).toBe(false)
@@ -294,6 +295,14 @@ it.skipIf(!required && !chrome)(
 										)
 									await toggle()
 									await archivedRow()
+									if (path === "/agents" || path === "/automations") {
+										const href = await evaluate<string>(
+											`document.querySelector(${JSON.stringify(target)}).href`,
+										)
+										expect(new URL(href).searchParams.get("from")).toBe(
+											path + "?include_archived=true",
+										)
+									}
 									expect(
 										await evaluate<{
 											scrolls: boolean
@@ -329,7 +338,7 @@ it.skipIf(!required && !chrome)(
 									await until(
 										() =>
 											evaluate<boolean>(
-												`location.pathname === ${JSON.stringify(`${path}/${archived.id}`)} && document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(archived.name)}`,
+												`location.pathname === ${JSON.stringify(detailPath)} && document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(archived.name)}`,
 											),
 										`the saved detail page for ${archived.name}`,
 									)
