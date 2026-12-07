@@ -1,7 +1,6 @@
 import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -58,6 +57,10 @@ const SignIn = Component.lazy("AgentEditSignIn", () =>
 )
 const ConnectionEditor = Component.lazy("AgentConnectionEditor", () =>
 	import("./AgentConnectionEditor.ts").then(({ AgentConnectionEditor }) => AgentConnectionEditor),
+)
+
+const AgentSavedYaml = Component.lazy("AgentSavedYaml", () =>
+	import("./AgentSavedYaml.ts").then(({ AgentSavedYaml }) => AgentSavedYaml),
 )
 
 const AgentExamples = Component.lazy("AgentExamples", () =>
@@ -933,26 +936,14 @@ function configuration(
 				),
 		!supported || !showYaml
 			? details()
-			: h.section
-					.attrs({ "aria-label": "Agent YAML", ...sx(sourceStyles.section) })
-					.children(
-						yamlError === null ? null : Callout(h, "error", [yamlError]),
-						yaml === null || !sameRevision(yaml, agent)
-							? loadingYaml
-								? h.p
-										.attrs({ role: "status", ...sx(sourceStyles.description) })
-										.children("Loading YAML…")
-								: null
-							: [
-									h.div
-										.attrs(sx(sourceStyles.toolbar))
-										.children(
-											h.span.attrs(sx(ui.label)).children("Agent definition"),
-											CopyButton(h, { props: { value: yaml.text, label: "Copy agent YAML" } }),
-										),
-									h.pre.attrs(sx(sourceStyles.preview)).children(h.code.children(yaml.text)),
-								],
-					),
+			: AgentSavedYaml(h, {
+					props: {
+						text: sameRevision(yaml, agent) ? (yaml?.text ?? null) : null,
+						error: yamlError,
+						loading: loadingYaml,
+					},
+					fallback: (result) => deferred(result, h, "Loading YAML…"),
+				}),
 	)
 }
 
