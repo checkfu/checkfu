@@ -3,7 +3,7 @@ import { Button } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -15,6 +15,29 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { GetMountChecks, mountReferenceKey, ReloadMountChecks } from "../effect-ui/WorkspaceData.ts"
 import type { MountKey } from "../effect-ui/WorkspaceData.ts"
+import { messageOf } from "../automation-labels.ts"
+const contextStyles = stylex.create({
+	contents: { display: "contents" },
+	panel: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		minWidth: 0,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		padding: space.xl,
+	},
+	stack: { display: "flex", flexDirection: "column", gap: space.md },
+	title: { fontWeight: 600, letterSpacing: "-0.015em" },
+	message: {
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
+		padding: space.xl,
+		fontSize: font.control,
+		whiteSpace: "pre-wrap",
+	},
+})
 
 const styles = stylex.create({
 	body: { display: "flex", flexDirection: "column", gap: space.lg, paddingTop: space.lg },
@@ -62,7 +85,7 @@ const Message = UiSchema.TaggedEnum({
 	Retry: {},
 })
 
-export const AutomationInputs = Html.component({
+const AutomationInputs = Html.component({
 	name: "AutomationInputs",
 	props: Automation,
 	model: Schema.Void,
@@ -214,3 +237,36 @@ export const AutomationInputs = Html.component({
 		},
 	})
 	.pipe(Component.provide([GetMountChecks.layer, ReloadMountChecks.layer]))
+
+const ContextMessage = UiSchema.TaggedEnum({ Toggle: { open: Schema.Boolean } })
+
+export const AutomationContext = Html.component({
+	name: "AutomationContext",
+	props: Automation,
+	model: Schema.Boolean,
+	message: ContextMessage,
+	restore: false,
+}).make({
+	init: () => false,
+	update: { Toggle: (_, { open }) => open },
+	view: (h, open) =>
+		h.div.attrs(sx(contextStyles.contents)).children(
+			h.section
+				.attrs(sx(contextStyles.stack))
+				.children(
+					h.h2.attrs(sx(contextStyles.title)).children("Message"),
+					h.pre.attrs(sx(contextStyles.message)).children(messageOf(h.props)),
+				),
+			h.details
+				.attrs({
+					"aria-label": "Run context",
+					open: open ? "" : undefined,
+					...sx(contextStyles.panel),
+				})
+				.on("toggle", ({ open }) => ContextMessage.Toggle({ open }))
+				.children(
+					h.summary.attrs(sx(ui.label)).children("Session inputs"),
+					open ? AutomationInputs(h, { key: h.props.id, props: h.props }) : null,
+				),
+		),
+})
