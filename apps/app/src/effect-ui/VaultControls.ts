@@ -18,6 +18,13 @@ export const styles = stylex.create({
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg },
 	stack: { display: "flex", flexDirection: "column", gap: space.half },
 	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
+	inspectionHeader: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		flexWrap: "wrap",
+		gap: space.sm,
+	},
 	alignEnd: { justifyContent: "end" },
 	panel: {
 		minWidth: "15rem",

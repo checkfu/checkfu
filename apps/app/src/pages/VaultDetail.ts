@@ -47,6 +47,9 @@ const VaultCredentialForm = Component.lazy("VaultCredentialForm", () =>
 
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
 const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
+const CheckTrigger = Html.ref("VaultDetail.checkTrigger", "button")
+const AgentTrigger = Html.ref("VaultDetail.agentTrigger", "button")
+const InspectionHeading = Html.ref("VaultDetail.inspectionHeading", "h3")
 const Watch = Schema.Struct({ before: Schema.String, receipts: Schema.Int })
 const Inspection = Schema.Struct({
 	id: Schema.String,
@@ -127,14 +130,15 @@ function InspectConnection(
 	const label = `${vault.display_name} · ${credential.display_name || shortId(credential.id)}`
 	const key = JSON.stringify([connection, credential.updated_at])
 	return h.section.attrs({ id, ...sx(styles.section), "aria-labelledby": `${id}-title` }).children(
-		h.div
-			.attrs(sx(styles.stack))
-			.children(
-				h.h3.attrs({ id: `${id}-title`, ...sx(ui.label) }).children(title),
-				Button(h, { size: "sm", variant: "ghost" })
-					.on("click", Message.CloseInspection())
-					.children("Close inspection"),
-			),
+		h.div.attrs(sx(styles.inspectionHeader)).children(
+			h.h3
+				.ref(InspectionHeading)
+				.attrs({ id: `${id}-title`, tabindex: "-1", ...sx(ui.label) })
+				.children(title),
+			Button(h, { size: "sm", variant: "ghost" })
+				.on("click", Message.CloseInspection())
+				.children("Close inspection"),
+		),
 		scope.match === "prefix"
 			? Field(h, { id: `${id}-target`, label: "MCP server URL" }, (attrs) => [
 					Input(h)
@@ -355,13 +359,21 @@ export const VaultDetail = Html.component({
 				case "Inspect":
 					return $.evolve({
 						inspection: { id: message.id, target: message.target, mode: message.mode },
-					})
+					}).run(HtmlCommand.focus(InspectionHeading, () => Component.noop))
 				case "InspectTarget":
 					return $.model.inspection === null
 						? $.model
 						: $.evolve({ inspection: { ...$.model.inspection, target: message.target } })
-				case "CloseInspection":
-					return $.evolve({ inspection: null })
+				case "CloseInspection": {
+					const { inspection } = $.model
+					if (inspection === null) {
+						return $.model
+					}
+					const trigger = inspection.mode === "check" ? CheckTrigger : AgentTrigger
+					return $.evolve({ inspection: null }).run(
+						HtmlCommand.focus(trigger.at(inspection.id), () => Component.noop),
+					)
+				}
 				case "Archive":
 					return vault === undefined || vault.archived_at !== null || pending !== null
 						? $.model
@@ -547,9 +559,13 @@ export const VaultDetail = Html.component({
 							: null
 						: DataTable(h, {
 								rows,
-								stackOnSmall: focusedView,
+								stackOnSmall: true,
 								rowKey: (row) => row.id,
 								empty: "No credentials in this vault.",
+								rowDetail: (row) =>
+									inspection !== null && inspected?.id === row.id
+										? { content: InspectConnection(h, vault, row, inspection), hidden: false }
+										: undefined,
 								columns: [
 									{
 										key: "name",
@@ -611,19 +627,20 @@ export const VaultDetail = Html.component({
 										cell: (credential) => {
 											const server = oauthServer(credential, writable)
 											const target = credential.auth.scope.targets.find(isServerUrl)
+											const selected = inspected?.id === credential.id
+											const checking = selected && inspection?.mode === "check"
+											const handingOff = selected && inspection?.mode === "agent"
 											return h.div.attrs(sx(styles.section)).children(
 												writable &&
 													credential.archived_at === null &&
 													credential.custody === "held" &&
 													target !== undefined &&
 													Button(h, { size: "sm", variant: "outline" })
+														.ref(CheckTrigger.at(credential.id))
 														.attrs({
 															"aria-label": `Check connection for ${credential.display_name || shortId(credential.id)}`,
-															"aria-expanded":
-																inspection?.id === credential.id && inspection.mode === "check"
-																	? "true"
-																	: "false",
-															"aria-controls": "vault-connection-check",
+															"aria-expanded": checking ? "true" : "false",
+															"aria-controls": checking ? "vault-connection-check" : undefined,
 														})
 														.on(
 															"click",
@@ -635,13 +652,11 @@ export const VaultDetail = Html.component({
 													credential.custody === "held" &&
 													target !== undefined &&
 													Button(h, { size: "sm", variant: "outline" })
+														.ref(AgentTrigger.at(credential.id))
 														.attrs({
 															"aria-label": `Use ${credential.display_name || shortId(credential.id)} with an Agent`,
-															"aria-expanded":
-																inspection?.id === credential.id && inspection.mode === "agent"
-																	? "true"
-																	: "false",
-															"aria-controls": "vault-agent-connection",
+															"aria-expanded": handingOff ? "true" : "false",
+															"aria-controls": handingOff ? "vault-agent-connection" : undefined,
 														})
 														.on(
 															"click",
@@ -678,9 +693,6 @@ export const VaultDetail = Html.component({
 									},
 								],
 							}),
-					inspection !== null &&
-						inspected !== undefined &&
-						InspectConnection(h, vault, inspected, inspection),
 					listed === undefined || listed.more._tag === "End"
 						? null
 						: Button(h, { variant: "ghost", size: "sm", style: styles.standalone })

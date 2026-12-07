@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import type { McpPreviewRequest } from "@checkfu/api/Connection/McpPreview"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -9,6 +11,180 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"opens connection inspection beside its Vault credential and returns keyboard focus on close",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const vault = await owner.vaults.create({ display_name: "Reading room connections" })
+						for (let number = 1; number <= 10; number++) {
+							await owner.vaults.credentials.create(vault.id, {
+								display_name: `Reading room account ${number}`,
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [`https://catalog.example.com/${number}/mcp`] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make(`fixture-reading-room-${number}`),
+								},
+							})
+						}
+						const [first, second] = (await owner.vaults.credentials.list(vault.id)).data
+						assert.ok(first?.auth.type === "static_secret" && first.auth.scope.targets[0])
+						assert.ok(second?.auth.type === "static_secret" && second.auth.scope.targets[0])
+						const check = {
+							vault_id: vault.id,
+							credential_id: first.id,
+							server_url: first.auth.scope.targets[0],
+						}
+						const handoff = {
+							vault_id: vault.id,
+							credential_id: second.id,
+							server_url: second.auth.scope.targets[0],
+						}
+						const requests: Array<McpPreviewRequest> = []
+						const listing = Promise.withResolvers<void>()
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									const page = connectionControls(browser)
+									const withViewport = (width: number) =>
+										send("Emulation.setDeviceMetricsOverride", {
+											width,
+											height: 760,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+									const control = (label: string) =>
+										`[...document.querySelectorAll("button")].find(button =>
+										(button.getAttribute("aria-label") ?? button.textContent.trim()) === ${JSON.stringify(label)})`
+									const press = async (key: "Enter" | "Tab", windowsVirtualKeyCode: number) => {
+										const event = { key, code: key, windowsVirtualKeyCode }
+										await send("Input.dispatchKeyEvent", {
+											...event,
+											type: "keyDown",
+											...(key === "Enter" ? { text: "\r" } : {}),
+										})
+										await send("Input.dispatchKeyEvent", { ...event, type: "keyUp" })
+									}
+									const activate = async (label: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+										const button = ${control(label)}
+										if (!button || button.disabled) return false
+										button.focus()
+										return document.activeElement === button
+									})()`),
+											label,
+										)
+										await press("Enter", 13)
+									}
+									const seePanel = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+										const button = ${control(label)}
+										const panel = document.getElementById(button?.getAttribute("aria-controls"))
+										const heading = panel?.querySelector("h3")
+										const bounds = heading?.getBoundingClientRect()
+										return button?.getAttribute("aria-expanded") === "true" &&
+											panel?.closest("tr")?.previousElementSibling === button.closest("tr") &&
+											document.activeElement === heading && bounds?.top >= 0 &&
+											bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
+									})()`),
+											"a visible, focused panel beside the selected credential",
+										)
+									const closePanel = async (label: string) => {
+										await activate("Close inspection")
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+										const button = ${control(label)}
+										return document.activeElement === button &&
+											button?.getAttribute("aria-expanded") === "false" &&
+											!document.getElementById("vault-connection-check") &&
+											!document.getElementById("vault-agent-connection")
+									})()`),
+											"focus restored to the credential action",
+										)
+									}
+
+									await withViewport(1180)
+									const path = `/vaults/${vault.id}`
+									await send("Page.navigate", { url: origin + path })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await page.click("Sign in")
+									const checkLabel = `Check connection for ${first.display_name}`
+									await activate(checkLabel)
+									await seePanel(checkLabel)
+									expect(requests).toEqual([])
+									await activate("List tools")
+									try {
+										await page.text("Listing tools…")
+										expect(
+											await evaluate<boolean>(`document.activeElement === ${control("Refresh tools")} &&
+											document.activeElement.getAttribute("aria-disabled") === "true"`),
+										).toBe(true)
+										await press("Enter", 13)
+									} finally {
+										listing.resolve()
+									}
+									await page.text("Find a book by title.")
+									expect(requests).toEqual([check])
+									await press("Tab", 9)
+									expect(await evaluate<string>("document.activeElement.id")).toBe(
+										"vault-connection-check-search",
+									)
+									await closePanel(checkLabel)
+
+									await withViewport(390)
+									const handoffLabel = `Use ${second.display_name} with an Agent`
+									await activate(handoffLabel)
+									await seePanel(handoffLabel)
+									const draft = new URL(await page.link("Create a new Agent"))
+									expect(draft.pathname).toBe("/agents/new")
+									expect(JSON.parse(draft.searchParams.get("connection") ?? "")).toEqual(handoff)
+									await closePanel(handoffLabel)
+									expect(await evaluate<string>("location.pathname")).toBe(path)
+									await activate(handoffLabel)
+									await page.click("Create a new Agent", "a")
+									await page.text(`Test account · ${vault.display_name} · ${second.display_name}`)
+									expect(await evaluate<string>("location.pathname")).toBe("/agents/new")
+									expect(requests).toEqual([check])
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{
+								async previewMcpTools(request) {
+									requests.push(request)
+									await listing.promise
+									return {
+										status: "listed",
+										tools: [{ name: "find_book", description: "Find a book by title." }],
+									}
+								},
+							},
+						)
+					})
+				}),
+			),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"saves a Vault environment variable through a lost response without duplicating or revealing its token",

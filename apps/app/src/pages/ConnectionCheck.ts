@@ -119,12 +119,16 @@ export const ConnectionCheck = Html.component({
 	.make({
 		init: () => ({ checked: false, search: "", offset: 0, tool: null }),
 		update: {
-			Check: ($) =>
-				$.model.checked
+			Check: ($) => {
+				if ($.queries.catalog.waiting) {
+					return $.model
+				}
+				return $.model.checked
 					? $.evolve({ offset: 0, tool: null }).run(
 							RefreshTools.make({ connection: $.props.connection }),
 						)
-					: $.evolve({ checked: true }),
+					: $.evolve({ checked: true })
+			},
 			Search: ($, { query }) => $.evolve({ search: query.slice(0, 256), offset: 0, tool: null }),
 			Page: ($, { offset }) => $.evolve({ offset, tool: null }),
 			Inspect: ($, { name }) => $.evolve({ tool: $.model.tool === name ? null : name }),
@@ -146,7 +150,7 @@ export const ConnectionCheck = Html.component({
 				h.div.attrs(sx(styles.row)).children(
 					h.p.attrs(sx(ui.controlHint)).children(label),
 					Button(h, { size: "sm", variant: "outline" })
-						.disabled(catalog.waiting)
+						.attr("aria-disabled", catalog.waiting ? "true" : undefined)
 						.on("click", Message.Check())
 						.children(model.checked ? "Refresh tools" : "List tools"),
 				),
