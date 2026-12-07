@@ -119,6 +119,9 @@ export const withAnchor = (href: string, id: string) => {
 export const artifactPath = (id: string, version?: number, path?: string) =>
 	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path })
 
+export const vaultCredentialPath = (vault: string, credential: string) =>
+	hrefWith(`/vaults/${encodeURIComponent(vault)}`, { credential })
+
 export const readRouteNumber = (raw: string | undefined): number | undefined => {
 	if (raw === undefined) {
 		return undefined

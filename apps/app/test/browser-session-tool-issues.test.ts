@@ -1,7 +1,13 @@
 import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
+import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 import { makeTranscriptFixture, rowLabel, transcriptSession } from "./transcript-fixture.ts"
 
@@ -44,6 +50,183 @@ const atSequence = (seq: number) => ({
 	created_at: at,
 	processed_at: new Date(Date.parse(at) + 500 * seq).toISOString(),
 })
+
+it.skipIf(!required && !chrome)(
+	"opens the Session's current MCP account from an authentication warning without losing a reply draft",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				makeTestServer.pipe(
+					Effect.flatMap(({ apiFetch }) =>
+						Effect.promise(async () => {
+							const owner = new Checkfu({
+								baseURL: "https://api.test",
+								apiKey: TEST_API_KEY,
+								fetch: apiFetch,
+							})
+							const vault = await owner.vaults.create({ display_name: "Reading room tools" })
+							const library = "https://mcp.example.com/library"
+							const calendar = "https://mcp.example.com/calendar"
+							const saveAccount = (displayName: string, target: string) =>
+								owner.vaults.credentials.create(vault.id, {
+									display_name: displayName,
+									auth: {
+										type: "static_secret",
+										scope: { match: "exact", targets: [target] },
+										send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+										token: Redacted.make("fixture-token"),
+									},
+								})
+							const other = await saveAccount("Shared calendar account", calendar)
+							const bound = await saveAccount("Reading room account", library)
+							const agent = await owner.agents.create({
+								name: "Reading room helper",
+								model: "gpt-4o-mini",
+								mcp_servers: [
+									{ type: "url", name: "library", url: library },
+									{ type: "url", name: "calendar", url: calendar },
+									{ type: "url", name: "catalog", url: "https://mcp.example.com/catalog" },
+								],
+							})
+							const environment = await owner.environments.create({ name: "Reading room" })
+							const created = await owner.sessions.create({
+								agent: agent.id,
+								environment_id: environment.id,
+								vault_ids: [VaultId.make(vault.id)],
+								mcp_server_credentials: [
+									{ mcp_server_name: "library", credential_id: CredentialId.make(bound.id) },
+								],
+							})
+							const stored = await owner.sessions.retrieve(created.id)
+							expect(stored.mcp_server_credentials).toEqual(
+								expect.arrayContaining([
+									{ mcp_server_name: "library", credential_id: bound.id, vault_id: vault.id },
+									{ mcp_server_name: "calendar", credential_id: other.id, vault_id: vault.id },
+								]),
+							)
+							const path = `/sessions/${created.id}`
+							const eventPath = `/v1${path}/events`
+							const vaultPath = `/vaults/${vault.id}`
+							const credentialPath = `/v1${vaultPath}/credentials`
+							const events: ReadonlyArray<JsonSessionEvent> = [
+								{
+									...atSequence(1),
+									type: "user.message",
+									content: [{ type: "text", text: "Read the new titles." }],
+								},
+								{ ...atSequence(2), type: "session.status_running", turn: 1 },
+								...(
+									[
+										["library", "mcp_authentication_failed_error", "The account needs attention."],
+										["calendar", "mcp_connection_failed_error", "The endpoint did not respond."],
+										["catalog", "mcp_authentication_failed_error", "The server requires sign-in."],
+									] as const
+								).map(([mcp_server_name, type, message], index): JsonSessionEvent => ({
+									...atSequence(index + 3),
+									type: "session.error",
+									error: { mcp_server_name, type, message, retry_status: { type: "retrying" } },
+								})),
+								{
+									...atSequence(6),
+									type: "agent.message",
+									content: [{ type: "text", text: "I can continue from the saved list." }],
+								},
+								{
+									...atSequence(7),
+									type: "session.status_idle",
+									turn: 1,
+									stop_reason: { type: "end_turn" },
+									stop_details: null,
+								},
+							]
+							const credentialReads: Array<string> = []
+							const changes: Array<string> = []
+							await withDashboard(
+								(input, init) => {
+									const request = new Request(input, init)
+									const { pathname } = new URL(request.url)
+									if (request.method !== "GET") {
+										changes.push(pathname)
+									}
+									if (pathname === eventPath && request.method === "GET") {
+										return Promise.resolve(
+											Response.json({ data: events.toReversed(), next_page: null }),
+										)
+									}
+									if (pathname.startsWith(credentialPath)) {
+										credentialReads.push(pathname)
+									}
+									return apiFetch(request)
+								},
+								(origin) =>
+									withChrome(chrome, async (browser) => {
+										const { evaluate, send } = browser
+										const page = connectionControls(browser)
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 760,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await send("Page.navigate", { url: origin + path })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await page.click("Sign in")
+										await page.text("The turn continued without catalog")
+										const draft = "Group the saved titles by topic."
+										const composer = 'textarea[aria-label="Message"]'
+										await page.fill(composer, draft)
+										const documentStart = await evaluate<number>("performance.timeOrigin")
+										const account = await until(
+											() =>
+												evaluate<Array<string> | false>(`(() => {
+								const links = [...document.querySelectorAll('[aria-label="Conversation"] a[target="_blank"]')];
+														return links.length === 0 ? false : links.map(link => link.href);
+							})()`),
+											"a Vault account link in the authentication warning",
+										)
+										const expected = `${origin}${vaultPath}?credential=${bound.id}`
+										expect(account).toEqual([expected])
+										const name = "Open current account in Vault (new tab) for library"
+										expect(
+											await evaluate<boolean>(`(() => {
+								const link = document.querySelector('a[aria-label="${name}"]');
+								if (!link) return false;
+								link.focus();
+								return document.activeElement === link && link.closest('li').innerText.includes('The turn continued without library');
+							})()`),
+										).toBe(true)
+										const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+										await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+										await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+										const recovery = await browser.waitForTab(expected)
+										await connectionControls(recovery).text("Reading room account")
+										expect(
+											await recovery.evaluate<Array<string>>(
+												`[...document.querySelectorAll('tbody span[id^="vault-credential-"]')].map(row => row.id)`,
+											),
+										).toEqual([`vault-credential-${bound.id}`])
+										expect(credentialReads).toEqual([`${credentialPath}/${bound.id}`])
+										await send("Page.bringToFront")
+										expect(
+											await evaluate<string>(
+												`document.querySelector(${JSON.stringify(composer)}).value`,
+											),
+										).toBe(draft)
+										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+										expect(await evaluate<string>("location.pathname + location.search")).toBe(path)
+										expect(changes).toEqual([])
+									}),
+							)
+						}),
+					),
+				),
+			),
+		)
+	},
+)
+
 const recordedCalls: Array<JsonSessionEvent> = [
 	{
 		...atSequence(1),

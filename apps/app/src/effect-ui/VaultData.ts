@@ -9,10 +9,6 @@ import { ApiError, checkfu, errorMessage, isSignedOut } from "../api.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
 import { vaultCredentialWrites } from "../vault-credential-api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
-import { hrefWith } from "./Navigation.ts"
-
-export const vaultCredentialPath = (vault: string, credential: string) =>
-	hrefWith(`/vaults/${encodeURIComponent(vault)}`, { credential })
 
 const VaultKey = { vaultId: Schema.String } as const
 export const Vault = Schema.Struct({

@@ -4,7 +4,7 @@ import { font } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { vaultCredentialPath } from "../effect-ui/VaultData.ts"
+import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { ConnectionCheck } from "./ConnectionCheck.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 
