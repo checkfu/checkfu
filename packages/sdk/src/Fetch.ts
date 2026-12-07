@@ -1,7 +1,3 @@
-import {
-	AUTOMATION_DEFAULTS_HEADER,
-	automationListSupportsOptionalDefaults,
-} from "./AutomationDefaults.ts"
 import { parseJsonAs } from "./Boundary.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
@@ -355,11 +351,7 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 		if (fields.body !== undefined) {
 			headers.set("content-type", "application/json")
 		}
-		const url = urlOf(binding, fields)
-		if (automationListSupportsOptionalDefaults(binding.httpMethod, url)) {
-			headers.set(AUTOMATION_DEFAULTS_HEADER, "optional")
-		}
-		const response = await send(url, {
+		const response = await send(urlOf(binding, fields), {
 			method: binding.httpMethod,
 			mode: "same-origin",
 			headers,

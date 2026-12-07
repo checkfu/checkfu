@@ -1,4 +1,8 @@
 import {
+	AUTOMATION_DEFAULTS_HEADER,
+	automationListSupportsOptionalDefaults,
+} from "@checkfu/sdk/AutomationDefaults"
+import {
 	authenticateDashboardSession,
 	cookie,
 	issueSession,
@@ -262,6 +266,9 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 	}
 	if (authenticated) {
 		headers.set("authorization", `Bearer ${key}`)
+		if (automationListSupportsOptionalDefaults(request.method, url.pathname)) {
+			headers.set(AUTOMATION_DEFAULTS_HEADER, "optional")
+		}
 	}
 	const response = await env.API.fetch(new Request(request, { headers }))
 	if (scopedRead && authenticated && response.ok) {

@@ -110,6 +110,28 @@ describe("app worker", () => {
 		expect(forwarded?.headers.get("cookie")).toBeNull()
 	})
 
+	it("asks for optional defaults only on authenticated Automation lists", async () => {
+		const { env, seen } = makeEnv()
+		const cookie = await sessionCookie(env)
+		const fullCatalog = [
+			"/v1/automations",
+			"/v1/automations/auto_fixture/runs?limit=10",
+			"/v1/automation_runs",
+		]
+		await worker.fetch(new Request(ORIGIN + "/v1/automations"), env)
+		for (const path of [...fullCatalog, "/v1/automations/auto_fixture"]) {
+			const response = await worker.fetch(new Request(ORIGIN + path, { headers: { cookie } }), env)
+			expect(response.status).toBe(200)
+		}
+		expect(seen.map((request) => request.headers.get("x-checkfu-automation-defaults"))).toEqual([
+			null,
+			"optional",
+			"optional",
+			"optional",
+			null,
+		])
+	})
+
 	it("accepts a rotation scope through renewed sign-in only for the original endpoint, deployment and key", async () => {
 		const { env, seen } = makeEnv()
 		const deployment = { ...env, CHECKFU_PUBLIC_API_URL: "https://api.example" }
