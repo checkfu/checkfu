@@ -33,13 +33,18 @@ import {
 } from "./UpdateAutomation.command.ts"
 
 type Update = UpdateAutomationWithoutDefaults
+type UpdateCommand =
+	| Update
+	| UpdateAutomation
+	| UpdateAutomationWithAgent
+	| UpdateAutomationWithEnvironment
 type Defaults = Pick<AutomationUpdated, "agent_id" | "agent_version" | "environment_id">
 type StateChange = { readonly before: AutomationState; readonly after: AutomationState }
 
 const planUpdate = (
 	id: AutomationId,
 	current: AutomationState,
-	update: Update | UpdateAutomation | UpdateAutomationWithAgent | UpdateAutomationWithEnvironment,
+	update: UpdateCommand,
 	defaults: Defaults,
 ) => {
 	if (current.status === "") {
@@ -77,6 +82,15 @@ const planUpdate = (
 	if (!isUsableGraphText(update.graph, update.text, defaults)) {
 		return new AutomationGraphUnusable()
 	}
+	return { _tag: "Apply" as const, scheduleChanged }
+}
+
+const automationUpdated = (
+	current: AutomationState,
+	update: UpdateCommand,
+	defaults: Defaults,
+	scheduleChanged: boolean,
+) => {
 	const rescheduled = Boolean.every([current.status === "active", scheduleChanged])
 	const {
 		_tag,
@@ -94,28 +108,49 @@ const planUpdate = (
 	})
 }
 
+const agentIsAvailable = (
+	current: AutomationState,
+	agent: AgentState,
+	agentId: string,
+	version: number,
+) =>
+	Boolean.some([
+		Boolean.every([agentId === current.agent_id, version === current.agent_version]),
+		Boolean.every([
+			agent.status === "active",
+			agent.workspace_id === current.workspace_id,
+			version <= agent.version,
+		]),
+	])
+
+const environmentIsAvailable = (
+	current: AutomationState,
+	environment: EnvironmentState,
+	environmentId: string,
+) =>
+	Boolean.some([
+		environmentId === current.environment_id,
+		Boolean.every([
+			environment.status === "active",
+			environment.workspace_id === current.workspace_id,
+		]),
+	])
+
 const validateAgent = (
 	current: AutomationState,
 	agent_id: AgentId,
 	version: number,
 	agent: AgentState,
 ) => {
-	const changed = Boolean.some([agent_id !== current.agent_id, version !== current.agent_version])
-	if (
-		Boolean.every([
-			changed,
-			Boolean.some([agent.status === "", agent.workspace_id !== current.workspace_id]),
-		])
-	) {
+	if (agentIsAvailable(current, agent, agent_id, version)) {
+		return null
+	}
+	if (Boolean.some([agent.status === "", agent.workspace_id !== current.workspace_id])) {
 		return new AgentNotFound({ agent_id })
 	}
-	if (Boolean.every([changed, agent.status !== "active"])) {
-		return new AgentArchivedError({ agent_id })
-	}
-	if (Boolean.every([changed, version > agent.version])) {
-		return new AgentVersionNotFound({ agent_id, version })
-	}
-	return null
+	return agent.status !== "active"
+		? new AgentArchivedError({ agent_id })
+		: new AgentVersionNotFound({ agent_id, version })
 }
 
 const validateEnvironment = (
@@ -123,22 +158,16 @@ const validateEnvironment = (
 	environment_id: EnvironmentId,
 	environment: EnvironmentState,
 ) => {
-	const changed = environment_id !== current.environment_id
-	if (
-		Boolean.every([
-			changed,
-			Boolean.some([
-				environment.status === "",
-				environment.status === "deleted",
-				environment.workspace_id !== current.workspace_id,
-			]),
-		])
-	) {
-		return new EnvironmentNotFound({ environment_id })
+	if (environmentIsAvailable(current, environment, environment_id)) {
+		return null
 	}
-	return Boolean.every([changed, environment.status !== "active"])
-		? new EnvironmentArchivedError({ environment_id })
-		: null
+	return Boolean.some([
+		environment.status === "",
+		environment.status === "deleted",
+		environment.workspace_id !== current.workspace_id,
+	])
+		? new EnvironmentNotFound({ environment_id })
+		: new EnvironmentArchivedError({ environment_id })
 }
 
 const changedAgentIsAvailable = (
@@ -148,15 +177,7 @@ const changedAgentIsAvailable = (
 ) =>
 	Boolean.some([
 		after.revision === before.revision,
-		Boolean.every([
-			command.agent_id === before.agent_id,
-			command.agent_version === before.agent_version,
-		]),
-		Boolean.every([
-			agent.status === "active",
-			agent.workspace_id === before.workspace_id,
-			command.agent_version <= agent.version,
-		]),
+		agentIsAvailable(before, agent, command.agent_id, command.agent_version),
 	])
 
 const changedEnvironmentIsAvailable = (
@@ -166,11 +187,7 @@ const changedEnvironmentIsAvailable = (
 ) =>
 	Boolean.some([
 		after.revision === before.revision,
-		environment_id === before.environment_id,
-		Boolean.every([
-			environment.status === "active",
-			environment.workspace_id === before.workspace_id,
-		]),
+		environmentIsAvailable(before, environment, environment_id),
 	])
 
 const storesUsableSchedule = ({ before, after }: StateChange, schedule: Update["schedule"]) =>
@@ -223,21 +240,20 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 	}),
 	decide: ({ automation, agent, environment }, command) => {
 		const { agent_id, agent_version, environment_id } = command
-		const updated = planUpdate(automation.id, automation.state, command, {
-			agent_id,
-			agent_version,
-			environment_id,
-		})
+		const defaults = { agent_id, agent_version, environment_id }
+		const updated = planUpdate(automation.id, automation.state, command, defaults)
 		if (updated === null) {
 			return []
 		}
-		if (updated._tag !== "automation.updated") {
+		if (updated._tag !== "Apply") {
 			return updated
 		}
 		return (
 			validateAgent(automation.state, agent_id, agent_version, agent.state) ??
 			validateEnvironment(automation.state, environment_id, environment.state) ?? [
-				automation.record(updated),
+				automation.record(
+					automationUpdated(automation.state, command, defaults, updated.scheduleChanged),
+				),
 			]
 		)
 	},
@@ -283,20 +299,23 @@ export class UpdateAutomationWithAgentDecision extends Domain.Decision(UpdateAut
 	reads: { automation: Automation, agent: Agent },
 	keyOf: (command) => ({ automation: command.automation_id, agent: command.agent_id }),
 	decide: ({ automation, agent }, command) => {
-		const updated = planUpdate(automation.id, automation.state, command, {
+		const defaults = {
 			agent_id: command.agent_id,
 			agent_version: command.agent_version,
 			environment_id: "",
-		})
+		}
+		const updated = planUpdate(automation.id, automation.state, command, defaults)
 		if (updated === null) {
 			return []
 		}
-		if (updated._tag !== "automation.updated") {
+		if (updated._tag !== "Apply") {
 			return updated
 		}
 		return (
 			validateAgent(automation.state, command.agent_id, command.agent_version, agent.state) ?? [
-				automation.record(updated),
+				automation.record(
+					automationUpdated(automation.state, command, defaults, updated.scheduleChanged),
+				),
 			]
 		)
 	},
@@ -341,20 +360,19 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 			environment: command.environment_id,
 		}),
 		decide: ({ automation, environment }, command) => {
-			const updated = planUpdate(automation.id, automation.state, command, {
-				agent_id: "",
-				agent_version: 0,
-				environment_id: command.environment_id,
-			})
+			const defaults = { agent_id: "", agent_version: 0, environment_id: command.environment_id }
+			const updated = planUpdate(automation.id, automation.state, command, defaults)
 			if (updated === null) {
 				return []
 			}
-			if (updated._tag !== "automation.updated") {
+			if (updated._tag !== "Apply") {
 				return updated
 			}
 			return (
 				validateEnvironment(automation.state, command.environment_id, environment.state) ?? [
-					automation.record(updated),
+					automation.record(
+						automationUpdated(automation.state, command, defaults, updated.scheduleChanged),
+					),
 				]
 			)
 		},
@@ -401,10 +419,14 @@ export class UpdateAutomationWithoutDefaultsDecision extends Domain.Decision(
 			if (updated === null) {
 				return []
 			}
-			if (updated._tag !== "automation.updated") {
+			if (updated._tag !== "Apply") {
 				return updated
 			}
-			return [automation.record(updated)]
+			return [
+				automation.record(
+					automationUpdated(automation.state, command, withoutDefaults, updated.scheduleChanged),
+				),
+			]
 		},
 		reply: (states) => ({ revision: states.automation.revision }),
 		transitions: {
