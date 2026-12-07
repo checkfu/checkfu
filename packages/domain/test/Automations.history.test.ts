@@ -193,6 +193,7 @@ describe("automation event decoding", () => {
 		const updated = new AutomationUpdated({
 			...saved,
 			description: null,
+			schedule: null,
 			revision: 2,
 			activation: 0,
 			rescheduled: false,
