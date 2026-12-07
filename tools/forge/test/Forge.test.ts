@@ -1250,6 +1250,7 @@ describe("Cloudflare Forge pipeline", () => {
 		const repoRoot = mkdtempSync(join(tmpdir(), "checkfu-forge-arguments-"))
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
+			copyFileSync(join(REPO_ROOT, "README.md"), join(repoRoot, "README.md"))
 			symlinkSync(join(REPO_ROOT, "node_modules"), join(repoRoot, "node_modules"), "junction")
 			const calls: Array<boolean | undefined> = []
 			const generate: typeof runGenerate = (options) => {
@@ -1285,8 +1286,17 @@ describe("Cloudflare Forge pipeline", () => {
 		const repoRoot = mkdtempSync(join(tmpdir(), "checkfu-forge-outputs-"))
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
+			const readme = join(repoRoot, "README.md")
+			writeFileSync(
+				readme,
+				"Start of README\n<!-- catalog-coverage:start -->\n<!-- catalog-coverage:end -->\nEnd of README\n",
+			)
 			symlinkSync(join(REPO_ROOT, "node_modules"), join(repoRoot, "node_modules"), "junction")
 			expect(runGenerate({ repoRoot })).toEqual({ ok: true, drifted: [] })
+			const generatedReadme = readFileSync(readme, "utf8")
+			expect(generatedReadme).toMatch(/^Start of README\n[\s\S]*\| Ranked definitions \|/)
+			expect(generatedReadme).toMatch(/<!-- catalog-coverage:end -->\nEnd of README\n$/)
+			writeFileSync(readme, generatedReadme.replace("Ranked definitions", "Old coverage"))
 			const nested = join(repoRoot, "apps/cli/src/generated/old")
 			mkdirSync(nested)
 			writeFileSync(join(nested, "Stale.ts"), "unused\n")
@@ -1300,10 +1310,12 @@ describe("Cloudflare Forge pipeline", () => {
 					join("apps/cli/src/generated/old", "Linked.ts"),
 					join("apps/cli/src/generated/old", "LinkedDirectory"),
 					join("apps/cli/src/generated/old", "Stale.ts"),
+					"README.md",
 				],
 			})
 			expect(existsSync(join(nested, "Stale.ts"))).toBe(true)
 			expect(runGenerate({ repoRoot })).toEqual({ ok: true, drifted: [] })
+			expect(readFileSync(readme, "utf8")).toBe(generatedReadme)
 			expect(readdirSync(nested)).toEqual([])
 			expect(readFileSync(handwritten, "utf8")).toBe("handwritten\n")
 			expect(runGenerate({ repoRoot, check: true })).toEqual({ ok: true, drifted: [] })
