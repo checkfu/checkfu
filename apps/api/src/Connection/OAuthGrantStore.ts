@@ -11,6 +11,7 @@ import {
 	oauthRefreshStarted,
 } from "@checkfu/domain/Vault/OAuthLifecycle"
 import { BEARER_SEND, credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
@@ -55,7 +56,9 @@ export type OAuthTokenPair = typeof OAuthTokenPair.Type
 export const StoredOAuthGrant = Schema.Struct({
 	version: Schema.Literal(1),
 	lifecycle: OAuthLifecycle,
-	authorization: Schema.NullOr(Schema.String),
+	authorization: Schema.NullOr(Schema.String).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
 	profile: Schema.NullOr(OAuthProfile),
 	access_token: Schema.NullOr(PrivateText),
 	refresh_token: Schema.NullOr(PrivateText),

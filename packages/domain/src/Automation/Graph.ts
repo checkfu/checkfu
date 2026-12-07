@@ -51,6 +51,7 @@ export const AutomationGraphText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_GRAPH_TEXT_LENGTH),
 )
 export const AutomationGraphSetting = AutomationGraphText.pipe(
+	Schema.withDecodingDefaultKey(Effect.succeed("")),
 	Schema.withConstructorDefault(Effect.succeed("")),
 )
 export const AutomationRunStepsText = Schema.String.check(
