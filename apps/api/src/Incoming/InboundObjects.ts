@@ -19,7 +19,12 @@ import type { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
+import {
+	discordInteractionResponses,
+	discordPrivateResponse,
+	discordReplyRequest,
+	receiveDiscordInteraction,
+} from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { subscriptionEvent, subscriptionSetup } from "@checkfu/integrations/subscriptions"
 import {
@@ -80,21 +85,6 @@ const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
 const unauthorized = response(401, { error: "Invalid or expired signature." })
-const privateMessage = (content: string) =>
-	response(200, { type: 4, data: { content, flags: 64, allowed_mentions: { parse: [] } } })
-
-const DiscordCommand = Schema.Struct({
-	type: Schema.Literal(2),
-	id: Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u)),
-	application_id: Schema.String,
-	guild_id: Schema.String,
-	channel_id: Schema.String,
-	token: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~-]{3,512}$/u)),
-	data: Schema.Struct({ type: Schema.Literal(1), name: Schema.Literal("checkfu") }),
-})
-const decodeInteraction = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Union([Schema.Struct({ type: Schema.Literal(1) }), DiscordCommand])),
-)
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
 const isResourceMetadata = Schema.is(ResourceMetadata)
 const isLinearIssueEvent = Schema.is(LinearIssueEvent)
@@ -156,14 +146,6 @@ const deliveryOf = (
 		return undefined
 	}
 }
-const readInteraction = (bytes: Uint8Array) => {
-	try {
-		return Option.getOrNull(decodeInteraction(decodeBody.decode(bytes)))
-	} catch {
-		return null
-	}
-}
-
 type StoredTarget =
 	| { readonly automation_id: InboundBinding["automation_id"] }
 	| { readonly deployment_id: InboundBinding["automation_id"] }
@@ -1249,25 +1231,28 @@ const inboundObject = Effect.gen(function* () {
 							deliveryOf(source, delivery.event, bytes),
 						)
 					}
-					const verified = yield* Effect.promise(() =>
-						verifyDiscordInteraction(bytes, signedHeaders, binding.public_key, now),
+					const command = yield* Effect.promise(() =>
+						receiveDiscordInteraction(
+							{ body: bytes, headers: signedHeaders },
+							binding.public_key,
+							now,
+						),
 					)
-					if (!verified) {
+					if (command === null) {
 						return unauthorized
 					}
-					const command = readInteraction(bytes)
-					if (command?.type === 1) {
-						return response(200, { type: 1 })
+					if (command.kind === "ping") {
+						return response(200, discordInteractionResponses.pong)
 					}
 					if (
-						command === null ||
-						command.application_id !== binding.application_id ||
-						command.guild_id !== binding.guild_id ||
-						command.channel_id !== binding.channel_id
+						command.kind !== "command" ||
+						command.name !== "checkfu" ||
+						command.applicationId !== binding.application_id ||
+						command.guildId !== binding.guild_id ||
+						command.channelId !== binding.channel_id
 					) {
-						return privateMessage("This command is unavailable here.")
+						return response(200, discordPrivateResponse("This command is unavailable here."))
 					}
-					const sentAt = Number(signedHeaders.get("x-signature-timestamp")) * 1000
 					const jobId = `${id}:${command.id}`
 					const sealedToken = yield* secrets.seal(jobKey(jobId), command.token)
 					return yield* storage.transaction(
@@ -1281,23 +1266,23 @@ const inboundObject = Effect.gen(function* () {
 									binding: id,
 									sealedToken,
 									receivedAt: now,
-									until: Math.min(now, sentAt) + REPLY_WINDOW_MS,
+									until: Math.min(now, command.sentAt) + REPLY_WINDOW_MS,
 									run: null,
 									delivery: {
 										source: "discord",
-										event: command.data.name,
+										event: command.name,
 										body: JSON.stringify({
 											id: command.id,
-											application_id: command.application_id,
-											guild_id: command.guild_id,
-											channel_id: command.channel_id,
-											data: command.data,
+											application_id: command.applicationId,
+											guild_id: command.guildId,
+											channel_id: command.channelId,
+											data: { type: 1, name: command.name },
 										}),
 									},
 								} satisfies Job)
 								yield* deliver.schedule(jobId, { after: "1 second", payload: jobId })
 							}
-							return response(200, { type: 5, data: { flags: 64 } })
+							return response(200, discordInteractionResponses.deferredPrivate)
 						}),
 					)
 				})
