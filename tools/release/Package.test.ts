@@ -35,6 +35,8 @@ import {
 	verifyQualifiedPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
+import type { JsonSession } from "@checkfu/sdk/client"
+import { VaultId } from "@checkfu/sdk/Schemas"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
 import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
@@ -889,6 +891,107 @@ it(
 				await owner.close()
 			}
 		})
+	},
+)
+
+it(
+	"lists and retrieves released and current Sessions through the installed CLI and SDK",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		let releasedPath: string | undefined
+		let releasedId: string | undefined
+		const legacyReads: Array<string> = []
+		const sessionPath = "/v1/sessions"
+		await withTestApi(
+			async (url) => {
+				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
+				try {
+					const agent = await owner.agents.create({
+						name: "Reading room reviewer",
+						model: "gpt-4o-mini",
+					})
+					const environment = await owner.environments.create({ name: "Reading room" })
+					const vault = await owner.vaults.create({ display_name: "Reading room accounts" })
+					const input = { agent: agent.id, environment_id: environment.id }
+					const released = await owner.sessions.create({ ...input, title: "Archive review" })
+					const current = await owner.sessions.create({
+						...input,
+						title: "Current review",
+						vault_ids: [VaultId.make(vault.id)],
+						metadata: { desk: "east" },
+					})
+					releasedPath = `${sessionPath}/${released.id}`
+					releasedId = released.id
+					const sdkRead = `
+						import { Checkfu } from '@checkfu/sdk'
+						const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
+						const id = process.argv[1]
+						try { console.log(JSON.stringify(id === undefined ? await client.sessions.list() : await client.sessions.retrieve(id))) }
+						finally { await client.close() }
+					`
+					const options = {
+						cwd: consumer,
+						env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
+						timeout: 10_000,
+					}
+					const expected = [
+						{ id: released.id, title: "Archive review", vault_ids: [], metadata: {} },
+						{
+							id: current.id,
+							title: "Current review",
+							vault_ids: [vault.id],
+							metadata: { desk: "east" },
+						},
+					]
+					for (const args of [
+						["--input-type=module", "--eval", sdkRead],
+						[cli, "--format", "json", "sessions", "list"],
+					]) {
+						const { stdout } = await execute(consumerNode, args, options)
+						const { data }: { readonly data: ReadonlyArray<JsonSession> } = JSON.parse(stdout)
+						expect(data).toHaveLength(expected.length)
+						for (const row of expected) {
+							expect(data.find(({ id }) => id === row.id)).toMatchObject(row)
+						}
+					}
+					for (const record of expected) {
+						for (const args of [
+							["--input-type=module", "--eval", sdkRead, record.id],
+							[cli, "--format", "json", "sessions", "retrieve", "--session-id", record.id],
+						]) {
+							const { stdout } = await execute(consumerNode, args, options)
+							expect(JSON.parse(stdout)).toMatchObject(record)
+						}
+					}
+					expect(legacyReads).toEqual([sessionPath, sessionPath, releasedPath, releasedPath])
+				} finally {
+					await owner.close()
+				}
+			},
+			async (request, apiFetch) => {
+				const result = await apiFetch(request)
+				const { pathname } = new URL(request.url)
+				if (releasedId === undefined || request.method !== "GET" || !result.ok) {
+					return result
+				}
+				const toReleasedWire = (record: JsonSession) => {
+					if (record.id !== releasedId) {
+						return record
+					}
+					const { vault_ids: _vaults, metadata: _metadata, ...rest } = record
+					legacyReads.push(pathname)
+					return rest
+				}
+				if (pathname === releasedPath) {
+					return Response.json(toReleasedWire(await result.json()))
+				}
+				if (pathname !== sessionPath) {
+					return result
+				}
+				const page: { readonly data: ReadonlyArray<JsonSession> } = await result.json()
+				return Response.json({ ...page, data: page.data.map(toReleasedWire) })
+			},
+		)
 	},
 )
 
