@@ -751,8 +751,8 @@ it.for(["tool", "script", "repeatable script"] as const)(
 )
 
 it(
-	"applies the CI recipe and checks five minutes apart before waking one Session for a new failure",
-	{ timeout: 960_000, tags: ["acceptance"] },
+	"applies the CI recipe and opens one Session when a five-minute alarm finds a new failure",
+	{ timeout: 1_500_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const token = `workflow-ci-${crypto.randomUUID()}`
 		const testRun = {
@@ -771,6 +771,7 @@ it(
 			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
 				oauthProviderUrl: upstream.url,
 				signal,
+				startupTimeoutMs: 720_000,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
@@ -835,43 +836,7 @@ it(
 			type Run = typeof AutomationRunResource.Encoded
 			const list = () =>
 				api.apiJson<{ readonly data: ReadonlyArray<Run> }>(`${history}?order=asc`, { signal })
-			const scheduled = async (count: number) => {
-				await expect
-					.poll(
-						async () =>
-							(await list()).body.data.filter(({ status }) => status === "skipped").length,
-						{
-							interval: 750,
-							timeout: 320_000,
-						},
-					)
-					.toBe(count)
-				return (await list()).body.data[count - 1]
-			}
-			const first = await scheduled(1)
-			const second = await scheduled(2)
-			for (const run of [first, second]) {
-				expect(run).toMatchObject({
-					status: "skipped",
-					session_id: null,
-					steps: [
-						{ node: "check", output: { broken: false } },
-						{ node: "broken", exit: "else" },
-					],
-				})
-				expect(run?.steps?.some(({ input_tokens }) => input_tokens !== undefined)).toBe(false)
-			}
-			expect(first?.trigger.type).toBe("schedule")
-			expect(second?.trigger.type).toBe("schedule")
-			if (first?.trigger.type !== "schedule" || second?.trigger.type !== "schedule") {
-				throw new Error("Both CI checks must run on the schedule.")
-			}
-			expect(
-				Date.parse(String(second.trigger.scheduled_at)) -
-					Date.parse(String(first.trigger.scheduled_at)),
-			).toBe(300_000)
-
-			testRun.conclusion = "failure"
+			const settled = ({ status }: Run) => !["queued", "running", "waiting"].includes(status)
 			const runNow = async () => {
 				const queued = await api.apiJson<typeof AutomationRunQueued.Encoded>(
 					`/v1/automations/${id}/run`,
@@ -880,12 +845,48 @@ it(
 				expect(queued.status).toBe(201)
 				return api.pollResourceReady<Run>(
 					`/v1/automation_runs/${queued.body.id}`,
-					(run) => !["queued", "running", "waiting"].includes(run.status),
+					settled,
 					30_000,
 					signal,
 				)
 			}
-			const red = await runNow()
+			const scheduled = async (index: number) => {
+				const read = async () =>
+					(await list()).body.data.filter(({ trigger }) => trigger.type === "schedule").at(index)
+				await expect
+					.poll(
+						async () => {
+							const run = await read()
+							return run !== undefined && settled(run)
+						},
+						{ interval: 750, timeout: 320_000 },
+					)
+					.toBe(true)
+				const run = await read()
+				if (run?.trigger.type !== "schedule") {
+					throw new Error("Expected a settled scheduled CI check.")
+				}
+				return { run, scheduledAt: Date.parse(String(run.trigger.scheduled_at)) }
+			}
+
+			const manualGreen = await runNow()
+			const first = await scheduled(0)
+			for (const run of [manualGreen, first.run]) {
+				expect(run).toMatchObject({
+					status: "skipped",
+					session_id: null,
+					steps: [
+						{ node: "check", output: { broken: false } },
+						{ node: "broken", exit: "else" },
+					],
+				})
+				expect(run.steps?.some(({ input_tokens }) => input_tokens !== undefined)).toBe(false)
+			}
+
+			testRun.conclusion = "failure"
+			const second = await scheduled(1)
+			expect(second.scheduledAt - first.scheduledAt).toBe(300_000)
+			const red = second.run
 			expect(red).toMatchObject({
 				status: "started",
 				steps: [
