@@ -4,6 +4,10 @@ import type { ChildProcess } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import {
+	AUTOMATION_DEFAULTS_HEADER,
+	automationListSupportsOptionalDefaults,
+} from "@checkfu/sdk/AutomationDefaults"
 import type * as Schema from "effect/Schema"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
@@ -913,13 +917,17 @@ export const userMessage = (text: string) => ({
 
 export const apiAt = (baseUrl: () => string) => {
 	const apiFetch = async (path: string, init?: ApiRequestOptions): Promise<Response> => {
+		const method = init?.method ?? "GET"
 		const headers = {
 			...AUTH_HEADERS,
 			...(init?.body === undefined ? {} : { "content-type": "application/json" }),
+			...(automationListSupportsOptionalDefaults(method, path)
+				? { [AUTOMATION_DEFAULTS_HEADER]: "optional" }
+				: {}),
 			...init?.headers,
 		}
 		return fetch(`${baseUrl()}${path}`, {
-			method: init?.method ?? "GET",
+			method,
 			...(init?.signal === undefined ? {} : { signal: init.signal }),
 			headers,
 			...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
