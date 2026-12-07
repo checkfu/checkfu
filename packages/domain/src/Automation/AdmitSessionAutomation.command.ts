@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { AgentMcpToolResult, AgentMcpToolUse } from "../Session/RecordToolCall.command.ts"
 import { SessionId } from "../Session/Session.id.ts"
 import {
 	AutomationGraphUnusable,
@@ -34,7 +35,13 @@ export class AdmitSessionAutomation extends Domain.Command("AdmitSessionAutomati
 		schedule: AutomationSchedule,
 		graph: AutomationGraphText,
 	},
-	events: [AutomationCreated, AutomationSlotReserved, SessionAutomationSlotReserved],
+	events: [
+		AutomationCreated,
+		AutomationSlotReserved,
+		SessionAutomationSlotReserved,
+		AgentMcpToolUse,
+		AgentMcpToolResult,
+	],
 	rejects: [
 		AutomationAlreadyExists,
 		AutomationGraphUnusable,

@@ -12,10 +12,7 @@ export const AGENT_HARNESSES = [
 	"grok-build",
 ] as const
 export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
-export const SESSION_AUTOMATION_MCP_SERVER = {
-	name: "checkfu_followups",
-	url: "https://session-automations.checkfu.invalid/mcp",
-} as const
+export { SESSION_AUTOMATION_MCP_SERVER } from "./Schemas.ts"
 
 export const isAgentHarness = (value: string): value is AgentHarness =>
 	AGENT_HARNESSES.some((harness) => harness === value)

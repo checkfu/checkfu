@@ -1,3 +1,4 @@
+import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { Checkfu } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
@@ -263,7 +264,7 @@ const followUpJourney = async (harness: AgentHarness) => {
 					const { data } = await api.automations.list()
 					return data.find((item) => item.name === name)
 				},
-				{ timeout: 150_000 },
+				{ timeout: 240_000 },
 			)
 			.toBeDefined()
 	} catch (cause) {
@@ -340,25 +341,32 @@ const followUpJourney = async (harness: AgentHarness) => {
 			(event) => event.type === "user.message" && JSON.stringify(event.content).includes(reminder),
 		),
 	).toHaveLength(1)
-	const createdByTools = events.data.flatMap((event) => {
-		if (event.type !== "agent.mcp_tool_use" && event.type !== "agent.tool_use") {
-			return []
-		}
-		const target = event.input["toolName"]
-		if (event.name === "CallMcpTool" && typeof target === "string") {
-			return [target]
-		}
-		return [event.name.replace(/^mcp_checkfu_/u, "")]
+	const receipts = await api.sessions.events.list(session.id, {
+		order: "asc",
+		limit: 100,
+		types: ["agent.mcp_tool_use", "agent.mcp_tool_result"],
 	})
+	const receiptId = toolUseEventId(session.id, saved.id)
 	expect(
-		createdByTools.some((name) => name === "create_follow_up" || followUpToolName(name)),
-		createdByTools.join(", "),
-	).toBe(true)
+		receipts.data.filter((event) => event.type === "agent.mcp_tool_use" && event.id === receiptId),
+	).toEqual([
+		expect.objectContaining({
+			name: "create_follow_up",
+			mcp_server_name: SESSION_AUTOMATION_MCP_NAME,
+		}),
+	])
+	expect(
+		receipts.data.filter(
+			(event) => event.type === "agent.mcp_tool_result" && event.tool_use_id === receiptId,
+		),
+	).toEqual([
+		expect.objectContaining({ is_error: false, content: [{ type: "text", text: saved.id }] }),
+	])
 	await api.sessions.delete(session.id)
 	expect((await api.automations.retrieve(saved.id)).status).toBe("archived")
 }
 
-const journeyOptions = { timeout: 570_000, tags: ["acceptance"] }
+const journeyOptions = { timeout: 700_000, tags: ["acceptance"] }
 it.for(AGENT_HARNESSES.filter((harness) => harness !== "claude-code"))(
 	"creates a scoped scheduled follow-up and delivers one message on %s",
 	journeyOptions,

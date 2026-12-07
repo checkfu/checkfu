@@ -1,6 +1,8 @@
 import * as Domain from "@alchemy.run/domain"
+import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/Schemas"
 import * as Boolean from "effect/Boolean"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
+import { AgentMcpToolResult, AgentMcpToolUse } from "../Session/RecordToolCall.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import {
 	AutomationGraphUnusable,
@@ -91,6 +93,21 @@ export class AdmitSessionAutomationDecision extends Domain.Decision(AdmitSession
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),
 			slots.record(new SessionAutomationSlotReserved({ automation_id: automation.id })),
+			session.record(
+				new AgentMcpToolUse({
+					tool_use_id: automation.id,
+					mcp_server_name: SESSION_AUTOMATION_MCP_SERVER.name,
+					name: "create_follow_up",
+					input: { name: command.name },
+				}),
+			),
+			session.record(
+				new AgentMcpToolResult({
+					tool_use_id: automation.id,
+					content: [{ type: "text", text: automation.id }],
+					is_error: false,
+				}),
+			),
 		]
 	},
 	transitions: {
@@ -110,5 +127,20 @@ export class AdmitSessionAutomationDecision extends Domain.Decision(AdmitSession
 			]),
 		AnOwnedAutomationCanOnlySendItsCreatorAFollowUp: ({ command }) =>
 			isSessionAutomationGraphText(command.graph, command.session_id),
+		AnOwnedAutomationRecordsItsToolReceipt: ({ command, events }) =>
+			Boolean.every([
+				events.some(
+					(event) =>
+						event._tag === "agent.mcp_tool_use" &&
+						event.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&
+						event.tool_use_id === command.automation_id,
+				),
+				events.some(
+					(event) =>
+						event._tag === "agent.mcp_tool_result" &&
+						event.tool_use_id === command.automation_id &&
+						!event.is_error,
+				),
+			]),
 	},
 }) {}

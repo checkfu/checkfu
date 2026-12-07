@@ -1361,6 +1361,10 @@
 			"AdmitSessionAutomation.AnOwnedAutomationCanOnlySendItsCreatorAFollowUp": {
 				"kind": "transition",
 				"source": "({ command }) =>\n\t\t\tisSessionAutomationGraphText(command.graph, command.session_id)"
+			},
+			"AdmitSessionAutomation.AnOwnedAutomationRecordsItsToolReceipt": {
+				"kind": "transition",
+				"source": "({ command, events }) =>\n\t\t\tBoolean.every([\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" &&\n\t\t\t\t\t\tevent.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])"
 			}
 		}
 	}

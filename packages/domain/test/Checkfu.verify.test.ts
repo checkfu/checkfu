@@ -450,6 +450,7 @@ const STANDING = {
 	"AdmitSessionAutomation.AnOwnedAutomationUsesItsCreatingSessionWorkspace": "proved",
 	"AdmitSessionAutomation.AnOwnedAutomationUsesOneSlotInEachLimit": "proved",
 	"AdmitSessionAutomation.AnOwnedAutomationCanOnlySendItsCreatorAFollowUp": "proved",
+	"AdmitSessionAutomation.AnOwnedAutomationRecordsItsToolReceipt": "proved",
 	"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": "proved",
 	"OpenAutomationSession.AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued": "proved",
 	"OpenAutomationSession.AnAutomationSessionPinsAVersionWithinTheAgentHead": "proved",

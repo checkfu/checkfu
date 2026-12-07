@@ -247,6 +247,11 @@ export const McpServer = Schema.Struct({
 })
 export type McpServer = typeof McpServer.Type
 
+export const SESSION_AUTOMATION_MCP_SERVER = {
+	name: "checkfu_followups",
+	url: "https://session-automations.checkfu.invalid/mcp",
+} as const
+
 export const McpServers = Schema.Array(McpServer).check(Schema.isMaxLength(MAX_MCP_SERVERS))
 
 export const McpServerCredential = Schema.Struct({

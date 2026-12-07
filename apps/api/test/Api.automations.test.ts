@@ -464,6 +464,23 @@ it(
 					const repeated = yield* invoke(first, "create_follow_up", definition("first"))
 					expect(repeated.isError).toBe(false)
 					expect(followUpIdOf(repeated.content[0].text).id).toBe(id)
+					const receipt = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
+						apiFetch,
+						"GET",
+						`/v1/sessions/${first.id}/events`,
+					)
+					expect(receipt.body.data.filter(({ type }) => type === "agent.mcp_tool_use")).toEqual([
+						expect.objectContaining({
+							name: "create_follow_up",
+							mcp_server_name: SESSION_AUTOMATION_MCP_NAME,
+						}),
+					])
+					expect(receipt.body.data.filter(({ type }) => type === "agent.mcp_tool_result")).toEqual([
+						expect.objectContaining({
+							is_error: false,
+							content: [{ type: "text", text: id }],
+						}),
+					])
 					for (const operation of ["get_follow_up", "archive_follow_up"]) {
 						const response = yield* invoke(second, operation, { automation_id: id })
 						expect(response.isError).toBe(true)

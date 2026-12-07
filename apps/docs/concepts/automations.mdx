@@ -141,7 +141,7 @@ Ask the Agent to schedule a specific check and say when it should message you. F
 
 The `resolve_follow_up_tool` Session tool returns the declaration for an eligible MCP tool or OpenAPI operation, including its Vault references. The Agent can put that declaration in the script's tools map. Credential values stay in the Vault.
 
-Each Session can manage up to three live follow-ups. The Session timeline records the tool call, and the Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
+Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
 
 The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools.
 
