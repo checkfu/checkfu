@@ -13,8 +13,8 @@ export interface InboundReply {
 }
 
 export type InboundBindingRecord = Omit<InboundBinding, "created_at" | "updated_at"> & {
-	readonly created_at: number
-	readonly updated_at: number
+	readonly created_at: number | null
+	readonly updated_at: number | null
 }
 
 export interface InboundBindingRecordPage {

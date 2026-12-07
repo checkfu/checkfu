@@ -50,6 +50,11 @@ const deleted = { id, type: "inbound_binding_deleted" }
 const signingSecret = "fixture-signing-secret"
 const verificationToken = "fixture-verification-token"
 const page = { data: [summary], next_page: null }
+const legacyId = "inb_333333333333333333333333"
+const legacyBinding = { ...input, id: legacyId, path: `/v1/incoming/${legacyId}` }
+const legacyDecoded = { ...legacyBinding, metadata: {}, created_at: null, updated_at: null }
+const wirePage = { ...page, data: [summary, legacyBinding] }
+const decodedPage = { ...page, data: [summary, legacyDecoded] }
 const receipt = { ...summary, signing_secret: signingSecret }
 const decoded = (resource) => ({
 	...resource,
@@ -60,7 +65,7 @@ const setup = { status: "awaiting_confirmation", verification_token: verificatio
 const confirm = { verification_token: verificationToken }
 const setSecret = { signing_secret: signingSecret }
 const expected = [
-	[`GET ${collection}?page=${token}`, undefined, 200, page],
+	[`GET ${collection}?page=${token}`, undefined, 200, wirePage],
 	[`POST ${collection}`, input, 201, receipt],
 	[`GET ${collection}/${id}`, undefined, 200, summary],
 	[`POST ${collection}/${id}`, update, 200, updated],
@@ -104,7 +109,7 @@ const client = new Checkfu({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })
 try {
 	const bindings = client.inboundBindings
 	const listed = await bindings.list({ page: token })
-	assert.deepEqual({ data: listed.data, next_page: listed.next_page }, page)
+	assert.deepEqual({ data: listed.data, next_page: listed.next_page }, decodedPage)
 	assert.deepEqual(await bindings.create(input), receipt)
 	assert.deepEqual(await bindings.retrieve(id), summary)
 	assert.deepEqual(await bindings.update(id, update), updated)
@@ -125,7 +130,10 @@ try {
 await Effect.runPromise(
 	Effect.gen(function* () {
 		const { inboundBindings: bindings } = yield* CheckfuClient
-		assert.deepEqual(yield* bindings.list({ page: token }), { ...page, data: [decoded(summary)] })
+		assert.deepEqual(yield* bindings.list({ page: token }), {
+			...page,
+			data: [decoded(summary), legacyDecoded],
+		})
 		assert.deepEqual(yield* bindings.create(input), decoded(receipt))
 		assert.deepEqual(yield* bindings.retrieve(id), decoded(summary))
 		assert.deepEqual(yield* bindings.update(id, update), decoded(updated))
@@ -145,7 +153,7 @@ await Effect.runPromise(
 )
 
 const request = createFetchClient({ fetch, headers: { authorization: `Bearer ${apiKey}` } })
-assert.deepEqual(await request("inboundBindings.list", { query: { page: token } }), page)
+assert.deepEqual(await request("inboundBindings.list", { query: { page: token } }), wirePage)
 assert.deepEqual(await request("inboundBindings.create", { body: input }), receipt)
 assert.deepEqual(await request("inboundBindings.retrieve", { path: path(id) }), summary)
 assert.deepEqual(await request("inboundBindings.update", { path: path(id), body: update }), updated)
@@ -270,7 +278,7 @@ try {
 		commands.push(`inbound-bindings ${args[0]}`)
 		return stdout
 	}
-	assert.deepEqual(JSON.parse(await run(["list", "--page", token])), page)
+	assert.deepEqual(JSON.parse(await run(["list", "--page", token])), decodedPage)
 	assert.deepEqual(JSON.parse(await run(["create"], input)), receipt)
 	assert.deepEqual(JSON.parse(await run(["retrieve", "--binding-id", id])), summary)
 	assert.deepEqual(JSON.parse(await run(["update", "--binding-id", id], update)), updated)

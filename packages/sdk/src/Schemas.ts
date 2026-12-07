@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
@@ -2583,9 +2584,13 @@ export const InboundBinding = Schema.Struct({
 	event: Schema.optionalKey(Schema.String),
 	source_account: Schema.optionalKey(Schema.String),
 	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
-	metadata: ResourceMetadata,
-	created_at: Schema.DateTimeUtc,
-	updated_at: Schema.DateTimeUtc,
+	metadata: ResourceMetadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+	created_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({ description: "Creation time, when recorded by the server." })
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	updated_at: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({ description: "Last update time, when recorded by the server." })
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type InboundBinding = typeof InboundBinding.Type
 export const InboundBindingCreated = Schema.Struct({
