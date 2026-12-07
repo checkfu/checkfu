@@ -220,7 +220,7 @@ bun run dev
 - `bun run persisted:check` compares persisted shape digests with the committed lock.
 - `bun run release:build --prepare <dir>` builds `checkfu` and `@checkfu/sdk` tarballs into an empty directory. Use `--qualify` in place of `--prepare` to run the package checks and write the qualification record.
 
-Publish changed versions of `@checkfu/integrations`, `@checkfu/harnesses`, and `@checkfu/deepseek-durable-objects` with a planned Checkfu Server release. Build and test tarballs during development. At release time, publish the packages in dependency order, pin their exact npm versions, and qualify the resulting server revision. Standalone package releases require explicit approval.
+During development, Checkfu’s private workspaces pin `@checkfu/integrations` to a full commit SHA in the Bun workspace catalog. Integrations changes merge upstream before Checkfu moves the pin. Build and test tarballs during development. When external consumers need an integrations release, increment its patch version by one and publish it from the matching tag. For a planned Checkfu Server release, publish changed packages in dependency order, pin their exact npm versions, and qualify the resulting server revision.
 
 Run the **Candidate verification** workflow with the full commit SHA, group `all`, and a stable `deployment_tag` such as `v1.2.3`. The bundle also requires access to the latest release manifest and published workspace and native container images for the selected commit.
 
