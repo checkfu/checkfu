@@ -292,7 +292,7 @@ it(
 )
 
 it(
-	"registers a repository webhook once, accepts its signed delivery, and removes it after revocation",
+	"registers a repository webhook once and routes and revokes catalog-signed deliveries",
 	{ timeout: 45_000, tags: ["acceptance"] },
 	async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(() =>
@@ -495,6 +495,73 @@ it(
 			})
 			expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "POST", "DELETE"])
 			expect(sent[3]?.url).toBe("https://api.github.com/repos/fixture/events/hooks/3")
+
+			const catalogInput = {
+				type: "webhook",
+				automation_id: automation.id,
+				catalog_source: "typeform",
+				event: "form_response",
+				source_account: "form-fixture",
+			}
+			for (const invalid of [
+				{ ...catalogInput, catalog_source: "not-in-the-catalog" },
+				{ ...catalogInput, event: undefined },
+				{ ...catalogInput, event: "unlisted_event" },
+			]) {
+				expect(
+					yield* request("POST", "/v1/inbound_bindings", invalid, {
+						"idempotency-key": `invalid-catalog-${invalid.catalog_source}-${invalid.event ?? "no-event"}`,
+					}),
+				).toMatchObject({
+					status: 400,
+				})
+			}
+			const catalogBinding = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"catalog-typeform",
+			)
+			expect(catalogBinding).toMatchObject({
+				type: "webhook",
+				catalog_source: "typeform",
+				event: "form_response",
+				needs_signing_secret: true,
+			})
+			const catalogPath = `/v1/inbound_bindings/${catalogBinding.id}`
+			const formSecret = "fixture-signing-secret-checkfu"
+			const payload = {
+				event_id: "typeform-event-fixture",
+				event_type: "form_response",
+				form_response: { form_id: "form-fixture" },
+			}
+			const signPayload = (body: typeof payload) =>
+				"sha256=" + createHmac("sha256", formSecret).update(JSON.stringify(body)).digest("base64")
+			const postForm = (body: typeof payload, signature = signPayload(body)) =>
+				request("POST", catalogBinding.path, body, { "typeform-signature": signature })
+			expect(yield* postForm(payload)).toMatchObject({ status: 401 })
+			const installedSecret = yield* request("PUT", catalogPath + "/signing_secret", {
+				signing_secret: formSecret,
+			})
+			expect(installedSecret).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			expect(JSON.stringify(installedSecret.body)).not.toContain(formSecret)
+			const wrongAccount = { ...payload, form_response: { form_id: "another-form" } }
+			expect(yield* postForm(wrongAccount, signPayload(payload))).toMatchObject({ status: 401 })
+			expect(yield* postForm(wrongAccount)).toMatchObject({
+				status: 200,
+				body: { status: "ignored" },
+			})
+			expect(yield* postForm({ ...payload, event_type: "another-event" })).toMatchObject({
+				status: 200,
+				body: { status: "ignored" },
+			})
+			const received = yield* postForm(payload)
+			expect(received).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* postForm(payload)).toEqual(received)
+			expect(yield* request("DELETE", catalogPath)).toMatchObject({ status: 200 })
+			expect(yield* postForm(payload)).toMatchObject({ status: 404 })
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))

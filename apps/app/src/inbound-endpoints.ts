@@ -15,8 +15,8 @@ type InboundBindingPage = typeof BindingPageSchema.Encoded
 export type InboundSetup = typeof SetupSchema.Encoded
 
 const bindingsPath = "/v1/inbound_bindings"
-export const revealsSigningSecret = (source: Source): boolean =>
-	source === "webhook" || source === "github"
+export const revealsSigningSecret = (source: Source, catalogSource?: string): boolean =>
+	source === "github" || (source === "webhook" && catalogSource === undefined)
 
 class UnconfirmedEndpointCreate extends Error {
 	readonly _tag = "UnconfirmedEndpointCreate"
@@ -40,6 +40,7 @@ interface Wire {
 	readonly automation_id?: unknown
 	readonly signing_secret?: unknown
 	readonly event?: unknown
+	readonly catalog_source?: unknown
 	readonly source_account?: unknown
 	readonly needs_signing_secret?: unknown
 	readonly subscription?: unknown
@@ -67,6 +68,8 @@ const isBinding = (value: unknown): value is InboundBinding =>
 	isRecord(value) &&
 	(value.signing_secret === undefined || typeof value.signing_secret === "string") &&
 	(value.event === undefined || typeof value.event === "string") &&
+	(value.catalog_source === undefined ||
+		(value.type === "webhook" && typeof value.catalog_source === "string")) &&
 	(value.source_account === undefined || typeof value.source_account === "string") &&
 	(value.needs_signing_secret === undefined || typeof value.needs_signing_secret === "boolean") &&
 	(value.subscription === undefined ||
@@ -183,7 +186,12 @@ export const createBinding = async (
 	}
 	if (
 		!isBinding(body) ||
-		(revealsSigningSecret(body.type) ? !body.signing_secret : body.signing_secret !== undefined)
+		body.catalog_source !== fields["catalog_source"] ||
+		(body.catalog_source !== undefined &&
+			(body.event !== fields["event"] || body.source_account !== fields["source_account"])) ||
+		(revealsSigningSecret(body.type, body.catalog_source)
+			? !body.signing_secret
+			: body.signing_secret !== undefined)
 	) {
 		throw new UnconfirmedEndpointCreate(body.id)
 	}

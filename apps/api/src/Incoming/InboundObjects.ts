@@ -20,6 +20,7 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
+import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { subscriptionEvent } from "@checkfu/integrations/subscriptions"
 import {
 	isWebhookEndpointSecret,
@@ -28,7 +29,7 @@ import {
 	webhooks,
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
-import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
+import type { NativeWebhookId, WebhookDefinition } from "@checkfu/integrations/webhooks"
 import type {
 	InboundBinding,
 	InboundBindingInput,
@@ -65,6 +66,7 @@ import { InboundSecrets } from "./InboundSecrets.ts"
 import { InboundSubscription } from "./InboundSubscription.ts"
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
+const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
 
 const objectId = "bindings"
 const bindingPrefix = "binding:"
@@ -211,13 +213,20 @@ const bindingWorkspaceOf = (binding: Stamps): WorkspaceId =>
 const matchesWorkspace = (binding: Stamps, workspaceId?: WorkspaceId): boolean =>
 	workspaceId === undefined || bindingWorkspaceOf(binding) === workspaceId
 
+interface CatalogBinding {
+	readonly type: "catalog_webhook"
+	readonly catalog_source: string
+	readonly account: string | null
+	readonly sealed: string | null
+}
+
 type Binding = Stamps &
 	(
-		| (Omit<Extract<InboundBindingInput, { type: "webhook" }>, "automation_id" | "metadata"> &
-				StoredTarget &
+		| ({ readonly type: "webhook" } & StoredTarget &
 				({ readonly secret: string } | { readonly sealed: string }))
 		| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id" | "metadata"> &
 				StoredTarget)
+		| CatalogBinding
 		| NativeBinding
 		| (NativeBinding & EventRoute)
 	)
@@ -433,7 +442,10 @@ const inboundObject = Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
 			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
-			const loadRoute = (id: string, binding: NativeBinding | (NativeBinding & EventRoute)) =>
+			const loadRoute = (
+				id: string,
+				binding: CatalogBinding | NativeBinding | (NativeBinding & EventRoute),
+			) =>
 				Effect.map(
 					storage.get<EventRoute>(routeKey(id)),
 					(route) => route ?? ("event" in binding ? binding : undefined),
@@ -442,15 +454,28 @@ const inboundObject = Effect.gen(function* () {
 				const base = {
 					id,
 					path: `/v1/incoming/${id}`,
-					type: binding.type,
 					metadata: binding.metadata ?? {},
 					created_at: binding.created_at ?? null,
 					updated_at: binding.updated_at ?? null,
 				}
 				if (binding.type === "webhook" || binding.type === "discord") {
-					return { ...base, automation_id: targetAutomationId(binding) }
+					return { ...base, type: binding.type, automation_id: targetAutomationId(binding) }
 				}
 				const route = yield* loadRoute(id, binding)
+				if (route === undefined) {
+					return null
+				}
+				if (binding.type === "catalog_webhook") {
+					return {
+						...base,
+						type: "webhook",
+						catalog_source: binding.catalog_source,
+						...(binding.account === null ? {} : { source_account: binding.account }),
+						needs_signing_secret: binding.sealed === null,
+						automation_id: targetAutomationId(route),
+						event: route.event,
+					} satisfies InboundBindingRecord
+				}
 				const registration = binding.registration
 				const subscriptionStatus =
 					registration?.status === "registering" &&
@@ -458,18 +483,17 @@ const inboundObject = Effect.gen(function* () {
 						? "uncertain"
 						: registration?.status
 				const account = boundAccount(binding)
-				return route === undefined
-					? null
-					: ({
-							...base,
-							...(account === null ? {} : { source_account: account }),
-							...(subscriptionStatus === undefined ? {} : { subscription: subscriptionStatus }),
-							...(webhooks[binding.type].setup === "import"
-								? { needs_signing_secret: binding.sealed === null }
-								: {}),
-							automation_id: targetAutomationId(route),
-							event: route.event,
-						} satisfies InboundBindingRecord)
+				return {
+					...base,
+					type: binding.type,
+					...(account === null ? {} : { source_account: account }),
+					...(subscriptionStatus === undefined ? {} : { subscription: subscriptionStatus }),
+					...(webhooks[binding.type].setup === "import"
+						? { needs_signing_secret: binding.sealed === null }
+						: {}),
+					automation_id: targetAutomationId(route),
+					event: route.event,
+				} satisfies InboundBindingRecord
 			})
 			const read = (id: string, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
@@ -644,7 +668,8 @@ const inboundObject = Effect.gen(function* () {
 						return null
 					}
 					const random =
-						input.type === "webhook" || input.type === "github"
+						(input.type === "webhook" && input.catalog_source === undefined) ||
+						input.type === "github"
 							? "whsec_" + Base64.encode(crypto.getRandomValues(new Uint8Array(32)))
 							: null
 					const sealed = random === null ? null : yield* secrets.seal(id, random)
@@ -671,6 +696,23 @@ const inboundObject = Effect.gen(function* () {
 							}
 							break
 						case "webhook":
+							if (input.catalog_source !== undefined) {
+								if (
+									input.event === undefined ||
+									manualWebhookSetup(input.catalog_source) === null
+								) {
+									return null
+								}
+								binding = {
+									...stamps,
+									type: "catalog_webhook",
+									catalog_source: input.catalog_source,
+									account: input.source_account ?? null,
+									sealed: null,
+								}
+								route = { automation_id: input.automation_id, event: input.event }
+								break
+							}
 							if (sealed === null) {
 								return yield* Effect.die(new Error("Generated webhook secret is missing."))
 							}
@@ -785,11 +827,22 @@ const inboundObject = Effect.gen(function* () {
 						binding === null ||
 						binding === undefined ||
 						!matchesWorkspace(binding, workspaceId) ||
-						(binding.type !== "linear" && !isEndpointWebhookSource(binding.type))
+						(binding.type !== "catalog_webhook" &&
+							binding.type !== "linear" &&
+							!isEndpointWebhookSource(binding.type))
 					) {
 						return null
 					}
-					if (binding.type !== "linear" && !isWebhookEndpointSecret(binding.type, secret)) {
+					if (binding.type === "catalog_webhook") {
+						const definition = webhookDefinitions[binding.catalog_source]
+						if (
+							definition === undefined ||
+							(definition.secretPrefixes !== undefined &&
+								!isWebhookEndpointSecret(binding.catalog_source, secret))
+						) {
+							return "invalid" as const
+						}
+					} else if (binding.type !== "linear" && !isWebhookEndpointSecret(binding.type, secret)) {
 						return "invalid" as const
 					}
 					const sealed = yield* secrets.seal(id, secret)
@@ -868,6 +921,7 @@ const inboundObject = Effect.gen(function* () {
 						}
 						if (
 							binding.type === "webhook" ||
+							binding.type === "catalog_webhook" ||
 							binding.type === "discord" ||
 							binding.pendingUntil !== null
 						) {
@@ -1091,16 +1145,23 @@ const inboundObject = Effect.gen(function* () {
 						if (binding.sealed === null) {
 							return unauthorized
 						}
+						const source =
+							binding.type === "catalog_webhook" ? binding.catalog_source : binding.type
+						const registration =
+							binding.type === "catalog_webhook" ? undefined : binding.registration
 						const secret = yield* secrets.open(id, binding.sealed)
 						const delivery = yield* Effect.promise(() =>
-							verifyWebhook(binding.type, { body: bytes, headers: signedHeaders }, secret, {
+							verifyWebhook(source, { body: bytes, headers: signedHeaders }, secret, {
 								nowMs: now,
-								...(binding.registration?.status === "registered"
-									? { receiverUrl: binding.registration.receiverUrl }
+								...(registration?.status === "registered"
+									? { receiverUrl: registration.receiverUrl }
 									: {}),
 							}),
 						)
-						if (!delivery.ok) {
+						if (
+							!delivery.ok ||
+							(binding.type === "catalog_webhook" && delivery.proof !== "signature")
+						) {
 							return unauthorized
 						}
 						const current = yield* loadBinding(id)
@@ -1116,18 +1177,22 @@ const inboundObject = Effect.gen(function* () {
 						}
 						if (
 							delivery.id === null ||
-							delivery.account !== boundAccount(binding) ||
+							delivery.account !==
+								(binding.type === "catalog_webhook" ? binding.account : boundAccount(binding)) ||
 							delivery.event !== route.event
 						) {
 							return response(200, { status: "ignored" })
 						}
-						const incoming = incomingContext(binding.type, delivery.event, delivery.payload)
+						const incoming =
+							binding.type === "catalog_webhook"
+								? undefined
+								: incomingContext(binding.type, delivery.event, delivery.payload)
 						return yield* dispatch(
 							targetAutomationId(route),
 							id,
 							delivery.id,
 							incoming,
-							deliveryOf(binding.type, delivery.event, bytes),
+							deliveryOf(source, delivery.event, bytes),
 						)
 					}
 					const verified = yield* Effect.promise(() =>

@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { errorMessage } from "../api.ts"
+import { catalogWebhookSource, ReadCatalogWebhook } from "../effect-ui/CatalogWebhook.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import {
 	EndpointAutomationChoices,
@@ -130,6 +131,7 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 						type: saved.type,
 						automation_id: saved.automation_id,
 						path: saved.path,
+						...(saved.catalog_source === undefined ? {} : { catalog_source: saved.catalog_source }),
 						...(saved.event === undefined ? {} : { event: saved.event }),
 						secret: saved.signing_secret === undefined ? null : Redacted.make(saved.signing_secret),
 					},
@@ -165,6 +167,12 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeIncomingEndpoint
 
 const endpointHref = (endpoint: typeof InboundEndpoint.Type, origin: string | undefined) =>
 	origin === undefined ? endpoint.path : new URL(endpoint.path, origin).href
+const setupProvider = ({ type, catalog_source }: typeof InboundEndpoint.Type) => {
+	if (catalog_source !== undefined) {
+		return "webhook" as const
+	}
+	return type === "linear" || type === "notion" || isEndpointWebhookSource(type) ? type : undefined
+}
 const registrationEnabled = (source: (typeof InboundEndpoint.Type)["type"]) =>
 	source !== "webhook" && source !== "discord" && source !== "notion"
 
@@ -194,6 +202,13 @@ export const Integrations = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
+		catalog: {
+			query: ReadCatalogWebhook,
+			args: ({ props }) => {
+				const source = catalogWebhookSource(props.source)
+				return source === undefined ? undefined : { source }
+			},
+		},
 		endpoints: { query: ListIncomingEndpoints, args: () => ({}) },
 		destination: {
 			query: EndpointAutomationChoices,
@@ -291,7 +306,15 @@ export const Integrations = Html.component({
 			const page = valueOf(h.queries.endpoints)
 			const url = valueOf(h.queries.api)
 			const error = errorOf(h.queries.endpoints)
-			const events = inboundWebhookEvents[source]
+			const catalogSource = catalogWebhookSource(h.props.source)
+			const catalog = valueOf(h.queries.catalog) ?? undefined
+			const events = catalog?.events ?? inboundWebhookEvents[source]
+			const nameFor = ({ type, catalog_source }: typeof InboundEndpoint.Type) =>
+				catalog_source === undefined
+					? sources[type]
+					: catalog_source === catalogSource
+						? (catalog?.name ?? catalog_source)
+						: catalog_source
 			const destinationPage = valueOf(h.queries.destination)
 			const destinations = destinationPage?.items ?? []
 			const destination = destinations.find(({ id }) => id === automation)
@@ -305,7 +328,9 @@ export const Integrations = Html.component({
 			)
 			const destinationFailed =
 				errorOf(h.queries.destination) !== undefined || destinationPage?.more._tag === "Failed"
-			const createAutomation = newEventAutomationHref(source)
+			const createAutomation = newEventAutomationHref(
+				catalogSource === undefined ? source : `catalog:${catalogSource}`,
+			)
 			const navigate = (href: string) => Message.Navigate({ href })
 			const copyField = (
 				field: { id: string; label: string; description?: string },
@@ -348,22 +373,46 @@ export const Integrations = Html.component({
 					.children(
 						h.fieldset
 							.attrs(sx(styles.stack))
-							.disabled(creating || createRecovery !== null || reveal !== null)
+							.disabled(
+								creating ||
+									createRecovery !== null ||
+									reveal !== null ||
+									(catalogSource !== undefined && catalog === undefined),
+							)
 							.children(
 								h.h2.attrs(sx(ui.label)).children("Add an incoming endpoint"),
-								Field(h, { id: "incoming-source", label: "Source" }, (attrs) => [
-									Select(h)
-										.attrs(attrs)
-										.value(source)
-										.on("change", ({ value }) =>
-											isSource(value) ? Message.SelectedSource({ type: value }) : undefined,
-										)
-										.children(
-											Object.entries(sources).map(([type, name]) =>
-												h.option.key(type).attr("value", type).children(name),
-											),
-										),
-								]),
+								catalogSource === undefined
+									? Field(h, { id: "incoming-source", label: "Source" }, (attrs) => [
+											Select(h)
+												.attrs(attrs)
+												.value(source)
+												.on("change", ({ value }) =>
+													isSource(value) ? Message.SelectedSource({ type: value }) : undefined,
+												)
+												.children(
+													Object.entries(sources).map(([type, name]) =>
+														h.option.key(type).attr("value", type).children(name),
+													),
+												),
+										])
+									: [
+											h.input
+												.attr("type", "hidden")
+												.attr("name", "catalog_source")
+												.value(catalogSource),
+											catalog === undefined
+												? h.p
+														.attr("role", "status")
+														.children(
+															h.queries.catalog.waiting
+																? "Loading webhook setup…"
+																: "This catalog webhook is unavailable.",
+														)
+												: h.p.attrs(sx(ui.label)).children(catalog.name),
+											catalog?.requires === undefined
+												? null
+												: h.p.attrs(sx(ui.hint)).children(catalog.requires),
+										],
 								source === "discord"
 									? h.p
 											.attrs(sx(ui.hint))
@@ -456,6 +505,24 @@ export const Integrations = Html.component({
 													),
 												),
 										]),
+								catalog?.requiresAccount === true
+									? Field(
+											h,
+											{
+												id: "incoming-source-account",
+												label: "Source account ID",
+												description: "Use the ID the vendor includes with the event.",
+											},
+											(attrs) => [
+												Input(h).attrs({
+													...attrs,
+													name: "source_account",
+													required: "",
+													autocomplete: "off",
+												}),
+											],
+										)
+									: null,
 								fieldConfigurations[source]?.map(([name, label]) =>
 									Field(h, { id: `incoming-${name}`, label }, (attrs) => [
 										Input(h)
@@ -479,7 +546,7 @@ export const Integrations = Html.component({
 									createRecovery.id === null
 										? null
 										: h.p.children(`The reply identified endpoint ${createRecovery.id}.`),
-									revealsSigningSecret(source)
+									revealsSigningSecret(source, catalogSource)
 										? h.p.children(
 												"Signing secrets are shown once. Create a replacement if you need a fresh secret.",
 											)
@@ -507,9 +574,15 @@ export const Integrations = Html.component({
 								h.h2
 									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
 									.onMount(FocusOnMount({ enabled: true }))
-									.children(`${sources[reveal.type]} endpoint created`),
+									.children(`${nameFor(reveal)} endpoint created`),
 								InboundReceiptSteps(h, {
-									props: { source: reveal.type, url: endpointHref(reveal, url) },
+									props: {
+										source: reveal.type,
+										url: endpointHref(reveal, url),
+										...(reveal.catalog_source === undefined
+											? {}
+											: { catalogSource: reveal.catalog_source }),
+									},
 								}),
 								displayUrl(reveal, "created-endpoint-url"),
 								url === undefined || !registrationEnabled(reveal.type)
@@ -524,6 +597,19 @@ export const Integrations = Html.component({
 											},
 										}),
 
+								reveal.catalog_source === undefined
+									? null
+									: Setup(h, {
+											key: reveal.id,
+											props: {
+												id: reveal.id,
+												provider: "webhook",
+												catalogName: nameFor(reveal),
+												needsSecret:
+													endpoints?.find(({ id }) => id === reveal.id)?.needs_signing_secret !==
+													false,
+											},
+										}),
 								reveal.secret === null
 									? null
 									: copyField(
@@ -588,14 +674,15 @@ export const Integrations = Html.component({
 								)
 						: null,
 					revokeError === null ? null : Callout(h, "error", [revokeError]),
-					endpoints?.map((binding) =>
-						h.div
+					endpoints?.map((binding) => {
+						const provider = setupProvider(binding)
+						return h.div
 							.key(binding.id)
 							.attrs({ id: binding.id, ...sx(styles.card, styles.stack) })
 							.children(
 								h.div.attrs(sx(styles.row)).children(
 									h.div.attrs(sx(ui.body)).children(
-										h.strong.children(sources[binding.type]),
+										h.strong.children(nameFor(binding)),
 										binding.event === undefined ? "" : ` · ${binding.event}`,
 										" · ",
 										routeLink(h, automationHref(binding), navigate(automationHref(binding)))
@@ -627,15 +714,17 @@ export const Integrations = Html.component({
 													: { subscription: binding.subscription }),
 											},
 										}),
-								binding.subscription === undefined &&
-									(binding.type === "linear" ||
-										binding.type === "notion" ||
-										isEndpointWebhookSource(binding.type))
+								provider !== undefined &&
+									binding.subscription === undefined &&
+									(binding.catalog_source === undefined || reveal?.id !== binding.id)
 									? Setup(h, {
 											key: binding.id,
 											props: {
 												id: binding.id,
-												provider: binding.type,
+												provider,
+												...(binding.catalog_source === undefined
+													? {}
+													: { catalogName: nameFor(binding) }),
 												needsSecret: binding.needs_signing_secret === true,
 											},
 										})
@@ -657,8 +746,8 @@ export const Integrations = Html.component({
 												),
 										])
 									: null,
-							),
-					),
+							)
+					}),
 					page?.more._tag === "Failed" ? Callout(h, "error", [page.more.error.message]) : null,
 					page === undefined || page.more._tag === "End"
 						? null
@@ -676,6 +765,7 @@ export const Integrations = Html.component({
 		Component.provide([
 			ListIncomingEndpoints.layer,
 			ReloadIncomingEndpoints.layer,
+			ReadCatalogWebhook.layer,
 			ReadEndpointUrl.layer,
 			EndpointAutomationChoices.layer,
 			ReloadEndpointAutomationChoices.layer,
