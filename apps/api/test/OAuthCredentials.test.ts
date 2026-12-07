@@ -179,6 +179,47 @@ it(
 	},
 )
 
+it("reconnects a v0.0.2 grant saved after authorization loss", async () => {
+	const f = fixture()
+	const priorAuthorization = f.credentials.authorization(credential)
+	expect(priorAuthorization).not.toBeNull()
+	f.db.sql.exec(
+		"UPDATE oauth_grants SET grant = ? WHERE credential_id = ?",
+		JSON.stringify({
+			version: 1,
+			lifecycle: { phase: "reauthorize", epoch: f.epoch },
+			profile: null,
+			access_token: null,
+			refresh_token: null,
+			expires_at: null,
+			scope: "",
+		}),
+		credential,
+	)
+	const grants = makeOAuthGrantStore(f.db.sql, f.custody)
+	const credentials = makeOAuthCredentials(f.custody, grants, f.settings)
+	expect(credentials.status(credential)).toMatchObject({ state: "reconnect" })
+	expect(credentials.authorization(credential)).toBeNull()
+	const epoch = grants.beginAuthorization(credential, profile)
+	expect(epoch).toBe(f.epoch + 1)
+	if (epoch === null) {
+		throw new Error("The saved grant could not be reconnected.")
+	}
+	expect(
+		grants.commitAuthorization(credential, epoch, {
+			...original,
+			access_token: reply.access_token,
+			expires_at: 2000 + REFRESH_MARGIN_MS + 1000,
+		}),
+	).toBe(true)
+	expect(credentials.authorization(credential)).toEqual(expect.any(String))
+	expect(credentials.authorization(credential)).not.toBe(priorAuthorization)
+	expect(await credentials.resolve(credential, server)).toMatchObject({
+		held: { token: reply.access_token },
+	})
+	expect(f.sent).toHaveLength(0)
+})
+
 describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"] }, () => {
 	it("refreshes an access token shortly before it expires, uses a fresh short-lived one, and not earlier", async () => {
 		const due = fixture({ expires: 2000 + REFRESH_MARGIN_MS - 1 })

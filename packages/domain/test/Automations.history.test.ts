@@ -4,6 +4,7 @@ import { Automation, AutomationStateSnapshot } from "../src/Automation/Automatio
 import { AutomationCreated } from "../src/Automation/CreateAutomation.command.ts"
 import { AutomationRunFailed } from "../src/Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
+import { AutomationUpdated } from "../src/Automation/UpdateAutomation.command.ts"
 
 const createdBeforeDescriptions = {
 	_tag: "automation.created",
@@ -26,6 +27,35 @@ describe("automation event decoding", () => {
 			decode({ ...createdBeforeDescriptions, description: null, agent_version: null }),
 		).toThrow()
 		expect(decode({ ...createdBeforeDescriptions, description: null }).agent_version).toBe(1)
+	})
+
+	it("reads v0.0.2 creation and update events for a scheduled Automation without a graph or polling", () => {
+		const { graph: _graph, polling: _polling, ...saved } = createdBeforeDescriptions
+		const created = Schema.decodeUnknownSync(AutomationCreated)({ ...saved, description: null })
+		const updated = Schema.decodeUnknownSync(AutomationUpdated)({
+			...saved,
+			_tag: "automation.updated",
+			description: "Use the revised notes.",
+			text: "Review the morning notes.",
+			agent_version: 2,
+			revision: 2,
+			activation: 0,
+			rescheduled: false,
+		})
+		expect(created).toMatchObject({
+			agent_version: 1,
+			graph: "",
+			polling: "",
+			schedule: saved.schedule,
+		})
+		expect(updated).toMatchObject({
+			text: "Review the morning notes.",
+			agent_version: 2,
+			revision: 2,
+			graph: "",
+			polling: "",
+			schedule: saved.schedule,
+		})
 	})
 
 	it("round-trips version 3 snapshots cleanly", () => {
