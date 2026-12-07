@@ -86,7 +86,7 @@ const settled = [
 ]
 
 class QuietEventSource extends EventTarget {
-	readonly readyState = 1
+	readyState = 1
 	close(): void {}
 }
 
@@ -188,15 +188,25 @@ const open = async (
 		await waitFor(() =>
 			expect(container.querySelector('textarea[aria-label="Message"]')).not.toBeNull(),
 		)
+		const stream = () =>
+			waitFor(() => {
+				if (source === undefined) {
+					throw new Error("Session event stream is missing.")
+				}
+				return source
+			})
 		return {
 			container,
 			requests: sent,
 			messages: () => sent.filter(({ method }) => method === "POST"),
-			sendEvent: (event: JsonSessionEvent) => {
-				if (source === undefined) {
-					throw new Error("Session event stream is missing.")
-				}
-				source.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+			sendEvent: async (event: JsonSessionEvent) => {
+				const connected = await stream()
+				connected.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+			},
+			expireStream: async () => {
+				const connected = await stream()
+				connected.readyState = 2
+				connected.dispatchEvent(new Event("error"))
 			},
 			sessionReads: () =>
 				sent.filter(({ method, path }) => method === "GET" && path === `/v1/sessions/${session.id}`)
@@ -376,6 +386,65 @@ it("keeps the session transcript usable when the server returns a malformed file
 	}
 })
 
+it("can send the retained image after sign-in interrupts another file read", async () => {
+	let expired = false
+	const bytes = new TextEncoder().encode("fixture")
+	const held = Promise.withResolvers<ArrayBuffer>()
+	const first = new File([bytes], "kept.png", { type: "image/png" })
+	const second = new File([bytes], "interrupted.png", { type: "image/png" })
+	vi.spyOn(second, "arrayBuffer").mockReturnValue(held.promise)
+	const page = await open(settled, undefined, {
+		reply: ({ method, path }) => {
+			if (path === "/auth/sign-in" && method === "POST") {
+				expired = false
+				return { status: 204, body: null }
+			}
+			if (expired && path === `/v1/sessions/${session.id}`) {
+				return { status: 401, body: { error: { message: "Sign in again." } } }
+			}
+			return undefined
+		},
+	})
+	try {
+		const view = within(page.container)
+		button(page.container, "Attach images").click()
+		const picker = await view.findByLabelText("Choose image files")
+		fireEvent.change(picker, { target: { files: [first] } })
+		await view.findByRole("button", { name: "Remove kept.png" })
+		fireEvent.change(picker, { target: { files: [second] } })
+		await view.findByText("Reading images…")
+		expired = true
+		await page.expireStream()
+		const key = await view.findByLabelText("API key")
+		fireEvent.input(key, { target: { value: "fixture-key" } })
+		button(page.container, "Sign in").click()
+		await view.findByRole("button", { name: "Remove kept.png" })
+		held.resolve(bytes.buffer)
+		await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+		expect(view.queryByRole("button", { name: "Remove interrupted.png" })).toBeNull()
+		button(page.container, "Send").click()
+		await waitFor(() => {
+			const submitted = page.messages().find(({ path }) => path.endsWith("/events"))
+			expect(submitted?.body).toEqual({
+				events: [
+					{
+						type: "user.message",
+						content: [
+							{
+								type: "image",
+								source: { type: "base64", media_type: "image/png", data: "Zml4dHVyZQ==" },
+							},
+						],
+					},
+				],
+			})
+		})
+	} finally {
+		held.resolve(bytes.buffer)
+		await page.unmount()
+	}
+})
+
 it.each(["live", "history"] as const)(
 	"refreshes the Files panel after an unpriced request from %s",
 	async (source) => {
@@ -422,7 +491,7 @@ it.each(["live", "history"] as const)(
 			const files = within(page.container).getByRole("region", { name: "Files" })
 			await within(files).findByText("report-1.txt")
 			if (source === "live") {
-				page.sendEvent(stopped)
+				await page.sendEvent(stopped)
 			}
 			await within(files).findByText("Waiting for files from turn 2…")
 			expect(files.textContent).toContain("Saved in turn 1")
@@ -624,7 +693,7 @@ describe("sending a message from a session's page", () => {
 			expect(page.messages()[0]?.body).toMatchObject({
 				events: [{ type: "user.tool_confirmation", tool_use_id: "tu_1", result: "allow" }],
 			})
-			page.sendEvent({
+			await page.sendEvent({
 				...envelope(4),
 				type: "user.tool_confirmation",
 				tool_use_id: "tu_1",
@@ -637,7 +706,7 @@ describe("sending a message from a session's page", () => {
 				expect(within(card).queryByRole("button", { name: "Allow" })).toBeNull()
 			})
 			summary.click()
-			page.sendEvent({
+			await page.sendEvent({
 				...envelope(5),
 				type: "agent.mcp_tool_result",
 				tool_use_id: "tu_1",
