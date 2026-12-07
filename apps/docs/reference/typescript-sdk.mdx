@@ -251,11 +251,13 @@ Every error carries a `_tag` for Effect and matches `instanceof` on the classes 
 
 ## Types and helpers
 
-```ts
-import type { BodyOf, JsonResultOf, Op, QueryOf } from "@checkfu/sdk"
+Every method that takes a body or query has a params type named after the resource and method: `AgentCreateParams`, `SessionListParams`, `SessionEventsSendParams`. `ParamsByOperation` maps each operation id to its params type.
 
-type CreateAgentInput = BodyOf<Op<"agents.create">>
-type ListEventsQuery = QueryOf<Op<"sessions.events.list">>
+```ts
+import type { AgentCreateParams, JsonResultOf, Op, SessionEventsListParams } from "@checkfu/sdk"
+
+const input: AgentCreateParams = { name: "Reviewer", model: "claude-sonnet-5-5" }
+const query: SessionEventsListParams = { limit: 50 }
 type JsonAgent = JsonResultOf<Op<"agents.retrieve">>
 ```
 

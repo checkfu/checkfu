@@ -1,20 +1,13 @@
 export { CheckfuClient, CheckfuSdkClient, makeCheckfuSdkClient } from "./Client.ts"
+export type * from "./generated/Params.ts"
 export type {
-	AgentCreateParams,
-	AgentUpdateParams,
 	AnyRequestOptions,
 	CheckfuClientConfig,
 	CheckfuClientEnvConfig,
 	CheckfuClientFetchOptions,
 	CheckfuClientService,
-	EnvironmentCreateParams,
-	EnvironmentUpdateParams,
 	RequestOptions,
-	SessionCreateParams,
-	SessionEventsListParams,
-	SessionEventsSendParams,
 	SessionEventsStreamOptions,
-	SessionEventsStreamParams,
 	WithResponse,
 	WithResponseRequestOptions,
 } from "./Client.ts"

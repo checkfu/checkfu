@@ -233,7 +233,7 @@ const generateResourcesFile = (
 	const RelaxOptionalProps = runtimeMod.ident("RelaxOptionalProps").ty()
 	const RequestOptions = runtimeMod.ident("RequestOptions").ty()
 	const SessionEventsStreamOptions = runtimeMod.ident("SessionEventsStreamOptions").ty()
-	const SessionEventsStreamParams = runtimeMod.ident("SessionEventsStreamParams").ty()
+	const SessionEventsStreamParams = runtimeMod.ident("StreamSessionEventsParams").ty()
 	const WithResponse = runtimeMod.ident("WithResponse").ty()
 	const WithResponseRequestOptions = runtimeMod.ident("WithResponseRequestOptions").ty()
 
@@ -1255,11 +1255,104 @@ const generateResourcesFile = (
 const pathArgEntry = (pa: { readonly wireName: string; readonly argName: string }): string =>
 	pa.wireName === pa.argName ? pa.argName : `${JSON.stringify(pa.wireName)}: ${pa.argName}`
 
+const singular = (word: string): string =>
+	word.endsWith("ies")
+		? `${word.slice(0, -3)}y`
+		: word.endsWith("s") && !word.endsWith("ss")
+			? word.slice(0, -1)
+			: word
+
+const pascalCase = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** `sessions.events.list` -> `SessionEventsList`: the top-level resource is singular. */
+const paramsTypeStem = (operationId: string): string => {
+	const [resource = "", ...rest] = operationId.split(".")
+	return [singular(resource), ...rest].map(pascalCase).join("")
+}
+
+const generateParamsFile = (operations: ReadonlyArray<SurfaceOperation>): GeneratedFile => {
+	const out = file("Params.ts")
+	const runtimeMod = module("../Runtime.ts")
+	const EndpointQuery = runtimeMod.ident("EndpointQuery").ty()
+	const PathParam = runtimeMod.ident("PathParam").ty()
+	const RelaxOptionalProps = runtimeMod.ident("RelaxOptionalProps").ty()
+	const RequestBody = runtimeMod.ident("RequestBody").ty()
+	const StreamSessionEventsParams = runtimeMod.ident("StreamSessionEventsParams").ty()
+
+	const named: Array<SurfaceOperation> = []
+	for (const op of operations) {
+		const g = JSON.stringify(op.apiGroup)
+		const e = JSON.stringify(op.apiEndpoint)
+		const stem = paramsTypeStem(op.operationId)
+		if (op.hasBody || op.queryParams.length > 0) {
+			named.push(op)
+		}
+		const body = [RequestBody, "<", g, ", ", e, ">"] as const
+		const query = [RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>"] as const
+		const nested = nestedOwner(op)
+		const doc = `/** Parameters for \`${op.operationId}\`. */`
+		if (op.operationId === "sessions.events.stream") {
+			out(doc)
+			out("export type ", stem, "Params = ", StreamSessionEventsParams)
+		} else if (nested !== undefined) {
+			out(doc)
+			out(
+				"export type ",
+				stem,
+				"Params = { readonly ",
+				nested.owner.wireName,
+				": ",
+				PathParam,
+				"<",
+				g,
+				", ",
+				e,
+				", ",
+				JSON.stringify(nested.owner.wireName),
+				"> }",
+				...(op.hasBody ? [" & ", ...body] : []),
+			)
+		} else if (op.hasBody) {
+			out(doc)
+			out("export type ", stem, "Params = ", ...body)
+			if (op.queryParams.length > 0) {
+				out(`/** Query parameters for \`${op.operationId}\`. */`)
+				out("export type ", stem, "QueryParams = ", ...query)
+			}
+		} else if (op.queryParams.length > 0) {
+			out(doc)
+			out("export type ", stem, "Params = ", ...query)
+		}
+	}
+
+	out()
+	out("/** The params type of each method that takes params, by operation id. */")
+	out("export interface ParamsByOperation {")
+	out.indent(() => {
+		for (const op of named) {
+			out(
+				"readonly ",
+				JSON.stringify(op.operationId),
+				": ",
+				paramsTypeStem(op.operationId),
+				"Params",
+			)
+		}
+	})
+	out("}")
+
+	return {
+		path: "Params.ts",
+		content: cleanGeneratedHeader(out.content),
+	}
+}
+
 export const generateSdkFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => {
 	const catalog = buildSurfaceCatalog(forge)
 	return [
 		generateOperationBindingsFile(catalog.operations),
 		generateFetchBindingsFile(catalog.operations),
 		generateResourcesFile(catalog.root, catalog.operations),
+		generateParamsFile(catalog.operations),
 	]
 }

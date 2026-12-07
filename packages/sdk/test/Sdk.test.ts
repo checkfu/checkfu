@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { vi } from "vitest"
+import { expectTypeOf, vi } from "vitest"
 import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -93,13 +93,18 @@ import {
 	streamSessionEvents,
 } from "../src/index.ts"
 import type {
+	AgentCreateParams,
 	ApplicationToolStore,
 	ApplicationToolRecord,
 	BodyOf,
 	JsonResultOf,
 	JsonSessionEvent,
 	Op,
+	ParamsByOperation,
 	ResultOf,
+	SessionEventsListParams,
+	SessionEventsStreamParams,
+	SessionResourcesUpdateParams,
 } from "../src/index.ts"
 
 const retryAfterNow = Date.UTC(2026, 11, 2)
@@ -2694,6 +2699,30 @@ describe("@checkfu/sdk", () => {
 			const checkTypes: readonly [EffectRetrieveAgent["type"]?, JsonRetrieveAgent["created_at"]?] =
 				["agent", ISO_NOW]
 			expect(checkTypes[0]).toBe("agent")
+		})
+
+		it("exports a named params type for every method that takes params", () => {
+			type TakingParams = Extract<
+				(typeof SDK_OPERATION_BINDINGS)[number],
+				{ readonly hasBody: true } | { readonly queryParams: readonly [string, ...Array<string>] }
+			>["operationId"]
+			expectTypeOf<Exclude<TakingParams, keyof ParamsByOperation>>().toBeNever()
+			expectTypeOf<Exclude<keyof ParamsByOperation, TakingParams>>().toBeNever()
+			expectTypeOf<ParamsByOperation["agents.create"]>().toEqualTypeOf<AgentCreateParams>()
+
+			const create: AgentCreateParams = { name: "Bot", model: "gpt-6.2-sol" }
+			const list: SessionEventsListParams = { limit: 5 }
+			const stream: SessionEventsStreamParams = { after: 3 }
+			const resource: SessionResourcesUpdateParams = {
+				session_id: "sesn_1",
+				authorization_token: "tok",
+			}
+			expect([create.name, list.limit, stream.after, resource.session_id]).toEqual([
+				"Bot",
+				5,
+				3,
+				"sesn_1",
+			])
 		})
 	})
 
