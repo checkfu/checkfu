@@ -150,7 +150,7 @@ export class AgentCredentials extends Query.Service<AgentCredentials>()(
 export class RefreshModelKeys extends Command.Service<RefreshModelKeys>()(
 	"dashboard/RefreshModelKeys",
 	{
-		invalidates: () => [AgentCredentials.entry({})],
+		invalidates: () => [AgentCredentials, ListModels],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)

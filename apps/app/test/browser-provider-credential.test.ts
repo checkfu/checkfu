@@ -23,6 +23,8 @@ it.skipIf(!required && !chrome)(
 		const firstTask = "List the titles in the reading room."
 		const task = "Summarize the reading list status."
 		const answer = "The reading list is ready."
+		const modelSearch = "gpt-6."
+		const selectedModel = "gpt-6.2-sol"
 		const rejected = "Check the list with a key the provider has rejected."
 		const provider = await startFakeOpenAIResponsesServer(({ lastUserText }) =>
 			lastUserText === rejected
@@ -51,6 +53,7 @@ it.skipIf(!required && !chrome)(
 			const deletes: Array<string> = []
 			const creates: Array<string> = []
 			const attempts: Array<string | null> = []
+			const modelReads: Array<ReadonlyArray<{ readonly id: string }>> = []
 			const credentialPath = "/v1/provider_credentials"
 			let duplicate = ""
 			const forward: typeof fetch = async (input, init) => {
@@ -60,6 +63,18 @@ it.skipIf(!required && !chrome)(
 					deletes.push(url.pathname)
 				}
 				const response = await fetch(new Request(baseUrl + url.pathname + url.search, request))
+				if (
+					request.method === "GET" &&
+					url.pathname === "/v1/models" &&
+					url.searchParams.get("harness") === "pi" &&
+					url.searchParams.get("search") === modelSearch
+				) {
+					expect(response.status).toBe(200)
+					const { data } = (await response.clone().json()) as {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+					}
+					modelReads.push(data)
+				}
 				if (request.method === "POST" && url.pathname === credentialPath) {
 					attempts.push(request.headers.get("idempotency-key"))
 					expect(response.status).toBe(201)
@@ -124,7 +139,13 @@ it.skipIf(!required && !chrome)(
 						await click("a", "New session")
 						await fill(control("Task"), firstTask)
 						await fill(control("Agent name"), "Reading room helper")
-						await fill(control("Model"), "gpt-5.4")
+						await click("button", "Browse models")
+						await fill(control("Model"), modelSearch)
+						const beforeKey = await until(
+							async () => modelReads[0],
+							"the catalog before saving a key",
+						)
+						expect(beforeKey.map(({ id }) => id)).not.toContain(selectedModel)
 						await fill(control("Environment name"), "Reading list workspace")
 						const draftDocument = await evaluate<number>("performance.timeOrigin")
 						await until(
@@ -223,7 +244,20 @@ it.skipIf(!required && !chrome)(
 						expect(await evaluate<string>(`(${control("Agent name")})?.value`)).toBe(
 							"Reading room helper",
 						)
-						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe("gpt-5.4")
+						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe(modelSearch)
+						const catalog = await apiJson<{
+							readonly data: ReadonlyArray<{ readonly id: string }>
+						}>(`/v1/models?harness=pi&search=${encodeURIComponent(modelSearch)}`)
+						expect(catalog.status).toBe(200)
+						expect(catalog.body.data.map(({ id }) => id)).toContain(selectedModel)
+						await until(
+							async () =>
+								modelReads.slice(1).some((rows) => rows.some(({ id }) => id === selectedModel)),
+							"the refreshed catalog with the newly available model",
+							5000,
+						)
+						await click("button", selectedModel)
+						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe(selectedModel)
 						expect(await evaluate<string>(`(${control("Environment name")})?.value`)).toBe(
 							"Reading list workspace",
 						)
@@ -252,7 +286,7 @@ it.skipIf(!required && !chrome)(
 							body: {
 								agent: {
 									name: "Reading room helper",
-									model: { id: "gpt-5.4", provider_credential_id: credential },
+									model: { id: selectedModel, provider_credential_id: credential },
 								},
 							},
 						})

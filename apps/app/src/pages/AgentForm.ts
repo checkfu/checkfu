@@ -853,7 +853,7 @@ export const AgentForm = Html.component({
 												? h.p
 														.attrs({ role: "status", ...sx(ui.controlHint) })
 														.children(
-															"No model suggestions are available for this harness. Enter a model ID or choose another harness.",
+															"No model suggestions are available for this harness. Add a provider key, enter a model ID, or choose another harness.",
 														)
 												: null,
 											errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
