@@ -3,6 +3,7 @@ import type { WorkflowHttpRequest } from "@checkfu/domain/Automation/WorkflowHtt
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -56,13 +57,18 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 		id: string,
 		request: typeof WorkflowHttpRequest.Type,
 		callId: string,
+		outputLimit: number,
 	) => Effect.Effect<Schema.Json>
 }) {
 	const network = yield* AutomationHttpNetwork
 	const local = yield* Config.option(Config.String(WEBHOOK_LOCAL_RUNTIME_ENV)).pipe(Effect.orDie)
 	const isLocal = Option.getOrUndefined(local) === WEBHOOK_LOCAL_RUNTIME_VALUE
 	return WorkflowHttp.of({
-		send: Effect.fn(function* ({ call_id, workspace_id, request }) {
+		send: Effect.fn(function* ({ call_id, workspace_id, request, large_outputs }) {
+			const outputLimit =
+				large_outputs === true
+					? MAX_AUTOMATION_STORED_OUTPUT_BYTES
+					: MAX_AUTOMATION_HTTP_OUTPUT_BYTES
 			const url = parsePublicHttpsWebhookUrl(request.url)
 			if (url === null) {
 				return yield* Effect.fail(
@@ -90,7 +96,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 				const { vault_id, credential_id } = request.credential
 				const reply = yield* harnessCall(
 					Effect.suspend(() =>
-						credentialed.send(vault_id, credential_id, { ...request, url }, call_id),
+						credentialed.send(vault_id, credential_id, { ...request, url }, call_id, outputLimit),
 					),
 				).pipe(Effect.mapError(() => networkFailure))
 				const decoded = decodeAnswer(reply)
@@ -117,13 +123,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 							...(request.body === undefined ? {} : { body: request.body }),
 							signal: deadline,
 						})
-						return openApiAnswerOf(
-							response,
-							request.method,
-							deadline,
-							undefined,
-							MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
-						)
+						return openApiAnswerOf(response, request.method, deadline, undefined, outputLimit)
 					},
 					catch: () => networkFailure,
 				})
@@ -145,7 +145,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 			}
 			const value = Option.getOrElse(parseJson(answer.body), () => answer.body)
 			const output = { status: answer.status, body: value }
-			if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_HTTP_OUTPUT_BYTES) {
+			if (utf8.encode(JSON.stringify(output)).byteLength > outputLimit) {
 				return yield* Effect.fail(oversized(request.method))
 			}
 			return { output }
@@ -158,16 +158,9 @@ export const AutomationHttpLive = WorkflowHttp.toLayer(
 		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return yield* makeAutomationHttp({
 			hasCredential: yield* makeWorkspaceCredentialCheck,
-			send: (vault, id, request, callId) => {
+			send: (vault, id, request, callId, outputLimit) => {
 				const { credential: _credential, retry: _retry, ...apiRequest } = request
-				return harness.apiCall(
-					vault,
-					id,
-					apiRequest,
-					callId,
-					undefined,
-					MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
-				)
+				return harness.apiCall(vault, id, apiRequest, callId, undefined, outputLimit)
 			},
 		})
 	}),

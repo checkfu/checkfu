@@ -9,6 +9,7 @@ import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCodeOutput, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
+import { WorkflowOutputRefused, WorkflowOutputValue } from "./WorkflowOutputs.external.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import { AutomationExecutionStop } from "./AutomationRunLifecycle.command.ts"
 
@@ -29,6 +30,13 @@ const StatefulCodeOutput = Schema.Struct({
 	commit: Schema.optionalKey(Schema.Struct({ revision: NonNegativeInt, values: Schema.String })),
 })
 export type StatefulCodeOutput = typeof StatefulCodeOutput.Type
+
+const StoredCodeCheckpoint = Schema.Struct({
+	value: WorkflowOutputValue,
+	script_calls: WorkflowCodeOutput.fields.script_calls,
+	commit: StatefulCodeOutput.fields.commit,
+})
+export type StoredCodeCheckpoint = typeof StoredCodeCheckpoint.Type
 
 const AgentOpening = Schema.Union([
 	Schema.Struct({ opened: Schema.Literal(true) }),
@@ -61,6 +69,21 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 		name: "execute-code-with-state",
 		success: StatefulCodeOutput,
 		error: WorkflowCodeRefused,
+	},
+	storedCode: {
+		name: "execute-code-stored",
+		success: StoredCodeCheckpoint,
+		error: Schema.Union([WorkflowCodeRefused, WorkflowOutputRefused]),
+	},
+	storedTool: {
+		name: "call-tool-stored",
+		success: WorkflowOutputValue,
+		error: Schema.Union([WorkflowToolRefused, WorkflowOutputRefused]),
+	},
+	storedHttp: {
+		name: "http-request-stored",
+		success: WorkflowOutputValue,
+		error: Schema.Union([WorkflowHttpRefused, WorkflowOutputRefused]),
 	},
 	commitState: { name: "commit-script-state", success: Schema.Void, error: WorkflowCodeRefused },
 	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
@@ -181,6 +204,40 @@ export const executeStatefulCode = <R>(
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.runStatefulCode,
 		name: `execute-code-with-state/${node}`,
+		execute,
+	})
+
+export const executeStoredCode = <R>(
+	node: string,
+	execute: Effect.Effect<StoredCodeCheckpoint, WorkflowCodeRefused | WorkflowOutputRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.storedCode,
+		name: `execute-code-stored/${node}`,
+		execute,
+	})
+
+export const callStoredTool = <R>(
+	node: string,
+	execute: Effect.Effect<WorkflowOutputValue, WorkflowToolRefused | WorkflowOutputRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.storedTool,
+		name: `call-tool-stored/${node}`,
+		execute,
+	})
+
+export const sendStoredHttp = <R>(
+	node: string,
+	execute: Effect.Effect<
+		WorkflowOutputValue,
+		typeof WorkflowHttpRefused.Type | WorkflowOutputRefused,
+		R
+	>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.storedHttp,
+		name: `http-request-stored/${node}`,
 		execute,
 	})
 

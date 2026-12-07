@@ -15,12 +15,15 @@ import {
 	decodeAutomationPollPage,
 	decodeAutomationPolling,
 } from "./Polling.ts"
+import { MAX_AUTOMATION_DELIVERY_BODY_LENGTH } from "./Graph.ts"
 import { WorkflowHttp } from "./WorkflowHttp.external.ts"
 
 export class RunAutomationPoll extends Domain.Policy("RunAutomationPoll", {
 	from: Automation,
 	on: [AutomationPollRequested],
 }) {}
+
+const utf8 = new TextEncoder()
 
 export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 	Effect.gen(function* () {
@@ -84,6 +87,7 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 				.send({
 					call_id: `${source.id}/${automationPollKey(revision, activation, scheduled_at)}`,
 					workspace_id: WorkspaceId.make(current.workspace_id),
+					large_outputs: true,
 					request: {
 						method: "GET",
 						url: automationPollUrl(config.url, config.cursor_parameter, cursor),
@@ -101,10 +105,13 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 				yield* settle({ cursor, problem: "The polling endpoint returned an invalid page." })
 				return
 			}
+			const body = JSON.stringify(page)
+			if (utf8.encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
+				yield* settle({ cursor, problem: "The polling page exceeds the 64 KiB delivery limit." })
+				return
+			}
 			const delivery =
-				page.items.length === 0 || page.cursor === cursor
-					? undefined
-					: { source: "poll", body: JSON.stringify(page) }
+				page.items.length === 0 || page.cursor === cursor ? undefined : { source: "poll", body }
 			yield* settle({
 				cursor: page.cursor ?? cursor,
 				problem: null,

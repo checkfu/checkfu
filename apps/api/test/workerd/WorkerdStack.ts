@@ -114,10 +114,10 @@ export const localR2 = (
 	})
 }
 
-export const artifactBucketName = (stage: string): string => {
+export const artifactBucketName = (stage: string, stack = "Checkfu"): string => {
 	const saved = JSON.parse(
 		readFileSync(
-			join(stageAlchemyDirectory(stage), "state", "Checkfu", stage, "ArtifactBucket.json"),
+			join(stageAlchemyDirectory(stage), "state", stack, stage, "ArtifactBucket.json"),
 			"utf8",
 		),
 	) as { readonly attr?: { readonly bucketName?: unknown } }

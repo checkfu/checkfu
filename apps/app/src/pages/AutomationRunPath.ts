@@ -46,7 +46,7 @@ export const AutomationRunPath = Html.component({
 				select: (step) => Message.Select({ step }),
 				focus: (step) => Message.FocusCard({ step }),
 			}),
-			automationTrace(h, steps, { from: runHref, open: (href) => Message.Open({ href }) }),
+			automationTrace(h, steps, { from: runHref, run, open: (href) => Message.Open({ href }) }),
 			...steps.flatMap((step, index) => {
 				if (
 					step.type !== "decide" ||

@@ -10,7 +10,10 @@ export class EraseAutomationDelivery extends Domain.Rewrite("EraseAutomationDeli
 		"automation.fired": (event, { run }) => {
 			if (
 				event.run !== run ||
-				(event.delivery === undefined && event.incoming_event === undefined)
+				(event.delivery === undefined &&
+					event.incoming_event === undefined &&
+					event.stored_outputs !== true) ||
+				event.delivery_erased === true
 			) {
 				return event
 			}

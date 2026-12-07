@@ -127,6 +127,12 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["automationRuns.resume", "POST", "/v1/automation_runs/{automation_run_id}/resume", 24],
 	["automationRuns.retrieve", "GET", "/v1/automation_runs/{automation_run_id}", 0],
 	["automationRuns.signalToken", "GET", "/v1/automation_runs/{automation_run_id}/signal_token", 0],
+	[
+		"automationRuns.stepOutput",
+		"GET",
+		"/v1/automation_runs/{automation_run_id}/steps/{position}/output",
+		0,
+	],
 	["automations.archive", "POST", "/v1/automations/{automation_id}/archive", 0, ["revision"]],
 	["automations.calibration", "GET", "/v1/automations/{automation_id}/nodes/{node}/calibration", 0],
 	[

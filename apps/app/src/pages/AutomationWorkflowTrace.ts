@@ -11,6 +11,10 @@ import { withAnchor } from "../effect-ui/Navigation.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { sessionPath } from "../session-navigation.ts"
 
+const AutomationRunStoredOutput = Component.lazy("AutomationRunStoredOutput", () =>
+	import("./AutomationRunStoredOutput.ts").then((module) => module.AutomationRunStoredOutput),
+)
+
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
@@ -54,7 +58,7 @@ const retryTrace = <M>(
 export function automationTrace<M>(
 	h: Html.H<M>,
 	steps: ReadonlyArray<AutomationRunStep>,
-	navigation?: { readonly from: string; readonly open: (href: string) => M },
+	navigation?: { readonly from: string; readonly run?: string; readonly open: (href: string) => M },
 ) {
 	const openSession = (id: string, index: number) => {
 		const from =
@@ -105,6 +109,11 @@ export function automationTrace<M>(
 								.children(`Agent version ${step.agent.version}`),
 					step.session_id === undefined ? null : openSession(step.session_id, index),
 					step.error === undefined ? null : h.span.children(step.error.message),
+					step.stored_output === undefined || navigation?.run === undefined
+						? null
+						: AutomationRunStoredOutput(h, {
+								props: { run: navigation.run, position: index + 1, reference: step.stored_output },
+							}),
 					retryTrace(h, step.attempts),
 					step.script_calls === undefined
 						? null

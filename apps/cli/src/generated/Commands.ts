@@ -2076,7 +2076,7 @@ const automationRunsDeleteDeliveryCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsDeleteDeliveryCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+		"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
 	),
 )
 
@@ -2567,6 +2567,48 @@ const automationRunsSignalTokenCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(automationRunsSignalTokenCommandSpec, flags),
 ).pipe(CommandWithDescription("Read the token for an active workflow signal"))
+
+const automationRunsStepOutputCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs step-output",
+	apiGroup: "automations",
+	apiEndpoint: "getStepOutput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "position",
+			flagName: "position",
+			wireName: "position",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationRunsStepOutputCommand = CommandMake(
+	"step-output",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		position: FlagString("position").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Step position starting at 1"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsStepOutputCommandSpec, flags),
+).pipe(
+	CommandWithDescription("Read a step's JSON output by its one-based position in the run trace."),
+)
 
 const automationsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations archive",
@@ -9593,6 +9635,7 @@ export const buildGeneratedResourceCommands = <
 				automationRunsResumeCommand,
 				automationRunsRetrieveCommand,
 				automationRunsSignalTokenCommand,
+				automationRunsStepOutputCommand,
 				...(extras?.["automation-runs"] ?? ([] as const)),
 			]),
 		),

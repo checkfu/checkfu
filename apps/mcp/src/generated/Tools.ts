@@ -3237,7 +3237,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automationRuns_deleteDelivery",
 		title: "Delete the stored delivery from a finished Automation run",
 		description:
-			"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+			"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
 		method: "DELETE",
 		path: "/v1/automation_runs/{automation_run_id}/delivery",
 		readOnly: false,
@@ -3554,6 +3554,42 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automationRuns_stepOutput",
+		title: "Retrieve the full output of an automation step",
+		description: "Read a step's JSON output by its one-based position in the run trace.",
+		method: "GET",
+		path: "/v1/automation_runs/{automation_run_id}/steps/{position}/output",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						position: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Step position starting at 1",
+						},
+					},
+					required: ["automation_run_id", "position"],
 					additionalProperties: false,
 				},
 			},

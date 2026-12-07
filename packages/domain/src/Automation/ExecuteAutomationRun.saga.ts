@@ -13,6 +13,7 @@ import { DurableClock, DurableDeferred } from "effect/workflow"
 import {
 	MAX_AUTOMATION_CHILD_DEPTH,
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationNode, AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -30,9 +31,11 @@ import {
 	automationChildSignal,
 	automationWaitSignal,
 	callWorkflowTool,
+	callStoredTool,
 	closeRunExecution,
 	commitScriptState,
 	executeStatefulCode,
+	executeStoredCode,
 	executeWorkflowCode,
 	executeWorkflowScriptTools,
 	finishRunStep,
@@ -43,6 +46,7 @@ import {
 	recordRunResult,
 	reviseWorkflowAgent,
 	sendWorkflowHttp,
+	sendStoredHttp,
 	startWorkflowAgent,
 	startRunStep,
 	stopWorkflowChild,
@@ -118,6 +122,8 @@ import {
 	workflowToolOutcomeUnconfirmed,
 } from "./WorkflowTool.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
+import { WorkflowOutputRefused, WorkflowOutputs } from "./WorkflowOutputs.external.ts"
+import type { WorkflowOutputValue } from "./WorkflowOutputs.external.ts"
 import { retryWorkflowAction } from "./WorkflowRetry.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
 
@@ -166,6 +172,58 @@ const outOfState = (result: Pick<StatefulCodeOutput, "script_calls">) =>
 		result,
 	)
 
+const utf8 = new TextEncoder()
+
+type WorkflowOutputOwner = {
+	readonly workspace_id: WorkspaceId
+	readonly automation_id: AutomationId
+	readonly run_id: string
+}
+
+const compactRunOutput = (
+	outputs: WorkflowOutputs["Service"],
+	owner: WorkflowOutputOwner,
+	step: string,
+	output: Schema.Json,
+) =>
+	utf8.encode(JSON.stringify(output)).byteLength <= MAX_AUTOMATION_INLINE_OUTPUT_BYTES
+		? Effect.succeed<WorkflowOutputValue>({ output })
+		: outputs
+				.put({ ...owner, step, output })
+				.pipe(Effect.map((stored_output): WorkflowOutputValue => ({ stored_output })))
+
+const runOutputStorage = (outputs: WorkflowOutputs["Service"], owner: WorkflowOutputOwner) => ({
+	compact: (step: string, output: Schema.Json) => compactRunOutput(outputs, owner, step, output),
+	beforeDispatch: <E, R>(step: string, send: Effect.Effect<Schema.Json, E, R>) =>
+		Effect.gen(function* () {
+			const { reference } = yield* outputs.find({ ...owner, step })
+			if (reference !== null) {
+				return { stored_output: reference }
+			}
+			const output = yield* send
+			return yield* compactRunOutput(outputs, owner, step, output)
+		}),
+	restore: Effect.fnUntraced(function* (value: WorkflowOutputValue) {
+		if ("output" in value) {
+			return value
+		}
+		const { stored_output } = value
+		const { stored } = yield* outputs.get({ ...owner, reference: stored_output })
+		if (stored === null) {
+			return yield* Effect.fail(
+				WorkflowOutputRefused.make({
+					error_type: "workflow_output_unavailable",
+					message: "The stored workflow output is unavailable.",
+					unrecoverable: false,
+				}),
+			)
+		}
+		return { ...stored, stored_output }
+	}),
+})
+
+type RunOutputStorage = ReturnType<typeof runOutputStorage>
+
 const retryBackoff = (node: string) => (attempt: number, seconds: number) =>
 	DurableClock.sleep({
 		name: `retry/${node}/${attempt}`,
@@ -173,6 +231,30 @@ const retryBackoff = (node: string) => (attempt: number, seconds: number) =>
 		inMemoryThreshold: 0,
 	})
 
+const runAction = <E extends WorkflowToolRefused | typeof WorkflowHttpRefused.Type, R>(
+	id: string,
+	retry: WorkflowToolRequest["retry"],
+	run: (attemptId: string) => Effect.Effect<WorkflowOutputValue, E | WorkflowOutputRefused, R>,
+	storage: RunOutputStorage | undefined,
+) =>
+	Effect.gen(function* () {
+		const result =
+			retry === undefined
+				? { output: yield* run(id) }
+				: yield* retryWorkflowAction(
+						retry,
+						(attempt) => run(`${id}/attempt-${attempt}`),
+						retryBackoff(id),
+					)
+		const { output: value, ...trace } = result
+		if (storage !== undefined) {
+			return { ...trace, ...(yield* storage.restore(value)) }
+		}
+		if ("output" in value) {
+			return { ...trace, output: value.output }
+		}
+		return yield* Effect.die("An inline workflow action returned a stored output.")
+	})
 export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
 		const controls = yield* AutomationRunControl
@@ -190,6 +272,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
+		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const cancelChild = (run_id: string) =>
 			controls.send(new RequestAutomationRunCancellation({ run_id })).pipe(Effect.asVoid)
 		const stopAgent = Effect.fnUntraced(function* (
@@ -315,42 +398,56 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			id: string,
 			automation: { readonly id: AutomationId; readonly workspace_id: WorkspaceId },
 			request: WorkflowCodeRequest,
+			storage: RunOutputStorage | undefined,
 		) {
 			const automation_id = automation.id
-			const { commit, ...result } = yield* executeStatefulCode(
-				id,
-				Effect.gen(function* () {
-					const current = yield* automationStates.get(automation_id)
-					if (current.sealed) {
-						return yield* Effect.fail(
-							stateConflict("code_state_conflict", "Automation state was erased.", {}),
+			const execute = Effect.gen(function* () {
+				const current = yield* automationStates.get(automation_id)
+				if (current.sealed) {
+					return yield* Effect.fail(
+						stateConflict("code_state_conflict", "Automation state was erased.", {}),
+					)
+				}
+				const state = automationStateValues(current.values)
+				const { state_writes, ...output } = yield* executeCode(key, id, automation.workspace_id, {
+					...request,
+					...(storage === undefined ? {} : { large_outputs: true as const }),
+					state,
+				})
+				if (
+					state_writes === undefined ||
+					(Object.keys(state_writes.set).length === 0 && state_writes.delete.length === 0)
+				) {
+					return output
+				}
+				const next = new Map(Object.entries(state))
+				for (const deleted of state_writes.delete) {
+					next.delete(deleted)
+				}
+				for (const [name, value] of Object.entries(state_writes.set)) {
+					next.set(name, value)
+				}
+				const values = JSON.stringify(Object.fromEntries(next))
+				if (!fitsAutomationState(values)) {
+					return yield* Effect.fail(outOfState(output))
+				}
+				return { ...output, commit: { revision: current.revision, values } }
+			})
+			const { commit, ...result } =
+				storage === undefined
+					? yield* executeStatefulCode(id, execute)
+					: yield* executeStoredCode(
+							id,
+							execute.pipe(
+								Effect.flatMap(({ output, ...meta }) =>
+									storage.compact(id, output).pipe(Effect.map((value) => ({ ...meta, value }))),
+								),
+							),
+						).pipe(
+							Effect.flatMap(({ value, ...meta }) =>
+								storage.restore(value).pipe(Effect.map((restored) => ({ ...meta, ...restored }))),
+							),
 						)
-					}
-					const state = automationStateValues(current.values)
-					const { state_writes, ...output } = yield* executeCode(key, id, automation.workspace_id, {
-						...request,
-						state,
-					})
-					if (
-						state_writes === undefined ||
-						(Object.keys(state_writes.set).length === 0 && state_writes.delete.length === 0)
-					) {
-						return output
-					}
-					const next = new Map(Object.entries(state))
-					for (const deleted of state_writes.delete) {
-						next.delete(deleted)
-					}
-					for (const [name, value] of Object.entries(state_writes.set)) {
-						next.set(name, value)
-					}
-					const values = JSON.stringify(Object.fromEntries(next))
-					if (!fitsAutomationState(values)) {
-						return yield* Effect.fail(outOfState(output))
-					}
-					return { ...output, commit: { revision: current.revision, values } }
-				}),
-			)
 			if (commit !== undefined) {
 				yield* commitScriptState(
 					id,
@@ -393,6 +490,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			id: string,
 			workspace_id: WorkspaceId,
 			request: WorkflowToolRequest,
+			large_outputs?: true,
 		) => {
 			if (tools === undefined) {
 				return Effect.fail(
@@ -406,7 +504,12 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const call_id = `${key}/${id}`
 			const execute = interruptibleAction(
 				key,
-				tools.call({ call_id, workspace_id, request }),
+				tools.call({
+					call_id,
+					workspace_id,
+					request,
+					...(large_outputs === undefined ? {} : { large_outputs }),
+				}),
 				(failure) => WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
 			)
 			return Effect.map(
@@ -421,6 +524,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			id: string,
 			workspace_id: WorkspaceId,
 			request: typeof WorkflowHttpRequest.Type,
+			large_outputs?: true,
 		) => {
 			if (http === undefined) {
 				return Effect.fail(
@@ -434,7 +538,12 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const call_id = `${key}/${id}`
 			const execute = interruptibleAction(
 				key,
-				http.send({ call_id, workspace_id, request }),
+				http.send({
+					call_id,
+					workspace_id,
+					request,
+					...(large_outputs === undefined ? {} : { large_outputs }),
+				}),
 				(failure) => WorkflowHttpRefused.make({ ...failure, unrecoverable: false }),
 			)
 			return Effect.map(
@@ -458,26 +567,46 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			id: string,
 			workspace: WorkspaceId,
 			options: WorkflowToolRequest,
+			storage: RunOutputStorage | undefined,
 		) => {
 			const { retry, ...request } = options
-			const run = (attemptId: string) =>
-				callWorkflowTool(attemptId, runTool(key, attemptId, workspace, request))
-			return retry === undefined || request.idempotent !== true
-				? run(id).pipe(Effect.map((output) => ({ output })))
-				: retryWorkflowAction(retry, (attempt) => run(`${id}/attempt-${attempt}`), retryBackoff(id))
+			return runAction(
+				id,
+				request.idempotent === true ? retry : undefined,
+				(attempt) =>
+					storage === undefined
+						? callWorkflowTool(attempt, runTool(key, attempt, workspace, request)).pipe(
+								Effect.map((output) => ({ output })),
+							)
+						: callStoredTool(
+								attempt,
+								storage.beforeDispatch(attempt, runTool(key, attempt, workspace, request, true)),
+							),
+				storage,
+			)
 		}
 		const httpAction = (
 			key: string,
 			id: string,
 			workspace: WorkspaceId,
 			options: typeof WorkflowHttpRequest.Type,
+			storage: RunOutputStorage | undefined,
 		) => {
 			const { retry, ...request } = options
-			const run = (attemptId: string) =>
-				sendWorkflowHttp(attemptId, sendHttp(key, attemptId, workspace, request))
-			return retry === undefined || (request.method !== "GET" && request.method !== "HEAD")
-				? run(id).pipe(Effect.map((output) => ({ output })))
-				: retryWorkflowAction(retry, (attempt) => run(`${id}/attempt-${attempt}`), retryBackoff(id))
+			return runAction(
+				id,
+				request.method === "GET" || request.method === "HEAD" ? retry : undefined,
+				(attempt) =>
+					storage === undefined
+						? sendWorkflowHttp(attempt, sendHttp(key, attempt, workspace, request)).pipe(
+								Effect.map((output) => ({ output })),
+							)
+						: sendStoredHttp(
+								attempt,
+								storage.beforeDispatch(attempt, sendHttp(key, attempt, workspace, request, true)),
+							),
+				storage,
+			)
 		}
 
 		const runChild = Effect.fn(function* (
@@ -853,6 +982,14 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					return !(yield* controls.get(key)).cancellation_requested
 				}),
 			)
+			const storage =
+				outputs === undefined || firing.stored_outputs !== true
+					? undefined
+					: runOutputStorage(outputs, {
+							workspace_id: snapshot.workspace_id,
+							automation_id,
+							run_id: key,
+						})
 			const evaluate = evaluateAutomationRun(
 				trigger,
 				(input, activity) =>
@@ -863,6 +1000,18 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 						),
 					),
 				{
+					...(storage === undefined
+						? {}
+						: {
+								storeOutput: (id, output) =>
+									storage
+										.compact(id, output)
+										.pipe(
+											Effect.map((value) =>
+												"stored_output" in value ? value.stored_output : undefined,
+											),
+										),
+							}),
 					startStep: (position) => startRunStep(position, executionStatus(key)),
 					finishStep: (position, startedAt, step) =>
 						finishRunStep(
@@ -915,12 +1064,12 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							position,
 							firing.platform_origin,
 						),
-					tool: (id, request) => toolAction(key, id, snapshot.workspace_id, request),
+					tool: (id, request) => toolAction(key, id, snapshot.workspace_id, request, storage),
 					code: (id, request) =>
 						firing.stateful_scripts === true
-							? runStatefulCode(key, id, snapshot, request)
+							? runStatefulCode(key, id, snapshot, request, storage)
 							: runCode(key, id, snapshot.workspace_id, request),
-					http: (id, request) => httpAction(key, id, snapshot.workspace_id, request),
+					http: (id, request) => httpAction(key, id, snapshot.workspace_id, request, storage),
 				},
 			)
 			const outcome = mayRun

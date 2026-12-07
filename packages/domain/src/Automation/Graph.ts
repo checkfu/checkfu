@@ -7,6 +7,7 @@ import {
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_EACH_ITEMS,
+	LEGACY_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_SCRIPT_CALLS,
 	MAX_AUTOMATION_NODES,
@@ -963,7 +964,15 @@ export interface AutomationAgentResult {
 	readonly criteria?: AutomationRunStep["criteria"]
 }
 
+type WorkflowActionResult = WorkflowCodeOutput & {
+	readonly stored_output?: NonNullable<AutomationRunStep["stored_output"]>
+}
+
 export interface AutomationEffects<R> {
+	readonly storeOutput?: (
+		id: string,
+		output: Json,
+	) => Effect.Effect<AutomationRunStep["stored_output"], JudgmentFailure, R>
 	readonly startStep: (position: number) => Effect.Effect<AutomationStepStart, never, R>
 	readonly finishStep: (
 		position: number,
@@ -984,15 +993,15 @@ export interface AutomationEffects<R> {
 	readonly http: (
 		id: string,
 		request: RenderedAutomationHttp,
-	) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R>
+	) => Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R>
 	readonly code: (
 		id: string,
 		request: WorkflowCodeRequest,
-	) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R>
+	) => Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R>
 	readonly tool: (
 		id: string,
 		request: WorkflowToolRequest,
-	) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R>
+	) => Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R>
 	readonly child: (
 		id: string,
 		request: RenderedAutomationChild,
@@ -1098,13 +1107,13 @@ type WorkflowActionFailure = JudgmentFailure & Pick<WorkflowCodeOutput, "script_
 
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
-	readonly execute: Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R> | undefined
+	readonly execute: Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 }
 
 export type WorkflowCodePreview<R> = (
 	id: string,
 	request: WorkflowCodeRequest,
-) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R> | undefined
+) => Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 
 const renderAction = <R>(
 	id: string,
@@ -1234,15 +1243,24 @@ const runEach = <R>(
 		if (failure !== undefined) {
 			return yield* Effect.fail({ ...failure, ...trace })
 		}
-		if (utf8.encode(JSON.stringify(outputs)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
+		const outputLimit =
+			effects.storeOutput === undefined
+				? LEGACY_AUTOMATION_EACH_OUTPUT_BYTES
+				: MAX_AUTOMATION_EACH_OUTPUT_BYTES
+		if (utf8.encode(JSON.stringify(outputs)).byteLength > outputLimit) {
 			return yield* Effect.fail({
 				error_type: "workflow_each_output_too_large",
-				message: `The combined results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
+				message: `The combined results exceed ${outputLimit} bytes.`,
 				unrecoverable: false,
 				...trace,
 			})
 		}
-		return { output: outputs, ...trace } satisfies WorkflowCodeOutput
+		const stored_output = yield* effects.storeOutput?.(id, outputs) ?? Effect.undefined
+		return {
+			output: outputs,
+			...trace,
+			...(stored_output === undefined ? {} : { stored_output }),
+		} satisfies WorkflowActionResult
 	})
 
 const guardAction = <R>(
@@ -1312,13 +1330,14 @@ export const walkGraph = <R>(
 		let loadedContext: AutomationTriggerContext | undefined
 		const context = () => (loadedContext ??= readContext())
 		const steps: Array<AutomationRunStep> = []
+		const inputs: Array<AutomationRunStep> = []
 		let at: string | null = graph.start
 		let spent = 0
 		let startedAt = 0
 		let visit = 1
 		const visits = new Map<string, number>()
 		const repeats = new Map<string, number>()
-		const append = (step: AutomationRunStep) =>
+		const append = (step: AutomationRunStep, hydrated?: Json) =>
 			Effect.gen(function* () {
 				const traced = visit === 1 ? step : { ...step, visit }
 				const recorded =
@@ -1326,7 +1345,16 @@ export const walkGraph = <R>(
 						? traced
 						: yield* effects.finishStep(steps.length + 1, startedAt, traced)
 				steps.push(recorded)
+				const { stored_output: _reference, ...input } = recorded
+				inputs.push(hydrated === undefined ? input : { ...input, output: hydrated })
 			})
+		const appendOutput = (
+			step: AutomationRunStep,
+			{ output, stored_output, state_writes: _writes, ...trace }: WorkflowActionResult,
+		) =>
+			stored_output === undefined
+				? append({ ...step, ...trace, output })
+				: append({ ...step, ...trace, stored_output }, output)
 		while (at !== null && spent < MAX_AUTOMATION_RUN_STEPS) {
 			spent += 1
 			const id: string = at
@@ -1357,19 +1385,46 @@ export const walkGraph = <R>(
 					yield* append({ node: id, type: "agent", exit: null })
 					return { kind: "agent", steps } satisfies GraphOutcome
 				}
-				const agent: AutomationAgentResult = yield* effects.agent(id, node, steps, visit)
-				yield* append({
-					node: id,
-					type: "agent",
-					exit: agent.exit,
-					...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
-					...(agent.agent === undefined ? {} : { agent: agent.agent }),
-					...(agent.output === undefined
-						? {}
-						: { output: { text: agent.output.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH) } }),
-					...(agent.error === undefined ? {} : { error: agent.error }),
-					...(agent.criteria === undefined ? {} : { criteria: agent.criteria }),
-				})
+				const reply: AutomationAgentResult = yield* effects.agent(id, node, inputs, visit)
+				const content =
+					reply.output === undefined
+						? undefined
+						: {
+								text:
+									effects.storeOutput === undefined
+										? reply.output.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH)
+										: reply.output,
+							}
+				const stored =
+					content === undefined || effects.storeOutput === undefined
+						? Result.succeed(undefined)
+						: yield* Effect.result(effects.storeOutput(activity, content))
+				const agent: AutomationAgentResult = Result.isFailure(stored)
+					? {
+							...reply,
+							exit: "error",
+							error: { type: stored.failure.error_type, message: stored.failure.message },
+						}
+					: reply
+				const output = Result.isFailure(stored) ? undefined : content
+				const reference = Result.isSuccess(stored) ? stored.success : undefined
+				yield* append(
+					{
+						node: id,
+						type: "agent",
+						exit: agent.exit,
+						...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
+						...(agent.agent === undefined ? {} : { agent: agent.agent }),
+						...(reference !== undefined
+							? { stored_output: reference }
+							: output === undefined
+								? {}
+								: { output }),
+						...(agent.error === undefined ? {} : { error: agent.error }),
+						...(agent.criteria === undefined ? {} : { criteria: agent.criteria }),
+					},
+					reference === undefined ? undefined : output,
+				)
 				at = exits?.[agent.exit] ?? null
 				if (at === null && agent.exit === "error") {
 					return {
@@ -1384,9 +1439,7 @@ export const walkGraph = <R>(
 					return {
 						kind: "completed",
 						steps,
-						...(waitForTerminalAgent && agent.output !== undefined
-							? { result: agent.output.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH) }
-							: {}),
+						...(waitForTerminalAgent && output !== undefined ? { result: output.text } : {}),
 					} satisfies GraphOutcome
 				}
 				if (exits === undefined) {
@@ -1403,7 +1456,7 @@ export const walkGraph = <R>(
 			if (node.type === "end") {
 				yield* append({ node: id, type: "end", exit: null })
 				const result =
-					node.result === undefined ? undefined : renderTemplate(node.result, context(), steps)
+					node.result === undefined ? undefined : renderTemplate(node.result, context(), inputs)
 				if (result !== undefined && !fitsResult(result)) {
 					return {
 						kind: "failed",
@@ -1432,7 +1485,7 @@ export const walkGraph = <R>(
 						: {
 								kind: "approval" as const,
 								seconds: node.timeout ?? 86_400,
-								message: renderTemplate(node.message, context(), steps),
+								message: renderTemplate(node.message, context(), inputs),
 							}
 				if (request.message !== null && !fitsResult(request.message)) {
 					return {
@@ -1460,7 +1513,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "each") {
-				const items = resolveTemplate(node.items, context(), steps)
+				const items = resolveTemplate(node.items, context(), inputs)
 				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS
 				let failure: WorkflowActionFailure | undefined
 				if (!isList(items) || items.length > maxItems) {
@@ -1483,10 +1536,10 @@ export const walkGraph = <R>(
 					const output = yield* Effect.result(
 						effects === undefined
 							? Effect.succeed<WorkflowCodeOutput>({ output: [] })
-							: runEach(activity, node, items, context(), steps, effects),
+							: runEach(activity, node, items, context(), inputs, effects),
 					)
 					if (Result.isSuccess(output)) {
-						yield* append({ node: id, type: "each", exit: "out", ...output.success })
+						yield* appendOutput({ node: id, type: "each", exit: "out" }, output.success)
 						at = node.then.out
 						continue
 					}
@@ -1508,7 +1561,7 @@ export const walkGraph = <R>(
 			}
 			if (node.type === "run") {
 				const input = mapArgument(node.input ?? null, (text) =>
-					resolveTemplate(text, context(), steps),
+					resolveTemplate(text, context(), inputs),
 				)
 				const body = JSON.stringify(input)
 				const child =
@@ -1551,11 +1604,11 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {
-				const action = renderAction<R>(activity, node, context(), steps, effects, previewCode)
+				const action = renderAction<R>(activity, node, context(), inputs, effects, previewCode)
 				const guarded = yield* Effect.result(
 					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)
-				let result: Result.Result<WorkflowCodeOutput, WorkflowActionFailure>
+				let result: Result.Result<WorkflowActionResult, WorkflowActionFailure>
 				let guard: AutomationRunStep["guard"]
 				if (Result.isFailure(guarded)) {
 					result = Result.fail(guarded.failure)
@@ -1601,13 +1654,13 @@ export const walkGraph = <R>(
 					}
 					at = node.then.error
 				} else {
-					yield* append({ ...trace, exit: "out", ...result.success })
+					yield* appendOutput({ ...trace, exit: "out" }, result.success)
 					at = node.then.out
 				}
 				continue
 			}
 			if (node.type === "if") {
-				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context(), steps))
+				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context(), inputs))
 				const target: string | null | undefined = node.cases[taken]?.then
 				const exit = target === undefined ? ELSE_EXIT : `case_${taken + 1}`
 				const route = followRepeat(
@@ -1626,7 +1679,7 @@ export const walkGraph = <R>(
 				at = route.target
 				continue
 			}
-			const input = renderTemplate(node.input, context(), steps)
+			const input = renderTemplate(node.input, context(), inputs)
 			const judged = yield* Effect.result(judgeQuestion(judge, id, node, input, visit))
 			if (Result.isFailure(judged)) {
 				const failure = judged.failure

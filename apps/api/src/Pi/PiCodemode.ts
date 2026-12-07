@@ -13,7 +13,10 @@ import type * as Schema from "effect/Schema"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
 
-export type SandboxWorkflowRequest = Pick<WorkflowCodeRequest, "script" | "timeout"> & {
+export type SandboxWorkflowRequest = Pick<
+	WorkflowCodeRequest,
+	"script" | "timeout" | "large_outputs"
+> & {
 	readonly input: string
 	readonly tools?: ReadonlyArray<string>
 	readonly state?: Schema.JsonObject

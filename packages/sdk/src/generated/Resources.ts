@@ -407,6 +407,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "getSignalToken">,
 		EndpointJsonBody<"automations", "getSignalToken">
 	>
+	readonly "automationRuns.stepOutput": OperationShape<
+		EndpointParams<"automations", "getStepOutput">,
+		EndpointQuery<"automations", "getStepOutput">,
+		RequestBody<"automations", "getStepOutput">,
+		EndpointSuccess<"automations", "getStepOutput">,
+		EndpointJsonSuccess<"automations", "getStepOutput">,
+		EndpointJsonBody<"automations", "getStepOutput">
+	>
 	readonly "automations.archive": OperationShape<
 		EndpointParams<"automations", "archive">,
 		RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
@@ -3002,7 +3010,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries. */
+	/** Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries. */
 	deleteDelivery(
 		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
 		options: WithResponseRequestOptions<never>,
@@ -3437,6 +3445,52 @@ export class EffectAutomationRunsResource {
 							options,
 							() =>
 								this.#runtime.raw.automations.getSignalToken({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read a step's JSON output by its one-based position in the run trace. */
+	stepOutput(
+		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
+		position: PathParam<"automations", "getStepOutput", "position">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getStepOutput">>, CheckfuSdkError>
+	stepOutput(
+		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
+		position: PathParam<"automations", "getStepOutput", "position">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getStepOutput">, CheckfuSdkError>
+	stepOutput(
+		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
+		position: PathParam<"automations", "getStepOutput", "position">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getStepOutput">
+		| WithResponse<EndpointSuccess<"automations", "getStepOutput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getStepOutput", {
+					automation_run_id: automationRunId,
+					position,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.stepOutput", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.stepOutput",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getStepOutput({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -9877,7 +9931,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries. */
+	/** Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries. */
 	deleteDelivery(
 		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
 		options?: PromiseRequestOptions<never>,
@@ -10004,6 +10058,20 @@ export class AutomationRunsResource {
 	): APIPromise<EndpointJsonResult<"automations", "getSignalToken">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).signalToken(automationRunId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Read a step's JSON output by its one-based position in the run trace. */
+	stepOutput(
+		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
+		position: PathParam<"automations", "getStepOutput", "position">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "getStepOutput">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).stepOutput(automationRunId, position, {
 				...effectOpts,
 				withResponse: true,
 			}),

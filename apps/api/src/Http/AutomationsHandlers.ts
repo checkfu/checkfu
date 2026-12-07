@@ -26,6 +26,7 @@ import {
 	ResetAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
 import { WorkflowCode } from "@checkfu/domain/Automation/WorkflowCode.external"
+import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
 import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
 import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
 import {
@@ -839,6 +840,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const agents = yield* Agent
 		const automations = yield* Automation
 		const workflowStates = yield* WorkflowState
+		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
 		const automationRuns = yield* AutomationRunView
@@ -1476,6 +1478,61 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { run_id: raw, resolution }
 		})
 
+		const withOutputPreviews = Effect.fnUntraced(function* (run: AutomationRun) {
+			if (outputs === undefined || !run.steps.some((step) => step.stored_output !== undefined)) {
+				return run
+			}
+			const workspace_id = yield* CurrentWorkspace
+			const owner = {
+				workspace_id,
+				automation_id: AutomationId.make(run.automation_id),
+				run_id: run.id,
+			}
+			const steps = yield* Effect.forEach(
+				run.steps,
+				Effect.fnUntraced(function* (step) {
+					const reference = step.stored_output
+					if (reference === undefined) {
+						return step
+					}
+					const { preview } = yield* outputs
+						.preview({ ...owner, reference })
+						.pipe(Effect.orElseSucceed(() => ({ preview: undefined })))
+					return preview === undefined
+						? step
+						: { ...step, stored_output: { ...reference, preview } }
+				}),
+				{ concurrency: 4 },
+			)
+			return { ...run, steps }
+		})
+
+		const getStepOutput = Effect.fnUntraced(function* (raw: string, position: number) {
+			const run = yield* findRunById(raw)
+			const step = run.steps[position - 1]
+			if (step?.output !== undefined) {
+				return { output: step.output }
+			}
+			const reference = step?.stored_output
+			if (reference === undefined || outputs === undefined) {
+				return yield* reject(404, "This step has no available output.")
+			}
+			const workspace_id = yield* CurrentWorkspace
+			const { stored } = yield* outputs
+				.get({
+					workspace_id,
+					automation_id: AutomationId.make(run.automation_id),
+					run_id: raw,
+					reference,
+				})
+				.pipe(
+					Effect.catchTag("WorkflowOutputRefused", () =>
+						reject(503, "The stored workflow output is temporarily unavailable."),
+					),
+				)
+			return stored ?? (yield* reject(404, "This step has no available output."))
+		})
+
 		const getDelivery = Effect.fnUntraced(function* (raw: string) {
 			const { fired } = yield* getFiring(raw)
 			if (fired.delivery !== undefined) {
@@ -1490,20 +1547,33 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
-			const { id, fired } = yield* getFiring(raw)
+			const { id, fired, snapshot } = yield* getFiring(raw)
+			const { status, steps } = yield* findRunById(raw)
 			if (
 				fired.delivery === undefined &&
 				fired.incoming_event === undefined &&
-				fired.delivery_erased !== true
+				fired.delivery_erased !== true &&
+				!steps.some((step) => step.stored_output !== undefined)
 			) {
-				return yield* reject(404, `No incoming delivery was recorded for run ${raw}.`)
+				return yield* reject(
+					404,
+					`No incoming delivery or stored output was recorded for run ${raw}.`,
+				)
 			}
-			const { status } = yield* findRunById(raw)
 			if (status === "queued" || status === "running" || status === "waiting") {
 				return yield* reject(
 					409,
 					"Wait for the automation run to finish before deleting its delivery.",
 				)
+			}
+			if (fired.stored_outputs === true && outputs !== undefined) {
+				yield* outputs
+					.eraseRun({ workspace_id: snapshot.workspace_id, automation_id: id, run_id: raw })
+					.pipe(
+						Effect.catchTag("WorkflowOutputRefused", () =>
+							reject(503, "The stored workflow outputs could not be erased. Retry the request."),
+						),
+					)
 			}
 			const receipt = yield* automations.rewrite(
 				id,
@@ -2434,9 +2504,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
-				findRunById(automationRunId(params.automation_id, params.run)).pipe(handled),
+				findRunById(automationRunId(params.automation_id, params.run)).pipe(
+					Effect.flatMap(withOutputPreviews),
+					handled,
+				),
 			)
-			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
+			.handle("getRunById", ({ params }) =>
+				findRunById(params.automation_run_id).pipe(Effect.flatMap(withOutputPreviews), handled),
+			)
+			.handle("getStepOutput", ({ params }) =>
+				getStepOutput(params.automation_run_id, params.position).pipe(handled),
+			)
 			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
 			.handle("deleteRunDelivery", ({ params }) =>
 				eraseDelivery(params.automation_run_id).pipe(handled),
