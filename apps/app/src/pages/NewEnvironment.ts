@@ -1,6 +1,6 @@
 import { environmentWrites } from "../resource-writes-api.ts"
 import { PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, space } from "@checkfu/ui/tokens.stylex"
@@ -27,6 +27,7 @@ import {
 	setupInput,
 	setupNetworkingProblem,
 } from "../environment-draft.ts"
+import { EnvironmentHostFields } from "./EnvironmentHostFields.ts"
 import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 
 const SignIn = Component.lazy("NewEnvironmentSignIn", () =>
@@ -46,8 +47,6 @@ const styles = stylex.create({
 		borderTopStyle: "solid",
 		paddingTop: space.xl,
 	},
-	hosts: { display: "flex", flexDirection: "column", gap: space.md, minWidth: 0 },
-	host: { display: "flex", alignItems: "flex-start", gap: space.md },
 	option: { display: "flex", alignItems: "center", gap: space.md },
 })
 const NetworkMode = Schema.Literals(["unrestricted", "limited"])
@@ -95,9 +94,7 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ChangedDescription: { description: Schema.String },
 	ChangedExecution: { execution: Execution },
 	ChangedNetwork: { type: NetworkMode },
-	AddedHost: {},
-	RemovedHost: { key: Schema.Finite },
-	ChangedHost: { key: Schema.Finite, value: Schema.String },
+	ChangedHosts: { hosts: Draft.fields.network.fields.hosts },
 	ToggledMcp: { allowed: Schema.Boolean },
 	ToggledPackageManagers: { allowed: Schema.Boolean },
 	ChangedSetup: { field: PackageField, value: Schema.String },
@@ -235,32 +232,9 @@ export const NewEnvironment = Html.component({
 				$.evolve({ draft: (draft) => ({ ...draft, execution }) }),
 			ChangedNetwork: ($, { type }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, network: { ...draft.network, type } }) }),
-			AddedHost: ($) =>
+			ChangedHosts: ($, { hosts }) =>
 				$.evolve({
-					draft: ({ network, ...draft }) => ({
-						...draft,
-						network: {
-							...network,
-							hosts: [...network.hosts, { key: (network.hosts.at(-1)?.key ?? -1) + 1, value: "" }],
-						},
-					}),
-				}),
-			RemovedHost: ($, { key }) =>
-				$.evolve({
-					draft: ({ network, ...draft }) => ({
-						...draft,
-						network: { ...network, hosts: network.hosts.filter((host) => host.key !== key) },
-					}),
-				}),
-			ChangedHost: ($, { key, value }) =>
-				$.evolve({
-					draft: ({ network, ...draft }) => ({
-						...draft,
-						network: {
-							...network,
-							hosts: network.hosts.map((host) => (host.key === key ? { key, value } : host)),
-						},
-					}),
+					draft: (draft) => ({ ...draft, network: { ...draft.network, hosts } }),
 				}),
 			ToggledMcp: ($, { allowed }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, network: { ...draft.network, mcp: allowed } }) }),
@@ -412,32 +386,11 @@ export const NewEnvironment = Html.component({
 											]),
 											network.type === "limited"
 												? [
-														h.fieldset.attrs(sx(styles.hosts)).children(
-															h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
-															network.hosts.map(({ key, value }, index) =>
-																h.div
-																	.key(String(key))
-																	.attrs(sx(styles.host))
-																	.children(
-																		Textarea(h, { style: ui.code })
-																			.attrs({
-																				"aria-label": `Allowed host ${index + 1}`,
-																				rows: "1",
-																			})
-																			.value(value)
-																			.on("input", ({ value }) =>
-																				NewEnvironmentMessage.ChangedHost({ key, value }),
-																			),
-																		Button(h, { size: "sm", variant: "outline" })
-																			.attr("aria-label", `Remove allowed host ${index + 1}`)
-																			.on("click", NewEnvironmentMessage.RemovedHost({ key }))
-																			.children("Remove"),
-																	),
-															),
-															Button(h, { size: "sm", variant: "outline" })
-																.on("click", NewEnvironmentMessage.AddedHost())
-																.children("Add host"),
-														),
+														EnvironmentHostFields(h, {
+															id: "environment-create-hosts",
+															hosts: network.hosts,
+															change: (hosts) => NewEnvironmentMessage.ChangedHosts({ hosts }),
+														}),
 														h.label.attrs(sx(styles.option, ui.body)).children(
 															h.input
 																.attr("type", "checkbox")

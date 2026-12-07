@@ -1,6 +1,6 @@
 import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -39,6 +39,7 @@ import {
 } from "../environment-draft.ts"
 import type { EnvironmentDraft } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
+import { EnvironmentHostFields } from "./EnvironmentHostFields.ts"
 import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 
 const SignIn = Component.lazy("EnvironmentEditSignIn", () =>
@@ -63,8 +64,6 @@ const styles = stylex.create({
 		borderTopColor: color.border,
 		paddingTop: space.xl,
 	},
-	hosts: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
-	row: { display: "flex", alignItems: "flex-start", gap: space.md },
 	check: { display: "flex", alignItems: "center", gap: space.md },
 	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
 	review: { marginTop: space.lg, display: "flex", flexDirection: "column", gap: space.lg },
@@ -917,39 +916,11 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft, selfHosted: boolean
 					]),
 					network.type === "limited"
 						? [
-								h.fieldset.attrs(sx(styles.hosts)).children(
-									h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
-									network.hosts.map(({ key, value }, index) =>
-										h.div
-											.key(String(key))
-											.attrs(sx(styles.row))
-											.children(
-												Textarea(h, { style: ui.code })
-													.attrs({ "aria-label": `Allowed host ${index + 1}`, rows: "1" })
-													.value(value)
-													.on("input", ({ value }) =>
-														hosts(
-															network.hosts.map((entry) =>
-																entry.key === key ? { key, value } : entry,
-															),
-														),
-													),
-												Button(h, { size: "sm", variant: "outline" })
-													.attr("aria-label", `Remove allowed host ${index + 1}`)
-													.on("click", hosts(network.hosts.filter((entry) => entry.key !== key)))
-													.children("Remove"),
-											),
-									),
-									Button(h, { size: "sm", variant: "outline" })
-										.on(
-											"click",
-											hosts([
-												...network.hosts,
-												{ key: (network.hosts.at(-1)?.key ?? -1) + 1, value: "" },
-											]),
-										)
-										.children("Add host"),
-								),
+								EnvironmentHostFields(h, {
+									id: "environment-edit-hosts",
+									hosts: network.hosts,
+									change: hosts,
+								}),
 								h.label.attrs(sx(styles.check, ui.body)).children(
 									h.input
 										.attr("type", "checkbox")

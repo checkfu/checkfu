@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -295,6 +296,91 @@ it.skipIf(!required && !chrome)(
 								expect(
 									await evaluate<boolean>(`!document.querySelector('#environment-edit-network')`),
 								).toBe(true)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"pastes an Environment allowlist as separate hosts on create and edit",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const { click, fill, choose } = connectionControls(browser)
+								const name = "Reading room network"
+								const host = (number: number) => `textarea[aria-label="Allowed host ${number}"]`
+								await send("Page.navigate", { url: origin + "/environments/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("#environment-name", name)
+								await choose("network-access", "limited")
+								await click("Add host")
+								await fill(host(1), "placeholder.example.test")
+								await click("Add host")
+								await fill(host(2), " kept.example.test ")
+								await fill(host(1), " api.example.test \n\n files.example.test ")
+								await click("Create environment")
+
+								const created = await until(
+									async () =>
+										(await owner.environments.list()).data.find((env) => env.name === name),
+									"the created Environment",
+								)
+								const readNetworking = async () =>
+									(await owner.environments.retrieve(created.id)).config.networking
+								expect(await readNetworking()).toEqual({
+									type: "limited",
+									allow_mcp_servers: false,
+									allow_package_managers: false,
+									allowed_hosts: ["api.example.test", "files.example.test", "kept.example.test"],
+								})
+								await until(
+									() => evaluate<boolean>(`location.pathname === "/environments/${created.id}"`),
+									"the saved Environment in Chrome",
+								)
+								await click("Edit")
+								await fill(host(2), " files.example.test \n assets.example.test:8443 ")
+								await click("Add host")
+								await fill(host(5), "manual.example.test")
+								await click("Remove allowed host 4")
+								await click("Save changes")
+								await until(async () => {
+									const network = await readNetworking()
+									return (
+										network.type === "limited" &&
+										network.allowed_hosts.includes("manual.example.test")
+									)
+								}, "the saved edited allowlist")
+								expect(await readNetworking()).toEqual({
+									type: "limited",
+									allow_mcp_servers: false,
+									allow_package_managers: false,
+									allowed_hosts: [
+										"api.example.test",
+										"files.example.test",
+										"assets.example.test:8443",
+										"manual.example.test",
+									],
+								})
 							}),
 						)
 					} finally {
