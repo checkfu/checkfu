@@ -13,6 +13,7 @@ import { channels } from "@checkfu/integrations/channels"
 import { webhooks } from "@checkfu/integrations/webhooks"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
 import { parse } from "@cloudflare/forge"
+import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "./ApplySchemas.ts"
 import { generateCliFiles } from "./CliTransformer.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
@@ -70,6 +71,17 @@ const inboundSourceNames = (): string => {
 	return `// Generated from the installed Integrations catalog and the Checkfu inbound binding types.\nexport const inboundSourceNames = ${JSON.stringify(names, null, "\t")} as const\n`
 }
 
+const decodeSdkManifest = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+)
+
+const sdkVersion = (): string => {
+	const { version } = decodeSdkManifest(
+		readFileSync(join(REPO_ROOT, "packages/sdk/package.json"), "utf8"),
+	)
+	return `// Generated from packages/sdk/package.json.\nexport const VERSION = ${JSON.stringify(version)}\n`
+}
+
 const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	if (harnessProtocol("Limits") !== harnessLimits()) {
 		throw new Error("The installed harness package limits must match the Checkfu SDK limits.")
@@ -97,6 +109,10 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
 			content: inboundSourceNames(),
+		},
+		{
+			relativePath: `${generatedDirectories.sdk}/Version.ts`,
+			content: sdkVersion(),
 		},
 		...cliFiles.map((file) => ({
 			relativePath: `${generatedDirectories.cli}/${file.path}`,

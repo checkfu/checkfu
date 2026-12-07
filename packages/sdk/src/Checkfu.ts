@@ -54,6 +54,7 @@ import {
 	UnsupportedMediaTypeError,
 } from "./Errors.ts"
 import { PromiseResources } from "./generated/Resources.ts"
+import { isBrowser } from "./Platform.ts"
 import {
 	APIPromise,
 	CursorPage,
@@ -124,6 +125,11 @@ export interface CheckfuOptions {
 	readonly webhookSecret?: string | undefined
 	/** Target workspace ID sent as `X-Checkfu-Workspace`. Defaults to `CHECKFU_WORKSPACE` or the deployment's default workspace. */
 	readonly workspace?: string | undefined
+	/**
+	 * Allow the client in a web page. Anyone using the page can read the API key it sends,
+	 * so only set this when the key is meant to be public or the page is trusted.
+	 */
+	readonly dangerouslyAllowBrowser?: boolean | undefined
 }
 
 const CheckfuProcessEnvSchema = Schema.Struct({
@@ -171,6 +177,7 @@ interface ResolvedCheckfuOptions {
 	readonly autoIdempotencyKey: boolean
 	readonly webhookSecret: string | undefined
 	readonly workspace: string | undefined
+	readonly dangerouslyAllowBrowser: boolean
 }
 
 const preNormalizedOptions = new WeakSet<CheckfuOptions>()
@@ -179,6 +186,13 @@ const resolveConstructorOptions = (
 	options: CheckfuOptions | undefined,
 	stripApiVersionSuffix: boolean,
 ): ResolvedCheckfuOptions => {
+	const dangerouslyAllowBrowser = options?.dangerouslyAllowBrowser ?? false
+	if (!dangerouslyAllowBrowser && isBrowser()) {
+		throw new CheckfuConfigError({
+			message:
+				"Checkfu refuses to run in a browser because the page would expose your API key. Call the API from your server, or pass { dangerouslyAllowBrowser: true } if the key is meant to be visible.",
+		})
+	}
 	const allowInsecureHttp = options?.allowInsecureHttp ?? false
 	const rawBaseUrl = options?.baseURL ?? readEnvVar("CHECKFU_BASE_URL") ?? DEFAULT_API_URL
 	const parsedUrl = parseNormalizedApiUrl(rawBaseUrl, {
@@ -248,6 +262,7 @@ const resolveConstructorOptions = (
 		autoIdempotencyKey: options?.autoIdempotencyKey ?? true,
 		webhookSecret: options?.webhookSecret ?? readEnvVar("CHECKFU_WEBHOOK_SECRET"),
 		workspace,
+		dangerouslyAllowBrowser,
 	}
 }
 
@@ -340,6 +355,8 @@ export class Checkfu extends PromiseResources {
 			autoIdempotencyKey: overrides.autoIdempotencyKey ?? this.#config.autoIdempotencyKey,
 			webhookSecret: overrides.webhookSecret ?? this.#config.webhookSecret ?? "",
 			workspace: overrides.workspace === undefined ? this.#config.workspace : overrides.workspace,
+			dangerouslyAllowBrowser:
+				overrides.dangerouslyAllowBrowser ?? this.#config.dangerouslyAllowBrowser,
 		}
 		if (overrides.baseURL === undefined) {
 			preNormalizedOptions.add(nextOptions)

@@ -85,6 +85,7 @@ import {
 	UnexpectedStatusError,
 	UnprocessableEntityError,
 	UnsupportedMediaTypeError,
+	VERSION,
 	isAPIStatusError,
 	normalizeApiUrl,
 	resumeToolCalls,
@@ -6238,6 +6239,55 @@ describe("requests the SDK sends", () => {
 			}
 		} finally {
 			await client.close()
+		}
+	})
+
+	it("identify the SDK and its platform", async () => {
+		const { client, requests } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
+		try {
+			await client.agents.list()
+			const [request] = requests
+			expect(VERSION).toMatch(/^\d+\.\d+\.\d+/u)
+			expect(request?.headers.get("user-agent")).toBe(`Checkfu/JS ${VERSION}`)
+			expect(request?.headers.get("x-checkfu-lang")).toBe("js")
+			expect(request?.headers.get("x-checkfu-package-version")).toBe(VERSION)
+			expect(["bun", "node"]).toContain(request?.headers.get("x-checkfu-runtime"))
+			expect(request?.headers.get("x-checkfu-runtime-version")).toMatch(/^\d+\./u)
+			for (const name of ["x-checkfu-os", "x-checkfu-arch"]) {
+				expect(request?.headers.get(name)).not.toMatch(/^(unknown)?$/u)
+			}
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("refuse to run in a browser unless allowed", async () => {
+		vi.stubGlobal("window", {})
+		vi.stubGlobal("document", {})
+		try {
+			expect(() => new Checkfu({ apiKey: "ck_test" })).toThrow(CheckfuConfigError)
+			const { client, requests } = (() => {
+				const seen: Array<Request> = []
+				const allowed = new Checkfu({
+					apiKey: "ck_test",
+					dangerouslyAllowBrowser: true,
+					maxRetries: 0,
+					fetch: async (input, init) => {
+						seen.push(new Request(input, init))
+						return jsonResponse({ data: [], next_page: null })
+					},
+				})
+				return { client: allowed, requests: seen }
+			})()
+			try {
+				await client.agents.list()
+				expect(requests[0]?.headers.get("user-agent")).not.toBe(`Checkfu/JS ${VERSION}`)
+				expect(requests[0]?.headers.get("x-checkfu-runtime")).not.toBeNull()
+			} finally {
+				await client.close()
+			}
+		} finally {
+			vi.unstubAllGlobals()
 		}
 	})
 

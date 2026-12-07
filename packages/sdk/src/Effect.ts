@@ -95,6 +95,7 @@ export type {
 } from "./Api.ts"
 
 export * from "./Errors.ts"
+export { VERSION } from "./generated/Version.ts"
 export * from "./Schemas.ts"
 export {
 	DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
