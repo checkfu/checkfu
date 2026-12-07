@@ -820,12 +820,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			skipped: skipped.map((policy) => policy.policy),
 			aside,
 		}).toEqual({
-			followed: [
-				"RecordInitialMessages",
-				"StartTurn",
-				"SignalAutomationAgent",
-				"SaveSessionOutputs",
-			],
+			followed: ["RecordInitialMessages", "StartTurn", "SaveSessionOutputs"],
 			idle: [
 				"ArmAutomation",
 				"EnsureAutomationAlarm",
@@ -845,7 +840,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			// exercise the handlers and delivery rules used by a started Automation.
 			sagas: ["RunTurn"],
 			unstarted: ["ExecuteAutomationRun"],
-			skipped: ["PublishWebhookEvents"],
+			skipped: ["PublishWebhookEvents", "SignalAutomationAgent"],
 			aside: [
 				{
 					kind: "projection",
