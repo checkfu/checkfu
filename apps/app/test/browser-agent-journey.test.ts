@@ -1959,15 +1959,22 @@ it.skipIf(!required && !chrome)(
 									})()`)
 								await chooseEventType("user.message")
 								const eventLabel = `#${savedMessage.seq} user.message`
+								const message = savedMessage.content.find(({ type }) => type === "text")
+								assert.ok(message?.type === "text")
+								const messageText = message.text
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
 											const rows = ${eventPanel}.querySelectorAll("ol li");
-											return rows.length === 1 && rows[0].textContent.trim() === ${JSON.stringify(eventLabel)};
+											const button = rows[0]?.querySelector("button");
+										return rows.length === 1 && button?.getAttribute("aria-expanded") === "false" &&
+											button.textContent.includes(${JSON.stringify(eventLabel)}) &&
+											button.textContent.includes(${JSON.stringify(messageText)}) &&
+											rows[0].querySelector("pre") === null;
 										})()`),
-									"only the saved user message in the event filter",
+									"the saved message preview before opening JSON",
 								)
-								await click("button", eventLabel)
+								await evaluate(`${eventPanel}.querySelector("ol li button").click()`)
 								const inspected = await until(
 									() =>
 										evaluate<string | undefined>(`${eventPanel}.querySelector("pre")?.textContent`),

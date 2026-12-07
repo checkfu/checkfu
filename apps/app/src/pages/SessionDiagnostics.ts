@@ -57,6 +57,22 @@ const styles = stylex.create({
 	eventPanel: { borderTop: `1px solid ${color.border}`, padding: space.lg },
 	instructions: { overflowWrap: "anywhere" },
 	eventRows: { display: "grid", gap: space.half },
+	eventButton: {
+		width: "100%",
+		minWidth: 0,
+		height: "auto",
+		flexDirection: "column",
+		alignItems: "start",
+		gap: space.half,
+		paddingBlock: space.sm,
+		textAlign: "start",
+	},
+	eventText: {
+		maxWidth: "100%",
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+		whiteSpace: "nowrap",
+	},
 	eventPayload: {
 		maxHeight: "20rem",
 		overflow: "auto",
@@ -376,6 +392,14 @@ class RefreshDetails extends Command.Service<RefreshDetails>()(
 const EventMessage = UiSchema.TaggedEnum({
 	Select: { id: Schema.String },
 })
+const eventPreview = (event: JsonSessionEvent) => {
+	if (event.type !== "user.message" && event.type !== "agent.message") {
+		return ""
+	}
+	const block = event.content.find(({ type }) => type === "text")
+	return block?.type === "text" ? block.text.trim().replace(/^(.{120}).+$/su, "$1…") : ""
+}
+
 const EventRows = Html.component({
 	name: "DiagnosticEventRows",
 	props: Schema.Struct({ events: Schema.Array(LiveEvent) }),
@@ -392,11 +416,21 @@ const EventRows = Html.component({
 			: h.ol.attrs({ "aria-label": "Matching events", ...sx(styles.eventRows) }).children(
 					rows.map((event) => {
 						const selected = event.id === selectedId
+						const preview = eventPreview(event)
 						return h.li.key(event.id).children(
-							Button(h, { size: "sm", variant: selected ? "outline" : "ghost" })
+							Button(h, {
+								size: "sm",
+								variant: selected ? "outline" : "ghost",
+								style: styles.eventButton,
+							})
 								.attr("aria-expanded", selected ? "true" : "false")
 								.on("click", EventMessage.Select({ id: event.id }))
-								.children(`#${event.seq} ${event.type}`),
+								.children(
+									h.span.attrs(sx(styles.eventText)).children(`#${event.seq} ${event.type}`),
+									preview === ""
+										? null
+										: h.span.attrs(sx(ui.controlHint, styles.eventText)).children(preview),
+								),
 							selected
 								? h.pre
 										.attrs({
