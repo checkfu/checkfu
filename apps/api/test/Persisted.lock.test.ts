@@ -75,7 +75,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
-				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(28)
+				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(29)
 				expect(persistedShapes.map((shape) => shape.id)).toEqual(
 					expect.arrayContaining([
 						"saga-input:Checkfu.RunTurn",
@@ -86,6 +86,11 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"command-reply:Checkfu/RunAutomation",
 						"command-reply:Checkfu/AdmitAutomation",
 						"state:Checkfu.AutomationCapacity",
+						"state:Checkfu.AutomationSessionCursors",
+						"event:Checkfu.AutomationSessionCursors/automation_session_cursors.claimed",
+						"event:Checkfu.AutomationSessionCursors/automation_session_cursors.sealed",
+						"event:Checkfu.AutomationSessionCursors/automation_session_cursors.settled",
+						"event:Checkfu.AutomationSessionCursors/automation_session_cursors.staged",
 						"state:Checkfu.AutomationState",
 						"event:Checkfu.AutomationState/automation_state.committed",
 						"event:Checkfu.AutomationState/automation_state.reset",
