@@ -92,11 +92,12 @@ class RefreshVersions extends Command.Service<RefreshVersions>()("dashboard/Refr
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const revisionHref = (id: string, version: number, compare?: number) =>
+const revisionHref = (id: string, version: number, compare?: number, from?: string) =>
 	hrefWith(`/agents/${encodeURIComponent(id)}`, {
 		version,
 		compare,
 		view: compare === undefined ? "versions" : undefined,
+		from,
 	})
 const CompareSelect = Html.ref("AgentVersionHistory.compare", "select")
 
@@ -114,6 +115,7 @@ export const AgentVersionHistory = Html.component({
 		...AgentId.fields,
 		version: Schema.Finite,
 		compare: Schema.optionalKey(Schema.Finite),
+		from: Schema.optional(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -129,13 +131,13 @@ export const AgentVersionHistory = Html.component({
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			Compare: ($, { value }) => {
 				const target = Number(value)
-				const { id, version } = $.props
+				const { id, version, from } = $.props
 				if (value === "") {
-					return $.run(Navigate.make({ href: revisionHref(id, version) }))
+					return $.run(Navigate.make({ href: revisionHref(id, version, undefined, from) }))
 				}
 				return target !== version &&
 					valueOf($.queries.versions)?.items.some((item) => item.version === target) === true
-					? $.run(Navigate.make({ href: revisionHref(id, version, target) }))
+					? $.run(Navigate.make({ href: revisionHref(id, version, target, from) }))
 					: $.model
 			},
 			Older: ($) => $.loadMore("versions"),
@@ -145,7 +147,7 @@ export const AgentVersionHistory = Html.component({
 					: $.run(RefreshVersions.make({ id: $.props.id })),
 		},
 		view: (h) => {
-			const { id, version: selected, compare } = h.props
+			const { id, version: selected, compare, from } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
@@ -238,7 +240,7 @@ export const AgentVersionHistory = Html.component({
 						: h.ul.attrs(sx(styles.list)).children(
 								page.items.map(({ version, updated_at }) => {
 									const latest = version === head
-									const href = revisionHref(id, version)
+									const href = revisionHref(id, version, undefined, from)
 									const viewing = version === selected
 									return h.li
 										.key(String(version))

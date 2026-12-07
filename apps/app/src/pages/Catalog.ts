@@ -352,7 +352,8 @@ export const Catalog = Html.component({
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.catalog))
 			const path = `/${kind}`
 			const listPath = catalogHref(h.props, page)
-			const from = kind === "automations" && listPath !== path ? listPath : undefined
+			const canReturnToCatalog = kind === "agents" || kind === "automations"
+			const from = canReturnToCatalog && listPath !== path ? listPath : undefined
 			const newPath = hrefWith(`${path}/new`, { connector })
 			const link = (href: string) => CatalogMessage.ClickedLink({ href })
 			const firstPageEmpty =
@@ -484,7 +485,7 @@ export const Catalog = Html.component({
 												from,
 											})
 											const href = connector === undefined ? target : target + "#vault-credentials"
-											const anchor = kind === "automations" ? id : undefined
+											const anchor = canReturnToCatalog ? id : undefined
 											const rowLink = routeLink(h, href, link(href))
 												.attrs({ id: anchor, ...sx(ui.link, styles.compactName) })
 												.children(name)

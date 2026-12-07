@@ -1,11 +1,10 @@
 import type { RunHistoryStatus } from "./automation-run-filter.ts"
 import { automationPath, automationRunPath } from "./automation-run-path.ts"
 import { hrefWith, withAnchor } from "./effect-ui/Navigation.ts"
-import { returnTo } from "./return-to.ts"
+import { catalogOrigin } from "./catalog-navigation.ts"
 
 export const automationLinks = (id: string, from: string | undefined) => {
-	const href = returnTo(from)
-	const catalog = href?.startsWith("/automations?") === true ? href.split("#", 1)[0] : undefined
+	const catalog = catalogOrigin(from, "/automations")
 	const withCatalog = (href: string) =>
 		catalog === undefined
 			? href

@@ -28,6 +28,7 @@ export const AgentDetailSearch = Schema.Struct({
 	compare: optionalTextKey,
 	view: optionalTextKey,
 	connection: optionalTextKey,
+	from: optionalTextKey,
 	...SessionHistorySearch.fields,
 })
 export const ArtifactDetailSearch = Schema.Struct({ version: optionalText, path: optionalText })

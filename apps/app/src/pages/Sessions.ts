@@ -26,7 +26,8 @@ import { DashboardRoute } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
 import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
-import { agentSessionsPath, sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
+import { agentSessionsPath } from "../agent-navigation.ts"
+import { sessionHistoryAnchor, sessionPath } from "../session-navigation.ts"
 import { sessionTitle } from "../session-summary.ts"
 
 const styles = stylex.create({
@@ -82,15 +83,19 @@ const SessionCriteria = Schema.Struct({
 const ListProps = Schema.Struct({
 	search: SessionCriteria,
 	embedded: Schema.optionalKey(Schema.Boolean),
+	from: Schema.optional(Schema.String),
 })
 type SearchPatch = {
 	readonly [K in keyof SessionListSearch]?: SessionListSearch[K] | undefined
 }
-const sessionListHref = ({ search, embedded }: typeof ListProps.Type, patch: SearchPatch = {}) => {
+const sessionListHref = (
+	{ search, embedded, from }: typeof ListProps.Type,
+	patch: SearchPatch = {},
+) => {
 	const { agent, agent_version, status, title, page, include_archived } = { ...search, ...patch }
 	const filters = { status, title, page, include_archived }
 	return embedded === true && agent !== undefined
-		? agentSessionsPath(agent, agent_version, filters)
+		? agentSessionsPath(agent, agent_version, { ...filters, from })
 		: hrefWith("/sessions", { agent, agent_version, ...filters })
 }
 const SessionRow = Schema.Struct({
@@ -292,7 +297,7 @@ const Sessions = Html.component({
 	},
 	view: (h, model) => {
 		const {
-			props: { search: props, embedded },
+			props: { search: props, embedded, from },
 			queries: { page },
 		} = h
 		const agent = Option.getOrUndefined(AsyncResult.value(h.queries.agent))
@@ -353,7 +358,10 @@ const Sessions = Html.component({
 			return Chip(h, session.status === "idle" ? "Idle" : "Terminated", "gray")
 		}
 		const revisionLink = ({ agent }: SessionRow) => {
-			const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, { version: agent.version })
+			const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, {
+				version: agent.version,
+				from,
+			})
 			return routeLink(h, href, link(href))
 				.attrs({ title: agent.name, ...sx(ui.link, styles.rowLink) })
 				.children(
