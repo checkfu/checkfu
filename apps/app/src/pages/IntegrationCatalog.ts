@@ -85,6 +85,7 @@ const surfaceNames = {
 	api: "API connector",
 	cli: "CLI connector",
 	webhook: "Webhook trigger",
+	poll: "Polling trigger",
 	schedule: "Scheduled trigger",
 	channel: "Conversation channel",
 } satisfies Record<CatalogSurface, string>

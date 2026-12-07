@@ -1,3 +1,5 @@
+import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
+import { allWebhookHeaders } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
@@ -139,21 +141,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 		}),
 )
 
-const signatureHeaders = [
-	"webhook-id",
-	"webhook-timestamp",
-	"webhook-signature",
-	"svix-id",
-	"svix-timestamp",
-	"svix-signature",
-	"stripe-signature",
-	"paddle-signature",
-	"x-signature-ed25519",
-	"x-signature-timestamp",
-	"x-hub-signature-256",
-	"linear-signature",
-	"x-notion-signature",
-] as const
+const deliveryHeaders = [...allWebhookHeaders, ...interactionVerificationHeaders]
 
 export const InboundDeliveriesLive = HttpApiBuilder.group(
 	CheckfuApi,
@@ -167,7 +155,7 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 					Effect.orDie,
 				)
 				const headers: Record<string, string> = {}
-				for (const name of signatureHeaders) {
+				for (const name of deliveryHeaders) {
 					const value = request.headers[name]
 					if (value !== undefined) {
 						headers[name] = value
