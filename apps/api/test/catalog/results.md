@@ -36,6 +36,7 @@
 | docusign | skipped: address has a placeholder |
 | dropbox | dynamic registration |
 | dropcontact | client-ID document (none) |
+| exa | client-ID document (none) |
 | fathom | dynamic registration |
 | figma | skipped: address has a placeholder |
 | firecrawl | client-ID document (none) |
@@ -74,6 +75,7 @@
 | launchdarkly | client-ID document (none) |
 | lemlist | dynamic registration |
 | linear | client-ID document (none) |
+| linkup | refused: The server does not advertise authorization code support with PKCE. |
 | mailerlite | dynamic registration |
 | mailjet | refused: Issuer mismatch in authorization server metadata (RFC 8414 §3.3): expected "https://dev.mailjet.com", received "https://auth.cloud.redocly.com" |
 | mattermost | skipped: address has a placeholder |

@@ -415,4 +415,152 @@ describe("a catalog poll called with a vault credential", () => {
 		).toMatchObject({ ok: false })
 		expect(sent).toHaveLength(3)
 	})
+
+	it("keeps WorkOS directory event requests in scope through a bounded catch-up", async () => {
+		const endpoint = "https://api.workos.com/events"
+		const directoryHolding = custodyOf({
+			vcrd_1: {
+				auth: { ...auth, scope: { match: "prefix", targets: [endpoint] } },
+				token: TOKEN,
+			},
+		})
+		const event = {
+			object: "event",
+			id: "event_01EHZNVPK3SFK441A1RGBFSHRT",
+			event: "dsync.user.updated",
+			created_at: "2027-01-06T11:59:55.125Z",
+			data: { id: "directory_user_fixture", object: "directory_user" },
+		}
+		const page = (data: ReadonlyArray<typeof event> = [], after: string | null = null) => ({
+			object: "list",
+			data,
+			list_metadata: { after },
+		})
+		let receipt = page()
+		const { sent, fetch } = recording(() => Response.json(receipt))
+		const poll = makeVaultCatalogPoll(directoryHolding, fetch)
+		const options = {
+			source: "workos",
+			poll: "directory_user_changes",
+			inputs: {},
+			settings: {},
+			cursor: null,
+			nowMs: Date.parse("2026-12-07T12:00:00.125Z"),
+		}
+		const initial = await poll("vcrd_1", options)
+		expect(initial).toMatchObject({ ok: true, items: [] })
+		if (!initial.ok) {
+			throw new Error("Could not initialize the WorkOS fixture poll.")
+		}
+		const catchUp = { ...options, nowMs: Date.parse("2027-01-07T12:00:00.125Z") }
+		const emptyWindow = await poll("vcrd_1", { ...catchUp, cursor: initial.cursor })
+		expect(emptyWindow).toMatchObject({ ok: true, items: [] })
+		if (!emptyWindow.ok) {
+			throw new Error("Could not read the empty WorkOS catch-up window.")
+		}
+		receipt = page([event], event.id)
+		expect(await poll("vcrd_1", { ...catchUp, cursor: emptyWindow.cursor })).toMatchObject({
+			ok: true,
+			items: [{ id: event.id, occurredAt: event.created_at, payload: event }],
+		})
+		expect(
+			await poll("vcrd_1", { ...catchUp, cursor: "https://outside.example/events" }),
+		).toMatchObject({
+			ok: false,
+		})
+
+		expect(sent).toHaveLength(3)
+		for (const outbound of sent) {
+			const target = new URL(outbound.url)
+			expect(target.origin + target.pathname).toBe(endpoint)
+			expect(outbound.method).toBe("GET")
+			expect(outbound.redirect).toBe("manual")
+			expect(outbound.headers.get("authorization")).toBe(`Bearer ${TOKEN}`)
+			expect(outbound.headers.has(CREDENTIAL_HEADER)).toBe(false)
+		}
+		const fixedQuery = { events: "dsync.user.created,dsync.user.updated", limit: "10" }
+		expect(sent.map((outbound) => Object.fromEntries(new URL(outbound.url).searchParams))).toEqual([
+			{ ...fixedQuery, range_start: "2026-12-07T12:00:00.125Z" },
+			{
+				...fixedQuery,
+				range_start: "2026-12-07T12:00:00.125Z",
+				range_end: "2027-01-06T11:59:55.125Z",
+			},
+			{ ...fixedQuery, range_start: "2027-01-06T11:59:55.124Z" },
+		])
+	})
+
+	it("reads one PagerDuty creation window with the regional vault key and rejects a bad receipt", async () => {
+		const endpoint = "https://api.pagerduty.com/incidents"
+		const incidentHolding = custodyOf({
+			vcrd_1: {
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: [endpoint] },
+					send: { type: "header", name: "Authorization", value: "Token token={token}" },
+				},
+				token: TOKEN,
+			},
+		})
+		const existing = { id: "POLD123", incident_number: 1234, created_at: "2026-12-07T12:00:00Z" }
+		const created = { id: "PT4KHLK", incident_number: 1235, created_at: "2026-12-07T12:00:01Z" }
+		const boundary = { id: "PEND123", incident_number: 1236, created_at: "2026-12-07T12:00:10Z" }
+		let incidents = [existing]
+		let offset = 0
+		const { sent, fetch } = recording(() =>
+			Response.json({ incidents, offset, more: false, limit: 25 }),
+		)
+		const poll = makeVaultCatalogPoll(incidentHolding, fetch)
+		const options = {
+			source: "pagerduty",
+			poll: "new_incidents",
+			inputs: {},
+			settings: { host: "pagerduty.com" },
+			cursor: null,
+			nowMs: Date.parse("2026-12-07T12:00:00.500Z"),
+		}
+		const initial = await poll("vcrd_1", options)
+		expect(initial).toMatchObject({ ok: true, items: [] })
+		if (!initial.ok) {
+			throw new Error("Could not initialize the PagerDuty fixture poll.")
+		}
+		const next = {
+			...options,
+			cursor: initial.cursor,
+			nowMs: Date.parse("2026-12-07T12:00:10.700Z"),
+		}
+		incidents = [existing, created, boundary]
+		expect(await poll("vcrd_1", next)).toMatchObject({
+			ok: true,
+			items: [{ id: created.id, occurredAt: "2026-12-07T12:00:01.000Z", payload: created }],
+		})
+		offset = 1
+		expect(await poll("vcrd_1", next)).toMatchObject({ ok: false })
+		expect(await poll("vcrd_1", { ...next, settings: { host: "eu.pagerduty.com" } })).toMatchObject(
+			{ ok: false },
+		)
+
+		expect(sent).toHaveLength(3)
+		for (const outbound of sent) {
+			const target = new URL(outbound.url)
+			expect(target.origin + target.pathname).toBe(endpoint)
+			expect(outbound.method).toBe("GET")
+			expect(outbound.redirect).toBe("manual")
+			expect(outbound.headers.get("accept")).toBe("application/vnd.pagerduty+json;version=2")
+			expect(outbound.headers.get("authorization")).toBe(`Token token=${TOKEN}`)
+			expect(outbound.headers.has(CREDENTIAL_HEADER)).toBe(false)
+		}
+		const fixedQuery = {
+			sort_by: "created_at:asc,incident_number:asc",
+			time_zone: "UTC",
+			limit: "25",
+			since: "2026-12-07T11:59:59.000Z",
+			offset: "0",
+		}
+		expect(sent.map((outbound) => Object.fromEntries(new URL(outbound.url).searchParams))).toEqual([
+			{ ...fixedQuery, until: "2026-12-07T12:00:00.000Z" },
+			{ ...fixedQuery, until: "2026-12-07T12:00:10.000Z" },
+			{ ...fixedQuery, until: "2026-12-07T12:00:10.000Z" },
+		])
+	})
 })

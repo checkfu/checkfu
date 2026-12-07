@@ -1,0 +1,51 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"message\":\"Bad Request\",\"statusCode\":400}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "POST",
+			"status": 400,
+			"url": "https://mcp.linkup.so/mcp"
+		},
+		{
+			"body": "{\"error\":\"Not Found\",\"message\":\"Cannot GET /.well-known/oauth-protected-resource/mcp\",\"statusCode\":404}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.linkup.so/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"message\":\"Not Found\",\"statusCode\":404}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.linkup.so/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "{\"message\":\"Not Found\",\"statusCode\":404}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.linkup.so/.well-known/oauth-authorization-server"
+		},
+		{
+			"body": "{\"message\":\"Not Found\",\"statusCode\":404}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.linkup.so/.well-known/openid-configuration"
+		}
+	],
+	"id": "linkup",
+	"url": "https://mcp.linkup.so/mcp"
+}
