@@ -22,7 +22,7 @@ import {
 	NonNegativeInt,
 	PositiveInt,
 } from "./AutomationTypes.ts"
-import { AutomationGraphText } from "./Graph.ts"
+import { AutomationGraphSetting } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 import { AutomationPollingSetting } from "./Polling.ts"
 
@@ -33,7 +33,7 @@ const AutomationConfiguration = {
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	metadata: Schema.optionalKey(Schema.String),
-	graph: Schema.optionalKey(AutomationGraphText),
+	graph: AutomationGraphSetting,
 	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
 	polling: AutomationPollingSetting,
 }

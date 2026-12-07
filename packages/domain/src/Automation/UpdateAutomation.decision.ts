@@ -97,7 +97,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (Boolean.every([environmentChanged, environment.state.status !== "active"])) {
 			return new EnvironmentArchivedError({ environment_id: environment.id })
 		}
-		const rescheduled = [current.status === "active", scheduleChanged].every((ok) => ok)
+		const rescheduled = Boolean.every([current.status === "active", scheduleChanged])
 		const {
 			_tag,
 			automation_id: _automationId,

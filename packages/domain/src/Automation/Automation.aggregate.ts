@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import * as Boolean from "effect/Boolean"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -586,7 +587,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					}
 				: state,
 		"automation.updated": (state, e, envelope) => {
-			if (![state.status === "active", state.status === "paused"].some((live) => live)) {
+			if (!Boolean.some([state.status === "active", state.status === "paused"])) {
 				return state
 			}
 			return {

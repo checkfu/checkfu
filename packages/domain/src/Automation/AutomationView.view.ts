@@ -95,7 +95,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						metadata: e.metadata,
-						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.graph === "" ? {} : { graph: e.graph }),
 						...(e.polling === "" ? {} : { polling: e.polling, polling_started_at: ctx.at }),
 						...(e.platform_triggers === undefined
 							? {}
@@ -146,7 +146,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 							? { last_poll: state.last_poll }
 							: {}),
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
-						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.graph === "" ? {} : { graph: e.graph }),
 						...(e.platform_triggers === undefined
 							? {}
 							: { platform_triggers: e.platform_triggers }),
