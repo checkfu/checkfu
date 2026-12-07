@@ -3,6 +3,7 @@ import type { McpSetup, McpSetupAuthentication } from "@checkfu/integrations/mcp
 import { isPublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Field, Input, Select } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { UiSchema } from "effect/ui"
@@ -74,7 +75,7 @@ function authenticationHint(
 ): View.Content<Message> {
 	switch (method.kind) {
 		case "oauth":
-			return h.span.children("Use OAuth to sign in with ", method.label, ".")
+			return h.span.children(method.label, " through OAuth.")
 		case "header":
 			return h.span.children(
 				"Scope the Vault credential to this MCP address. Set ",
@@ -128,13 +129,33 @@ export const CatalogMcpSetup = Html.component({
 				.filter(({ secret }) => secret !== true)
 				.map((setting) => settingField(h, setting, values[setting.id] ?? "")),
 			authentication.length > 0
-				? h.ul
-						.attr("aria-label", "MCP authentication")
-						.children(
-							authentication.map((method, position) =>
-								h.li.key(String(position)).children(authenticationHint(h, method)),
-							),
-						)
+				? h.ul.attr("aria-label", "MCP authentication").children(
+						authentication.map((method, position) => {
+							const steps = method.kind === "oauth" ? method.clientSetup : undefined
+							return h.li
+								.key(String(position))
+								.children(
+									authenticationHint(h, method),
+									method.permissions === undefined
+										? null
+										: h.p.attrs(sx(ui.hint)).children(method.permissions),
+									steps === undefined
+										? null
+										: h.ol.children(
+												steps.map((step, index) =>
+													h.li
+														.key(String(index))
+														.children(
+															step.replaceAll(
+																"{redirect_url}",
+																"the callback URL shown in the connection form",
+															),
+														),
+												),
+											),
+								)
+						}),
+					)
 				: null,
 			href === null
 				? h.p.attr("role", "status").children("Enter an allowed public HTTPS MCP address.")

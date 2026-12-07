@@ -4,7 +4,9 @@
 | asana | needs a pre-registered client |
 | attio | dynamic registration |
 | bamboohr | skipped: address has a placeholder |
+| bannerbear | dynamic registration |
 | baserow | client-ID document (none) |
+| bird | dynamic registration |
 | bitbucket | client-ID document (none) |
 | bitly | dynamic registration |
 | box | needs a pre-registered client |
@@ -24,11 +26,13 @@
 | datadog | skipped: address has a placeholder |
 | deepl | client-ID document (none) |
 | digitalocean | dynamic registration |
+| discourse | skipped: address has a placeholder |
 | docusign | skipped: address has a placeholder |
 | dropbox | dynamic registration |
 | dropcontact | client-ID document (none) |
 | figma | skipped: address has a placeholder |
 | freshdesk | skipped: address has a placeholder |
+| freshservice | skipped: address has a placeholder |
 | front | needs a pre-registered client |
 | github | needs a pre-registered client |
 | gitlab | skipped: address has a placeholder |
@@ -36,12 +40,14 @@
 | gong | dynamic registration |
 | google-calendar | needs a pre-registered client |
 | google-chat | needs a pre-registered client |
+| google-cloud-storage | needs a pre-registered client |
 | google-contacts | needs a pre-registered client |
 | google-docs | needs a pre-registered client |
 | google-drive | needs a pre-registered client |
 | google-sheets | needs a pre-registered client |
 | google-slides | needs a pre-registered client |
 | google-tasks | needs a pre-registered client |
+| grafana | client-ID document (none) |
 | gravity-forms | skipped: address has a placeholder |
 | helpscout | dynamic registration |
 | highlevel | dynamic registration |
@@ -54,12 +60,15 @@
 | jina-ai | refused: The server does not advertise authorization code support with PKCE. |
 | jira | client-ID document (none) |
 | jotform | dynamic registration |
+| kit | dynamic registration |
 | klaviyo | client-ID document (none) |
 | launchdarkly | client-ID document (none) |
 | lemlist | dynamic registration |
 | linear | client-ID document (none) |
+| mailerlite | dynamic registration |
 | mailjet | refused: Issuer mismatch in authorization server metadata (RFC 8414 §3.3): expected "https://dev.mailjet.com", received "https://auth.cloud.redocly.com" |
 | mattermost | skipped: address has a placeholder |
+| mindee | refused: The server does not advertise authorization code support with PKCE. |
 | miro | dynamic registration |
 | mixpanel | skipped: address has a placeholder |
 | monday | client-ID document (none) |
@@ -79,6 +88,7 @@
 | salesforce | skipped: address has a placeholder |
 | sanity | dynamic registration |
 | sentry | client-ID document (none) |
+| seven | dynamic registration |
 | slack | needs a pre-registered client |
 | smartsheet | refused: The server does not advertise authorization code support with PKCE. |
 | square | dynamic registration |
@@ -89,8 +99,10 @@
 | typeform | client-ID document (none) |
 | uptimerobot | dynamic registration |
 | vercel | client-ID document (none) |
+| webex | needs a pre-registered client |
 | webflow | dynamic registration |
 | wordpress | dynamic registration |
+| workable | dynamic registration |
 | wrike | needs a pre-registered client |
 | x | needs a pre-registered client |
 | zendesk | skipped: address has a placeholder |

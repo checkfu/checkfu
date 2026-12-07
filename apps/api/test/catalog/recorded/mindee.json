@@ -1,0 +1,51 @@
+{
+	"exchanges": [
+		{
+			"body": "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"authorization-discovery\",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n\n",
+			"headers": {
+				"content-type": "text/event-stream"
+			},
+			"method": "POST",
+			"status": 200,
+			"url": "https://docs.mindee.com/~gitbook/mcp"
+		},
+		{
+			"body": "<!DOCTYPE html><html data-dpl-id=\"p-82d1654fc6523b5e47a5b2c2de822f\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-8ec5f6cfbd599932.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/1968-0fe8df2105429d46.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/main-app-91564d502fa56e7b.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/app/global-error-c2e8c669ce47dddd.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><meta name=\"robots\" content=\"noindex\"/><meta name=\"color-scheme\" content=\"light dark\"/><title>Mindee</title><meta name=\"generator\" content=\"GitBook (82d1654)\"/><meta name=\"robots\" content=\"index, follow\"/><meta name=\"mobile-web-app-capable\" content=\"yes\"/><meta name=\"apple-mobile-web-app-title\" content=\"Mindee\"/><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsites%252Fsite_6iZrb%252Ficon%252Fnwju97luNDTixW8rnvAw%252Ffavicon.ico%3Falt%3Dmedia%26token%3D7e8f7815-c27f-4ffe-87e7-4e7bbef33017&amp;width=48&amp;height=48&amp;sign=2fc3fb7b96719d821f8e9e41997ca65b&amp;sv=3\" type=\"image/png\" media=\"(prefers-color-scheme: light)\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsi",
+			"headers": {
+				"content-type": "text/html; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://docs.mindee.com/.well-known/oauth-protected-resource/~gitbook/mcp"
+		},
+		{
+			"body": "<!DOCTYPE html><html data-dpl-id=\"p-82d1654fc6523b5e47a5b2c2de822f\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-8ec5f6cfbd599932.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/1968-0fe8df2105429d46.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/main-app-91564d502fa56e7b.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/app/global-error-c2e8c669ce47dddd.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><meta name=\"robots\" content=\"noindex\"/><meta name=\"color-scheme\" content=\"light dark\"/><title>Mindee</title><meta name=\"generator\" content=\"GitBook (82d1654)\"/><meta name=\"robots\" content=\"index, follow\"/><meta name=\"mobile-web-app-capable\" content=\"yes\"/><meta name=\"apple-mobile-web-app-title\" content=\"Mindee\"/><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsites%252Fsite_6iZrb%252Ficon%252Fnwju97luNDTixW8rnvAw%252Ffavicon.ico%3Falt%3Dmedia%26token%3D7e8f7815-c27f-4ffe-87e7-4e7bbef33017&amp;width=48&amp;height=48&amp;sign=2fc3fb7b96719d821f8e9e41997ca65b&amp;sv=3\" type=\"image/png\" media=\"(prefers-color-scheme: light)\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsi",
+			"headers": {
+				"content-type": "text/html; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://docs.mindee.com/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "<!DOCTYPE html><html data-dpl-id=\"p-82d1654fc6523b5e47a5b2c2de822f\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-8ec5f6cfbd599932.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/1968-0fe8df2105429d46.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/main-app-91564d502fa56e7b.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/app/global-error-c2e8c669ce47dddd.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><meta name=\"robots\" content=\"noindex\"/><meta name=\"color-scheme\" content=\"light dark\"/><title>Mindee</title><meta name=\"generator\" content=\"GitBook (82d1654)\"/><meta name=\"robots\" content=\"index, follow\"/><meta name=\"mobile-web-app-capable\" content=\"yes\"/><meta name=\"apple-mobile-web-app-title\" content=\"Mindee\"/><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsites%252Fsite_6iZrb%252Ficon%252Fnwju97luNDTixW8rnvAw%252Ffavicon.ico%3Falt%3Dmedia%26token%3D7e8f7815-c27f-4ffe-87e7-4e7bbef33017&amp;width=48&amp;height=48&amp;sign=2fc3fb7b96719d821f8e9e41997ca65b&amp;sv=3\" type=\"image/png\" media=\"(prefers-color-scheme: light)\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsi",
+			"headers": {
+				"content-type": "text/html; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://docs.mindee.com/.well-known/oauth-authorization-server"
+		},
+		{
+			"body": "<!DOCTYPE html><html data-dpl-id=\"p-82d1654fc6523b5e47a5b2c2de822f\" id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"https://static-2v.gitbook.com/_next/static/chunks/webpack-8ec5f6cfbd599932.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\"/><script src=\"https://static-2v.gitbook.com/_next/static/chunks/87c73c54-2973455fcdb73c08.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/1968-0fe8df2105429d46.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/main-app-91564d502fa56e7b.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><script src=\"https://static-2v.gitbook.com/_next/static/chunks/app/global-error-c2e8c669ce47dddd.js?dpl=p-82d1654fc6523b5e47a5b2c2de822f\" async=\"\"></script><meta name=\"robots\" content=\"noindex\"/><meta name=\"color-scheme\" content=\"light dark\"/><title>Mindee</title><meta name=\"generator\" content=\"GitBook (82d1654)\"/><meta name=\"robots\" content=\"index, follow\"/><meta name=\"mobile-web-app-capable\" content=\"yes\"/><meta name=\"apple-mobile-web-app-title\" content=\"Mindee\"/><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsites%252Fsite_6iZrb%252Ficon%252Fnwju97luNDTixW8rnvAw%252Ffavicon.ico%3Falt%3Dmedia%26token%3D7e8f7815-c27f-4ffe-87e7-4e7bbef33017&amp;width=48&amp;height=48&amp;sign=2fc3fb7b96719d821f8e9e41997ca65b&amp;sv=3\" type=\"image/png\" media=\"(prefers-color-scheme: light)\"/><link rel=\"icon\" href=\"https://docs.mindee.com/~gitbook/image?url=https%3A%2F%2F3614874658-files.gitbook.io%2F%7E%2Ffiles%2Fv0%2Fb%2Fgitbook-x-prod.appspot.com%2Fo%2Forganizations%252Fd9Gz7nSZ4m59bFLf6f4m%252Fsi",
+			"headers": {
+				"content-type": "text/html; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://docs.mindee.com/.well-known/openid-configuration"
+		}
+	],
+	"id": "mindee",
+	"url": "https://docs.mindee.com/~gitbook/mcp"
+}
