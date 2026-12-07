@@ -22,8 +22,8 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
 import {
 	isWebhookEndpointSecret,
-	readNotionChallenge,
 	verifyWebhook,
+	webhookHandshake,
 	webhooks,
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
@@ -840,18 +840,23 @@ const inboundObject = Effect.gen(function* () {
 					}
 					if (binding.type !== "discord") {
 						if (binding.type === "notion" && binding.pendingUntil !== null) {
-							const challenge = readNotionChallenge(bytes)
-							if (
-								now >= binding.pendingUntil ||
-								challenge === null ||
-								signedHeaders.has("x-notion-signature")
-							) {
+							if (now >= binding.pendingUntil) {
+								return unauthorized
+							}
+							const challenge = yield* Effect.promise(() =>
+								webhookHandshake(binding.type, {
+									method: "POST",
+									headers: signedHeaders,
+									body: bytes,
+								}),
+							)
+							if (challenge === null || !("secret" in challenge)) {
 								return unauthorized
 							}
 							if (binding.sealed !== null) {
 								return response(200, { status: "awaiting_confirmation" })
 							}
-							const sealed = yield* secrets.seal(id, challenge)
+							const sealed = yield* secrets.seal(id, challenge.secret)
 							return yield* storage.transaction(
 								Effect.gen(function* () {
 									const current = yield* loadBinding(id)

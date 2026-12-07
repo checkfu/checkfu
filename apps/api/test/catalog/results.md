@@ -30,11 +30,13 @@
 | gong | dynamic registration |
 | google-calendar | needs a pre-registered client |
 | google-chat | needs a pre-registered client |
+| google-contacts | needs a pre-registered client |
 | google-docs | needs a pre-registered client |
 | google-drive | needs a pre-registered client |
 | google-sheets | needs a pre-registered client |
 | google-tasks | needs a pre-registered client |
 | helpscout | dynamic registration |
+| highlevel | dynamic registration |
 | hubspot | needs a pre-registered client |
 | incidentio | client-ID document (none) |
 | intercom | skipped: address has a placeholder |
