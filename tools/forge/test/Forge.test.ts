@@ -426,6 +426,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "inbound-bindings", name: "list", httpMethod: "GET", path: "/v1/inbound_bindings" },
 			{
 				group: "inbound-bindings",
+				name: "register-subscription",
+				httpMethod: "POST",
+				path: "/v1/inbound_bindings/{binding_id}/subscription",
+			},
+			{
+				group: "inbound-bindings",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/inbound_bindings/{binding_id}",

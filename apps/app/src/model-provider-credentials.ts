@@ -1,4 +1,3 @@
-import { providerNames as catalogProviderNames } from "@checkfu/integrations/provider-names"
 import type {
 	ProviderCredential,
 	ProviderCredentialId,
@@ -7,18 +6,12 @@ import type {
 import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
 
-export const providerNames = {
-	openai: catalogProviderNames.openai,
-	anthropic: catalogProviderNames.anthropic,
-	openrouter: catalogProviderNames.openrouter,
-	typesafe: "TypeSafe System One",
-	deepseek: catalogProviderNames.deepseek,
-} as const satisfies Record<ProviderCredentialProvider, string>
+import { isProvider, providerNames } from "./model-provider-names.ts"
+
+export { isProvider, providerNames } from "./model-provider-names.ts"
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
 	/^pcrd_[0-9a-f]{32}$/u.test(value)
-export const isProvider = (value: string): value is ProviderCredentialProvider =>
-	Object.hasOwn(providerNames, value)
 export const Provider = Schema.Literals(Object.keys(providerNames).filter(isProvider))
 export type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
 type CredentialLabel = Omit<CredentialChoice, "id"> & { readonly id: string }

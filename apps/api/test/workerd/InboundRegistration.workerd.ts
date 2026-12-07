@@ -1,0 +1,186 @@
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { expect, it } from "vitest"
+import { startGitHubEmulator } from "./GitHubEmulator.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
+
+it(
+	"registers, delivers and removes a GitHub repository hook through the workspace Vault",
+	{
+		timeout: 300_000,
+		tags: ["acceptance"],
+	},
+	async ({ signal }) => {
+		const github = await startGitHubEmulator()
+		const calls: Array<{
+			readonly url: string
+			readonly method: string
+			readonly callback?: string
+		}> = []
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		const proxy = createServer((request, response) => {
+			const forward = async () => {
+				const upstream = new URL(String(request.headers["x-fixture-provider-url"]))
+				const method = request.method ?? "GET"
+				const headers = {
+					authorization: String(request.headers.authorization),
+					"content-type": "application/json",
+				}
+				let body: string | undefined
+				if (method === "POST") {
+					const chunks: Array<Uint8Array> = []
+					for await (const chunk of request) {
+						chunks.push(Buffer.from(chunk))
+					}
+					const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+						readonly config: { url: string; readonly secret: string }
+					}
+					const callback = new URL(payload.config.url)
+					expect(callback.origin).toBe("https://inbound-registration.example.com")
+					expect(payload.config.secret).toMatch(/^whsec_/u)
+					calls.push({ method, url: upstream.href, callback: callback.href })
+					payload.config.url = worker?.baseUrl + callback.pathname
+					body = JSON.stringify(payload)
+				} else {
+					calls.push({ method, url: upstream.href })
+				}
+				const reply = await fetch(new URL(upstream.pathname, github.baseUrl), {
+					method,
+					headers,
+					...(body === undefined ? {} : { body }),
+					redirect: "manual",
+				})
+				const contentType = reply.headers.get("content-type")
+				response.writeHead(
+					reply.status,
+					contentType === null ? {} : { "content-type": contentType },
+				)
+				response.end(await reply.text())
+			}
+			void forward().catch((error: unknown) => {
+				response.writeHead(502).end(error instanceof Error ? error.message : String(error))
+			})
+		})
+		try {
+			proxy.listen(0, "127.0.0.1")
+			await once(proxy, "listening")
+			const address = proxy.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("Missing repository registration fixture port.")
+			}
+			worker = await startAlchemyDev(github.baseUrl, github.baseUrl, undefined, {
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: "https://api.github.com",
+				fixture: {
+					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
+					stack: "InboundRegistrationFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+				signal,
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Repository listener",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource("/v1/environments", {
+				name: "Repository fixture",
+			})
+			const automation = await api.createResource("/v1/automations", {
+				name: "Record issue changes",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Record the issue." }] },
+				],
+				start: "done",
+				nodes: { done: { type: "end", result: "Recorded." } },
+			})
+			await api.pollResourceReady(`/v1/automations/${automation.id}`)
+			const vault = await api.createResource("/v1/vaults", { display_name: "Repository webhooks" })
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				display_name: "Repository hook token",
+				auth: {
+					type: "static_secret",
+					scope: {
+						match: "prefix",
+						targets: ["https://api.github.com/repos/checkfu-fixture/event-routing/hooks"],
+					},
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: github.token,
+				},
+			})
+			const repository = await github.repository()
+			const binding = await api.createResource<{
+				readonly id: string
+				readonly path: string
+				readonly signing_secret: string
+			}>("/v1/inbound_bindings", {
+				type: "github",
+				event: "issues.opened",
+				repository_id: String(repository.id),
+				automation_id: automation.id,
+			})
+			const path = `/v1/inbound_bindings/${binding.id}`
+			const body = {
+				credential: { vault_id: vault.id, credential_id: credential.id },
+				events: ["issues"],
+				inputs: { owner: "checkfu-fixture", repo: "event-routing" },
+			}
+			expect(
+				await api.apiJson(path + "/subscription", {
+					method: "POST",
+					body: { ...body, events: ["pull_request"] },
+				}),
+			).toMatchObject({ status: 400 })
+			expect(calls).toEqual([])
+			const register = () => api.apiJson(path + "/subscription", { method: "POST", body })
+			expect(await register()).toMatchObject({
+				status: 200,
+				body: { subscription: "registered" },
+			})
+			expect(await register()).toMatchObject({ status: 200, body: { subscription: "registered" } })
+			expect(calls).toEqual([
+				{
+					method: "POST",
+					url: "https://api.github.com/repos/checkfu-fixture/event-routing/hooks",
+					callback: "https://inbound-registration.example.com" + binding.path,
+				},
+			])
+			const [hook] = await github.hooks()
+			if (hook === undefined) {
+				throw new Error("The GitHub emulator did not create the webhook.")
+			}
+			await github.openIssue("Scheduled launch")
+			await expect
+				.poll(() => github.deliveries(hook.id).find(({ event }) => event === "issues"), {
+					timeout: 20_000,
+				})
+				.toMatchObject({ status_code: 200 })
+			expect(await api.apiJson(path, { method: "DELETE" })).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(await github.hooks()).toEqual([])
+			expect(calls.map(({ method }) => method)).toEqual(["POST", "DELETE"])
+			await github.openIssue("After revocation")
+			expect(github.deliveries(hook.id).filter(({ event }) => event === "issues")).toHaveLength(1)
+		} finally {
+			proxy.closeAllConnections()
+			await Promise.all([
+				worker?.stop(),
+				github.close(),
+				new Promise<void>((done) => {
+					proxy.close(() => done())
+				}),
+			])
+		}
+	},
+)

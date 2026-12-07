@@ -51,6 +51,7 @@ export const groups = {
 		tag: "acceptance",
 		files: [
 			"Api.webhooks",
+			"Api.inboundWorkflow",
 			"OAuthGrantStore",
 			"OAuthCustody.qualification",
 			"OAuthCredentials",
@@ -70,6 +71,7 @@ export const groups = {
 	},
 	project: workerd("acceptance", [
 		"InboundIntegrations",
+		"InboundRegistration",
 		"OAuthCustody",
 		"ApiRoles",
 		"MemoryStat",
