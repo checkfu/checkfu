@@ -1,0 +1,33 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"message\":\"You must log in first\"}",
+			"headers": {
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.circleci.com/.well-known/oauth-protected-resource/v1/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.circleci.com/v1/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://app.circleci.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.circleci.com/v1/mcp\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.circleci.com/.well-known/oauth-protected-resource/v1/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://app.circleci.com/oauth/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\"],\"issuer\":\"https://app.circleci.com\",\"pushed_authorization_request_endpoint\":\"https://app.circleci.com/oauth/par\",\"registration_endpoint\":\"https://app.circleci.com/oauth/register\",\"response_types_supported\":[\"code\"],\"token_endpoint\":\"https://app.circleci.com/oauth/token\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://app.circleci.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "circleci",
+	"url": "https://mcp.circleci.com/v1/mcp"
+}

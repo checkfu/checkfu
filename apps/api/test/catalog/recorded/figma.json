@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "figma",
+	"skipped": "templated",
+	"url": "https://{version.mcp}/mcp"
+}

@@ -1,0 +1,33 @@
+{
+	"exchanges": [
+		{
+			"body": "",
+			"headers": {
+				"www-authenticate": "Bearer realm=\"https://mcp.render.com/mcp\", resource_metadata=\"https://mcp.render.com/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.render.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://api.render.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.render.com/mcp\"}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.render.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://api.render.com/v1/oauth/authorize\",\"authorization_response_iss_parameter_supported\":false,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"introspection_endpoint\":\"https://api.render.com/v1/oauth/introspect\",\"issuer\":\"https://api.render.com\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://api.render.com/v1/oauth/token/revoke\",\"revocation_endpoint_auth_methods_supported\":[\"none\"],\"token_endpoint\":\"https://api.render.com/v1/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"none\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://api.render.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "render",
+	"url": "https://mcp.render.com/mcp"
+}

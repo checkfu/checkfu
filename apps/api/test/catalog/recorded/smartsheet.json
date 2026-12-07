@@ -1,0 +1,31 @@
+{
+	"exchanges": [
+		{
+			"body": "",
+			"headers": {},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.smartsheet.com/"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.smartsheet.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.smartsheet.com\",\"resource_name\":\"Smartsheet MCP Server\",\"scopes_supported\":[\"READ_SHEETS\",\"CREATE_SHEETS\",\"WRITE_SHEETS\",\"DELETE_SHEETS\",\"ADMIN_SHEETS\",\"ADMIN_WORKSPACES\",\"ADMIN_USERS\",\"READ_SIGHTS\",\"CREATE_SIGHTS\",\"ADMIN_SIGHTS\",\"DELETE_SIGHTS\",\"SHARE_SHEETS\",\"SHARE_SIGHTS\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.smartsheet.com/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://app.smartsheet.com/b/authorize\",\"grant_types_supported\":[\"authorization_code\",\"refresh_token\",\"urn:ietf:params:oauth:grant-type:jwt-bearer\"],\"issuer\":\"https://mcp.smartsheet.com\",\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"READ_SHEETS\",\"CREATE_SHEETS\",\"WRITE_SHEETS\",\"DELETE_SHEETS\",\"ADMIN_SHEETS\",\"ADMIN_WORKSPACES\",\"ADMIN_USERS\",\"READ_SIGHTS\",\"CREATE_SIGHTS\",\"ADMIN_SIGHTS\",\"DELETE_SIGHTS\",\"SHARE_SHEETS\",\"SHARE_SIGHTS\"],\"service_documentation\":\"https://developers.smartsheet.com/api/smartsheet/openapi/tokens/tokens-getorrefresh\",\"token_endpoint\":\"https://api.smartsheet.com/2.0/token\"}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.smartsheet.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "smartsheet",
+	"url": "https://mcp.smartsheet.com"
+}

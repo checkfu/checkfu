@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "bamboohr",
+	"skipped": "templated",
+	"url": "https://{subdomain}.bamboohr.com/api/mcp"
+}

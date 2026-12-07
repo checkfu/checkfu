@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "gitlab",
+	"skipped": "templated",
+	"url": "https://{host}/api/v4/mcp"
+}

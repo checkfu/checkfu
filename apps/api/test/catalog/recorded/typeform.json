@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":\"not authorized\"}",
+			"headers": {
+				"content-type": "application/json",
+				"www-authenticate": "Bearer resource_metadata=\"https://api.typeform.com/.well-known/oauth-protected-resource\", scope=\"accounts:read automations:read automations:write contacts:read contacts:write forms:read forms:write pages:read pages:write responses:read responses:write insights:read packages:read subscriptions:read webhooks:read webhooks:write workspaces:read workspaces:write studies:read sessions:read\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://api.typeform.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://api.typeform.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://api.typeform.com/mcp\",\"scopes_supported\":[\"accounts:read\",\"automations:read\",\"automations:write\",\"contacts:read\",\"contacts:write\",\"forms:read\",\"forms:write\",\"pages:read\",\"pages:write\",\"responses:read\",\"responses:write\",\"insights:read\",\"packages:read\",\"subscriptions:read\",\"webhooks:read\",\"webhooks:write\",\"workspaces:read\",\"workspaces:write\",\"studies:read\",\"sessions:read\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://api.typeform.com/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://api.typeform.com/oauth/authorize\",\"client_id_metadata_document_supported\":true,\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://api.typeform.com\",\"jwks_uri\":\"https://api.typeform.com/.well-known/jwks.json\",\"registration_endpoint\":\"https://api.typeform.com/oauth/register\",\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"offline_access\",\"accounts:read\",\"automations:read\",\"automations:write\",\"contacts:read\",\"contacts:write\",\"forms:read\",\"forms:write\",\"pages:read\",\"pages:write\",\"images:read\",\"images:write\",\"insights:read\",\"packages:read\",\"subscriptions:read\",\"themes:read\",\"themes:write\",\"responses:read\",\"responses:write\",\"webhooks:read\",\"webhooks:write\",\"workspaces:read\",\"workspaces:write\",\"studies:read\",\"sessions:read\"],\"token_endpoint\":\"https://api.typeform.com/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_post\",\"client_secret_basic\",\"none\",\"private_key_jwt\"],\"token_endpoint_auth_signing_alg_values_supported\":[\"RS256\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://api.typeform.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "typeform",
+	"url": "https://api.typeform.com/mcp"
+}

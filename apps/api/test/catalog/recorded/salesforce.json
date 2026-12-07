@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "salesforce",
+	"skipped": "templated",
+	"url": "https://api.salesforce.com/platform/mcp/v1/d/{my_domain}/platform/sobject-all"
+}
