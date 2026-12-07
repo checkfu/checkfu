@@ -291,7 +291,17 @@ export function workflowEachFields<M>(
 						return edit({ ...draft, http })
 					},
 					(headers) => edit({ ...draft, headers }),
-					(method) => edit({ ...draft, http: { ...draft.http, method } }),
+					(method) => {
+						const { retry, ...http } = draft.http
+						return edit({
+							...draft,
+							http: {
+								...http,
+								method,
+								...(allowsHttpBody(method) || retry === undefined ? {} : { retry }),
+							},
+						})
+					},
 				)
 			case "mcp":
 				return workflowMcpFields(h, `${field}-action`, draft.mcp, busy, (mcp) =>

@@ -15,11 +15,17 @@ it(
 		const token = `workflow-tool-${crypto.randomUUID()}`
 		const origin = "https://tools.example.com"
 		const fetched: Array<{ url: string; token: string | undefined }> = []
+		const retries = new Map<string, number>()
 		const releaseHttp = Promise.withResolvers<void>()
 		let oversizedScriptResponse = false
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
 			get: async (url, token) => {
+				if (url.startsWith(`${origin}/retry-`)) {
+					const count = (retries.get(url) ?? 0) + 1
+					retries.set(url, count)
+					return count === 1 ? { status: 503, body: "Recovering" } : "Ready"
+				}
 				if (url !== `${origin}/large-http` && url !== `${origin}/large-openapi`) {
 					return undefined
 				}
@@ -390,6 +396,81 @@ it(
 			expect(timedOut).toMatchObject({
 				steps: [{ node: "summarize", exit: "error", error: { type: "code_timeout" } }],
 			})
+			const retry = { max_attempts: 2, backoff_seconds: 1 }
+			const operation = {
+				...graph.nodes.large_openapi.target.operation,
+				name: "read_status",
+				path: "/retry-tool",
+			}
+			const retryAutomation = await api.createResource("/v1/automations", {
+				name: "Retry transient status requests",
+				start: "http",
+				nodes: {
+					http: {
+						type: "http",
+						method: "GET",
+						url: `${origin}/retry-http`,
+						retry,
+						credential: { vault_id: vault.id, credential_id: credential.id },
+						then: { out: "tool", error: null },
+					},
+					tool: {
+						type: "tool",
+						idempotent: true,
+						retry,
+						vault_id: vault.id,
+						credential_id: credential.id,
+						arguments: {},
+						target: { type: "openapi", url: origin, operation },
+						then: { out: "script", error: null },
+					},
+					script: {
+						type: "code",
+						timeout: 15,
+						script: "return (await tools.read({})).body;",
+						tools: {
+							read: {
+								vault_id: vault.id,
+								credential_id: credential.id,
+								idempotent: true,
+								retry,
+								target: {
+									type: "openapi",
+									url: origin,
+									operation: { ...operation, path: "/retry-script" },
+								},
+							},
+						},
+						then: { out: "end", error: null },
+					},
+					end: { type: "end", result: "{{nodes.script.output}}" },
+				},
+			})
+			const retryQueued = await api.apiJson<{ readonly id: string }>(
+				`/v1/automations/${retryAutomation.id}/run`,
+				{ method: "POST" },
+			)
+			expect(retryQueued.status, JSON.stringify(retryQueued.body)).toBe(201)
+			const retried = await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+				`/v1/automation_runs/${retryQueued.body.id}`,
+				(resource) => !["queued", "running", "waiting"].includes(resource.status),
+				30_000,
+				signal,
+			)
+			const attempted = [{ attempt: 1, http_status: 503 }, { attempt: 2 }]
+			expect(retried).toMatchObject({
+				status: "succeeded",
+				result: "Ready",
+				steps: [
+					{ node: "http", exit: "out", attempts: attempted },
+					{ node: "tool", exit: "out", attempts: attempted },
+					{ node: "script", exit: "out", script_calls: [{ tool: "read", attempts: attempted }] },
+					{ node: "end" },
+				],
+			})
+			expect([...retries]).toEqual(
+				["http", "tool", "script"].map((type) => [`${origin}/retry-${type}`, 2]),
+			)
 
 			const archived = await api.apiJson(
 				`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,

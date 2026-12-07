@@ -30,6 +30,7 @@ import {
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { AutomationState, EraseAutomationState } from "./Automation/AutomationState.aggregate.ts"
 import { WorkflowActionDispatch } from "./Automation/WorkflowActionDispatch.aggregate.ts"
 import {
 	StartWorkflowAgentRevisionDecision,
@@ -153,6 +154,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AutomationCapacity,
 		AutomationRunControl,
 		WorkflowActionDispatch,
+		AutomationState,
 		AutomationDecisionFeedback,
 		Artifact,
 		File,
@@ -232,7 +234,12 @@ export class Checkfu extends Domain.Model("Checkfu", {
 	],
 	sagas: [RunTurn, ExecuteAutomationRun],
 	projections: [Listing],
-	rewrites: [EraseAutomationDelivery, EraseAutomationDecisionLabels, DeleteSession],
+	rewrites: [
+		EraseAutomationDelivery,
+		EraseAutomationDecisionLabels,
+		EraseAutomationState,
+		DeleteSession,
+	],
 	queries: [ListResources],
 	invariants: {
 		EverySessionReferencesExistingAgentVersion: (m) =>

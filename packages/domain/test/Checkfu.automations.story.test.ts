@@ -246,6 +246,7 @@ const created = (agent_version: number | null = null) => [
 
 const scheduled = (run: number, iso: string) =>
 	new AutomationFired({
+		stateful_scripts: true,
 		run,
 		session_id: sessionOf(run).id,
 		trigger: "schedule",
@@ -254,6 +255,7 @@ const scheduled = (run: number, iso: string) =>
 
 const manual = (run: number) =>
 	new AutomationFired({
+		stateful_scripts: true,
 		run,
 		session_id: sessionOf(run).id,
 		trigger: "manual",
@@ -392,6 +394,7 @@ describe("Checkfu automations", () => {
 					Story.then(
 						automation,
 						new AutomationFired({
+							stateful_scripts: true,
 							run: 1,
 							session_id: sessionOf(1).id,
 							trigger: "manual",

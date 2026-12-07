@@ -83,6 +83,10 @@ const answerWait = async (
 }
 
 export const workflowApi = {
+	state: (automation_id: string, signal?: AbortSignal) =>
+		apiRequest("automations.retrieveState", { path: { automation_id }, ...withSignal(signal) }),
+	resetState: (automation_id: string, signal?: AbortSignal) =>
+		apiRequest("automations.resetState", { path: { automation_id }, ...withSignal(signal) }),
 	test: (body: FetchInput<"automations.test">["body"], signal?: AbortSignal) =>
 		apiRequest("automations.test", { body, ...withSignal(signal) }),
 	testTools: (body: FetchInput<"automations.testTools">["body"], signal?: AbortSignal) =>

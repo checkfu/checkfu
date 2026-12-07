@@ -9,12 +9,15 @@ export const WorkflowHttpRequest = Schema.Struct({
 	headers: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 	body: Schema.optionalKey(Schema.String),
 	credential: AutomationHttpNode.fields.credential,
+	retry: AutomationHttpNode.fields.retry,
 })
 
 export const WorkflowHttpRefused = Schema.TaggedStruct("WorkflowHttpRefused", {
 	error_type: ErrorType,
 	message: ErrorMessage,
 	unrecoverable: Schema.Literal(false),
+	retryable: Schema.optionalKey(Schema.Literal(true)),
+	http_status: Schema.optionalKey(Schema.Int),
 })
 
 export class WorkflowHttp extends Domain.ExternalSystem("WorkflowHttp", {

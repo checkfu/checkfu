@@ -1,3 +1,4 @@
+import { WorkflowStateWrites } from "@checkfu/domain/Automation/WorkflowCode.external"
 import { withScriptBounds } from "@checkfu/harnesses/pi"
 import {
 	MAX_AUTOMATION_CODE_OUTPUT_BYTES,
@@ -21,10 +22,12 @@ const WORKFLOW_INTERRUPT_POLLS_PER_SECOND = 5000
 
 const utf8 = new TextEncoder()
 const json = Schema.decodeUnknownOption(Schema.Json)
+const decodeWrites = Schema.decodeUnknownOption(WorkflowStateWrites)
+const supports = { script_tools_supported: true, automation_state_supported: true } as const
 
 export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 	async executeWorkflow(
-		{ script, input, timeout, tools }: SandboxWorkflowRequest,
+		{ script, input, timeout, tools, state }: SandboxWorkflowRequest,
 		call?: SandboxWorkflowCall,
 	): Promise<SandboxWorkflowResult> {
 		const sandbox = withScriptBounds(
@@ -44,6 +47,7 @@ export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 			startedAt: Date.now(),
 			seed: Math.floor(Math.random() * 2 ** 32),
 			timeoutMs: timeout * 1000,
+			store: state ?? {},
 			tools: call === undefined ? [] : (tools ?? []).map((name) => ({ name })),
 			onCall: ({ id, name, args }) => {
 				if (call === undefined) {
@@ -65,18 +69,24 @@ export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 		const execution = await run.result
 		if (!execution.ok) {
 			return {
-				script_tools_supported: true,
+				...supports,
 				error: execution.error.kind === "timeout" ? "code_timeout" : "code_failed",
 			}
 		}
 		const output = json(execution.value ?? null)
 		if (Option.isNone(output)) {
-			return { script_tools_supported: true, error: "code_result_invalid" }
+			return { ...supports, error: "code_result_invalid" }
 		}
 		if (utf8.encode(JSON.stringify(output.value)).length > MAX_AUTOMATION_CODE_OUTPUT_BYTES) {
-			return { script_tools_supported: true, error: "code_result_too_large" }
+			return { ...supports, error: "code_result_too_large" }
 		}
-		return { script_tools_supported: true, output: output.value }
+		if (state === undefined || execution.storeWrites === undefined) {
+			return { ...supports, output: output.value }
+		}
+		const writes = decodeWrites(execution.storeWrites)
+		return Option.isNone(writes)
+			? { ...supports, error: "code_state_invalid" }
+			: { ...supports, output: output.value, state_writes: writes.value }
 	}
 }
 

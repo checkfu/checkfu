@@ -12,6 +12,7 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+import { workflowRetryFields } from "./WorkflowRetryFields.ts"
 
 type HttpNode = typeof AutomationHttpNode.Encoded
 const readHeaders = Schema.is(AutomationHttpNode.fields.headers)
@@ -191,5 +192,11 @@ export function workflowHttpFields<M>(
 				},
 			},
 		}),
+		...(allowsHttpBody(node.method)
+			? []
+			: workflowRetryFields(h, field, node.retry, busy, (retry) => {
+					const { retry: _previous, ...other } = node
+					return update(retry === undefined ? other : { ...other, retry })
+				})),
 	]
 }

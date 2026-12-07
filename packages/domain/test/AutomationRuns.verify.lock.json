@@ -456,7 +456,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule)"
+				"source": "({ command }) =>\n\t\t\tisUsableAutomationSchedule(command.schedule, command.graph)"
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
 				"kind": "transition",

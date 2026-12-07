@@ -1,3 +1,8 @@
+import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import {
+	AutomationState,
+	CommitAutomationState,
+} from "@checkfu/domain/Automation/AutomationState.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -416,6 +421,50 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						(usageAfterSessionErase.body as { readonly data: ReadonlyArray<unknown> }).data,
 					).toEqual([])
 
+					const graph = { start: "done", nodes: { done: { type: "end" } } }
+					const savedWorkflow = yield* call(
+						"POST",
+						"/v1/automations",
+						{
+							name: "Workspace workflow state",
+							...graph,
+						},
+						wsAHeaders,
+					)
+					expect(savedWorkflow.status).toBe(201)
+					const automation_id = AutomationId.make(
+						(savedWorkflow.body as { readonly id: string }).id,
+					)
+					const statePath = `/v1/automations/${automation_id}/state`
+					const states = yield* AutomationState
+					yield* states.send(
+						new CommitAutomationState({
+							automation_id,
+							expected_revision: 0,
+							values: '{"n":42}',
+						}),
+					)
+					expect(yield* call("GET", statePath, undefined, wsAHeaders)).toMatchObject({
+						status: 200,
+						body: { values: { n: 42 } },
+					})
+					const otherWorkspace = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					for (const method of ["GET", "DELETE"]) {
+						expect((yield* call(method, statePath, undefined, otherWorkspace)).status).toBe(404)
+					}
+					expect(
+						(yield* call(
+							"POST",
+							"/v1/automations/test",
+							{
+								...graph,
+								automation_id,
+								trigger: { body: {} },
+							},
+							otherWorkspace,
+						)).status,
+					).toBe(404)
+
 					// Now erase the entire Alpha workspace
 					const wsErase = yield* call(
 						"POST",
@@ -428,6 +477,18 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						scope_kind: "workspace",
 						status: "completed",
 					})
+
+					expect(yield* states.get(automation_id)).toMatchObject({ sealed: true, values: "{}" })
+					const lateCommit = yield* states
+						.send(
+							new CommitAutomationState({
+								automation_id,
+								expected_revision: 1,
+								values: '{"n":99}',
+							}),
+						)
+						.pipe(Effect.flip)
+					expect(lateCommit._tag).toBe("AutomationStateConflict")
 
 					// Erased workspace returns 404 on retrieval
 					const erasedWsGet = yield* call("GET", `/v1/workspaces/${wsA}`)

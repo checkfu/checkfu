@@ -23,6 +23,12 @@ import { AdmitAutomationDecision } from "@checkfu/domain/Automation/AdmitAutomat
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationArchived.rejection"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import {
+	AutomationState as WorkflowState,
+	automationStateValues,
+	ResetAutomationState,
+} from "@checkfu/domain/Automation/AutomationState.aggregate"
+import { WorkflowCode } from "@checkfu/domain/Automation/WorkflowCode.external"
 import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
 import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
 import {
@@ -708,6 +714,7 @@ const testAutomation = Effect.fnUntraced(function* (
 	{ start, nodes, text, trigger }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
+	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
 	const graph = { start, nodes }
 	yield* validateGraph(graph, text)
@@ -730,6 +737,7 @@ const testAutomation = Effect.fnUntraced(function* (
 		body: trigger.body,
 	} as const
 	const judgment = yield* Judgment
+	const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 	const outcome = yield* walkGraph(
 		graph,
 		() => context,
@@ -743,6 +751,18 @@ const testAutomation = Effect.fnUntraced(function* (
 					? {}
 					: { provider_credential_id: decide.provider_credential_id }),
 			}),
+		undefined,
+		false,
+		code === undefined || preview === undefined
+			? undefined
+			: (id, request) =>
+					Object.keys(request.tools ?? {}).length === 0
+						? code.run({
+								call_id: `${preview.id}/${id}`,
+								workspace_id: workspaceId,
+								request: { ...request, state: preview.values },
+							})
+						: undefined,
 	)
 	if (outcome.kind === "failed") {
 		return {
@@ -854,6 +874,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const updatesWithoutDefaults = yield* UpdateAutomationWithoutDefaultsDecision
 		const agents = yield* Agent
 		const automations = yield* Automation
+		const workflowStates = yield* WorkflowState
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
 		const automationRuns = yield* AutomationRunView
@@ -2357,9 +2378,38 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		return handlers
 			.handle("testAutomation", ({ payload }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
-					testAutomation(payload, workspaceId, checkWorkflowCredentials),
-				).pipe(Effect.provide(SystemOneJudgmentLive), handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					if (payload.automation_id === undefined) {
+						return yield* testAutomation(payload, workspaceId, checkWorkflowCredentials)
+					}
+					const id = AutomationId.make(payload.automation_id)
+					yield* committed(id)
+					const state = yield* workflowStates.get(id)
+					return yield* testAutomation(payload, workspaceId, checkWorkflowCredentials, {
+						id: `preview/${yield* random.uuidV4()}`,
+						values: automationStateValues(state.values),
+					})
+				}).pipe(Effect.provide(SystemOneJudgmentLive), handled),
+			)
+			.handle("retrieveState", ({ params }) =>
+				committed(params.automation_id).pipe(
+					Effect.andThen(workflowStates.get(params.automation_id)),
+					Effect.map(({ revision, values }) => ({
+						revision,
+						values: automationStateValues(values),
+					})),
+					handled,
+				),
+			)
+			.handle("resetState", ({ params }) =>
+				committed(params.automation_id).pipe(
+					Effect.andThen(
+						workflowStates.send(new ResetAutomationState({ automation_id: params.automation_id })),
+					),
+					Effect.as({ cleared: true as const }),
+					handled,
+				),
 			)
 			.handle("testTools", ({ payload }) =>
 				Effect.flatMap(CurrentWorkspace, (workspaceId) =>

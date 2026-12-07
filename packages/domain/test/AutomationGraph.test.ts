@@ -519,3 +519,30 @@ it("bounds tool-free script deadlines and total calls in a repeated script step"
 		graphProblems({ start: "each", nodes: { each: { ...each, max_items: 25 }, done } }),
 	).toEqual([])
 })
+
+it("allows retry settings only on actions that can be repeated", () => {
+	const retry = { max_attempts: 3, backoff_seconds: 1 }
+	const then = { out: null, error: null }
+	const http = { type: "http" as const, url: "https://example.com/status", retry, then }
+	const target = { type: "mcp" as const, url: "https://example.com/mcp", name: "read_status" }
+	const credential = { target, vault_id: "vlt_fixture", credential_id: "vcrd_fixture" }
+	const tool = { type: "tool" as const, ...credential, arguments: {}, retry, then }
+	const script = {
+		type: "code" as const,
+		tools: { read: { ...credential, retry } },
+		script: "return await tools.read({})",
+		then,
+	}
+	expect(graphProblems({ start: "read", nodes: { read: { ...http, method: "GET" } } })).toEqual([])
+	expect(graphProblems({ start: "read", nodes: { read: { ...http, method: "POST" } } })).toEqual([
+		"read: only GET and HEAD requests can retry.",
+	])
+	expect(graphProblems({ start: "read", nodes: { read: tool } })).toEqual([
+		"read: declare the tool idempotent before enabling retries.",
+	])
+	expect(graphProblems({ start: "read", nodes: { read: script } })).toEqual([
+		"read: declare the script tool read idempotent before enabling retries.",
+	])
+	const repeatable = { ...script, tools: { read: { ...credential, retry, idempotent: true } } }
+	expect(graphProblems({ start: "read", nodes: { read: repeatable } })).toEqual([])
+})

@@ -455,6 +455,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "pause">,
 		EndpointJsonBody<"automations", "pause">
 	>
+	readonly "automations.resetState": OperationShape<
+		EndpointParams<"automations", "resetState">,
+		EndpointQuery<"automations", "resetState">,
+		RequestBody<"automations", "resetState">,
+		EndpointSuccess<"automations", "resetState">,
+		EndpointJsonSuccess<"automations", "resetState">,
+		EndpointJsonBody<"automations", "resetState">
+	>
 	readonly "automations.retrieve": OperationShape<
 		EndpointParams<"automations", "get">,
 		EndpointQuery<"automations", "get">,
@@ -462,6 +470,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "get">,
 		EndpointJsonSuccess<"automations", "get">,
 		EndpointJsonBody<"automations", "get">
+	>
+	readonly "automations.retrieveState": OperationShape<
+		EndpointParams<"automations", "retrieveState">,
+		EndpointQuery<"automations", "retrieveState">,
+		RequestBody<"automations", "retrieveState">,
+		EndpointSuccess<"automations", "retrieveState">,
+		EndpointJsonSuccess<"automations", "retrieveState">,
+		EndpointJsonBody<"automations", "retrieveState">
 	>
 	readonly "automations.run": OperationShape<
 		EndpointParams<"automations", "run">,
@@ -3874,6 +3890,46 @@ export class EffectAutomationsResource {
 		)
 	}
 
+	/** Clear the saved state of an Automation */
+	resetState(
+		automationId: PathParam<"automations", "resetState", "automation_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "resetState">>, CheckfuSdkError>
+	resetState(
+		automationId: PathParam<"automations", "resetState", "automation_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "resetState">, CheckfuSdkError>
+	resetState(
+		automationId: PathParam<"automations", "resetState", "automation_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "resetState">
+		| WithResponse<EndpointSuccess<"automations", "resetState">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "resetState", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.resetState", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.resetState",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.resetState({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Retrieve an automation by ID */
 	retrieve(
 		automationId: PathParam<"automations", "get", "automation_id">,
@@ -3903,6 +3959,46 @@ export class EffectAutomationsResource {
 							options,
 							() =>
 								this.#runtime.raw.automations.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the saved state of an Automation */
+	retrieveState(
+		automationId: PathParam<"automations", "retrieveState", "automation_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "retrieveState">>, CheckfuSdkError>
+	retrieveState(
+		automationId: PathParam<"automations", "retrieveState", "automation_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "retrieveState">, CheckfuSdkError>
+	retrieveState(
+		automationId: PathParam<"automations", "retrieveState", "automation_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "retrieveState">
+		| WithResponse<EndpointSuccess<"automations", "retrieveState">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "retrieveState", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.retrieveState", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.retrieveState",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.retrieveState({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -3997,7 +4093,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges. */
+	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options: WithResponseRequestOptions<never>,
@@ -10125,6 +10221,19 @@ export class AutomationsResource {
 		)
 	}
 
+	/** Clear the saved state of an Automation */
+	resetState(
+		automationId: PathParam<"automations", "resetState", "automation_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "resetState">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).resetState(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Retrieve an automation by ID */
 	retrieve(
 		automationId: PathParam<"automations", "get", "automation_id">,
@@ -10132,6 +10241,19 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonResult<"automations", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).retrieve(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Read the saved state of an Automation */
+	retrieveState(
+		automationId: PathParam<"automations", "retrieveState", "automation_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "retrieveState">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).retrieveState(automationId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10165,7 +10287,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges. */
+	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options?: PromiseRequestOptions<never>,

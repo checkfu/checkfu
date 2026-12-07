@@ -1,4 +1,4 @@
-import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import type { AutomationActionAttempt, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -30,6 +30,26 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 const WorkflowTraceStep = Html.ref("AutomationWorkflowTrace.step", "li")
 export const focusWorkflowTraceStep = (step: string) =>
 	HtmlCommand.focus(WorkflowTraceStep.at(step), () => Component.noop)
+
+const retryTrace = <M>(
+	h: Html.H<M>,
+	attempts: ReadonlyArray<AutomationActionAttempt> | undefined,
+) =>
+	attempts === undefined
+		? null
+		: h.details.children(
+				h.summary.children("Attempts"),
+				h.ol.children(
+					attempts.map(({ attempt, error_type, http_status, item_index }) =>
+						h.li
+							.key(`${item_index ?? "step"}/${attempt}`)
+							.children(
+								item_index === undefined ? null : `Item ${item_index + 1} · `,
+								`Attempt ${attempt} · ${http_status === undefined ? (error_type ?? "Succeeded") : `HTTP ${http_status}`}`,
+							),
+					),
+				),
+			)
 
 export function automationTrace<M>(
 	h: Html.H<M>,
@@ -85,19 +105,22 @@ export function automationTrace<M>(
 								.children(`Agent version ${step.agent.version}`),
 					step.session_id === undefined ? null : openSession(step.session_id, index),
 					step.error === undefined ? null : h.span.children(step.error.message),
+					retryTrace(h, step.attempts),
 					step.script_calls === undefined
 						? null
 						: h.details.children(
 								h.summary.children("Script calls"),
 								h.ol.children(
-									step.script_calls.map(({ tool, call, item_index, duration_ms, error_type }) =>
-										h.li
-											.key(`${item_index ?? "step"}/${call}`)
-											.children(
-												item_index === undefined ? null : `Item ${item_index + 1} · `,
-												h.code.children(tool),
-												` · ${error_type ?? "Succeeded"} · ${duration_ms} ms`,
-											),
+									step.script_calls.map(
+										({ tool, call, item_index, duration_ms, error_type, attempts }) =>
+											h.li
+												.key(`${item_index ?? "step"}/${call}`)
+												.children(
+													item_index === undefined ? null : `Item ${item_index + 1} · `,
+													h.code.children(tool),
+													` · ${error_type ?? "Succeeded"} · ${duration_ms} ms`,
+													retryTrace(h, attempts),
+												),
 									),
 								),
 							),

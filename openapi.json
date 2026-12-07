@@ -63861,7 +63861,7 @@
 						}
 					}
 				},
-				"description": "Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges.",
+				"description": "Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
 				"summary": "Test an automation graph",
 				"requestBody": {
 					"content": {
@@ -63886,6 +63886,11 @@
 											"$ref": "#/components/schemas/AutomationNode"
 										},
 										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+									},
+									"automation_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
 									},
 									"text": {
 										"type": "string",
@@ -65969,7 +65974,7 @@
 												"type": "null"
 											}
 										],
-										"description": "Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled."
+										"description": "Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled."
 									},
 									"resources": {
 										"type": "array",
@@ -71037,6 +71042,892 @@
 						"flag": "initial-event",
 						"description": "The user message later runs start with, as JSON, YAML, or @file"
 					}
+				}
+			}
+		},
+		"/v1/automations/{automation_id}/state": {
+			"get": {
+				"tags": ["automations"],
+				"operationId": "automations.retrieveState",
+				"parameters": [
+					{
+						"name": "automation_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Automation ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"revision": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 9007199254740991
+										},
+										"values": {
+											"type": "object"
+										}
+									},
+									"required": ["revision", "values"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"summary": "Read the saved state of an Automation",
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "retrieveState",
+				"x-checkfu-endpoint": {
+					"group": "automations",
+					"endpoint": "retrieveState"
+				},
+				"x-checkfu-mcp": {
+					"name": "automations_retrieveState",
+					"readOnly": true
+				}
+			},
+			"delete": {
+				"tags": ["automations"],
+				"operationId": "automations.resetState",
+				"parameters": [
+					{
+						"name": "automation_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Automation ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"cleared": {
+											"type": "boolean",
+											"enum": [true]
+										}
+									},
+									"required": ["cleared"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"summary": "Clear the saved state of an Automation",
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "resetState",
+				"x-checkfu-endpoint": {
+					"group": "automations",
+					"endpoint": "resetState"
+				},
+				"x-checkfu-mcp": {
+					"name": "automations_resetState",
+					"destructive": true
 				}
 			}
 		},
@@ -120582,6 +121473,36 @@
 									"minimum": 0,
 									"maximum": 9007199254740991
 								},
+								"attempts": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"attempt": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991
+											},
+											"item_index": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"error_type": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"http_status": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["attempt"],
+										"additionalProperties": false
+									}
+								},
 								"error_type": {
 									"type": "string",
 									"minLength": 1,
@@ -120589,6 +121510,36 @@
 								}
 							},
 							"required": ["tool", "call", "duration_ms"],
+							"additionalProperties": false
+						}
+					},
+					"attempts": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"attempt": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"item_index": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"error_type": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								},
+								"http_status": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": ["attempt"],
 							"additionalProperties": false
 						}
 					},
@@ -121181,6 +122132,9 @@
 											"idempotent": {
 												"type": "boolean",
 												"description": "Allow repeating the call only if the operation is safe to repeat."
+											},
+											"retry": {
+												"$ref": "#/components/schemas/AutomationActionRetry"
 											}
 										},
 										"required": ["target", "vault_id", "credential_id"],
@@ -121925,6 +122879,9 @@
 										"required": ["vault_id", "credential_id"],
 										"additionalProperties": false
 									},
+									"retry": {
+										"$ref": "#/components/schemas/AutomationActionRetry"
+									},
 									"guard": {
 										"not": {}
 									},
@@ -121957,6 +122914,12 @@
 									},
 									"arguments": {
 										"type": "object"
+									},
+									"idempotent": {
+										"type": "boolean"
+									},
+									"retry": {
+										"$ref": "#/components/schemas/AutomationActionRetry"
 									},
 									"guard": {
 										"not": {}
@@ -122007,6 +122970,9 @@
 													"idempotent": {
 														"type": "boolean",
 														"description": "Allow repeating the call only if the operation is safe to repeat."
+													},
+													"retry": {
+														"$ref": "#/components/schemas/AutomationActionRetry"
 													}
 												},
 												"required": ["target", "vault_id", "credential_id"],
@@ -122066,6 +123032,23 @@
 					}
 				},
 				"required": ["type", "items", "do", "then"],
+				"additionalProperties": false
+			},
+			"AutomationActionRetry": {
+				"type": "object",
+				"properties": {
+					"max_attempts": {
+						"type": "integer",
+						"minimum": 2,
+						"maximum": 3
+					},
+					"backoff_seconds": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 30
+					}
+				},
+				"required": ["max_attempts", "backoff_seconds"],
 				"additionalProperties": false
 			},
 			"AutomationToolTarget_1": {
@@ -122214,6 +123197,12 @@
 					"arguments": {
 						"type": "object"
 					},
+					"idempotent": {
+						"type": "boolean"
+					},
+					"retry": {
+						"$ref": "#/components/schemas/AutomationActionRetry"
+					},
 					"guard": {
 						"type": "object",
 						"properties": {
@@ -122327,6 +123316,9 @@
 						},
 						"required": ["vault_id", "credential_id"],
 						"additionalProperties": false
+					},
+					"retry": {
+						"$ref": "#/components/schemas/AutomationActionRetry"
 					},
 					"guard": {
 						"type": "object",
@@ -122845,6 +123837,9 @@
 											"idempotent": {
 												"type": "boolean",
 												"description": "Allow repeating the call only if the operation is safe to repeat."
+											},
+											"retry": {
+												"$ref": "#/components/schemas/AutomationActionRetry"
 											}
 										},
 										"required": ["target", "vault_id", "credential_id"],
@@ -123589,6 +124584,9 @@
 										"required": ["vault_id", "credential_id"],
 										"additionalProperties": false
 									},
+									"retry": {
+										"$ref": "#/components/schemas/AutomationActionRetry"
+									},
 									"guard": {
 										"not": {}
 									},
@@ -123621,6 +124619,12 @@
 									},
 									"arguments": {
 										"type": "object"
+									},
+									"idempotent": {
+										"type": "boolean"
+									},
+									"retry": {
+										"$ref": "#/components/schemas/AutomationActionRetry"
 									},
 									"guard": {
 										"not": {}
@@ -123671,6 +124675,9 @@
 													"idempotent": {
 														"type": "boolean",
 														"description": "Allow repeating the call only if the operation is safe to repeat."
+													},
+													"retry": {
+														"$ref": "#/components/schemas/AutomationActionRetry"
 													}
 												},
 												"required": ["target", "vault_id", "credential_id"],
@@ -123877,6 +124884,12 @@
 					},
 					"arguments": {
 						"type": "object"
+					},
+					"idempotent": {
+						"type": "boolean"
+					},
+					"retry": {
+						"$ref": "#/components/schemas/AutomationActionRetry"
 					},
 					"guard": {
 						"type": "object",
@@ -124196,6 +125209,36 @@
 									"minimum": 0,
 									"maximum": 9007199254740991
 								},
+								"attempts": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"attempt": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991
+											},
+											"item_index": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"error_type": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"http_status": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["attempt"],
+										"additionalProperties": false
+									}
+								},
 								"error_type": {
 									"type": "string",
 									"minLength": 1,
@@ -124203,6 +125246,36 @@
 								}
 							},
 							"required": ["tool", "call", "duration_ms"],
+							"additionalProperties": false
+						}
+					},
+					"attempts": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"attempt": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"item_index": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"error_type": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								},
+								"http_status": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": ["attempt"],
 							"additionalProperties": false
 						}
 					},

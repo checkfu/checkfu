@@ -1,4 +1,7 @@
-import type { WorkflowCodeRequest } from "@checkfu/domain/Automation/WorkflowCode.external"
+import type {
+	WorkflowCodeRequest,
+	WorkflowStateWrites,
+} from "@checkfu/domain/Automation/WorkflowCode.external"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
 	CodemodeOutcome,
@@ -13,6 +16,7 @@ import { hostOf } from "../WorkerHost.ts"
 export type SandboxWorkflowRequest = Pick<WorkflowCodeRequest, "script" | "timeout"> & {
 	readonly input: string
 	readonly tools?: ReadonlyArray<string>
+	readonly state?: Schema.JsonObject
 }
 
 export type SandboxWorkflowCall = (
@@ -22,15 +26,16 @@ export type SandboxWorkflowCall = (
 ) => Promise<CodemodeOutcome>
 
 export type SandboxWorkflowResult = (
-	| { readonly output: Schema.Json }
+	| { readonly output: Schema.Json; readonly state_writes?: WorkflowStateWrites }
 	| {
 			readonly error:
 				| "code_timeout"
 				| "code_failed"
 				| "code_result_invalid"
 				| "code_result_too_large"
+				| "code_state_invalid"
 	  }
-) & { readonly script_tools_supported?: true }
+) & { readonly script_tools_supported?: true; readonly automation_state_supported?: true }
 
 const SANDBOX_CLASS = "CodemodeSandbox"
 const sandboxWorkerEntry = import.meta.url.endsWith(".ts")
