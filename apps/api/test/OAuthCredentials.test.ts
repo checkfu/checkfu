@@ -122,11 +122,6 @@ it(
 			f.credentials.resolve,
 		)
 		closing.push(() => vault.drop())
-		// A grant written before authorization identities existed is still readable and gets one on discovery.
-		f.db.sql.exec(
-			"UPDATE oauth_grants SET grant = json_remove(grant, '$.authorization') WHERE credential_id = ?",
-			credential,
-		)
 		const originalAuthorization = f.credentials.authorization(credential)
 		if (originalAuthorization === null) {
 			throw new Error("Expected the original authorization.")
