@@ -1,3 +1,8 @@
+import {
+	allowLoopbackMcp,
+	mcpAddressAllowed,
+	MCP_ADDRESS_REQUIRED,
+} from "../Connection/McpDestination.ts"
 import { vaultProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { BEARER_SEND, tokenProblem } from "@checkfu/sdk/CredentialTarget"
@@ -633,6 +638,15 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					yield* requireVault(params.vault_id)
 					const input = payload.auth
+					const mcpAddress =
+						input.type === "mcp_oauth"
+							? input.mcp_server_url
+							: input.type === "static_secret" && input.scope.match === "exact"
+								? input.scope.targets[0]
+								: undefined
+					if (mcpAddress !== undefined && !mcpAddressAllowed(mcpAddress, yield* allowLoopbackMcp)) {
+						return yield* reject(400, MCP_ADDRESS_REQUIRED)
+					}
 					let auth: CredentialAuth
 					let stored_auth: typeof CredentialAuthText.Type
 					let supplied: SuppliedOAuthGrant | null = null

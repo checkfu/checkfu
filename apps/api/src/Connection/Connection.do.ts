@@ -1,3 +1,4 @@
+import { allowLoopbackMcp, makeMcpNetwork } from "./McpDestination.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Context from "effect/Context"
@@ -65,13 +66,14 @@ const connectionInit = Effect.gen(function* () {
 	const ownerApi = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const run = Effect.runPromiseWith(yield* Effect.context<never>())
 	const network = yield* ConnectionNetwork
+	const allowLoopback = yield* allowLoopbackMcp
 	const cipher = yield* CustodyCipher
 	const github = yield* githubBaseUrl
-	return { state, ownerApi, run, network, cipher, github }
+	return { state, ownerApi, run, network, allowLoopback, cipher, github }
 })
 
 const makeConnection = connectionInit.pipe(
-	Effect.map(({ state, ownerApi, run, network, cipher, github }) => {
+	Effect.map(({ state, ownerApi, run, network, allowLoopback, cipher, github }) => {
 		const { storage } = state.raw
 		const encryption = () => ({ cipher, scope: state.raw.id.name ?? state.raw.id.toString() })
 		const sql = {
@@ -165,7 +167,12 @@ const makeConnection = connectionInit.pipe(
 				encryption: encryption(),
 			}))
 		let mcpMade: ReturnType<typeof makeVaultMcp> | undefined
-		const mcp = () => (mcpMade ??= makeVaultMcp(custody(), network, credentials().resolve))
+		const mcp = () =>
+			(mcpMade ??= makeVaultMcp(
+				custody(),
+				makeMcpNetwork(network, allowLoopback),
+				credentials().resolve,
+			))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp(), changed))
 		let machineMade: ReturnType<typeof makeMachineFetch> | undefined

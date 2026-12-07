@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE, TURN_WORKER_PROPS } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
+import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { listPublicMcpTools } from "../Connection/PublicMcpTools.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
@@ -156,6 +157,13 @@ export const sessionHostImplementation = sessionHostRoutes().pipe(
 )
 
 export default SessionHostWorker.make(
-	Effect.map(piHarnessAiBindingProps, (aiProps) => ({ ...SESSION_HOST_WORKER_PROPS, ...aiProps })),
+	Effect.gen(function* () {
+		const aiProps = yield* piHarnessAiBindingProps
+		return {
+			...SESSION_HOST_WORKER_PROPS,
+			...aiProps,
+			env: { ...aiProps.env, ...(yield* mcpLocalRuntimeEnv) },
+		}
+	}),
 	sessionHostImplementation,
 )
