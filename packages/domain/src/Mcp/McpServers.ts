@@ -82,19 +82,6 @@ export const bindMcpServers = (
 		}
 	})
 
-type HarnessAgentTool = Parameters<typeof openApiToolsets>[0][number]
-
-export const harnessReady = (
-	tools: ReadonlyArray<AgentTool>,
-): tools is ReadonlyArray<AgentTool & HarnessAgentTool> =>
-	!tools.some(
-		(tool) =>
-			(tool.type === "mcp_toolset" || tool.type === "openapi_toolset") &&
-			[tool.default_config, ...(tool.configs ?? [])].some(
-				(config) => config?.permission_policy?.type === "allow_read_only",
-			),
-	)
-
 export const harnessTools = (tools: ReadonlyArray<AgentTool>) =>
 	tools.filter((tool) => tool.type !== "agent_toolset")
 
@@ -125,8 +112,7 @@ export const builtinToolsOf = (tools: ReadonlyArray<AgentTool>): BuiltinTools | 
 }
 
 export const openApiServers = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<McpServer> => {
-	const declared = harnessTools(tools)
-	return (harnessReady(declared) ? openApiToolsets(declared) : []).map((toolset) => ({
+	return openApiToolsets(harnessTools(tools)).map((toolset) => ({
 		type: "url",
 		name: toolset.name,
 		url: toolset.base_url,

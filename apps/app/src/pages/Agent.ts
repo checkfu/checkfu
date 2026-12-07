@@ -984,7 +984,7 @@ function toolSummary(h: Html.H<Message>, agent: Agent) {
 									),
 								h.ul.attrs(sx(toolStyles.previewList)).children(
 									api.operations.map(({ name, method, path }) => {
-										const permission = configuredToolPermission(api, name)
+										const permission = configuredToolPermission(api, name, method)
 										return h.li
 											.key(name)
 											.attrs(sx(toolStyles.operation))
@@ -1021,7 +1021,9 @@ function policySummary(agent: Agent, server: string) {
 			? "Always run"
 			: type === "always_ask"
 				? "Always ask first"
-				: "Ask first (default)"
+				: type === "allow_read_only"
+					? "Run reads, ask before changes"
+					: "Ask first (default)"
 	if (toolset?.type !== "mcp_toolset") {
 		return `All tools · ${fallback}`
 	}

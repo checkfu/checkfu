@@ -30,14 +30,9 @@ describe("agent tool inputs", () => {
 				default_config: readOnly,
 			},
 		],
-	])("refuses allow_read_only on %s until the harnesses support it", ([, tool]) =>
+	])("accepts allow_read_only on %s", ([, tool]) =>
 		Effect.gen(function* () {
-			const failure = yield* Effect.flip(
-				declaredTools([tool], ["docs"]).pipe(Effect.annotateLogs("request_id", "req_test")),
-			)
-			expect(JSON.stringify(failure)).toContain(
-				"allow_read_only permission policy is not available",
-			)
+			expect((yield* declaredTools([tool], ["docs"])).tools).toEqual([tool])
 		}),
 	)
 

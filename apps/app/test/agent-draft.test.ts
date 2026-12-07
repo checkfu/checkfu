@@ -424,6 +424,17 @@ const reportsToolset = {
 } as const satisfies JsonAgent["tools"][number]
 
 describe("agent drafts with MCP servers and tools", () => {
+	it("keeps allow_read_only through a load and save", () => {
+		const toolset = {
+			...reportsToolset,
+			default_config: { permission_policy: { type: "allow_read_only" } },
+			configs: [{ name: "delete", permission_policy: { type: "allow_read_only" } }],
+		} as const satisfies JsonAgent["tools"][number]
+		const draft = draftOf(agent(1, { mcp_servers: [reportsServer], tools: [toolset] }))
+		expect(rowNamed(draft, "reports").fallback).toBe("allow_read_only")
+		expect(bodyOf(draft).tools).toEqual([toolset])
+	})
+
 	it("retains visibility when clearing permissions, renaming and reordering named rules", () => {
 		const stored = agent(1, {
 			mcp_servers: [reportsServer],

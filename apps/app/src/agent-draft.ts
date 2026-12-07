@@ -15,10 +15,10 @@ import type { JsonAgent } from "@checkfu/sdk/client"
 import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import { is, JsonObject } from "effect/Schema"
 
-export type Policy = "always_allow" | "always_ask"
+export type Policy = "always_allow" | "always_ask" | "allow_read_only"
 
 export const isPolicy = (value: string): value is Policy =>
-	value === "always_allow" || value === "always_ask"
+	value === "always_allow" || value === "always_ask" || value === "allow_read_only"
 
 type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_toolset" }>
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
@@ -118,8 +118,8 @@ export const newServer = (): ServerDraft => ({
 	stored: undefined,
 })
 
-const draftPolicy = (type: string | undefined): "always_allow" | "always_ask" | "" =>
-	type === "always_allow" ? "always_allow" : type === "always_ask" ? "always_ask" : ""
+const draftPolicy = (type: string | undefined): Policy | "" =>
+	type !== undefined && isPolicy(type) ? type : ""
 
 const settingsOf = (toolset: StoredToolset | undefined) => ({
 	fallback: draftPolicy(toolset?.default_config?.permission_policy?.type),

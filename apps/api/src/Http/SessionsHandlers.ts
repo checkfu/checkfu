@@ -153,7 +153,6 @@ import {
 import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
-	harnessReady,
 	harnessTools,
 	openApiServers,
 } from "@checkfu/domain/Mcp/McpServers"
@@ -161,7 +160,6 @@ import type { AgentTool, McpServer } from "@checkfu/domain/Mcp/McpServers"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
-	READ_ONLY_UNAVAILABLE,
 	declaredMcpServers,
 	declaredTools,
 	toolsetsNameServers,
@@ -986,9 +984,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* reject(400, `Harness "${harness}" does not support model "${modelId}".`)
 				}
 				const declared = harnessTools(tools)
-				if (!harnessReady(declared)) {
-					return yield* reject(400, READ_ONLY_UNAVAILABLE)
-				}
 				const conflict = managedModelToolConflict(harness, modelId, declared)
 				if (conflict !== null) {
 					return yield* reject(400, conflict)
