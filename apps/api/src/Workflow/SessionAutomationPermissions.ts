@@ -86,6 +86,10 @@ export const sessionAutomationScriptTool = (
 	name: string,
 ): ScriptTool | undefined => {
 	const serverName = binding.mcp_server_name
+	const vault_id = binding.vault_id
+	if (vault_id === undefined) {
+		return undefined
+	}
 	const server = effective.mcp_servers.find((entry) => entry.name === serverName)
 	const toolset = effective.tools.find(
 		(tool) => tool.type === "openapi_toolset" && tool.name === serverName,
@@ -103,7 +107,7 @@ export const sessionAutomationScriptTool = (
 	if (target === undefined || targetsAutomationService(target)) {
 		return undefined
 	}
-	const declared = { target, vault_id: binding.vault_id, credential_id: binding.credential_id }
+	const declared = { target, vault_id, credential_id: binding.credential_id }
 	return declarationIsAllowed(declared, agent, effective, binding) ? declared : undefined
 }
 
