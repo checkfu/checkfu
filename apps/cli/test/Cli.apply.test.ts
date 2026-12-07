@@ -900,6 +900,14 @@ describe("YAML projects", () => {
 							"schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}",
 							"vault_ids: [./vault.yaml]",
 							"resources: [{type: memory_store, memory_store_id: ./memory_store.yaml}]",
+							"start: read",
+							"nodes:",
+							"  read:",
+							"    type: each",
+							"    items: '{{trigger.body.entries}}'",
+							"    do: {type: memory, action: read, memory_store_id: ./memory_store.yaml, path: '{{trigger.item.path}}'}",
+							"    then: {out: done, error: null}",
+							"  done: {type: end}",
 						].join("\n"),
 					)
 					const committed: Array<string> = []
@@ -919,7 +927,7 @@ describe("YAML projects", () => {
 							return response
 						},
 					})
-					expect(lost.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(lost.exitCode, lost.stderr).toBe(RETRY_EXIT_CODE)
 					const pending = yield* Schema.decodeEffect(ProjectLockfile)(
 						yield* fs.readFileString(lockFile),
 					)
@@ -941,6 +949,7 @@ describe("YAML projects", () => {
 					expect(JSON.parse(deployment.stdout)).toMatchObject({
 						vault_ids: [vault.id],
 						resources: [{ type: "memory_store", memory_store_id: store.id }],
+						nodes: { read: { type: "each", do: { type: "memory", memory_store_id: store.id } } },
 					})
 					yield* fs.remove(vaultFile)
 					yield* fs.remove(storeFile)

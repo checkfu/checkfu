@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
+import * as Tuple from "effect/Tuple"
 import { secretText } from "./Secret.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
@@ -1781,28 +1782,6 @@ const AutomationCodeNode = Schema.Struct({
 	then: AutomationActionExits,
 })
 
-const InlineActionFields = {
-	then: Schema.optionalKey(Schema.Never),
-	guard: Schema.optionalKey(Schema.Never),
-} as const
-
-const AutomationEachNode = Schema.Struct({
-	type: Schema.Literal("each"),
-	items: AutomationTemplate,
-	max_items: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_ITEMS)),
-	),
-	concurrency: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
-	),
-	do: Schema.Union([
-		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-	]),
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-}).annotate({ identifier: "AutomationEachNode" })
-
 export const AutomationWorkflowUsage = Schema.Struct({
 	metered_runs: NonNegativeInt,
 	steps: NonNegativeInt,
@@ -2683,6 +2662,36 @@ export const AutomationModelNode = Schema.Struct({
 	output_schema: Schema.optionalKey(Schema.JsonObject),
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationModelNode" })
+const InlineActionFields = {
+	then: Schema.optionalKey(Schema.Never),
+	guard: Schema.optionalKey(Schema.Never),
+} as const
+
+const InlineResource = AutomationResourceNode.mapMembers(
+	Tuple.map(Schema.fieldsAssign(InlineActionFields)),
+)
+export type AutomationResourceAction = typeof InlineResource.Type
+
+const AutomationEachNode = Schema.Struct({
+	type: Schema.Literal("each"),
+	items: AutomationTemplate,
+	max_items: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_ITEMS)),
+	),
+	concurrency: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
+	),
+	do: Schema.Union([
+		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		...InlineResource.members,
+	]).annotate({
+		description:
+			"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
+	}),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({ identifier: "AutomationEachNode" })
 
 export const AutomationNode = Schema.Union([
 	AutomationModelNode,

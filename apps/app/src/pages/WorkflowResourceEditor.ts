@@ -1,4 +1,5 @@
 import { AutomationResourceNode, SessionStatus } from "@checkfu/sdk/Schemas"
+import type { AutomationResourceAction } from "@checkfu/sdk/Schemas"
 import { Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { Schema } from "effect"
@@ -121,7 +122,9 @@ export const emptyResourceDraft = (kind: ResourceStepKind): ResourceDraft => ({
 	fields: defaults[kind] ?? {},
 })
 
-const stepKindOf = (node: ResourceNode): ResourceStepKind => {
+export const resourceStepKindOf = (
+	node: ResourceNode | AutomationResourceAction,
+): ResourceStepKind => {
 	switch (node.type) {
 		case "memory":
 			return `memory_${node.action}`
@@ -134,8 +137,8 @@ const stepKindOf = (node: ResourceNode): ResourceStepKind => {
 	}
 }
 
-export function resourceDraftOf(node: ResourceNode): ResourceDraft {
-	const kind = stepKindOf(node)
+export function resourceDraftOf(node: ResourceNode | AutomationResourceAction): ResourceDraft {
+	const kind = resourceStepKindOf(node)
 	const fields = Object.fromEntries(
 		Object.entries(node).flatMap(([key, value]) => {
 			if (typeof value === "string" || typeof value === "number") {

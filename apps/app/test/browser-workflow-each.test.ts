@@ -286,3 +286,82 @@ it.skipIf(!required && !chrome)(
 		}
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"adds a Memory action inside For each and saves the resource selection",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+			signal,
+			waitForApply: true,
+			fixture: {
+				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
+				stack: "AutomationWorkflowFixture",
+				worker: "ApiWorker",
+			},
+		})
+		const sdk = new Checkfu({
+			dangerouslyAllowBrowser: true,
+			baseURL: worker.baseUrl,
+			apiKey: TEST_API_KEY,
+		})
+		try {
+			const [store, automation] = await Promise.all([
+				sdk.memoryStores.create({ name: "Reference notes" }),
+				sdk.automations.create({
+					name: "Read the notes",
+					start: "done",
+					nodes: { done: { type: "end" } },
+				}),
+			])
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				proxy,
+				(dashboard) =>
+					withChrome(chrome, async (browser) => {
+						const { click, choose, fill } = connectionControls(browser)
+						await browser.send("Page.navigate", {
+							url: `${dashboard}/automations/${automation.id}`,
+						})
+						await enterDashboardKey(browser, TEST_API_KEY)
+						await click("Sign in")
+						await click("Edit workflow")
+						await click("Add step", "summary")
+						await choose("workflow-step-kind", "each")
+						await choose("workflow-step-position", "entry")
+						await choose("workflow-each-add-action", "memory_read")
+						await fill("#workflow-each-add-resource-memory_store_id", store.id)
+						await fill("#workflow-each-add-resource-path", "{{trigger.item.path}}")
+						await click("Insert step")
+						await click("Save workflow")
+						await expect
+							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
+							.toMatchObject({
+								start: "each_1",
+								nodes: {
+									each_1: {
+										type: "each",
+										then: { out: "done", error: null },
+										do: {
+											type: "memory",
+											action: "read",
+											memory_store_id: store.id,
+											path: "{{trigger.item.path}}",
+										},
+									},
+								},
+							})
+					}),
+				TEST_API_KEY,
+			)
+		} finally {
+			await sdk.close()
+			await worker.stop()
+		}
+	},
+)

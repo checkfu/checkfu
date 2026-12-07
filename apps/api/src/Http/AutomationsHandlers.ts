@@ -680,14 +680,15 @@ const storedGraph = (graph: AutomationGraph) => {
 const workflowResourceValidation = (canUse: Effect.Success<typeof makeWorkflowResourceAccess>) =>
 	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
 		for (const [id, node] of Object.entries(graph.nodes)) {
-			if (!isWorkflowResource(node)) {
+			const action = node.type === "each" ? node.do : node
+			if (!isWorkflowResource(action)) {
 				continue
 			}
-			const resource = workflowResourceId(node)
+			const resource = workflowResourceId(action)
 			if (
 				resource !== null &&
 				!hasWorkflowTemplateReference(resource) &&
-				!(yield* canUse(workspace, node))
+				!(yield* canUse(workspace, action))
 			) {
 				return yield* reject(400, `${id}: choose an available resource in this workspace.`, {
 					code: ERROR_CODES.automationGraphUnusable,

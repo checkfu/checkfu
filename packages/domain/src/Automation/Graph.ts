@@ -28,6 +28,7 @@ import type {
 	AutomationId,
 	AutomationNode,
 	AutomationQuestion,
+	AutomationResourceAction,
 	AutomationScriptCall,
 	AutomationActionAttempt,
 	SessionId,
@@ -438,6 +439,7 @@ const argumentTemplates = (value: Json): ReadonlyArray<string> => {
 
 type EachNode = Extract<AutomationNode, { readonly type: "each" }>
 type ActionNode = EachNode["do"]
+type ResourceNode = AutomationResourceNode | AutomationResourceAction
 
 const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	if (node.type === "wait" || node.type === "code") {
@@ -669,9 +671,13 @@ const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> =
 	if (node.type !== "each") {
 		return []
 	}
-	return isWorkflowListReference(node.items)
-		? httpProblems(id, node.do)
-		: [`${id}: items must be a single reference to a list.`]
+	if (!isWorkflowListReference(node.items)) {
+		return [`${id}: items must be a single reference to a list.`]
+	}
+	if (node.do.type === "sessions" && (node.concurrency ?? 1) !== 1) {
+		return [`${id}: list Sessions with a concurrency of 1 to advance their cursor in order.`]
+	}
+	return [...httpProblems(id, node.do), ...resourceProblems(id, node.do)]
 }
 
 const scriptProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
@@ -815,7 +821,7 @@ const agentDefaultProblems = (
 					: []),
 			]
 
-const resourceProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+const resourceProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	const problems: Array<string> = []
 	const validate = (value: string, valid: (value: string) => boolean, message: string) => {
 		if (!hasWorkflowTemplateReference(value) && !valid(value)) {
@@ -1085,6 +1091,7 @@ export interface AutomationAgentResult {
 
 type WorkflowActionResult = WorkflowCodeOutput & {
 	readonly stored_output?: NonNullable<AutomationRunStep["stored_output"]>
+	readonly item_exits?: NonNullable<AutomationRunStep["item_exits"]>
 }
 
 type ResourceExit = "out" | "missing" | "conflict" | "none"
@@ -1093,7 +1100,9 @@ type ResourceResult = WorkflowActionResult & { readonly exit: ResourceExit }
 export const hasWorkflowTemplateReference = (value: string): boolean =>
 	(parseTemplate(value) ?? []).some((part) => part.kind === "reference")
 
-export const isWorkflowResource = (node: AutomationNode): node is AutomationResourceNode =>
+export const isWorkflowResource = <Node extends AutomationNode | ActionNode>(
+	node: Node,
+): node is Extract<Node, { readonly type: ResourceNode["type"] }> =>
 	node.type === "memory" ||
 	node.type === "file" ||
 	node.type === "artifact" ||
@@ -1102,7 +1111,7 @@ export const isWorkflowResource = (node: AutomationNode): node is AutomationReso
 
 const decodeResourceNode = Schema.decodeUnknownOption(AutomationResourceNode)
 
-const renderResource = (node: AutomationResourceNode, render: (value: string) => string) => {
+const renderResource = (node: ResourceNode, render: (value: string) => string) => {
 	switch (node.type) {
 		case "memory": {
 			const path = render(node.path)
@@ -1301,7 +1310,21 @@ const checkGuard = <R>(
 		}
 	})
 
-type WorkflowActionFailure = JudgmentFailure & Pick<WorkflowCodeOutput, "script_calls" | "attempts">
+type WorkflowActionFailure = JudgmentFailure &
+	Pick<WorkflowActionResult, "script_calls" | "attempts" | "item_exits">
+type EachItemResult = WorkflowActionResult & { readonly resource_exit?: ResourceExit }
+
+const invalidResourceInput = {
+	error_type: "workflow_resource_input_invalid",
+	message: "The rendered resource step inputs are invalid.",
+	unrecoverable: false,
+} satisfies JudgmentFailure
+
+const unavailableAction = {
+	error_type: "workflow_action_unavailable",
+	message: "The workflow action is unavailable.",
+	unrecoverable: false,
+} satisfies JudgmentFailure
 
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
@@ -1322,7 +1345,7 @@ const missingConnection = (reference: string) =>
 
 const renderAction = <R>(
 	id: string,
-	node: ActionNode | Extract<AutomationNode, { type: "http" | "tool" | "code" }>,
+	node: Extract<AutomationNode | ActionNode, { type: "http" | "tool" | "code" }>,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
@@ -1406,6 +1429,7 @@ const renderAction = <R>(
 }
 
 const runEach = <R>(
+	nodeId: string,
 	id: string,
 	node: EachNode,
 	items: ReadonlyArray<Json>,
@@ -1417,25 +1441,37 @@ const runEach = <R>(
 	Effect.gen(function* () {
 		const results = yield* Effect.forEach(
 			items,
-			(item, index) => {
-				const action = renderAction(
-					`${id}/${index}`,
-					node.do,
-					{ ...context, item, index },
-					steps,
-					effects,
-					connections,
-				)
+			(
+				item,
+				index,
+			): Effect.Effect<Result.Result<EachItemResult, WorkflowActionFailure>, never, R> => {
+				const activity = `${id}/${index}`
+				const delivery = { ...context, item, index }
+				if (isWorkflowResource(node.do)) {
+					const request = Option.getOrUndefined(
+						decodeResourceNode({
+							...renderResource(node.do, (text) => renderTemplate(text, delivery, steps)),
+							then: { out: null, error: null, missing: null, conflict: null, none: null },
+						}),
+					)
+					if (request === undefined) {
+						return Effect.succeed(Result.fail(invalidResourceInput))
+					}
+					return Effect.result(
+						(effects.resource?.(nodeId, activity, request) ?? Effect.fail(unavailableAction)).pipe(
+							Effect.map(({ exit, output }): EachItemResult => ({
+								output: { exit, output },
+								resource_exit: exit,
+							})),
+						),
+					)
+				}
+				const action = renderAction(activity, node.do, delivery, steps, effects, connections)
 				return Effect.result(
-					action.execute ??
-						Effect.fail<WorkflowActionFailure>({
-							error_type: "workflow_action_unavailable",
-							message: "The workflow action is unavailable.",
-							unrecoverable: false,
-						} satisfies JudgmentFailure),
+					action.execute ?? Effect.fail<WorkflowActionFailure>(unavailableAction),
 				)
 			},
-			{ concurrency: node.concurrency ?? 1 },
+			{ concurrency: node.do.type === "sessions" ? 1 : (node.concurrency ?? 1) },
 		)
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
@@ -1459,6 +1495,15 @@ const runEach = <R>(
 		const trace = {
 			...(calls.length === 0 ? {} : { script_calls: calls }),
 			...(attempts.length === 0 ? {} : { attempts }),
+			...(isWorkflowResource(node.do)
+				? {
+						item_exits: results.map((result) =>
+							Result.isFailure(result)
+								? ("error" as const)
+								: (result.success.resource_exit ?? "out"),
+						),
+					}
+				: {}),
 		}
 		if (failure !== undefined) {
 			return yield* Effect.fail({ ...failure, ...trace })
@@ -1793,11 +1838,7 @@ export const walkGraph = <R>(
 				)
 				const result =
 					rendered === undefined
-						? Result.fail({
-								error_type: "workflow_resource_input_invalid",
-								message: "The rendered resource step inputs are invalid.",
-								unrecoverable: false,
-							} satisfies JudgmentFailure)
+						? Result.fail(invalidResourceInput)
 						: yield* Effect.result(effects.resource(id, activity, rendered))
 				if (Result.isFailure(result)) {
 					const failure = result.failure
@@ -1846,8 +1887,8 @@ export const walkGraph = <R>(
 						node.do.type === "tool" && effects?.recordToolCalls === true ? items.length : 0
 					const output = yield* Effect.result(
 						effects === undefined
-							? Effect.succeed<WorkflowCodeOutput>({ output: [] })
-							: runEach(activity, node, items, context(), inputs, effects, graph.connections),
+							? Effect.succeed<WorkflowActionResult>({ output: [] })
+							: runEach(id, activity, node, items, context(), inputs, effects, graph.connections),
 					)
 					if (Result.isSuccess(output)) {
 						yield* appendOutput(
@@ -1856,6 +1897,9 @@ export const walkGraph = <R>(
 								type: "each",
 								exit: "out",
 								...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
+								...(output.success.item_exits === undefined
+									? {}
+									: { item_exits: output.success.item_exits }),
 							},
 							output.success,
 						)
@@ -1871,6 +1915,7 @@ export const walkGraph = <R>(
 					...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
 					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
 					...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
+					...(failure.item_exits === undefined ? {} : { item_exits: failure.item_exits }),
 					error: { type: failure.error_type, message: failure.message },
 				})
 				if (node.then.error === null) {

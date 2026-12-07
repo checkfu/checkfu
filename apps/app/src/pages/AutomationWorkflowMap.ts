@@ -167,7 +167,7 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 	if (node.type === "decide") {
 		return "Model judgment"
 	}
-	if (node.type === "message") {
+	if (node.type === "message" || (node.type === "each" && node.do.type === "message")) {
 		return "Can start a Session model turn"
 	}
 	if (node.type === "run") {

@@ -6519,7 +6519,353 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -9451,7 +9797,353 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -11958,7 +12650,353 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -15077,7 +16115,353 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",

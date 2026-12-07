@@ -97,6 +97,45 @@ describe("automation graph", () => {
 			})
 		}),
 	)
+	it("accepts resource actions inside each and serializes use of Session cursors", () => {
+		const graph = (action: unknown, concurrency = 1) =>
+			Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "read",
+						nodes: {
+							read: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								concurrency,
+								do: action,
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					}),
+				),
+			)
+		expect(
+			graphProblems(
+				graph(
+					{
+						type: "memory",
+						action: "read",
+						memory_store_id: "mst_notes",
+						path: "{{trigger.item.path}}",
+					},
+					2,
+				),
+			),
+		).toEqual([])
+		expect(
+			graphProblems(graph({ type: "sessions", agent_id: "{{trigger.item.id}}", limit: 3 })),
+		).toEqual([])
+		expect(
+			graphProblems(graph({ type: "sessions", agent_id: "agent_support", limit: 3 }, 2)),
+		).toContain("read: list Sessions with a concurrency of 1 to advance their cursor in order.")
+	})
 	it("validates named servers used by tool nodes and script tools", () => {
 		const url = "connection:tracker"
 		const credential = { vault_id: "vlt_tracker", credential_id: "vcrd_tracker" }

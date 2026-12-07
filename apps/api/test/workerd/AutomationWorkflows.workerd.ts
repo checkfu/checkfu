@@ -34,6 +34,114 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"iterates over Memory resources in order and refuses a foreign workspace item",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const createStore = (name: string, workspace?: string) =>
+				apiJson<{ readonly id: string }>("/v1/memory_stores", {
+					method: "POST",
+					body: { name },
+					signal,
+					...(workspace === undefined ? {} : { headers: { [WORKSPACE_HEADER]: workspace } }),
+				})
+			const owner = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Another Memory owner" },
+				signal,
+			})
+			const own = await createStore("Checklist")
+			const other = await createStore("Separate checklist", owner.body.id)
+			expect([owner.status, own.status, other.status]).toEqual([201, 201, 201])
+			const entry = await apiJson(`/v1/memory_stores/${own.body.id}/memories`, {
+				method: "POST",
+				body: { path: "/checklist.md", content: "File the report." },
+				signal,
+			})
+			expect(entry.status).toBe(201)
+			const list = {
+				type: "each",
+				items: "{{trigger.body.items}}",
+				concurrency: 2,
+				do: {
+					type: "memory",
+					action: "read",
+					memory_store_id: "{{trigger.item.store}}",
+					path: "{{trigger.item.path}}",
+				},
+				then: { out: "done", error: null },
+			} as const
+			const graph = {
+				start: "read",
+				nodes: {
+					read: list,
+					done: { type: "end", result: "{{nodes.read.output.1.output.content}}" },
+				},
+			} as const
+			const refused = await apiJson("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Foreign checklist",
+					...graph,
+					nodes: {
+						...graph.nodes,
+						read: { ...list, do: { ...list.do, memory_store_id: other.body.id } },
+					},
+				},
+				signal,
+			})
+			expect(refused).toMatchObject({
+				status: 400,
+				body: { error: { message: "read: choose an available resource in this workspace." } },
+			})
+			const id = await createWorkflow({ name: "Read a checklist", ...graph }, signal)
+			const missing = { store: own.body.id, path: "/missing.md" }
+			const present = { store: own.body.id, path: "/checklist.md" }
+			const fire = async (items: ReadonlyArray<typeof missing>) => {
+				const queued = await apiJson<{ readonly id: string }>(
+					`/v1/automations/${id}/run_with_input`,
+					{
+						method: "POST",
+						body: { input: { items } },
+						signal,
+					},
+				)
+				expect(queued.status).toBe(201)
+				const read = async () =>
+					(
+						await apiJson<typeof AutomationRunResource.Encoded>(
+							`/v1/automation_runs/${queued.body.id}`,
+							{ signal },
+						)
+					).body
+				await expect
+					.poll(async () => (await read()).status, { timeout: 25_000 })
+					.toMatch(/^(succeeded|failed)$/u)
+				return read()
+			}
+			expect(await fire([missing, present])).toMatchObject({
+				status: "succeeded",
+				result: "File the report.",
+				session_id: null,
+				steps: [
+					{
+						node: "read",
+						exit: "out",
+						item_exits: ["missing", "out"],
+						output: [{ exit: "missing" }, { exit: "out", output: { content: "File the report." } }],
+					},
+					{ node: "done" },
+				],
+			})
+			expect(await fire([missing, { ...present, store: other.body.id }])).toMatchObject({
+				status: "failed",
+				session_id: null,
+				steps: [{ node: "read", exit: "error", item_exits: ["missing", "error"] }],
+			})
+		},
+	)
+
+	it(
 		"honors an explicit approval timeout longer than the normal run deadline",
 		{ timeout: 45_000, tags: ["acceptance"] },
 		async ({ signal }) => {
