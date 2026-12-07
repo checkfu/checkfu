@@ -79,6 +79,14 @@ export const agentStyles = stylex.create({
 		flexDirection: "column",
 		rowGap: space.md,
 	},
+	resourceLinks: {
+		display: "grid",
+		gap: space.sm,
+		padding: 0,
+		margin: 0,
+		listStyle: "none",
+		overflowWrap: "anywhere",
+	},
 	definition: {
 		display: "grid",
 		alignItems: "start",

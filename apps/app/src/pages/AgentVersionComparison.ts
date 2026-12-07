@@ -36,12 +36,15 @@ const styles = stylex.create({
 	later: { borderInlineStart: `1px solid ${color.border}` },
 	value: { whiteSpace: "pre-wrap" },
 	raw: { margin: 0, marginBlockStart: space.sm, fontSize: font.xs, whiteSpace: "pre-wrap" },
-	summary: { cursor: "pointer", color: color.foreground },
+	summary: { cursor: "pointer", color: color.foreground, whiteSpace: "pre-wrap" },
 })
 
 type Agent = typeof Agent.Type
 const harness = ({ harness }: Agent) => (isAgentHarness(harness) ? harnessLabels[harness] : harness)
 type Setting = string | null | { readonly summary: string; readonly value: unknown }
+const versionLabel = (id: string, version: number | undefined) =>
+	`${id} · ${version === undefined ? "current version" : `v${version}`}`
+
 const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 	["Name", ({ name }) => name],
 	["Description", ({ description }) => description],
@@ -75,6 +78,30 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 				.join(", "),
 			value: tools,
 		}),
+	],
+	[
+		"Skills",
+		({ skills }) => ({
+			summary: skills
+				.map(({ artifact_id, version }) => versionLabel(artifact_id, version))
+				.join("\n"),
+			value: skills,
+		}),
+	],
+	[
+		"Subagents",
+		({ subagents }) =>
+			subagents === null
+				? null
+				: {
+						summary: [
+							`Up to ${subagents.max_concurrent} at once`,
+							...(subagents.agents ?? []).map(({ agent_id, version }) =>
+								versionLabel(agent_id, version),
+							),
+						].join("\n"),
+						value: subagents,
+					},
 	],
 	[
 		"Metadata",

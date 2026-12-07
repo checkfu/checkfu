@@ -23,6 +23,7 @@ import {
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
+	artifactPath,
 	DraftDiscard,
 	hrefWith,
 	Navigate,
@@ -761,6 +762,49 @@ function configuration(
 									: h.pre.attrs(sx(styles.preformatted)).children(agent.system),
 							),
 						toolSummary(h, agent),
+						agent.skills.length === 0
+							? null
+							: h.section
+									.attrs(sx(styles.section))
+									.children(
+										h.h2.attrs(sx(ui.label)).children("Skills"),
+										h.ul
+											.attrs(sx(styles.resourceLinks))
+											.children(
+												agent.skills.map(({ artifact_id, version }) =>
+													savedResourceLink(
+														h,
+														artifactPath(artifact_id, version),
+														artifact_id,
+														version,
+													),
+												),
+											),
+									),
+						agent.subagents === null
+							? null
+							: h.section
+									.attrs(sx(styles.section))
+									.children(
+										h.h2.attrs(sx(ui.label)).children("Subagents"),
+										h.p
+											.attrs(sx(ui.controlHint))
+											.children(`Up to ${agent.subagents.max_concurrent} at once`),
+										agent.subagents.agents?.length
+											? h.ul
+													.attrs(sx(styles.resourceLinks))
+													.children(
+														agent.subagents.agents.map(({ agent_id, version }) =>
+															savedResourceLink(
+																h,
+																hrefWith(`/agents/${encodeURIComponent(agent_id)}`, { version }),
+																agent_id,
+																version,
+															),
+														),
+													)
+											: null,
+									),
 					),
 				h.aside
 					.attrs({ "aria-label": "Runtime", ...sx(styles.facts) })
@@ -871,6 +915,19 @@ function configuration(
 									h.pre.attrs(sx(sourceStyles.preview)).children(h.code.children(yaml.text)),
 								],
 					),
+	)
+}
+
+function savedResourceLink(
+	h: Html.H<Message>,
+	href: string,
+	id: string,
+	version: number | undefined,
+) {
+	return h.li.key(id).children(
+		routeLink<Message>(h, href, Message.Link({ href }))
+			.attrs(sx(ui.underlined, ui.codeSmall))
+			.children(`${id} · ${version === undefined ? "current version" : `v${version}`}`),
 	)
 }
 
