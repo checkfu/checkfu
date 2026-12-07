@@ -6,7 +6,7 @@ import { Activity, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
 import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
-import { WorkflowCodeRefused } from "./WorkflowCode.external.ts"
+import { WorkflowCodeOutput, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
@@ -45,6 +45,11 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	reviseAgent: { name: "revise-agent", success: Schema.NullOr(NonNegativeInt) },
 	sendHttp: { name: "http-request", success: Schema.Json, error: WorkflowHttpRefused },
 	runCode: { name: "execute-code", success: Schema.Json, error: WorkflowCodeRefused },
+	runScriptTools: {
+		name: "execute-code-tools",
+		success: WorkflowCodeOutput,
+		error: WorkflowCodeRefused,
+	},
 	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
 	openWait: { name: "open-wait", success: Schema.Void },
 	openAgent: { name: "open-agent", success: AgentOpening },
@@ -145,6 +150,16 @@ export const executeWorkflowCode = <R>(
 	node: string,
 	execute: Effect.Effect<Schema.Json, WorkflowCodeRefused, R>,
 ) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.runCode, name: `execute-code/${node}`, execute })
+
+export const executeWorkflowScriptTools = <R>(
+	node: string,
+	execute: Effect.Effect<WorkflowCodeOutput, WorkflowCodeRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.runScriptTools,
+		name: `execute-code-tools/${node}`,
+		execute,
+	})
 
 export const callWorkflowTool = <R>(
 	node: string,

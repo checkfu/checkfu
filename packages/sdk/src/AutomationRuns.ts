@@ -23,6 +23,19 @@ export const AutomationRunIncoming = Schema.Struct({
 	event: Schema.optionalKey(Schema.String),
 })
 
+export const AutomationScriptToolName = Schema.String.check(
+	Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
+)
+
+export const AutomationScriptCall = Schema.Struct({
+	tool: AutomationScriptToolName,
+	call: PositiveInt,
+	item_index: Schema.optionalKey(NonNegativeInt),
+	duration_ms: NonNegativeInt,
+	error_type: Schema.optionalKey(ErrorType),
+})
+export type AutomationScriptCall = typeof AutomationScriptCall.Type
+
 export const AutomationRunStep = Schema.Struct({
 	node: AutomationNodeId,
 	type: Schema.Literals([
@@ -48,6 +61,7 @@ export const AutomationRunStep = Schema.Struct({
 	input_tokens: Schema.optionalKey(NonNegativeInt),
 	error: Schema.optionalKey(Schema.Struct({ type: ErrorType, message: ErrorMessage })),
 	output: Schema.optionalKey(Schema.Json),
+	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
 	session_id: Schema.optionalKey(ResourceId),
 	agent: Schema.optionalKey(
 		Schema.Struct({ id: ResourceId, version: PositiveInt }).annotate({

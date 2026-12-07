@@ -63157,7 +63157,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"text": {
 										"type": "string",
@@ -63734,7 +63734,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									}
 								},
 								"required": ["start", "nodes"],
@@ -64264,7 +64264,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -65475,7 +65475,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -66154,7 +66154,7 @@
 														"additionalProperties": {
 															"$ref": "#/components/schemas/AutomationNode_1"
 														},
-														"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+														"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 													},
 													"platform_triggers": {
 														"type": "array",
@@ -67366,7 +67366,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -68551,7 +68551,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -69802,7 +69802,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -70419,7 +70419,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -71606,7 +71606,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -72803,7 +72803,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -119229,6 +119229,40 @@
 						"additionalProperties": false
 					},
 					"output": {},
+					"script_calls": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"tool": {
+									"type": "string",
+									"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+								},
+								"call": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"item_index": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"duration_ms": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"error_type": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								}
+							},
+							"required": ["tool", "call", "duration_ms"],
+							"additionalProperties": false
+						}
+					},
 					"session_id": {
 						"type": "string",
 						"minLength": 1,
@@ -119794,7 +119828,43 @@
 							"timeout": {
 								"type": "integer",
 								"minimum": 1,
-								"maximum": 30
+								"maximum": 300
+							},
+							"tools": {
+								"type": "object",
+								"patternProperties": {
+									"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+										"type": "object",
+										"properties": {
+											"target": {
+												"$ref": "#/components/schemas/AutomationToolTarget_1"
+											},
+											"vault_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											"credential_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											"idempotent": {
+												"type": "boolean",
+												"description": "Allow repeating the call only if the operation is safe to repeat."
+											}
+										},
+										"required": ["target", "vault_id", "credential_id"],
+										"additionalProperties": false
+									}
+								},
+								"additionalProperties": false,
+								"maxProperties": 16
+							},
+							"max_calls": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 16
 							},
 							"guard": {
 								"type": "object",
@@ -120584,7 +120654,43 @@
 									"timeout": {
 										"type": "integer",
 										"minimum": 1,
-										"maximum": 30
+										"maximum": 300
+									},
+									"tools": {
+										"type": "object",
+										"patternProperties": {
+											"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+												"type": "object",
+												"properties": {
+													"target": {
+														"$ref": "#/components/schemas/AutomationToolTarget_1"
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"idempotent": {
+														"type": "boolean",
+														"description": "Allow repeating the call only if the operation is safe to repeat."
+													}
+												},
+												"required": ["target", "vault_id", "credential_id"],
+												"additionalProperties": false
+											}
+										},
+										"additionalProperties": false,
+										"maxProperties": 16
+									},
+									"max_calls": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 16
 									},
 									"guard": {
 										"not": {}
@@ -121386,7 +121492,43 @@
 							"timeout": {
 								"type": "integer",
 								"minimum": 1,
-								"maximum": 30
+								"maximum": 300
+							},
+							"tools": {
+								"type": "object",
+								"patternProperties": {
+									"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+										"type": "object",
+										"properties": {
+											"target": {
+												"$ref": "#/components/schemas/AutomationToolTarget"
+											},
+											"vault_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											"credential_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											"idempotent": {
+												"type": "boolean",
+												"description": "Allow repeating the call only if the operation is safe to repeat."
+											}
+										},
+										"required": ["target", "vault_id", "credential_id"],
+										"additionalProperties": false
+									}
+								},
+								"additionalProperties": false,
+								"maxProperties": 16
+							},
+							"max_calls": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 16
 							},
 							"guard": {
 								"type": "object",
@@ -122176,7 +122318,43 @@
 									"timeout": {
 										"type": "integer",
 										"minimum": 1,
-										"maximum": 30
+										"maximum": 300
+									},
+									"tools": {
+										"type": "object",
+										"patternProperties": {
+											"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+												"type": "object",
+												"properties": {
+													"target": {
+														"$ref": "#/components/schemas/AutomationToolTarget"
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"idempotent": {
+														"type": "boolean",
+														"description": "Allow repeating the call only if the operation is safe to repeat."
+													}
+												},
+												"required": ["target", "vault_id", "credential_id"],
+												"additionalProperties": false
+											}
+										},
+										"additionalProperties": false,
+										"maxProperties": 16
+									},
+									"max_calls": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 16
 									},
 									"guard": {
 										"not": {}
@@ -122665,6 +122843,40 @@
 						"additionalProperties": false
 					},
 					"output": {},
+					"script_calls": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"tool": {
+									"type": "string",
+									"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+								},
+								"call": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"item_index": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"duration_ms": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"error_type": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								}
+							},
+							"required": ["tool", "call", "duration_ms"],
+							"additionalProperties": false
+						}
+					},
 					"session_id": {
 						"type": "string",
 						"minLength": 1,

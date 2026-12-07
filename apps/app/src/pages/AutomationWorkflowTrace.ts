@@ -85,6 +85,22 @@ export function automationTrace<M>(
 								.children(`Agent version ${step.agent.version}`),
 					step.session_id === undefined ? null : openSession(step.session_id, index),
 					step.error === undefined ? null : h.span.children(step.error.message),
+					step.script_calls === undefined
+						? null
+						: h.details.children(
+								h.summary.children("Script calls"),
+								h.ol.children(
+									step.script_calls.map(({ tool, call, item_index, duration_ms, error_type }) =>
+										h.li
+											.key(`${item_index ?? "step"}/${call}`)
+											.children(
+												item_index === undefined ? null : `Item ${item_index + 1} · `,
+												h.code.children(tool),
+												` · ${error_type ?? "Succeeded"} · ${duration_ms} ms`,
+											),
+									),
+								),
+							),
 					...(step.criteria ?? []).map(({ attempt, checks }) =>
 						h.div
 							.key(String(attempt))

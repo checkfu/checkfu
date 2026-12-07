@@ -46,7 +46,8 @@ const unavailable = refusal(
 	"The MCP tool list could not be read with this credential.",
 )
 const missing = refusal("tool_not_found", "The selected MCP tool is unavailable.")
-const oversized = refusal("tool_result_too_large", "The tool result exceeds 2 KiB.")
+const oversized = (limit: number) =>
+	refusal("tool_result_too_large", `The tool result exceeds ${limit / 1024} KiB.`)
 
 export const readAutomationToolCatalog = (harness: Pick<SessionHostShape, "mcpList">) =>
 	Effect.fn(function* (credential: ToolCredential, url: string, callId: string) {
@@ -73,11 +74,22 @@ export const AutomationToolCatalogLive = Layer.effect(
 	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), readAutomationToolCatalog),
 )
 
-type McpStep = { node: string; credential: ToolCredential; target: McpTarget }
+type McpStep = { node: string; credential: ToolCredential; target: McpTarget; scriptTool?: string }
+const catalogProblem = ({ node, scriptTool }: McpStep, message: string) => ({
+	node,
+	problem: scriptTool === undefined ? message : `${scriptTool}: ${message}`,
+})
 
 export const automationMcpTools = (graph: AutomationGraph): ReadonlyArray<McpStep> =>
-	Object.entries(graph.nodes).flatMap(([node, step]) => {
+	Object.entries(graph.nodes).flatMap<McpStep>(([node, step]) => {
 		const tool = step.type === "each" ? step.do : step
+		if (tool.type === "code") {
+			return Object.entries(tool.tools ?? {}).flatMap(([scriptTool, credential]) =>
+				credential.target.type === "mcp"
+					? [{ node, scriptTool, credential, target: credential.target }]
+					: [],
+			)
+		}
 		return tool.type === "tool" && tool.target.type === "mcp"
 			? [{ node, credential: tool, target: tool.target }]
 			: []
@@ -109,10 +121,7 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 				const [first] = group
 				const url = parsePublicHttpsWebhookUrl(first.target.url)
 				if (url === null) {
-					return group.map(({ node }) => ({
-						node,
-						problem: "Use a public HTTPS URL for the tool.",
-					}))
+					return group.map((tool) => catalogProblem(tool, "Use a public HTTPS URL for the tool."))
 				}
 				const catalog = yield* list(
 					first.credential,
@@ -123,11 +132,11 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 					Effect.catchTag("WorkflowToolRefused", () => Effect.succeedNone),
 				)
 				if (Option.isNone(catalog)) {
-					return group.map(({ node }) => ({ node, problem: unavailable.message }))
+					return group.map((tool) => catalogProblem(tool, unavailable.message))
 				}
 				const names = new Set(catalog.value.map(({ name }) => name))
-				return group.flatMap(({ node, target }) =>
-					names.has(target.name) ? [] : [{ node, problem: missing.message }],
+				return group.flatMap((tool) =>
+					names.has(tool.target.name) ? [] : [catalogProblem(tool, missing.message)],
 				)
 			}),
 		{ concurrency: 8 },
@@ -138,6 +147,7 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 export const makeAutomationTool = (
 	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">,
 	hasCredential: WorkspaceCredentialCheck,
+	outputLimit = MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 ) => {
 	const list = readAutomationToolCatalog(harness)
 	const callMcp = Effect.fn(function* (
@@ -191,12 +201,12 @@ export const makeAutomationTool = (
 				built,
 				callId,
 				undefined,
-				MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
+				outputLimit,
 			),
 		).pipe(Effect.mapError(() => failed))
 		const answer = Option.getOrUndefined(decodeOpenApi(response))
 		if (answer?.ok !== true) {
-			return yield* Effect.fail(answer?.too_large === true ? oversized : failed)
+			return yield* Effect.fail(answer?.too_large === true ? oversized(outputLimit) : failed)
 		}
 		if (answer.status < 200 || answer.status >= 300) {
 			return yield* Effect.fail(
@@ -231,8 +241,8 @@ export const makeAutomationTool = (
 			const output = yield* request.target.type === "mcp"
 				? callMcp(request, url, call_id, request.target.name)
 				: callOpenApi(request, url, call_id)
-			if (utf8.encode(JSON.stringify(output)).length > MAX_AUTOMATION_TOOL_OUTPUT_BYTES) {
-				return yield* Effect.fail(oversized)
+			if (utf8.encode(JSON.stringify(output)).length > outputLimit) {
+				return yield* Effect.fail(oversized(outputLimit))
 			}
 			return { output }
 		}),

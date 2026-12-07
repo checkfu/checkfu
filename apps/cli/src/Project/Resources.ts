@@ -316,6 +316,16 @@ export const automationDependencyIds = (body: {
 	...mountedMemoryStores(body.resources),
 	...(body.polling?.credential === undefined ? [] : [body.polling.credential.vault_id]),
 	...Object.values(body.nodes ?? {}).flatMap((node) => {
+		const action = node.type === "each" ? node.do : node
+		if (action.type === "tool") {
+			return [action.vault_id]
+		}
+		if (action.type === "http" && action.credential !== undefined) {
+			return [action.credential.vault_id]
+		}
+		if (action.type === "code") {
+			return Object.values(action.tools ?? {}).map(({ vault_id }) => vault_id)
+		}
 		if (node.type === "run") {
 			return [node.automation_id]
 		}

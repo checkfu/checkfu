@@ -222,7 +222,7 @@ const CheckfuLive = Checkfu.layer(
 			),
 		),
 		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
-		Layer.provide(AutomationCodeLive),
+		Layer.provide(AutomationCodeLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),

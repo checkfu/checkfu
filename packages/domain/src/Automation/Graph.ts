@@ -2,10 +2,13 @@ import {
 	AutomationGraph,
 	AutomationRunStep,
 	DEFAULT_AUTOMATION_GRAPH,
+	DEFAULT_AUTOMATION_SCRIPT_CALLS,
 	MAX_AUTOMATION_CHOICES,
+	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_EACH_ITEMS,
 	MAX_AUTOMATION_EACH_OUTPUT_BYTES,
+	MAX_AUTOMATION_EACH_SCRIPT_CALLS,
 	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_RUN_STEPS,
@@ -20,6 +23,7 @@ import type {
 	AutomationId,
 	AutomationNode,
 	AutomationQuestion,
+	AutomationScriptCall,
 	SessionId,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -28,7 +32,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import type { AutomationStepStart } from "./AutomationRunActivities.ts"
-import type { WorkflowCodeRequest } from "./WorkflowCode.external.ts"
+import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
 import { branchExits, followRepeat, nodeVisitKey, repeatExits } from "./WorkflowLoop.ts"
 
@@ -583,6 +587,33 @@ const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> =
 		: [`${id}: items must be a single reference to a list.`]
 }
 
+const scriptProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	const script = node.type === "each" ? node.do : node
+	if (script.type !== "code") {
+		return []
+	}
+	if (Object.keys(script.tools ?? {}).length > 0) {
+		return node.type === "each" &&
+			(node.max_items ?? MAX_AUTOMATION_EACH_ITEMS) *
+				(script.max_calls ?? DEFAULT_AUTOMATION_SCRIPT_CALLS) >
+				MAX_AUTOMATION_EACH_SCRIPT_CALLS
+			? [
+					`${id}: lower the item limit or the per-script call limit to allow at most ${MAX_AUTOMATION_EACH_SCRIPT_CALLS} calls in the step.`,
+				]
+			: []
+	}
+	return [
+		...((script.timeout ?? 0) > MAX_AUTOMATION_CODE_TIMEOUT_SECONDS
+			? [
+					`${id}: set a script timeout of at most ${MAX_AUTOMATION_CODE_TIMEOUT_SECONDS} seconds or declare a script tool.`,
+				]
+			: []),
+		...(script.max_calls === undefined
+			? []
+			: [`${id}: declare a script tool before setting max_calls.`]),
+	]
+}
+
 const guardProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
 	if (node.type !== "http" && node.type !== "code" && node.type !== "tool") {
 		return []
@@ -697,6 +728,7 @@ export const graphProblems = (
 			...decideProblems(id, node),
 			...httpProblems(id, node),
 			...eachProblems(id, node),
+			...scriptProblems(id, node),
 			...guardProblems(id, node),
 			...agentProblems(id, node),
 			...(defaults === undefined ? [] : agentDefaultProblems(id, node, defaults, startingMessage)),
@@ -929,7 +961,7 @@ export interface AutomationEffects<R> {
 	readonly code: (
 		id: string,
 		request: WorkflowCodeRequest,
-	) => Effect.Effect<Json, JudgmentFailure, R>
+	) => Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R>
 	readonly tool: (
 		id: string,
 		request: WorkflowToolRequest,
@@ -1035,9 +1067,11 @@ const checkGuard = <R>(
 		}
 	})
 
+type WorkflowActionFailure = JudgmentFailure & Pick<WorkflowCodeOutput, "script_calls">
+
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
-	readonly execute: Effect.Effect<Json, JudgmentFailure, R> | undefined
+	readonly execute: Effect.Effect<WorkflowCodeOutput, WorkflowActionFailure, R> | undefined
 }
 
 const renderAction = <R>(
@@ -1061,7 +1095,10 @@ const renderAction = <R>(
 			...summary,
 			...(node.credential === undefined ? {} : { credential: node.credential }),
 		}
-		return { summary, execute: effects?.http(id, request) }
+		return {
+			summary,
+			execute: effects?.http(id, request).pipe(Effect.map((output) => ({ output }))),
+		}
 	}
 	if (node.type === "tool") {
 		const args = mapArguments(node.arguments, (text) => resolveTemplate(text, context, steps))
@@ -1072,17 +1109,21 @@ const renderAction = <R>(
 				name: target.type === "mcp" ? target.name : target.operation.name,
 				arguments: args,
 			},
-			execute: effects?.tool(id, {
-				target,
-				vault_id: node.vault_id,
-				credential_id: node.credential_id,
-				arguments: args,
-			}),
+			execute: effects
+				?.tool(id, {
+					target,
+					vault_id: node.vault_id,
+					credential_id: node.credential_id,
+					arguments: args,
+				})
+				.pipe(Effect.map((output) => ({ output }))),
 		}
 	}
 	const request: WorkflowCodeRequest = {
 		script: node.script,
 		timeout: node.timeout ?? 5,
+		...(node.tools === undefined ? {} : { tools: node.tools }),
+		...(node.max_calls === undefined ? {} : { max_calls: node.max_calls }),
 		input: {
 			trigger: { ...context },
 			nodes: Object.fromEntries(
@@ -1124,7 +1165,7 @@ const runEach = <R>(
 				)
 				return Effect.result(
 					action.execute ??
-						Effect.fail({
+						Effect.fail<WorkflowActionFailure>({
 							error_type: "workflow_action_unavailable",
 							message: "The workflow action is unavailable.",
 							unrecoverable: false,
@@ -1134,23 +1175,32 @@ const runEach = <R>(
 			{ concurrency: node.concurrency ?? 1 },
 		)
 		const outputs: Array<Json> = []
-		for (const result of results) {
+		const calls: Array<AutomationScriptCall> = []
+		let failure: WorkflowActionFailure | undefined
+		for (const [item_index, result] of results.entries()) {
+			const scriptCalls = Result.isFailure(result)
+				? result.failure.script_calls
+				: result.success.script_calls
+			calls.push(...(scriptCalls ?? []).map((call) => ({ ...call, item_index })))
 			if (Result.isFailure(result)) {
-				return yield* Effect.fail(result.failure)
+				failure ??= result.failure
+			} else {
+				outputs.push(result.success.output)
 			}
-			outputs.push(result.success)
 		}
-		if (
-			new TextEncoder().encode(JSON.stringify(outputs)).byteLength >
-			MAX_AUTOMATION_EACH_OUTPUT_BYTES
-		) {
+		const trace = calls.length === 0 ? {} : { script_calls: calls }
+		if (failure !== undefined) {
+			return yield* Effect.fail({ ...failure, ...trace })
+		}
+		if (utf8.encode(JSON.stringify(outputs)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
 			return yield* Effect.fail({
 				error_type: "workflow_each_output_too_large",
 				message: `The combined results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
 				unrecoverable: false,
-			} satisfies JudgmentFailure)
+				...trace,
+			})
 		}
-		return outputs
+		return { output: outputs, ...trace } satisfies WorkflowCodeOutput
 	})
 
 const guardAction = <R>(
@@ -1369,7 +1419,7 @@ export const walkGraph = <R>(
 			if (node.type === "each") {
 				const items = resolveTemplate(node.items, context(), steps)
 				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS
-				let failure: JudgmentFailure | undefined
+				let failure: WorkflowActionFailure | undefined
 				if (!isList(items) || items.length > maxItems) {
 					failure = {
 						error_type: "workflow_each_items_invalid",
@@ -1389,11 +1439,11 @@ export const walkGraph = <R>(
 					spent += items.length
 					const output = yield* Effect.result(
 						effects === undefined
-							? Effect.succeed([])
+							? Effect.succeed<WorkflowCodeOutput>({ output: [] })
 							: runEach(activity, node, items, context(), steps, effects),
 					)
 					if (Result.isSuccess(output)) {
-						yield* append({ node: id, type: "each", exit: "out", output: output.success })
+						yield* append({ node: id, type: "each", exit: "out", ...output.success })
 						at = node.then.out
 						continue
 					}
@@ -1403,6 +1453,7 @@ export const walkGraph = <R>(
 					node: id,
 					type: "each",
 					exit: "error",
+					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
 					error: { type: failure.error_type, message: failure.message },
 				})
 				if (node.then.error === null) {
@@ -1460,7 +1511,7 @@ export const walkGraph = <R>(
 				const guarded = yield* Effect.result(
 					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)
-				let result: Result.Result<Json, JudgmentFailure>
+				let result: Result.Result<WorkflowCodeOutput, WorkflowActionFailure>
 				let guard: AutomationRunStep["guard"]
 				if (Result.isFailure(guarded)) {
 					result = Result.fail(guarded.failure)
@@ -1496,6 +1547,7 @@ export const walkGraph = <R>(
 					const failure = result.failure
 					yield* append({
 						...trace,
+						...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
 						exit: "error",
 						error: { type: failure.error_type, message: failure.message },
 					})
@@ -1504,7 +1556,7 @@ export const walkGraph = <R>(
 					}
 					at = node.then.error
 				} else {
-					yield* append({ ...trace, exit: "out", output: result.success })
+					yield* append({ ...trace, exit: "out", ...result.success })
 					at = node.then.out
 				}
 				continue

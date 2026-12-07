@@ -1,6 +1,7 @@
 import type { WorkflowCodeRequest } from "@checkfu/domain/Automation/WorkflowCode.external"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
+	CodemodeOutcome,
 	CodemodeRemoteExchange,
 	CodemodeRemoteRequest,
 } from "@earendil-works/pi-codemode/portable"
@@ -11,9 +12,16 @@ import { hostOf } from "../WorkerHost.ts"
 
 export type SandboxWorkflowRequest = Pick<WorkflowCodeRequest, "script" | "timeout"> & {
 	readonly input: string
+	readonly tools?: ReadonlyArray<string>
 }
 
-export type SandboxWorkflowResult =
+export type SandboxWorkflowCall = (
+	tool: string,
+	args: unknown,
+	call: number,
+) => Promise<CodemodeOutcome>
+
+export type SandboxWorkflowResult = (
 	| { readonly output: Schema.Json }
 	| {
 			readonly error:
@@ -22,6 +30,7 @@ export type SandboxWorkflowResult =
 				| "code_result_invalid"
 				| "code_result_too_large"
 	  }
+) & { readonly script_tools_supported?: true }
 
 const SANDBOX_CLASS = "CodemodeSandbox"
 const sandboxWorkerEntry = import.meta.url.endsWith(".ts")
@@ -47,6 +56,7 @@ export class CodemodeSandbox extends Cloudflare.DurableObject<
 		) => Effect.Effect<void>
 		readonly executeWorkflow: (
 			request: SandboxWorkflowRequest,
+			call?: SandboxWorkflowCall,
 		) => Effect.Effect<SandboxWorkflowResult>
 	}
 >()(SANDBOX_CLASS) {}
