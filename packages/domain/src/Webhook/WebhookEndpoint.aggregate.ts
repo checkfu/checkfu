@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
 	ClaimWebhookIdempotencyKey,
@@ -45,7 +46,9 @@ export const WebhookEndpointState = Schema.Struct({
 		"disabled_sustained_failure",
 		"deleted",
 	]),
-	workspace_id: Schema.String,
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
 	url: Schema.String,
 	description: Schema.String,
 	event_types: Schema.String,

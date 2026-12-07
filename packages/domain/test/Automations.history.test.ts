@@ -58,6 +58,58 @@ describe("automation event decoding", () => {
 		})
 	})
 
+	it("restores v0.0.2 snapshots with their firing limit, pending report and poll cursor", () => {
+		const decode = Schema.decodeUnknownSync(AutomationStateSnapshot)
+		const encode = Schema.encodeSync(AutomationStateSnapshot)
+		const polling = '{"url":"https://example.com/items","every_seconds":60}'
+		const restored = decode({
+			schema_version: 1,
+			state: {
+				status: "active",
+				runs: 4,
+				reported: 1,
+				pending_runs: [3],
+				routed_runs: [3, 4],
+				recent_firings: [10_000, 11_000, 12_000],
+				last_scheduled_at: 0,
+				activation: 1,
+				revision: 2,
+				agent_id: "agent_1",
+				agent_version: 2,
+				environment_id: "env_1",
+				schedule_expression: "",
+				schedule_timezone: "",
+				polling,
+				poll_cursor: "next-page",
+				poll_requested_at: 13_000,
+				poll_settled_at: 12_000,
+				created_at: 9000,
+				updated_at: 11_000,
+				archived_at: null,
+			},
+		})
+		expect(restored).toMatchObject({
+			workspace_id: "ws_default",
+			runs: 4,
+			reported: 1,
+			reported_out_of_order: true,
+			firing_window_start: 10_000,
+			firing_window_count: 3,
+			schedule_once_at: 0,
+			schedule_retry_at: 0,
+			agent_version: 2,
+			revision: 2,
+			polling,
+			poll_cursor: "next-page",
+			poll_cursor_for: polling,
+			poll_requested_at: 13_000,
+			poll_settled_at: 12_000,
+		})
+		const snapshot = encode(restored)
+		expect(snapshot.schema_version).toBe(3)
+		expect(decode(snapshot)).toEqual(restored)
+	})
+
 	it("round-trips version 3 snapshots cleanly", () => {
 		const decode = Schema.decodeUnknownSync(AutomationStateSnapshot)
 		const encode = Schema.encodeSync(AutomationStateSnapshot)

@@ -88,7 +88,7 @@ describe("Alchemy stack and worker entry", () => {
 					logs: { enabled: true, invocationLogs: false },
 				})
 				expect(stack).toBeDefined()
-				expect(AgentView.definition.version).toBe(17)
+				expect(AgentView.definition.version).toBe(18)
 
 				const devStateLayer = stack.state.pipe(
 					Layer.provide(

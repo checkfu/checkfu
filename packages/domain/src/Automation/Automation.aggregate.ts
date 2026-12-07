@@ -22,7 +22,7 @@ import {
 	RequestAutomationPoll,
 	SettleAutomationPoll,
 } from "./AutomationPoll.command.ts"
-import { NonNegativeInt, PAUSED_MANUALLY } from "./AutomationTypes.ts"
+import { NonNegativeInt, PAUSED_MANUALLY, PositiveInt } from "./AutomationTypes.ts"
 import {
 	AutomationAlreadyExists,
 	AutomationCreated,
@@ -95,14 +95,60 @@ export type AutomationState = typeof AutomationState.Type
 
 export const AUTOMATION_STATE_SCHEMA_VERSION = 3 as const
 
-export const AutomationStateSnapshot = Schema.Struct({
-	schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
-	state: AutomationState,
-}).pipe(
+const ReleasedAutomationState = AutomationState.mapFields(
+	({
+		reported_out_of_order: _reportedOutOfOrder,
+		firing_window_start: _firingWindowStart,
+		firing_window_count: _firingWindowCount,
+		poll_cursor_for: _pollCursorFor,
+		...fields
+	}) => ({
+		...fields,
+		pending_runs: Schema.optionalKey(
+			Schema.Array(
+				Schema.Union([PositiveInt, Schema.Struct({ first: PositiveInt, last: PositiveInt })]),
+			),
+		),
+		recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
+		schedule_retry_at: Schema.optionalKey(PositiveInt),
+		schedule_once_at: Schema.optionalKey(fields.schedule_once_at),
+		polling: Schema.optionalKey(fields.polling),
+		poll_cursor: Schema.optionalKey(fields.poll_cursor),
+		poll_requested_at: Schema.optionalKey(fields.poll_requested_at),
+		poll_settled_at: Schema.optionalKey(fields.poll_settled_at),
+	}),
+)
+
+export const AutomationStateSnapshot = Schema.Union([
+	Schema.Struct({
+		schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
+		state: AutomationState,
+	}),
+	Schema.Struct({ schema_version: Schema.Literal(1), state: ReleasedAutomationState }),
+]).pipe(
 	Schema.decodeTo(
 		Schema.toType(AutomationState),
 		SchemaTransformation.transform({
-			decode: (snapshot) => snapshot.state,
+			decode: (snapshot) => {
+				if (snapshot.schema_version === AUTOMATION_STATE_SCHEMA_VERSION) {
+					return snapshot.state
+				}
+				const { pending_runs, recent_firings = [], ...state } = snapshot.state
+				const polling = state.polling ?? ""
+				return {
+					...state,
+					reported_out_of_order: pending_runs !== undefined,
+					firing_window_start: recent_firings[0] ?? 0,
+					firing_window_count: recent_firings.length,
+					schedule_retry_at: state.schedule_retry_at ?? 0,
+					schedule_once_at: state.schedule_once_at ?? 0,
+					polling,
+					poll_cursor: state.poll_cursor ?? null,
+					poll_cursor_for: polling,
+					poll_requested_at: state.poll_requested_at ?? 0,
+					poll_settled_at: state.poll_settled_at ?? 0,
+				}
+			},
 			encode: (state) => ({ schema_version: AUTOMATION_STATE_SCHEMA_VERSION, state }),
 		}),
 	),
