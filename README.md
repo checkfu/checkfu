@@ -12,6 +12,35 @@
 
 Built on Cloudflare Workers, Durable Objects, [Pi Durable](https://github.com/earendil-works), [Alchemy](https://alchemy.run), and [Effect](https://effect.website).
 
+## Integration catalog coverage
+
+These counts come from the Integrations snapshot installed by this Checkfu checkout. A supported catalog adapter has vendor protocol evidence. The [Integrations guide](apps/docs/guides/incoming-integrations.mdx) covers the incoming setup available in Checkfu.
+
+<!-- catalog-coverage:start -->
+| Surface | Listed | Supported | Evidence |
+| --- | ---: | ---: | --- |
+| Ranked definitions | 500 | 268 | 232 remaining |
+| Curated services | 260 | — | Vendor sources in definitions |
+| Model providers | 12 | 12 |  |
+| Curated MCP servers | 122 | 122 |  |
+| Indexed MCP servers | 1494 | 1474 | Credential-free probes |
+| Vendor webhook sources | 105 | 28 | Vendor SDK and published example checks |
+| Standard Webhooks | 1 | 1 | Reference implementation check |
+| Webhook subscriptions | 40 | 9 | Request and response fixtures |
+| Polling recipes | 12 | 12 | Vendor response fixtures |
+| Polling services | 4 | 4 | Distinct services with a recipe |
+| Services with an API base | 221 | 221 |  |
+| Credential checks | 214 | 214 | Request and response fixtures |
+| API actions | 213 | 213 | Request builders |
+| Linked OpenAPI documents | 68 | 68 | Import metadata |
+| Channels | 8 | 3 | Vendor SDK and message examples |
+| Guided custom surfaces | 4 | 4 | Package forms for MCP, polls, channels, and webhooks |
+
+SDK checks cover agentmail, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
+Published vendor examples cover bitbucket, checkr, customer-io, discourse, elevenlabs, exa, grafana, hugging-face, loops, mindee, razorpay, slack, smartlead, square, telegram, toggl-track, twilio, typeform.
+Sources awaiting vendor evidence include notion.
+<!-- catalog-coverage:end -->
+
 ## Quickstart
 
 Requires Node.js 22+, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx).

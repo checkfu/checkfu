@@ -202,6 +202,19 @@ let generated: ReadonlyArray<EmittedArtifact> | undefined
 export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> =>
 	(generated ??= buildAllArtifacts())
 
+const coverageBlock = /^<!-- catalog-coverage:start -->\n[\s\S]*?^<!-- catalog-coverage:end -->$/mu
+const coverageReadme = "README.md"
+
+const integrationCoverage = (repoRoot: string): EmittedArtifact => {
+	const installed = new URL("../README.md", import.meta.resolve("@checkfu/integrations/catalog"))
+	const coverage = coverageBlock.exec(readFileSync(installed, "utf8"))?.[0]
+	const readme = readFileSync(join(repoRoot, coverageReadme), "utf8")
+	if (coverage === undefined || !coverageBlock.test(readme)) {
+		throw new Error("Expected a catalog coverage block in the Integrations and Checkfu READMEs.")
+	}
+	return { relativePath: coverageReadme, content: readme.replace(coverageBlock, () => coverage) }
+}
+
 export interface GenerateResult {
 	readonly ok: boolean
 	readonly drifted: ReadonlyArray<string>
@@ -214,8 +227,8 @@ export const runGenerate = (options?: {
 	const repoRoot = options?.repoRoot ?? REPO_ROOT
 	const check = options?.check ?? false
 	const artifacts = generateAllArtifacts()
-	checkOutputPaths(repoRoot, artifacts)
-	const formatted = formatArtifacts(artifacts, repoRoot)
+	checkOutputPaths(repoRoot, [...artifacts, { relativePath: coverageReadme, content: "" }])
+	const formatted = [...formatArtifacts(artifacts, repoRoot), integrationCoverage(repoRoot)]
 	const stale = staleArtifacts(repoRoot, formatted)
 
 	if (!check) {
@@ -248,9 +261,7 @@ export const runGenerate = (options?: {
 		}
 		if (existing !== artifact.content) {
 			drifted.push(artifact.relativePath)
-			process.stderr.write(
-				`forge drift: ${relative(repoRoot, target)} differs from CheckfuApi contract\n`,
-			)
+			process.stderr.write(`forge drift: ${relative(repoRoot, target)} differs from its source\n`)
 		}
 	}
 
@@ -259,9 +270,7 @@ export const runGenerate = (options?: {
 		return { ok: false, drifted }
 	}
 
-	process.stdout.write(
-		`forge: ${formatted.length} generated artifact(s) match CheckfuApi contract\n`,
-	)
+	process.stdout.write(`forge: ${formatted.length} generated artifact(s) match their sources\n`)
 	return { ok: true, drifted: [] }
 }
 
