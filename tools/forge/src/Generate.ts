@@ -9,9 +9,11 @@ import {
 	writeFileSync,
 } from "node:fs"
 import { dirname, join, posix, relative, resolve } from "node:path"
+import * as HarnessLimits from "@checkfu/harnesses/session-protocol"
 import { channels } from "@checkfu/integrations/channels"
 import { webhooks } from "@checkfu/integrations/webhooks"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
+import * as SdkLimits from "@checkfu/sdk/Limits"
 import { parse } from "@cloudflare/forge"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "./ApplySchemas.ts"
@@ -22,10 +24,6 @@ import { generateSdkFiles } from "./SdkTransformer.ts"
 
 const THIS_DIR = import.meta.dirname
 export const REPO_ROOT = resolve(THIS_DIR, "../../..")
-
-const harnessPackage = import.meta.resolve("@checkfu/harnesses/package.json")
-const harnessProtocol = (name: string): string =>
-	readFileSync(new URL(`./src/Protocol/${name}.ts`, harnessPackage), "utf8")
 
 const generatedDirectories = {
 	cli: "apps/cli/src/generated",
@@ -39,28 +37,12 @@ export interface EmittedArtifact {
 }
 
 // Keep the portable Worker and container bounds aligned with the SDK's public limits.
-const harnessLimits = (): string => {
-	const limits = readFileSync(join(REPO_ROOT, "packages/sdk/src/Limits.ts"), "utf8")
-	const names = [
-		"MAX_MESSAGE_TEXT_LENGTH",
-		"MAX_TOOL_CALLS_PER_TURN",
-		"MAX_TOOL_INPUT_JSON_LENGTH",
-		"MAX_QUERY_INTEGER",
-	]
-	return (
-		names
-			.map((name) => {
-				const definition = limits
-					.split("\n")
-					.find((line) => line.startsWith(`export const ${name} = `))
-				if (definition === undefined) {
-					throw new Error(`Missing SDK limit ${name}`)
-				}
-				return definition
-			})
-			.join("\n") + "\n"
-	)
-}
+const sharedHarnessLimits = [
+	"MAX_MESSAGE_TEXT_LENGTH",
+	"MAX_TOOL_CALLS_PER_TURN",
+	"MAX_TOOL_INPUT_JSON_LENGTH",
+	"MAX_QUERY_INTEGER",
+] as const
 
 const inboundSourceNames = (): string => {
 	const names = Object.fromEntries(
@@ -88,8 +70,11 @@ const sdkVersion = (): string => {
 }
 
 const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
-	if (harnessProtocol("Limits") !== harnessLimits()) {
-		throw new Error("The installed harness package limits must match the Checkfu SDK limits.")
+	const mismatch = sharedHarnessLimits.find((limit) => HarnessLimits[limit] !== SdkLimits[limit])
+	if (mismatch !== undefined) {
+		throw new Error(
+			`Harness ${mismatch} (${HarnessLimits[mismatch]}) differs from the SDK (${SdkLimits[mismatch]}).`,
+		)
 	}
 	const openApiJson = exportDeterministicOpenApiJson()
 	const forge = parse(openApiJson)
