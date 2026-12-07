@@ -70,6 +70,11 @@ export class AutomationRevisionConflict extends Domain.Rejection(
 	},
 ) {}
 
+export class AutomationDefaultAgentChangeNeedsAdmission extends Domain.Rejection(
+	"AutomationDefaultAgentChangeNeedsAdmission",
+	{ automation_id: AutomationId },
+) {}
+
 export class AutomationDefaultReferencesUnavailable extends Domain.Rejection(
 	"AutomationDefaultReferencesUnavailable",
 	{
@@ -124,8 +129,13 @@ export class UpdateAutomationWithEnvironment extends Domain.Command(
 	"UpdateAutomationWithEnvironment",
 	{
 		...changes,
-		input: { ...updateFields, ...updateEnvironmentFields, ...clearAgent },
-		rejects: [...updateRejects, ...environmentRejects],
+		input: {
+			...updateFields,
+			...updateEnvironmentFields,
+			agent_id: StoredAutomationDefaultId,
+			agent_version: NonNegativeInt,
+		},
+		rejects: [...updateRejects, ...environmentRejects, AutomationDefaultAgentChangeNeedsAdmission],
 	},
 ) {}
 

@@ -1268,7 +1268,7 @@
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, {\n\t\t\t\t\t...retainedAgent(before.automation, command.clear_agent),\n\t\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t\t})"
+				"source": "({ before, after, command }) =>\n\t\t\t\tstoresUsableGraph({ before: before.automation, after: after.automation }, command, command)"
 			},
 			"UpdateAutomationWithEnvironment.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
@@ -1293,6 +1293,10 @@
 			"UpdateAutomationWithoutDefaults.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\t\tactiveScheduleChangeRestarts(\n\t\t\t\t\t{ before: before.automation, after: after.automation },\n\t\t\t\t\tcommand.schedule,\n\t\t\t\t)"
+			},
+			"UpdateAutomationWithEnvironment.AnEnvironmentUpdateOnlyRetainsOrClearsTheAgent": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t\tBoolean.some([\n\t\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\t\tretainsOrClearsAgent(before.automation, after.automation),\n\t\t\t\t])"
 			}
 		}
 	}

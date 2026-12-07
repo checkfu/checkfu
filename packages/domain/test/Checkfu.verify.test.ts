@@ -452,6 +452,7 @@ const STANDING = {
 	"UpdateAutomationWithEnvironment.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": "proved",
 	"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableSchedule": "proved",
 	"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableGraph": "proved",
+	"UpdateAutomationWithEnvironment.AnEnvironmentUpdateOnlyRetainsOrClearsTheAgent": "proved",
 	"UpdateAutomationWithEnvironment.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
 	"UpdateAutomationWithoutDefaults.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": "proved",
 	"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableSchedule": "proved",
