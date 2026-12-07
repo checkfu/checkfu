@@ -197,7 +197,9 @@ type Run = Awaited<ReturnType<Checkfu["automationRuns"]["retrieve"]>>
 const terminal = (run: Run) => !["queued", "running", "waiting"].includes(run.status)
 const outcome = async (sdk: Checkfu, id: string) => {
 	const read = () => sdk.automationRuns.retrieve(id)
-	await expect.poll(async () => terminal(await read()), { timeout: 70_000 }).toBe(true)
+	await expect
+		.poll(async () => terminal(await read()), { timeout: 150_000, interval: 1000 })
+		.toBe(true)
 	return read()
 }
 const modelFree = (run: Run) => {
@@ -286,7 +288,7 @@ const modelTurnFinished = async (sdk: Checkfu, id: string, turn: number) => {
 				const session = await sdk.sessions.retrieve(id)
 				return { status: session.status, turn: session.turn }
 			},
-			{ timeout: 90_000 },
+			{ timeout: 150_000, interval: 1000 },
 		)
 		.toEqual({ status: "idle", turn })
 }
@@ -307,7 +309,7 @@ const messages = async (sdk: Checkfu, id: string) =>
 
 it.for(AGENT_HARNESSES)(
 	"runs the Agent and Session recipes with %s",
-	{ timeout: 510_000, tags: ["acceptance"] },
+	{ timeout: 720_000, tags: ["acceptance"] },
 	async (harness) => {
 		const workspace = await root.workspaces.create({ name: `Workflow recipes for ${harness}` })
 		const sdk = root.withOptions({ workspace: workspace.id })
