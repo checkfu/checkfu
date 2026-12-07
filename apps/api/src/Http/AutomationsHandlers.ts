@@ -98,6 +98,8 @@ import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.co
 import {
 	AutomationRevisionConflict,
 	UpdateAutomation,
+	unsetAutomationAgent,
+	unsetAutomationEnvironment,
 } from "@checkfu/domain/Automation/UpdateAutomation.command"
 import { UpdateAutomationDecision } from "@checkfu/domain/Automation/UpdateAutomation.decision"
 import {
@@ -2031,6 +2033,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						automation_id: id,
 						expected_revision: current.revision,
 						...next,
+						agent_id: next.agent_id ?? unsetAutomationAgent,
+						environment_id: next.environment_id ?? unsetAutomationEnvironment,
 						...stored,
 						...(metadata === current.metadata ? {} : { metadata }),
 						content_changed,

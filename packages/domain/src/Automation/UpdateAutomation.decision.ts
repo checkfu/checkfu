@@ -1,9 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
-import { AgentId } from "../Agent/Agent.id.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
-import { EnvironmentId } from "../Environment/Environment.id.ts"
 import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
@@ -23,17 +21,15 @@ import {
 	AutomationRevisionConflict,
 	AutomationUpdated,
 	UpdateAutomation,
+	unsetAutomationAgent,
+	unsetAutomationEnvironment,
 } from "./UpdateAutomation.command.ts"
-
-// These reserved lookup keys have no generated resource ID and only keep the decision's reads fixed.
-const unsetAgent = AgentId.make("automation-default-unset")
-const unsetEnvironment = EnvironmentId.make("automation-default-unset")
 
 export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, {
 	reads: { agent: Agent, environment: Environment, automation: Automation },
 	keyOf: (cmd) => ({
-		agent: cmd.agent_id ?? unsetAgent,
-		environment: cmd.environment_id ?? unsetEnvironment,
+		agent: cmd.agent_id,
+		environment: cmd.environment_id,
 		automation: cmd.automation_id,
 	}),
 	decide: ({ agent, environment, automation }, cmd) => {
@@ -51,12 +47,16 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				current_revision: current.revision,
 			})
 		}
-		const agentVersion = cmd.agent_version ?? agent.state.version
+		const hasAgent = cmd.agent_id !== unsetAutomationAgent
+		const agentId = hasAgent ? cmd.agent_id : ""
+		const hasEnvironment = cmd.environment_id !== unsetAutomationEnvironment
+		const environmentId = hasEnvironment ? cmd.environment_id : ""
+		const agentVersion = hasAgent ? (cmd.agent_version ?? agent.state.version) : 0
 		const agentChanged = Boolean.some([
-			(cmd.agent_id ?? "") !== current.agent_id,
-			(cmd.agent_id === null ? 0 : agentVersion) !== current.agent_version,
+			agentId !== current.agent_id,
+			agentVersion !== current.agent_version,
 		])
-		const environmentChanged = (cmd.environment_id ?? "") !== current.environment_id
+		const environmentChanged = environmentId !== current.environment_id
 		const scheduleChanged = changesSchedule(cmd.schedule, current)
 		if (!Boolean.some([cmd.content_changed, agentChanged, environmentChanged, scheduleChanged])) {
 			return []
@@ -70,13 +70,13 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		}
 		if (
 			!isUsableGraphText(cmd.graph, cmd.text, {
-				agent_id: cmd.agent_id,
-				environment_id: cmd.environment_id,
+				agent_id: agentId,
+				environment_id: environmentId,
 			})
 		) {
 			return new AutomationGraphUnusable()
 		}
-		const checkAgent = Boolean.every([agentChanged, cmd.agent_id !== null])
+		const checkAgent = Boolean.every([agentChanged, hasAgent])
 		if (
 			Boolean.every([
 				checkAgent,
@@ -94,7 +94,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (Boolean.every([checkAgent, agentVersion > agent.state.version])) {
 			return new AgentVersionNotFound({ agent_id: agent.id, version: agentVersion })
 		}
-		const checkEnvironment = Boolean.every([environmentChanged, cmd.environment_id !== null])
+		const checkEnvironment = Boolean.every([environmentChanged, hasEnvironment])
 		if (
 			Boolean.every([
 				checkEnvironment,
@@ -122,9 +122,9 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			automation.record(
 				new AutomationUpdated({
 					...configuration,
-					agent_id: cmd.agent_id,
-					agent_version: cmd.agent_id === null ? null : agentVersion,
-					environment_id: cmd.environment_id,
+					agent_id: agentId,
+					agent_version: agentVersion,
+					environment_id: environmentId,
 					revision: current.revision + 1,
 					activation: rescheduled ? current.activation + 1 : current.activation,
 					rescheduled,
@@ -137,7 +137,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		AChangedAgentIsActiveAndHasThePinnedVersion: ({ before, after, command }) =>
 			Boolean.some([
 				after.automation.revision === before.automation.revision,
-				command.agent_id === null,
+				command.agent_id === unsetAutomationAgent,
 				Boolean.every([
 					command.agent_id === before.automation.agent_id,
 					(command.agent_version ?? before.agent.version) === before.automation.agent_version,
@@ -151,7 +151,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		AChangedEnvironmentIsActive: ({ before, after, command }) =>
 			Boolean.some([
 				after.automation.revision === before.automation.revision,
-				command.environment_id === null,
+				command.environment_id === unsetAutomationEnvironment,
 				command.environment_id === before.automation.environment_id,
 				Boolean.every([
 					before.environment.status === "active",
@@ -167,8 +167,9 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			Boolean.some([
 				after.automation.revision === before.automation.revision,
 				isUsableGraphText(command.graph, command.text, {
-					agent_id: command.agent_id,
-					environment_id: command.environment_id,
+					agent_id: command.agent_id === unsetAutomationAgent ? "" : command.agent_id,
+					environment_id:
+						command.environment_id === unsetAutomationEnvironment ? "" : command.environment_id,
 				}),
 			]),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>

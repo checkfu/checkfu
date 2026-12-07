@@ -9,7 +9,7 @@ import {
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../Session/AdmitSession.command.ts"
-import { MessageText, ResourceId } from "../Session/SessionTypes.ts"
+import { MessageText } from "../Session/SessionTypes.ts"
 import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
@@ -21,10 +21,15 @@ import {
 	AutomationSessionInputsText,
 	NonNegativeInt,
 	PositiveInt,
+	StoredAutomationDefaultId,
 } from "./AutomationTypes.ts"
 import { AutomationGraphSetting } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 import { AutomationPollingSetting } from "./Polling.ts"
+
+// These reserved lookup keys have no generated resource ID.
+export const unsetAutomationAgent = BoundedAgentId.make("automation-default-unset")
+export const unsetAutomationEnvironment = BoundedEnvironmentId.make("automation-default-unset")
 
 const AutomationConfiguration = {
 	name: AutomationName,
@@ -40,9 +45,9 @@ const AutomationConfiguration = {
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {
 	...AutomationConfiguration,
-	agent_version: Schema.NullOr(PositiveInt),
-	agent_id: Schema.NullOr(ResourceId),
-	environment_id: Schema.NullOr(ResourceId),
+	agent_version: NonNegativeInt,
+	agent_id: StoredAutomationDefaultId,
+	environment_id: StoredAutomationDefaultId,
 	revision: PositiveInt,
 	activation: NonNegativeInt,
 	rescheduled: Schema.Boolean,
@@ -62,8 +67,8 @@ export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
 		automation_id: AutomationId,
 		expected_revision: PositiveInt,
 		...AutomationConfiguration,
-		agent_id: Schema.NullOr(BoundedAgentId),
-		environment_id: Schema.NullOr(BoundedEnvironmentId),
+		agent_id: BoundedAgentId,
+		environment_id: BoundedEnvironmentId,
 		content_changed: Schema.Boolean,
 		agent_version: Schema.NullOr(PositiveInt),
 	},

@@ -95,10 +95,9 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 					...(capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id }),
 					...creation,
 					metadata: creation.metadata ?? EMPTY_RESOURCE_METADATA,
-					agent_id: cmd.agent_id,
-					agent_version:
-						agent === undefined ? null : (creation.agent_version ?? agent.state.version),
-					environment_id: cmd.environment_id,
+					agent_id: cmd.agent_id ?? "",
+					agent_version: agent === undefined ? 0 : (creation.agent_version ?? agent.state.version),
+					environment_id: cmd.environment_id ?? "",
 				}),
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),

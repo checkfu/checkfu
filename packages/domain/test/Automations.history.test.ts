@@ -29,9 +29,9 @@ describe("automation event decoding", () => {
 		const decode = Schema.decodeUnknownSync(AutomationCreated)
 		expect(() => decode(createdBeforeDescriptions)).toThrow()
 		const withoutDefaults = {
-			agent_id: null,
-			agent_version: null,
-			environment_id: null,
+			agent_id: "",
+			agent_version: 0,
+			environment_id: "",
 			text: null,
 		}
 		expect(
