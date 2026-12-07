@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import Checkfu, { CheckfuClient } from "@checkfu/sdk"
+import { createReadStream } from "node:fs"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import Checkfu, { CheckfuClient, toFile } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 
 const [baseUrl, apiKey] = process.argv.slice(2)
@@ -16,6 +20,7 @@ const effect = (use) =>
 		),
 	)
 
+const directory = await mkdtemp(join(tmpdir(), "checkfu-file-transfer-"))
 try {
 	const bytes = Uint8Array.of(0, 127, 255, 128, 10, 0)
 	const sha256 = createHash("sha256").update(bytes).digest("hex")
@@ -24,15 +29,20 @@ try {
 		filename: "file-download-qualification.bin",
 		content_type: "application/octet-stream",
 	}
+	const path = join(directory, upload.filename)
+	await writeFile(path, bytes)
 	const options = { idempotencyKey: "installed-file-download-fixture" }
-	const file = await client.files.upload({ ...upload, body: bytes }, options)
-	const retried = await effect((sdk) =>
-		sdk.files.upload({ ...upload, body: new Blob([bytes]) }, options),
+	const file = await client.files.upload(
+		{ body: createReadStream(path), content_type: upload.content_type },
+		options,
 	)
+	const normalized = await toFile(createReadStream(path), undefined, { type: upload.content_type })
+	const retried = await effect((sdk) => sdk.files.upload({ body: normalized }, options))
 	assert.equal(retried.id, file.id)
 	const metadata = await client.files.retrieve(file.id)
 	assert.equal(metadata.size, bytes.length)
 	assert.equal(metadata.sha256, sha256)
+	assert.equal(metadata.filename, upload.filename)
 	assert.equal(metadata.content_type, upload.content_type)
 	for (const resource of [file, retried, metadata]) {
 		assert.equal(resource.size_bytes, bytes.length)
@@ -95,5 +105,5 @@ try {
 		)
 	}
 } finally {
-	await client.close()
+	await Promise.all([client.close(), rm(directory, { recursive: true, force: true })])
 }
