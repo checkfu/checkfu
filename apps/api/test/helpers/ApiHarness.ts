@@ -302,6 +302,7 @@ export const makePiDurableTestLayer = (
 		artifactDatabase = makeArtifactDatabaseMemory(),
 		dataThrottleNow,
 		beforePrepare,
+		abortGrace = AbortGrace.defaultValue(),
 		interruptTimeout = "50 millis",
 		mcpTools,
 		builtinTools,
@@ -320,6 +321,7 @@ export const makePiDurableTestLayer = (
 		readonly dataThrottleNow?: Effect.Effect<number>
 		readonly harnessSessions?: (sessions: Session["Service"]) => Session["Service"]
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
+		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
 		readonly builtinTools?: Parameters<Registry["install"]>[0]
@@ -455,7 +457,7 @@ export const makePiDurableTestLayer = (
 			const { backend, gone } = yield* Effect.promise(() => getObject(sessionId))
 			const running = yield* Effect.forkDetach(harnessCall(call(backend)))
 			return yield* Effect.raceFirst(Fiber.join(running), Deferred.await(gone))
-		}).pipe(Effect.provideService(AbortGrace, "30 millis"))
+		}).pipe(Effect.provideService(AbortGrace, abortGrace))
 
 	const requests: Array<HarnessTurnRequest> = []
 	const forgetPiState = async (sessionId: string) => {
