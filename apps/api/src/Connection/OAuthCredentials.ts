@@ -6,9 +6,10 @@ import {
 } from "./CredentialResolver.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { grantAuthorization } from "./OAuthGrantStore.ts"
-import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
+import type { makeOAuthGrantStore, OAuthFailure, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isRefreshRefused, REFRESH_MARGIN_MS, refreshOAuthTokens } from "./OAuthHttp.ts"
 import { classifyRefreshFailure } from "./OAuthRefreshOutcome.ts"
+import type { OAuthFailureReason } from "./OAuthRefreshOutcome.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import type { OAuthStatus } from "./OAuthCalls.ts"
 
@@ -56,6 +57,11 @@ export const makeOAuthCredentials = (
 		readonly now: () => number
 		readonly live: (credentialId: string) => Promise<boolean>
 		readonly retain: (promise: Promise<void>) => void
+		readonly notify?: (
+			credentialId: string,
+			epoch: number,
+			reason: OAuthFailureReason,
+		) => Promise<boolean>
 	},
 ) => {
 	const flights = new Map<
@@ -66,6 +72,38 @@ export const makeOAuthCredentials = (
 			readonly promise: Promise<string | null>
 		}
 	>()
+	const announcing = new Set<string>()
+	const announce = (credentialId: string): void => {
+		const current = grants.read(credentialId)
+		if (options.notify === undefined || current.type !== "held") {
+			return
+		}
+		const { grant } = current
+		const { phase, epoch } = grant.lifecycle
+		const key = `${credentialId}:${epoch}`
+		if (phase !== "reauthorize" || grant.notified_epoch === epoch || announcing.has(key)) {
+			return
+		}
+		announcing.add(key)
+		options.retain(
+			options
+				.notify(credentialId, epoch, grant.last_failure?.reason ?? "unrecognised")
+				.then(
+					(sent) => {
+						if (sent) {
+							grants.markNotified(credentialId, epoch)
+						}
+					},
+					() => undefined,
+				)
+				.finally(() => announcing.delete(key)),
+		)
+	}
+	const lose = (credentialId: string, epoch: number, failure: OAuthFailure): void => {
+		if (grants.lose(credentialId, epoch, failure)) {
+			announce(credentialId)
+		}
+	}
 	const ownsRefresh = (credentialId: string, epoch: number) => {
 		const current = grants.read(credentialId)
 		return (
@@ -113,7 +151,7 @@ export const makeOAuthCredentials = (
 				})
 				received = true
 				if (!(await options.live(credentialId))) {
-					grants.lose(credentialId, epoch, { reason: "credential_removed", at: options.now() })
+					lose(credentialId, epoch, { reason: "credential_removed", at: options.now() })
 					return refused
 				}
 				return grants.commitRefresh(credentialId, epoch, tokens) ? null : refused
@@ -139,7 +177,7 @@ export const makeOAuthCredentials = (
 				) {
 					return RETRY_REFRESH
 				}
-				grants.lose(credentialId, epoch, {
+				lose(credentialId, epoch, {
 					reason: received
 						? "refresh_unconfirmed"
 						: unsent || abort.signal.aborted
@@ -232,6 +270,7 @@ export const makeOAuthCredentials = (
 				}
 				const { epoch, phase } = grant.lifecycle
 				if (phase !== "ready" && phase !== "refreshing") {
+					announce(credentialId)
 					return credentialRefused(reauthorize(grant))
 				}
 				if (phase === "ready" && !due(grant, refreshed)) {
@@ -293,7 +332,7 @@ export const makeOAuthCredentials = (
 				}
 				const promise = inFlight?.epoch === epoch ? inFlight.promise : refresh(credentialId, grant)
 				if (promise === null) {
-					grants.lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
+					lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
 					return credentialRefused(reauthorize(grant))
 				}
 				const refused = await waiting(promise, signal)
@@ -335,9 +374,10 @@ export const makeOAuthCredentials = (
 			return status(credentialId)
 		}
 		if (phase === "ready" && grant.refresh_token === null && unusable(grant)) {
-			grants.lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
+			lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
 			return { ...empty, state: "reconnect", reason: "no_refresh_token" }
 		}
+		announce(credentialId)
 		return {
 			state: phase === "ready" ? "connected" : phase === "reauthorize" ? "reconnect" : phase,
 			expires_at: grant.expires_at,

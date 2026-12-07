@@ -64,6 +64,7 @@ export const StoredOAuthGrant = Schema.Struct({
 	refresh_retry_at: Schema.optionalKey(Schema.Int),
 	rejected: Schema.optionalKey(Schema.Literal(true)),
 	rejection_refresh_at: Schema.optionalKey(Schema.Int),
+	notified_epoch: Schema.optionalKey(Schema.Int),
 	last_failure: Schema.optionalKey(
 		Schema.Struct({ reason: OAuthFailureReason, at: Schema.Int, ended: Schema.Boolean }),
 	),
@@ -377,6 +378,19 @@ export const makeOAuthGrantStore = (
 					return false
 				}
 				write(credentialId, { ...current.grant, rejected: true })
+				return true
+			}),
+		markNotified: (credentialId: string, epoch: number): boolean =>
+			sql.transaction(() => {
+				const current = read(credentialId)
+				if (
+					current.type !== "held" ||
+					current.grant.lifecycle.phase !== "reauthorize" ||
+					current.grant.lifecycle.epoch !== epoch
+				) {
+					return false
+				}
+				write(credentialId, { ...current.grant, notified_epoch: epoch })
 				return true
 			}),
 		lose: (credentialId: string, epoch: number, failure: OAuthFailure): boolean =>

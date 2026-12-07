@@ -68,6 +68,7 @@ const fixture = (
 		readonly expires?: number | null
 		readonly now?: () => number
 		readonly refresh?: string | null
+		readonly notify?: (credentialId: string, epoch: number, reason: string) => Promise<boolean>
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -102,6 +103,7 @@ const fixture = (
 		retain: (promise: Promise<void>) => {
 			retained.push(promise)
 		},
+		...(options.notify === undefined ? {} : { notify: options.notify }),
 	}
 	const credentials = makeOAuthCredentials(custody, grants, settings)
 	return { db, custody, grants, credentials, settings, sent, retained, epoch }
@@ -1074,5 +1076,91 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.sent).toHaveLength(2)
 		const stored = f.grants.read(credential)
 		expect(stored.type === "held" && "refresh_retry_at" in stored.grant).toBe(false)
+	})
+
+	describe("reconnect-required notices", () => {
+		const noticed = (answers: Array<boolean> = []) => {
+			const calls: Array<[string, number, string]> = []
+			return {
+				calls,
+				notify: async (credentialId: string, epoch: number, reason: string) => {
+					calls.push([credentialId, epoch, reason])
+					return answers.shift() ?? true
+				},
+			}
+		}
+		const settled = (f: ReturnType<typeof fixture>) => Promise.all(f.retained)
+
+		it("sends one notice per ended grant", async () => {
+			const notice = noticed()
+			const f = fixture({
+				notify: notice.notify,
+				fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+			})
+			await f.credentials.resolve(credential, server)
+			await settled(f)
+			await f.credentials.resolve(credential, server)
+			f.credentials.status(credential)
+			await settled(f)
+			expect(notice.calls).toEqual([[credential, f.epoch + 1, "invalid_grant"]])
+		})
+
+		it("sends no notice while a refresh waits to retry", async () => {
+			const notice = noticed()
+			const f = fixture({
+				notify: notice.notify,
+				fetch: async () => new Response(null, { status: 503 }),
+			})
+			await f.credentials.resolve(credential, server)
+			f.credentials.status(credential)
+			await settled(f)
+			expect(notice.calls).toEqual([])
+		})
+
+		it("retries a failed notice on the next status read until one is delivered", async () => {
+			const notice = noticed([false])
+			const f = fixture({
+				notify: async (...args) => {
+					if (notice.calls.length === 1) {
+						notice.calls.push(args)
+						throw new Error("The API Worker is unavailable.")
+					}
+					return notice.notify(...args)
+				},
+				fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+			})
+			await f.credentials.resolve(credential, server)
+			await settled(f)
+			f.credentials.status(credential)
+			await settled(f)
+			f.credentials.status(credential)
+			await settled(f)
+			f.credentials.status(credential)
+			await settled(f)
+			expect(notice.calls).toHaveLength(3)
+			expect(f.grants.read(credential)).toMatchObject({
+				grant: { notified_epoch: f.epoch + 1 },
+			})
+		})
+
+		it("sends a second notice when a reconnected grant ends again", async () => {
+			const notice = noticed()
+			const f = fixture({
+				notify: notice.notify,
+				fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+			})
+			await f.credentials.resolve(credential, server)
+			await settled(f)
+			const epoch = f.grants.beginAuthorization(credential, profile)
+			if (epoch === null || !f.grants.commitAuthorization(credential, epoch, original)) {
+				throw new Error("Reconnect failed")
+			}
+			await f.credentials.resolve(credential, server)
+			await settled(f)
+			expect(notice.calls.map(([, epochOf, reason]) => [epochOf, reason])).toEqual([
+				[f.epoch + 1, "invalid_grant"],
+				[epoch + 1, "invalid_grant"],
+			])
+		})
 	})
 })

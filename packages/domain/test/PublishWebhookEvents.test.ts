@@ -292,6 +292,7 @@ describe("PublishWebhookEvents policy", () => {
 				"budget.exceeded",
 				"erasure_job.completed",
 				"erasure_job.blocked",
+				"vault_credential.reconnect_required",
 				"webhook.test",
 			]),
 		).toEqual(new Set(WebhookPublicationEventType.literals))

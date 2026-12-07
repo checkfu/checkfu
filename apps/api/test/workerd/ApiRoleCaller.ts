@@ -103,6 +103,10 @@ const probes: Record<
 		),
 	previewOpenApi: (api) => probe(api.previewOpenApi({})),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
+	credentialReconnectRequired: (api) =>
+		probe(
+			api.credentialReconnectRequired("vault_role_probe", "vcrd_role_probe", 1, "invalid_grant"),
+		),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),
 	authorizePublicationAccess: (api) =>

@@ -320,6 +320,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"beginModelUsage",
 						"settleModelUsage",
 						"credentialAccess",
+						"credentialReconnectRequired",
 						"dropWorkBody",
 						"confirmMcpAuthorization",
 						"mcpAuthorizationStatus",

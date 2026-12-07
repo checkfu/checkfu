@@ -5,6 +5,8 @@ import type { CredentialSecretsUnavailable } from "@checkfu/domain/Vault/Credent
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
 import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import { RequireCredentialReconnect } from "@checkfu/domain/Vault/RequireCredentialReconnect.command"
+import { RequireCredentialReconnectDecision } from "@checkfu/domain/Vault/RequireCredentialReconnect.decision"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -71,6 +73,25 @@ export const credentialAccessInVault = (vaultId: string, credentialId: string, t
 			return "ended"
 		}
 		return credential.custody === "held" ? "held" : "empty"
+	})
+
+export const requireCredentialReconnect = (
+	vaultId: string,
+	credentialId: string,
+	epoch: number,
+	reason: string,
+) =>
+	Effect.gen(function* () {
+		const decision = yield* RequireCredentialReconnectDecision
+		yield* decision.send(
+			new RequireCredentialReconnect({
+				vault_id: VaultId.make(vaultId),
+				credential_id: CredentialId.make(credentialId),
+				reason,
+			}),
+			{ commandId: `credential-reconnect:${credentialId}:${epoch}:${reason}` },
+		)
+		return true
 	})
 
 const UNAVAILABLE: CredentialSecretsUnavailable = { _tag: "CredentialSecretsUnavailable" }

@@ -281,6 +281,10 @@
 			"Vaults.EveryCredentialMatchesItsVaultWorkspace": {
 				"kind": "relation",
 				"source": "({ vault, credential }) =>\n\t\t\t\t[\n\t\t\t\t\tcredential.state.status === \"\",\n\t\t\t\t\tcredential.state.vault_id !== vault.id,\n\t\t\t\t\tcredential.state.workspace_id === vault.state.workspace_id,\n\t\t\t\t].some((ok) => ok)"
+			},
+			"RequireCredentialReconnect.AReconnectNoticeChangesNoCredential": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t\t[\n\t\t\t\t\tafter.credential.status === before.credential.status,\n\t\t\t\t\tafter.credential.custody === before.credential.custody,\n\t\t\t\t\tafter.credential.auth === before.credential.auth,\n\t\t\t\t].every((same) => same)"
 			}
 		}
 	}

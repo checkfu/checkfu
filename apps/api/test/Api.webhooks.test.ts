@@ -9,6 +9,7 @@ import {
 	WebhookDeliveryStoreError,
 } from "../src/Webhooks/WebhookDeliveryStore.ts"
 import { STANDARD_WEBHOOK_HEADERS } from "../src/Webhooks/WebhookSigning.ts"
+import { requireCredentialReconnect } from "../src/Connection/CredentialCustody.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -899,6 +900,115 @@ describe("Webhooks HTTP API", () => {
 						}
 					}
 				}).pipe(Effect.scoped, Effect.provide(testLayer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
+	it("publishes one reconnect-required event per ended grant epoch and none for an archived credential", async () => {
+		const harness = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 5, 3),
+			{
+				webhookSender: { send: () => Effect.succeed({ kind: "response", status: 200 }) },
+				webhookAutoDrain: true,
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					const webhook = yield* json<{ readonly id: string }>(
+						yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/webhooks",
+							headers: AUTH_HEADERS,
+							body: {
+								url: "https://hooks.example.com/reconnect",
+								event_types: ["vault_credential.reconnect_required"],
+							},
+						}),
+					)
+					const vault = yield* json<{ readonly id: string }>(
+						yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/vaults",
+							headers: AUTH_HEADERS,
+							body: { display_name: "Tools" },
+						}),
+					)
+					const create = (target: string) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, {
+								method: "POST",
+								path: `/v1/vaults/${vault.id}/credentials`,
+								headers: AUTH_HEADERS,
+								body: {
+									display_name: target,
+									auth: {
+										type: "static_secret",
+										scope: { match: "exact", targets: [target] },
+										send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+										token: "tok_reconnect_fixture",
+									},
+								},
+							}),
+							(response) => json<{ readonly id: string }>(response),
+						)
+					const live = yield* create("https://mcp.example.com/live")
+					const archived = yield* create("https://mcp.example.com/archived")
+					expect(
+						(yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/vaults/${vault.id}/credentials/${archived.id}/archive`,
+							headers: AUTH_HEADERS,
+						})).status,
+					).toBe(200)
+
+					expect(yield* requireCredentialReconnect(vault.id, live.id, 4, "invalid_grant")).toBe(
+						true,
+					)
+					expect(yield* requireCredentialReconnect(vault.id, live.id, 4, "invalid_grant")).toBe(
+						true,
+					)
+					expect(yield* requireCredentialReconnect(vault.id, archived.id, 4, "invalid_grant")).toBe(
+						true,
+					)
+					expect(yield* requireCredentialReconnect(vault.id, live.id, 6, "token_revoked")).toBe(
+						true,
+					)
+
+					let delivered: ReadonlyArray<WebhookDeliveryJson> = []
+					for (let attempt = 0; attempt < 100 && delivered.length < 2; attempt++) {
+						delivered = (yield* json<{ readonly data: ReadonlyArray<WebhookDeliveryJson> }>(
+							yield* sendRequest(apiFetch, {
+								method: "GET",
+								path: `/v1/webhooks/${webhook.id}/deliveries?limit=50`,
+								headers: AUTH_HEADERS,
+							}),
+						)).data
+						yield* Effect.sleep("25 millis")
+					}
+					yield* Effect.sleep("200 millis")
+					delivered = (yield* json<{ readonly data: ReadonlyArray<WebhookDeliveryJson> }>(
+						yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/webhooks/${webhook.id}/deliveries?limit=50`,
+							headers: AUTH_HEADERS,
+						}),
+					)).data
+					expect(delivered.map((delivery) => delivery.event_type)).toEqual([
+						"vault_credential.reconnect_required",
+						"vault_credential.reconnect_required",
+					])
+					for (const request of harness.webhookDeliveries.sentRequests) {
+						expect(request.body).toContain(live.id)
+						expect(request.body).not.toContain(archived.id)
+						expect(request.body).not.toContain("tok_reconnect_fixture")
+					}
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {
 			await harness.closeAll()

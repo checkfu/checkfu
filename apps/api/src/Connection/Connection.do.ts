@@ -134,6 +134,13 @@ const makeConnection = connectionInit.pipe(
 				now: Date.now,
 				live: async (credentialId) => (await credentialAccess(credentialId)) === "held",
 				retain: (promise) => state.raw.waitUntil(promise),
+				notify: async (credentialId, epoch, reason) => {
+					const vaultId = state.raw.id.name
+					return (
+						vaultId !== undefined &&
+						run(ownerApi.credentialReconnectRequired(vaultId, credentialId, epoch, reason))
+					)
+				},
 			}))
 		let ownerMade: ReturnType<typeof makeOAuthOwner> | undefined
 		const changed = (credentialId?: string): void => {
