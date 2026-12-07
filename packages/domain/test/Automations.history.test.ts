@@ -1,6 +1,11 @@
+import { MAX_AUTOMATION_FIRINGS_PER_MINUTE } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
+import {
+	AUTOMATION_FIRING_WINDOW_MS,
+	automationFiringLimit,
+} from "../src/Automation/AutomationFiringLimits.ts"
 import { AutomationCreated } from "../src/Automation/CreateAutomation.command.ts"
 import { AutomationRunFailed } from "../src/Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
@@ -62,15 +67,20 @@ describe("automation event decoding", () => {
 		const decode = Schema.decodeUnknownSync(AutomationStateSnapshot)
 		const encode = Schema.encodeSync(AutomationStateSnapshot)
 		const polling = '{"url":"https://example.com/items","every_seconds":60}'
+		const firstFiring = 10_000
+		const runs = MAX_AUTOMATION_FIRINGS_PER_MINUTE + 4
 		const restored = decode({
 			schema_version: 1,
 			state: {
 				status: "active",
-				runs: 4,
-				reported: 1,
-				pending_runs: [3],
-				routed_runs: [3, 4],
-				recent_firings: [10_000, 11_000, 12_000],
+				runs,
+				reported: runs - 3,
+				pending_runs: [runs - 1],
+				routed_runs: [runs - 1, runs],
+				recent_firings: Array.from(
+					{ length: MAX_AUTOMATION_FIRINGS_PER_MINUTE },
+					(_, index) => firstFiring + index,
+				),
 				last_scheduled_at: 0,
 				activation: 1,
 				revision: 2,
@@ -90,11 +100,11 @@ describe("automation event decoding", () => {
 		})
 		expect(restored).toMatchObject({
 			workspace_id: "ws_default",
-			runs: 4,
-			reported: 1,
+			runs,
+			reported: runs - 3,
 			reported_out_of_order: true,
-			firing_window_start: 10_000,
-			firing_window_count: 3,
+			firing_window_start: firstFiring,
+			firing_window_count: MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 			schedule_once_at: 0,
 			schedule_retry_at: 0,
 			agent_version: 2,
@@ -105,6 +115,10 @@ describe("automation event decoding", () => {
 			poll_requested_at: 13_000,
 			poll_settled_at: 12_000,
 		})
+		expect(automationFiringLimit(restored, firstFiring + AUTOMATION_FIRING_WINDOW_MS - 1)).toBe(
+			"per_minute",
+		)
+		expect(automationFiringLimit(restored, firstFiring + AUTOMATION_FIRING_WINDOW_MS)).toBeNull()
 		const snapshot = encode(restored)
 		expect(snapshot.schema_version).toBe(3)
 		expect(decode(snapshot)).toEqual(restored)
