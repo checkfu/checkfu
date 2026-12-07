@@ -576,7 +576,7 @@ describe("sending a message from a session's page", () => {
 		const page = await open(waitingOnACall)
 		try {
 			await waitFor(() =>
-				expect(page.container.textContent).toContain("The agent is waiting on you"),
+				expect(button(page.container, "Review tool request").disabled).toBe(false),
 			)
 			const field = message(page.container)
 			const form = field.form

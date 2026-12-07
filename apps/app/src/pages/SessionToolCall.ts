@@ -5,11 +5,11 @@ import { Button, Callout, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "effect/ui"
+import { Component, Mount, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
@@ -157,6 +157,20 @@ function answerReceipt<M>(h: Html.H<M>, answer: ToolCall["answer"]): View.Conten
 }
 
 const Location = Schema.Struct({ id: Schema.String, href: Schema.String, selected: Schema.Boolean })
+const RevealPendingTool = Mount.make(
+	"dashboard/RevealPendingTool",
+	{ args: { request: Schema.Int } },
+	(summary: HTMLElement, _args, changes) =>
+		Stream.runForEach(Stream.changes(Stream.map(changes, ({ request }) => request)), () =>
+			Effect.sync(() => {
+				const card = summary.closest("details")
+				if (card !== null && summary.isConnected) {
+					card.open = true
+					summary.focus()
+				}
+			}),
+		).pipe(Effect.as(Component.noop)),
+)
 
 function toolCard<M>(
 	h: Html.H<M>,
@@ -165,6 +179,7 @@ function toolCard<M>(
 	answer: AnswerView<M> | undefined,
 	focus: boolean,
 	location: typeof Location.Type | undefined,
+	reviewRequest: number | undefined,
 ) {
 	const status =
 		call.outcome?.unconfirmed === true
@@ -195,6 +210,10 @@ function toolCard<M>(
 						},
 					}),
 				)
+	const focusSummary =
+		reviewRequest === undefined
+			? FocusOnMount({ enabled: focus || selected })
+			: RevealPendingTool({ request: reviewRequest })
 	return h.details
 		.attr("id", location?.id)
 		.attr("open", waiting || selected ? "" : undefined)
@@ -202,7 +221,7 @@ function toolCard<M>(
 		.children(
 			h.summary
 				.attrs({ "aria-current": selected ? "location" : undefined, ...sx(styles.summary) })
-				.onMount(FocusOnMount({ enabled: focus || selected }))
+				.onMount(focusSummary)
 				.children(
 					h.span.attrs(sx(ui.code)).children(call.name),
 					call.server === undefined
@@ -290,6 +309,7 @@ export const SessionToolCall = Html.component({
 	props: Schema.Struct({
 		call: Tool,
 		focus: Schema.optionalKey(Schema.Boolean),
+		reviewRequest: Schema.optionalKey(Schema.Int),
 		location: Schema.optionalKey(Location),
 		elapsed: Schema.NullOr(Schema.Finite),
 		answer: Schema.NullOr(Answer),
@@ -316,5 +336,6 @@ export const SessionToolCall = Html.component({
 					},
 			h.props.focus === true,
 			h.props.location,
+			h.props.reviewRequest,
 		),
 })
