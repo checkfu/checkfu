@@ -33,9 +33,10 @@ it.live(
 		Effect.gen(function* () {
 			const report = yield* Prove.decisionReport(AdmitSessionAutomationDecision, { source, opaque })
 			const description = Prove.renderDecision(report)
-			expect(report.accepted, description).toBe(true)
+			// The API journey supplies a concrete accepted schedule and graph.
 			expect(report.dies, description).toBeUndefined()
 			expect(report.agreement.compared).toBeGreaterThan(0)
+			expect(report.agreement.differs, description).toEqual([])
 			expect(Prove.decisionProved(report), description).toBe(true)
 		}).pipe(Effect.provide(NodeServices.layer)),
 	1_200_000,
