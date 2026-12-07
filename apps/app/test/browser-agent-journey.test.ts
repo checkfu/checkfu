@@ -1902,7 +1902,7 @@ it.skipIf(!required && !chrome)(
 										),
 									"a visible event filter without opening a settings disclosure",
 								)
-								await click("button", "Conversation")
+								await click("button", "Back to conversation")
 								await until(
 									() =>
 										evaluate<string>(
@@ -1912,7 +1912,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await send("Page.navigate", { url: eventsUrl })
 								await view(path, "recorded events on this page through sequence")
-								await click("button", "Conversation")
+								await click("button", "Back to conversation")
 								await click("button", "Session details")
 								await view(path, "recorded events on this page through sequence")
 								await until(

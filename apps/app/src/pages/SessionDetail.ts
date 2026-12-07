@@ -1,5 +1,5 @@
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
-import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
+import { Chip, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -14,7 +14,7 @@ import { signInSearch } from "../return-to.ts"
 import { readSessionPosition, sessionOrigin, sessionPath } from "../session-navigation.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
-import { sessionModelId, sessionTitle } from "../session-summary.ts"
+import { sessionTitle } from "../session-summary.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -87,6 +87,9 @@ const requestBeforeHistory = (
 	!events.some((event) => event.type === "session.status_idle" && event.turn < turn)
 
 const loadSessionInspector = () => import("./SessionInspectorSections.ts")
+const SessionInspectorSummary = Component.lazy("SessionInspectorSummary", () =>
+	loadSessionInspector().then(({ SessionInspectorSummary }) => SessionInspectorSummary),
+)
 const SessionUsage = Component.lazy("SessionUsage", () =>
 	loadSessionInspector().then(({ SessionUsage }) => SessionUsage),
 )
@@ -116,7 +119,7 @@ const styles = stylex.create({
 		borderRadius: radius.lg,
 		backgroundColor: color.muted,
 	},
-	actionRow: { display: "flex", flexWrap: "wrap", gap: space.sm },
+	renameActions: { display: "flex", flexWrap: "wrap", gap: space.sm },
 	inspector: {
 		minWidth: 0,
 		overflowWrap: "anywhere",
@@ -883,18 +886,9 @@ export const SessionDetail = Html.component({
 					},
 					fallback: () => h.p.attr("role", "status").children("Loading session details…"),
 				})
-			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
-				version: session.agent.version,
-			})
-			const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
 			const environmentName = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
 			const reuseHref = hrefWith("/sessions/new", { from_session: session.id })
-			const tokens =
-				session.usage.input_tokens +
-				session.usage.output_tokens +
-				(session.usage.cache_read_input_tokens ?? 0) +
-				(session.usage.cache_creation_input_tokens ?? 0)
 			const statuses = {
 				archived: ["Archived", "gray"],
 				waiting: ["Waiting on you", "yellow"],
@@ -964,6 +958,9 @@ export const SessionDetail = Html.component({
 						Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
 					],
 					actions: [
+						Button(h, { variant: "outline", size: "sm" })
+							.on("click", Message.ToggleDetails(showingEvents ? {} : { mode: "events" }))
+							.children(showingEvents ? "Back to conversation" : "Recorded events"),
 						actionLink(h, reuseHref, to(reuseHref), "outline").children("Reuse workspace"),
 						actionLink(h, scheduleHref, to(scheduleHref), "outline").children(
 							"Schedule this session",
@@ -1022,7 +1019,7 @@ export const SessionDetail = Html.component({
 									],
 								),
 								rename.error === null ? null : Callout(h, "error", [rename.error]),
-								h.div.attrs(sx(styles.actionRow)).children(
+								h.div.attrs(sx(styles.renameActions)).children(
 									Button(h, { type: "submit", size: "sm" })
 										.disabled(
 											rename.pending || rename.title.trim() === title || titleError !== undefined,
@@ -1058,18 +1055,6 @@ export const SessionDetail = Html.component({
 					: null,
 				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
 					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
-				),
-				h.nav.attrs({ "aria-label": "Session view", ...sx(styles.actionRow) }).children(
-					Button(h, { size: "sm", variant: showingEvents ? "ghost" : "outline" })
-						.attr("aria-pressed", showingEvents ? "false" : "true")
-						.on("click", () => (showingEvents ? Message.ToggleDetails({}) : undefined))
-						.children("Conversation"),
-					Button(h, { size: "sm", variant: showingEvents ? "outline" : "ghost" })
-						.attr("aria-pressed", showingEvents ? "true" : "false")
-						.on("click", () =>
-							showingEvents ? undefined : Message.ToggleDetails({ mode: "events" }),
-						)
-						.children("Recorded events"),
 				),
 				h.div.attrs(sx(styles.layout)).children(
 					showingEvents ? diagnostics() : null,
@@ -1240,20 +1225,11 @@ export const SessionDetail = Html.component({
 					h.aside
 						.attrs({ "aria-label": "Session activity and settings", ...sx(styles.inspector) })
 						.children(
-							DescriptionList(h, [
-								...Description(h, "Agent", [
-									routeLink(h, agentHref, to(agentHref))
-										.attrs(sx(ui.underlined))
-										.children(`${session.agent.name} v${session.agent.version}`),
-								]),
-								...Description(h, "Environment", [
-									routeLink(h, environmentHref, to(environmentHref))
-										.attrs(sx(ui.underlined))
-										.children(environmentName ?? "Open environment"),
-								]),
-								...Description(h, "Model", [sessionModelId(session)]),
-								...Description(h, "Tokens", [tokens.toLocaleString()]),
-							]),
+							SessionInspectorSummary(h, {
+								props: { session, environmentName: environmentName ?? null },
+								onEmit: { Link: ({ href }) => to(href) },
+								fallback: () => h.p.attr("role", "status").children("Loading session summary…"),
+							}),
 							automation === undefined
 								? null
 								: SessionAutomation(h, {
