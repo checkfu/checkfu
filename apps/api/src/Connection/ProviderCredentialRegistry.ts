@@ -82,7 +82,7 @@ export const ProviderCredentialRegistry = Context.Reference<ProviderCredentialAd
 	{ defaultValue: () => null },
 )
 
-// Tenant hosts can authorize a workflow by its run. The deployment registry remains a two-argument RPC.
+// Embedding hosts can authorize a workflow by its run. The deployment registry remains a two-argument RPC.
 export const StoredJudgmentDispatch = Context.Reference<
 	| ((
 			...args: [...Calls["dispatchJudgment"]["args"]["Type"], scope: StoredJudgmentScope]

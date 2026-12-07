@@ -95,32 +95,14 @@ export type AutomationState = typeof AutomationState.Type
 
 export const AUTOMATION_STATE_SCHEMA_VERSION = 3 as const
 
-const StoredAutomationState = AutomationState.mapFields((fields) => ({
-	...fields,
-	schedule_retry_at: fields.schedule_retry_at.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(0)),
-	),
-	polling: fields.polling.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
-	schedule_once_at: fields.schedule_once_at.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-	poll_cursor: fields.poll_cursor.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-	poll_requested_at: fields.poll_requested_at.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(0)),
-	),
-	poll_settled_at: fields.poll_settled_at.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-	poll_cursor_for: Schema.optionalKey(fields.poll_cursor_for),
-}))
-
 export const AutomationStateSnapshot = Schema.Struct({
 	schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
-	state: StoredAutomationState,
+	state: AutomationState,
 }).pipe(
 	Schema.decodeTo(
 		Schema.toType(AutomationState),
 		SchemaTransformation.transform({
-			decode: ({ state }) => ({
-				...state,
-				poll_cursor_for: state.poll_cursor_for ?? state.polling,
-			}),
+			decode: (snapshot) => snapshot.state,
 			encode: (state) => ({ schema_version: AUTOMATION_STATE_SCHEMA_VERSION, state }),
 		}),
 	),

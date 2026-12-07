@@ -2057,13 +2057,6 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"file.deleted",
 ] as const
 
-const WEBHOOK_TEST_EVENT_TYPE = "webhook.test"
-
-export const HOSTED_WEBHOOK_EVENT_TYPES = [
-	...PROJECT_WEBHOOK_EVENT_TYPES,
-	WEBHOOK_TEST_EVENT_TYPE,
-] as const
-
 export const WEBHOOK_EVENT_TYPES = [
 	...PROJECT_WEBHOOK_EVENT_TYPES,
 	"workspace.created",
@@ -2075,7 +2068,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"budget.exceeded",
 	"erasure_job.completed",
 	"erasure_job.blocked",
-	WEBHOOK_TEST_EVENT_TYPE,
+	"webhook.test",
 ] as const
 
 export const WebhookEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)

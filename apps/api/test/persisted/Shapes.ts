@@ -308,8 +308,7 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 	],
 )
 
-/** Shapes provided by the shared hosted API, harness, and storage runtime. */
-export const hostedPersistedShapes: ReadonlyArray<PersistedShape> = [
+export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...shapesOfModel(Checkfu as unknown as PersistedModelClass),
 	...shapesOfModel(Vaults as unknown as PersistedModelClass),
 	...SAGA_STEPS,
@@ -346,10 +345,6 @@ export const hostedPersistedShapes: ReadonlyArray<PersistedShape> = [
 	...ARTIFACT_OBJECTS,
 	...ARTIFACT_MARKS,
 	...SIGNED_LINKS,
-]
-
-export const persistedShapes: ReadonlyArray<PersistedShape> = [
-	...hostedPersistedShapes,
 	...shapesOfModel(Workspaces as unknown as PersistedModelClass),
 	...shapesOfModel(ApiKeys as unknown as PersistedModelClass),
 	...shapesOfModel(SiteAccess as unknown as PersistedModelClass),

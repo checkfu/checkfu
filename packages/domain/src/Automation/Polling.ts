@@ -5,7 +5,6 @@ import * as Schema from "effect/Schema"
 
 export const AutomationPollingText = Schema.String.check(Schema.isMaxLength(16_384))
 export const AutomationPollingSetting = AutomationPollingText.pipe(
-	Schema.withDecodingDefaultKey(Effect.succeed("")),
 	Schema.withConstructorDefault(Effect.succeed("")),
 )
 export const AutomationPollCursor = Schema.String.check(
