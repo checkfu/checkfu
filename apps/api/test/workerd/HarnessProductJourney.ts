@@ -102,6 +102,7 @@ export interface Step {
 	readonly input: Schema.JsonObject
 	readonly expected: string
 	readonly isError?: true
+	readonly discovery?: true
 }
 
 const read = (path: string, expected: string): Step => ({ name: "read", input: { path }, expected })
@@ -247,6 +248,7 @@ const handoffSetup: ReadonlyArray<Step> = [
 		name: "tool_search",
 		input: { query: "latest order" },
 		expected: "mcp__orders__lookup",
+		discovery: true,
 	},
 	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
 ]
@@ -328,6 +330,7 @@ const productJourneys = new Map<string, Journey>([
 							name: "tool_search",
 							input: { query: "look up an order" },
 							expected: "mcp__orders__lookup",
+							discovery: true,
 						},
 						{
 							name: "mcp__orders__lookup",
@@ -391,7 +394,9 @@ export const productJourneyStep = (
 	if (prompt === approvedBuiltinPrompt && offers("bash")) {
 		return { text: "The disabled bash tool was offered." }
 	}
-	const { steps, reply } = productJourneys.get(prompt) ?? handoff
+	const journey = productJourneys.get(prompt) ?? handoff
+	const steps = journey.steps.filter((step) => step.discovery !== true || offers(step.name))
+	const reply = journey.reply
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`

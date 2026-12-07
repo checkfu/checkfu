@@ -1,6 +1,7 @@
 import { nativeToolAliases } from "@checkfu/harnesses/native-protocol"
 import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
@@ -145,6 +146,37 @@ export const modelResultText = (content: unknown): string =>
 					.join("\n")
 			: ""
 
+const discoveryPrefix = "fixture-discovery-"
+const decodeFinderListing = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.fromJsonString(
+			Schema.Struct({
+				mode: Schema.Literal("single_tool"),
+				tool: Schema.Struct({ tool: Schema.String }),
+			}),
+		),
+	),
+)
+
+const finderResults = (messages: ReadonlyArray<Schema.JsonObject>) =>
+	new Map(
+		messages.flatMap((message) => {
+			const id = message["tool_call_id"]
+			const content = message["content"]
+			return typeof id === "string" && id.startsWith(discoveryPrefix)
+				? [
+						[
+							id.slice(discoveryPrefix.length),
+							Option.match(decodeFinderListing(modelResultText(content)), {
+								onNone: () => undefined,
+								onSome: ({ tool }) => tool.tool,
+							}),
+						] as const,
+					]
+				: []
+		}),
+	)
+
 export const readVendorRequest = (body: string) => {
 	const { messages, tools } = decodeChat(body)
 	const system = messages
@@ -180,7 +212,7 @@ export const readVendorRequest = (body: string) => {
 				system,
 				toolNames,
 				grok: toolNames.includes("CallMcpTool"),
-				discovered: messages.some((item) => item["tool_call_id"] === "fixture-discovery"),
+				discoveries: finderResults(messages),
 			}
 		}
 	}
@@ -189,11 +221,17 @@ export const readVendorRequest = (body: string) => {
 
 type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
 
-export const vendorOffers = ({ grok, toolNames }: VendorRequest, name: string) =>
-	grok || toolNames.includes(`mcp_checkfu_${name}`)
+export const vendorOffers = ({ grok, toolNames, discoveries }: VendorRequest, name: string) =>
+	grok ? discoveries.get(name) === name : toolNames.includes(`mcp_checkfu_${name}`)
+
+export const vendorDiscovery = (tool: string) => ({
+	tool: "GetMcpTools",
+	id: `${discoveryPrefix}${tool}`,
+	input: { server: "checkfu", toolName: tool },
+})
 
 export const vendorToolAnswer = (
-	{ grok, discovered }: VendorRequest,
+	{ grok, discoveries }: VendorRequest,
 	step: ReturnType<typeof productJourneyStep>,
 ) => {
 	if ("text" in step) {
@@ -207,13 +245,16 @@ export const vendorToolAnswer = (
 			input: step.input,
 		}
 	}
-	return discovered
+	if (!discoveries.has(tool)) {
+		return vendorDiscovery(tool)
+	}
+	return discoveries.get(tool) === tool
 		? {
 				tool: "CallMcpTool",
 				id: step.id,
 				input: { server: "checkfu", toolName: tool, arguments: step.input },
 			}
-		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
+		: { text: `Missing tool ${tool}.` }
 }
 
 export const productVendorAnswer = (request: VendorRequest) => {
@@ -223,17 +264,24 @@ export const productVendorAnswer = (request: VendorRequest) => {
 			return { text: missing }
 		}
 	}
-	return vendorToolAnswer(
-		request,
-		productJourneyStep(
-			(_id, index) => {
-				const result = request.prompt.completed_tool_calls[index]
-				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
-			},
-			(name) => vendorOffers(request, name),
-			request.prompt.task,
-		),
+	const asked: Array<string> = []
+	const step = productJourneyStep(
+		(_id, index) => {
+			const result = request.prompt.completed_tool_calls[index]
+			return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+		},
+		(name) => {
+			asked.push(name)
+			return vendorOffers(request, name)
+		},
+		request.prompt.task,
 	)
+	const undiscovered = request.grok
+		? asked.find((name) => !request.discoveries.has(name))
+		: undefined
+	return undiscovered === undefined
+		? vendorToolAnswer(request, step)
+		: vendorDiscovery(undiscovered)
 }
 
 export const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
