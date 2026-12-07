@@ -71,10 +71,12 @@ export const makeCloudflareDecisionGateway = (network: typeof fetch) =>
 				if (transport === null) {
 					return Effect.succeed(null)
 				}
+				const selector = /^@cf\/cloudflare\/(clef(?:-flash|-omni)?)$/u.exec(model)?.[1]
+				const payload = selector === undefined ? input : { ...input, model: selector }
 				return Effect.tryPromise({
 					try: async (signal) => {
 						if (transport._tag === "Binding") {
-							const result = await transport.binding.run(model, input, {
+							const result = await transport.binding.run(model, payload, {
 								gateway: { id: transport.gateway },
 							})
 							return { status: 200, text: JSON.stringify(result) }
@@ -87,7 +89,7 @@ export const makeCloudflareDecisionGateway = (network: typeof fetch) =>
 								"content-type": "application/json",
 								"cf-aig-gateway-id": transport.gateway,
 							},
-							body: JSON.stringify({ model, input }),
+							body: JSON.stringify({ model, input: payload }),
 							signal,
 						})
 						if (response.status !== 200) {

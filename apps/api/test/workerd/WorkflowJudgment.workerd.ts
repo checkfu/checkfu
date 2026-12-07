@@ -83,6 +83,7 @@ it.for([
 		origin: "https://api.typesafe.ai",
 		endpoint: "/v1/systemone",
 		model: "jev",
+		nestedModel: null,
 	},
 	{
 		label: "openrouter credential's Worker",
@@ -90,6 +91,7 @@ it.for([
 		origin: "https://openrouter.ai",
 		endpoint: "/api/alpha/decisions",
 		model: "fixture/decision-small:free",
+		nestedModel: null,
 	},
 	{
 		label: "Cloudflare gateway from the harness Worker",
@@ -97,21 +99,36 @@ it.for([
 		origin: "https://api.cloudflare.com",
 		endpoint: `/client/v4/accounts/${cloudflareGateway.account}/ai/run`,
 		model: "cloudflare-ai-gateway/typesafe/jev-1.14.0",
+		nestedModel: null,
+	},
+	{
+		label: "Cloudflare Workers AI gateway from the harness Worker",
+		credentialProvider: null,
+		origin: "https://api.cloudflare.com",
+		endpoint: `/client/v4/accounts/${cloudflareGateway.account}/ai/run`,
+		model: "cloudflare-ai-gateway/@cf/cloudflare/clef-flash",
+		nestedModel: "clef-flash",
 	},
 ] as const)(
 	"routes a saved workflow decision through the $label",
 	{ tags: ["acceptance"], timeout: 120_000 },
-	async ({ credentialProvider, origin, endpoint, model }, { signal }) => {
+	async ({ credentialProvider, origin, endpoint, model, nestedModel }, { signal }) => {
 		const gateway = credentialProvider === null
 		const answer = {
 			answers: { answer: { type: "noul", noul: 0.96 } },
 			usage: { input_tokens: 7 },
 		}
-		const provider = await startJudgmentProvider(() =>
-			gateway
+		const provider = await startJudgmentProvider((body) => {
+			if (nestedModel !== null) {
+				const request = JSON.parse(body) as { input?: { model?: string } }
+				return request.input?.model === nestedModel
+					? { success: true, result: answer }
+					: { success: false, errors: [{ message: "The model selector is required." }] }
+			}
+			return gateway
 				? { success: true, result: { state: "The service is down.", result: answer } }
-				: answer,
-		)
+				: answer
+		})
 		const { calls } = provider
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
@@ -212,8 +229,9 @@ it.for([
 			if (gateway) {
 				expect(calls[0]?.gateway).toBe(cloudflareGateway.gateway)
 				expect(body).toEqual({
-					model: "typesafe/jev-1.14.0",
+					model: model.slice("cloudflare-ai-gateway/".length),
 					input: {
+						...(nestedModel === null ? {} : { model: nestedModel }),
 						state: "The service is down.",
 						questions: { answer: { type: "noul", instructions: "Is this an incident?" } },
 					},
