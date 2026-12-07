@@ -11,6 +11,7 @@ import { Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
 import {
 	draftOf,
+	newServer,
 	emptyDraft,
 	hasProblems,
 	problemsOf,
@@ -372,6 +373,7 @@ export const AgentForm = Html.component({
 		current: Schema.NullOr(Agent),
 		bindingSetup: Schema.optionalKey(BindingSetup),
 		retainCreateDraft: Schema.optionalKey(Schema.Boolean),
+		initialServer: Schema.optionalKey(Schema.String),
 	}),
 	model: FormModel,
 	message: Message,
@@ -404,11 +406,16 @@ export const AgentForm = Html.component({
 		init: ($) => {
 			const { props } = $
 			const openingDraft = props.retainCreateDraft === true
+			const server = URL.parse(props.initialServer ?? "")
+			const initialDraft =
+				server?.protocol === "https:" && !server.username && !server.password && !server.hash
+					? { ...emptyDraft, servers: [{ ...newServer(), name: "mcp", url: server.href }] }
+					: emptyDraft
 			const initial: FormModel = {
 				base: props.current,
 				draft:
 					props.bindingSetup?.draft ??
-					(props.current === null ? emptyDraft : draftOf(props.current)),
+					(props.current === null ? initialDraft : draftOf(props.current)),
 				showYaml: false,
 				showOpenApi: false,
 				source: null,

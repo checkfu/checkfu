@@ -117,6 +117,8 @@ checkfu apply . --yes
 
 Open the Dashboard URL printed by `checkfu deploy` and sign in with `CHECKFU_API_KEY` to watch live sessions, manage Vaults and Integrations, publish Artifacts, or export Agents as code.
 
+Set `VITE_CHECKFU_INDEXED_MCP=true` when building the Dashboard to show servers from the public MCP registry under **Integrations → Catalog**. Indexed discovery is off by default. The Dashboard shows when each server last answered and lets you review its URL in the new Agent form before saving.
+
 ## Resources
 
 | Resource | Endpoint | Purpose |
