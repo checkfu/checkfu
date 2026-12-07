@@ -1,3 +1,7 @@
+import {
+	AUTOMATION_DEFAULTS_HEADER,
+	automationListSupportsOptionalDefaults,
+} from "./AutomationDefaults.ts"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
@@ -731,6 +735,9 @@ export const makeAuthorizedHttpClient = (
 				const meta = yield* CurrentRequestTransportMeta
 				const bearer = yield* resolveBearer(apiKey, request)
 				let next = HttpClientRequest.bearerToken(request, bearer)
+				if (automationListSupportsOptionalDefaults(request.method, request.url)) {
+					next = HttpClientRequest.setHeader(next, AUTOMATION_DEFAULTS_HEADER, "optional")
+				}
 				next = applyHeaders(next, defaultHeaders)
 				next = applyHeaders(next, meta?.headers)
 				return next

@@ -35,6 +35,7 @@ import {
 	verifyQualifiedPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
+import { AUTOMATION_DEFAULTS_HEADER } from "@checkfu/sdk/AutomationDefaults"
 import type { File as FileResource } from "@checkfu/sdk/Api"
 import type { IsoDateTimes, JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
 import { VaultId } from "@checkfu/sdk/Schemas"
@@ -844,6 +845,7 @@ it(
 	async () => {
 		let legacyId: string | undefined
 		let legacyReads = 0
+		let listReads = 0
 		const readApprovals = async (url: string) => {
 			const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 			try {
@@ -872,7 +874,11 @@ it(
 				const sdkRead = `
 					import { Checkfu } from '@checkfu/sdk'
 					const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
-					try { console.log(JSON.stringify(await client.automations.retrieve(process.argv[1]))) }
+					try {
+						const id = process.argv[1]
+						const result = id ? await client.automations.retrieve(id) : await client.automations.list()
+						console.log(JSON.stringify(result))
+					}
 					finally { await client.close() }
 				`
 				const options = {
@@ -889,6 +895,24 @@ it(
 						expect(JSON.parse(stdout)).toMatchObject({ id, name, approvals })
 					}
 				}
+				const modelFree = await owner.automations.create({
+					name: "Record a report receipt",
+					start: "finish",
+					nodes: { finish: { type: "end", result: "Recorded" } },
+				})
+				for (const args of [
+					["--input-type=module", "--eval", sdkRead],
+					[cli, "--format", "json", "automations", "list"],
+				]) {
+					const { stdout } = await execute(consumerNode, args, options)
+					expect(JSON.parse(stdout)).toMatchObject({
+						data: expect.arrayContaining([
+							expect.objectContaining({ id: refused.id }),
+							expect.objectContaining({ id: waiting.id }),
+							expect.objectContaining({ id: modelFree.id, agent: null }),
+						]),
+					})
+				}
 				expect(refused.approvals).toBe("refuse")
 				expect(waiting.approvals).toBe("wait")
 			} finally {
@@ -896,11 +920,16 @@ it(
 			}
 		}
 		await withTestApi(readApprovals, async (request, apiFetch) => {
+			const path = new URL(request.url).pathname
+			if (request.method === "GET" && path === "/v1/automations") {
+				expect(request.headers.get(AUTOMATION_DEFAULTS_HEADER)).toBe("optional")
+				listReads++
+			}
 			const response = await apiFetch(request)
 			if (
 				request.method !== "GET" ||
 				legacyId === undefined ||
-				new URL(request.url).pathname !== `/v1/automations/${legacyId}` ||
+				path !== `/v1/automations/${legacyId}` ||
 				!response.ok
 			) {
 				return response
@@ -913,6 +942,7 @@ it(
 			return Response.json(legacy, { status: response.status })
 		})
 		expect(legacyReads).toBe(2)
+		expect(listReads).toBe(2)
 	},
 )
 

@@ -1,3 +1,7 @@
+import {
+	AUTOMATION_DEFAULTS_HEADER,
+	automationListSupportsOptionalDefaults,
+} from "@checkfu/sdk/AutomationDefaults"
 import { SLASHED_PATH_PARAMETERS } from "@checkfu/sdk/PathSegment"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -197,6 +201,9 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 					),
 				),
 				HttpClientRequest.setHeaders(yield* callerCredentials),
+				automationListSupportsOptionalDefaults(tool.method, path)
+					? HttpClientRequest.setHeader(AUTOMATION_DEFAULTS_HEADER, "optional")
+					: (self) => self,
 				args.idempotency_key === undefined
 					? (self) => self
 					: HttpClientRequest.setHeader("idempotency-key", args.idempotency_key),
