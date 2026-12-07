@@ -12,7 +12,6 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const selector = { run: Schema.String, position: PositiveInt }
 const StepOutput = Schema.Struct({ output: Schema.Json })
-const decodeOutput = Schema.decodeUnknownSync(StepOutput)
 const Message = UiSchema.TaggedEnum({ Open: { open: Schema.Boolean } })
 const size = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 const styles = stylex.create({ output: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } })
@@ -27,11 +26,10 @@ class ReadStepOutput extends Query.Service<ReadStepOutput>()("dashboard/ReadAuto
 		Effect.tryPromise({
 			try: async (signal) => {
 				const scope = await readAutomationScope(signal)
-				const { body } = await scopedAutomationClient(scope)("automationRuns.stepOutput", {
+				return scopedAutomationClient(scope)("automationRuns.stepOutput", {
 					path: { automation_run_id: run, position },
 					signal,
 				})
-				return decodeOutput(body)
 			},
 			catch: collectionError,
 		}),
@@ -59,25 +57,28 @@ export const AutomationRunStoredOutput = Html.component({
 			const { preview, size_bytes } = h.props.reference
 			const data = valueOf(h.queries.output)
 			const error = errorOf(h.queries.output)
-			return h.details
-				.attr("open", open ? "" : undefined)
-				.on("toggle", ({ open }) => Message.Open({ open }))
-				.children(
-					h.summary.children(`Output · ${size.format(size_bytes / 1024)} KiB`),
-					!open
-						? preview === undefined
+			return h.div.children(
+				h.details
+					.attr("open", open ? "" : undefined)
+					.on("toggle", ({ open }) => Message.Open({ open }))
+					.children(
+						h.summary.children(`Output · ${size.format(size_bytes / 1024)} KiB`),
+						!open
 							? null
-							: h.code.attrs(sx(ui.muted)).children(preview)
-						: data !== undefined
-							? h.pre
-									.attrs(sx(ui.code, styles.output))
-									.children(JSON.stringify(data.output, null, 2))
-							: error === undefined
-								? h.p.attr("role", "status").children("Loading output…")
-								: Callout(h, "error", [
-										error.unavailable ? "This output is no longer available." : error.message,
-									]),
-				)
+							: data !== undefined
+								? h.pre
+										.attrs(sx(ui.code, styles.output))
+										.children(JSON.stringify(data.output, null, 2))
+								: error === undefined
+									? h.p.attr("role", "status").children("Loading output…")
+									: Callout(h, "error", [
+											error.unavailable ? "This output is no longer available." : error.message,
+										]),
+					),
+				open || preview === undefined
+					? null
+					: h.code.attrs(sx(ui.muted, styles.output)).children(preview),
+			)
 		},
 	})
 	.pipe(Component.provide(ReadStepOutput.layer))
