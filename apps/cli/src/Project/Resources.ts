@@ -351,12 +351,10 @@ export const automationDependencyIds = (body: {
 					...(action.criteria?.source === undefined ? [] : [action.criteria.source.artifact_id]),
 				]
 			case "approve":
-			case "code":
 			case "decide":
 			case "end":
 			case "http":
 			case "if":
-			case "tool":
 			case "wait":
 			default:
 				return []
