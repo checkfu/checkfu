@@ -106,6 +106,7 @@ import { MemoryView } from "../src/Memory/MemoryView.view.ts"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
+	admittedResources,
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../src/Session/AdmitSession.command.ts"
@@ -473,7 +474,7 @@ const HOSTED_TURN_WITNESSES = new Set([
 	"Checkfu.ASessionGetsAReply",
 ])
 const INTERRUPT_POLICY = "EnsureTurnStopped"
-const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents"] } as const
+const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents", "SignalAutomationAgent"] } as const
 
 const PROVED = Object.entries(STANDING)
 	.filter(([, standing]) => standing === "proved")
@@ -773,6 +774,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					toolResultImages,
 					toolResultText,
 					retainPublishedTurn,
+					admittedResources,
 				],
 				lock: "./Checkfu.verify.lock.json",
 				require: { proved: PROVED },
@@ -818,12 +820,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			skipped: skipped.map((policy) => policy.policy),
 			aside,
 		}).toEqual({
-			followed: [
-				"RecordInitialMessages",
-				"StartTurn",
-				"SignalAutomationAgent",
-				"SaveSessionOutputs",
-			],
+			followed: ["RecordInitialMessages", "StartTurn", "SaveSessionOutputs"],
 			idle: [
 				"ArmAutomation",
 				"EnsureAutomationAlarm",
@@ -843,7 +840,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			// exercise the handlers and delivery rules used by a started Automation.
 			sagas: ["RunTurn"],
 			unstarted: ["ExecuteAutomationRun"],
-			skipped: ["PublishWebhookEvents"],
+			skipped: ["PublishWebhookEvents", "SignalAutomationAgent"],
 			aside: [
 				{
 					kind: "projection",
