@@ -39,6 +39,7 @@ export const NewSessionSearch = Schema.Struct({
 	agent: optionalTextKey,
 	agent_version: optionalTextKey,
 	environment: optionalTextKey,
+	from: optionalTextKey,
 })
 export const IntegrationCatalogFilters = Schema.Struct({
 	category: optionalText,
