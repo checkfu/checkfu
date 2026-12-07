@@ -1,28 +1,19 @@
-import { connectors } from "@checkfu/integrations/connectors"
-import type { ConnectorDefinition } from "@checkfu/integrations/connectors"
+import { preset as github } from "@checkfu/integrations/connectors/github"
+import { preset as linear } from "@checkfu/integrations/connectors/linear"
+import { preset as notion } from "@checkfu/integrations/connectors/notion"
 
 export const mcpConnectors = [
-	["github", connectors.github],
-	["linear", connectors.linear],
-	["notion", connectors.notion],
+	["github", github],
+	["linear", linear],
+	["notion", notion],
 ] as const
 
 export const mcpConnector = (id: string | undefined) =>
 	mcpConnectors.find(([key]) => key === id)?.[1]
 
-export const hasMcpBearer = ({ mcp, credentials }: ConnectorDefinition) =>
-	mcp.accepts?.some(
-		({ credential, send }) =>
-			credentials[credential]?.type === "secret" &&
-			send !== undefined &&
-			"header" in send &&
-			send.header.toLowerCase() === "authorization" &&
-			send.value === "Bearer {token}",
-	) ?? false
+type ConnectorPreset = { readonly mcp: { readonly auth: ReadonlyArray<"bearer" | "oauth"> } }
 
-export const hasMcpOAuth = ({ mcp, credentials }: ConnectorDefinition) =>
-	mcp.accepts?.some(({ credential }) => credentials[credential]?.type === "oauth_discovered") ??
-	false
+export const hasMcpBearer = ({ mcp }: ConnectorPreset) => mcp.auth.includes("bearer")
+export const hasMcpOAuth = ({ mcp }: ConnectorPreset) => mcp.auth.includes("oauth")
 
-export const defaultMcpOAuthScopes = (url: string): string =>
-	url === connectors.linear.mcp.url ? "read" : ""
+export const defaultMcpOAuthScopes = (url: string): string => (url === linear.mcp.url ? "read" : "")

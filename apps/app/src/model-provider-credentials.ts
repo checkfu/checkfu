@@ -1,4 +1,4 @@
-import { providerNames as catalogProviderNames } from "@checkfu/integrations/providers"
+import { providerNames as catalogProviderNames } from "@checkfu/integrations/provider-names"
 import type {
 	ProviderCredential,
 	ProviderCredentialId,
