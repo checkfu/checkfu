@@ -18,6 +18,7 @@ const FilePage = Schema.Struct({
 			id: Schema.String,
 			name: Schema.String,
 			size: Schema.Int,
+			created_at: Schema.String,
 			origin: Schema.Literals(["Upload", "Session output"]),
 			turn: Schema.optionalKey(Schema.Int),
 		}),
@@ -61,6 +62,7 @@ export class ListSavedFiles extends Query.InfiniteService<ListSavedFiles>()(
 						id: row.id,
 						name: row.filename,
 						size: row.size,
+						created_at: row.created_at,
 						origin:
 							row.origin.type === "session" ? ("Session output" as const) : ("Upload" as const),
 						...(row.origin.type === "session" ? { turn: row.origin.turn } : {}),
