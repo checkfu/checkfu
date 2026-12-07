@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { waitFor } from "@testing-library/dom"
 import { describe, expect, it, vi } from "vitest"
+import { automationLinks } from "../src/automation-catalog-navigation.ts"
 import { automationRunPathOf } from "../src/automation-run-path.ts"
 import { returnTo } from "../src/return-to.ts"
 import { selection } from "../src/selection.ts"
@@ -27,6 +28,24 @@ it("keeps the exact Workflow step when a Session links back to a filtered run", 
 	expect(sessionOrigin(href)).toEqual({ href, label: "Run #15" })
 	expect(sessionOrigin(`${run}#run-step-0`)).toBeUndefined()
 	expect(sessionOrigin(`${run}#unrelated`)).toBeUndefined()
+})
+
+it("carries the reviewed Automation catalog through a Session return without accepting other destinations", () => {
+	const id = "auto_team_report"
+	const catalog = "/automations?page=older&include_archived=true&name=Reading+list"
+	const run = automationLinks(id, catalog).run(15, "completed", "previous")
+	const href = sessionOrigin(run)?.href
+	expect(href).toBe(run)
+	const from = new URL(run, "https://dashboard.test").searchParams.get("from")
+	expect(automationLinks(id, from ?? undefined).catalog).toBe(`${catalog}#${id}`)
+	for (const input of [
+		"//outside.invalid/automations?name=Report",
+		"/files?name=Report",
+		"/automations/another?name=Report",
+	]) {
+		expect(automationLinks(id, input).detail()).toBe("/automations/auto_team_report")
+		expect(automationLinks(id, input).catalog).toBe("/automations")
+	}
 })
 
 describe("returning after sign-in", () => {

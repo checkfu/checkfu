@@ -12,7 +12,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"finds older Automations by name and restores the filtered page after opening a result",
+	"finds older Automations by name and returns from a run to the same filtered catalog row",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -31,11 +31,14 @@ it.skipIf(!required && !chrome)(
 					try {
 						const agent = await owner.agents.create({ name: "Library assistant", model: "fixture" })
 						const environment = await owner.environments.create({ name: "Reading room" })
-						const create = (name: string) =>
+						const create = (name: string, result?: string) =>
 							owner.automations.create({
 								name,
 								agent: agent.id,
 								environment_id: environment.id,
+								...(result === undefined
+									? {}
+									: { start: "done", nodes: { done: { type: "end", result } } }),
 								initial_events: [
 									{
 										type: "user.message",
@@ -43,7 +46,15 @@ it.skipIf(!required && !chrome)(
 									},
 								],
 							})
-						const older = await create("Café %_ North")
+						const result = "Reading list reviewed."
+						const older = await create("Café %_ North", result)
+						const receipt = await owner.automations.run(older.id)
+						const saved = await until(async () => {
+							const run = await owner.automationRuns.retrieve(receipt.id)
+							return run.status === "succeeded" ? run : undefined
+						}, "the older Automation's completed run")
+						expect(saved).toMatchObject({ result, session_id: null })
+						await owner.automations.archive(older.id)
 						const renamed = await create("Evening reading list")
 						const decoy = await create("Café AB Reading Room")
 						const updated = await owner.automations.update(renamed.id, {
@@ -65,7 +76,7 @@ it.skipIf(!required && !chrome)(
 								const { click, fill, link, text } = connectionControls(browser)
 								const rows = () =>
 									evaluate<Array<string>>(
-										`Array.from(document.querySelectorAll('main tbody a'), link => link.getAttribute('href'))`,
+										`Array.from(document.querySelectorAll('main tbody a'), link => link.pathname)`,
 									)
 								const show = (id: string) =>
 									until(async () => {
@@ -93,11 +104,22 @@ it.skipIf(!required && !chrome)(
 									"the Automation name search",
 									5000,
 								)
+								const archiveToggle = 'main input[type="checkbox"]'
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const checkbox = document.querySelector(${JSON.stringify(archiveToggle)});
+									if (!checkbox) return false;
+									checkbox.click(); return true;
+								})()`),
+									"Include archived",
+								)
 								await fill(field, `  ${term}  `)
 								await click("Search")
 								await show(updated.id)
 								const next = new URL(await link("Older"))
 								expect(next.searchParams.get("name")).toBe(term)
+								expect(next.searchParams.get("include_archived")).toBe("true")
 								expect(next.searchParams.get("page")).toBeTruthy()
 								await click("Older", "a")
 								await show(older.id)
@@ -112,6 +134,66 @@ it.skipIf(!required && !chrome)(
 								await evaluate("history.back()")
 								await show(older.id)
 								expect(await evaluate<string>("location.href")).toBe(next.href)
+								await click(older.name, "a")
+								const breadcrumb = 'main nav[aria-label="Breadcrumb"] a'
+								const returnTo = async () => {
+									const returned = new URL(
+										await evaluate<string>(
+											`document.querySelector(${JSON.stringify(breadcrumb)}).href`,
+										),
+									)
+									expect(returned.pathname + returned.search).toBe(next.pathname + next.search)
+									await click("Automations", breadcrumb)
+									await show(older.id)
+									expect(await evaluate<string>("location.pathname + location.search")).toBe(
+										next.pathname + next.search,
+									)
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.textContent.trim() === ${JSON.stringify(older.name)}`,
+											),
+										"focus restored to the selected Automation row",
+									)
+								}
+								await returnTo()
+								await click(older.name, "a")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const filter = document.querySelector('select[aria-label="Run status"]');
+									if (!filter || !Array.from(filter.options).some(option => option.value === 'completed')) return false;
+									filter.value = 'completed';
+									filter.dispatchEvent(new Event('change', { bubbles: true }));
+									return true;
+								})()`),
+									"Run status control",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											"new URLSearchParams(location.search).get('runs') === 'completed'",
+										),
+									"completed Run filter",
+								)
+								await click(`Run #${saved.run}`, "a")
+								await text(result)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('main h1')?.textContent.trim() === 'Run #${saved.run}'`,
+										),
+									"the exact numbered Run",
+								)
+								await click(older.name, breadcrumb)
+								await until(
+									() =>
+										evaluate<boolean>(
+											"new URLSearchParams(location.search).get('runs') === 'completed'",
+										),
+									"the original Run filter",
+								)
+								await returnTo()
 								expect(
 									await evaluate<string>(`document.querySelector(${JSON.stringify(field)}).value`),
 								).toBe(term)
@@ -120,7 +202,7 @@ it.skipIf(!required && !chrome)(
 								await text("No automations match “Evening reading list”.")
 								await click("Clear name search")
 								await show(decoy.id)
-								expect(await evaluate<string>("location.search")).toBe("")
+								expect(await evaluate<string>("location.search")).toBe("?include_archived=true")
 							}),
 						)
 					} finally {

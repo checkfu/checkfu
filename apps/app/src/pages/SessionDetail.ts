@@ -9,7 +9,6 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { automationPath, automationRunPathOf } from "../automation-run-path.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { readSessionPosition, sessionOrigin, sessionPath } from "../session-navigation.ts"
@@ -87,8 +86,12 @@ const requestBeforeHistory = (
 	(events[0]?.seq ?? Infinity) > request &&
 	!events.some((event) => event.type === "session.status_idle" && event.turn < turn)
 
+const loadSessionInspector = () => import("./SessionInspectorSections.ts")
 const SessionUsage = Component.lazy("SessionUsage", () =>
-	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
+	loadSessionInspector().then(({ SessionUsage }) => SessionUsage),
+)
+const SessionAutomation = Component.lazy("SessionAutomation", () =>
+	loadSessionInspector().then(({ SessionAutomation }) => SessionAutomation),
 )
 
 const styles = stylex.create({
@@ -900,10 +903,6 @@ export const SessionDetail = Html.component({
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
 			const automation = session.automation_run
-			const automationHref =
-				automation === undefined ? undefined : automationPath(automation.automation_id)
-			const runPath = automation === undefined ? undefined : automationRunPathOf(automation)
-			const runHref = origin.href.split(/[?#]/u, 1)[0] === runPath ? origin.href : runPath
 			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
 			const jumpToLatest =
 				latestTranscriptMessage(events) === undefined
@@ -1228,21 +1227,17 @@ export const SessionDetail = Html.component({
 								]),
 								...Description(h, "Model", [sessionModelId(session)]),
 								...Description(h, "Tokens", [tokens.toLocaleString()]),
-								...(automationHref === undefined
-									? []
-									: Description(h, "Automation", [
-											routeLink(h, automationHref, to(automationHref))
-												.attrs(sx(ui.underlined))
-												.children("Open automation"),
-										])),
-								...(runHref === undefined
-									? []
-									: Description(h, "Run", [
-											routeLink(h, runHref, to(runHref))
-												.attrs(sx(ui.underlined))
-												.children("Open run"),
-										])),
 							]),
+							automation === undefined
+								? null
+								: SessionAutomation(h, {
+										props: {
+											automationId: automation.automation_id,
+											runId: automation.run_id,
+											origin: origin.href,
+										},
+										onEmit: { Link: ({ href }) => to(href) },
+									}),
 							h.div.children(
 								Button(h, { size: "sm", variant: "outline" })
 									.attr("aria-expanded", details ? "true" : "false")

@@ -125,7 +125,11 @@ it("continues through sparse Automation inventory pages to the scheduled row", a
 			}
 		}
 		const row = await page.findByRole("link", { name: automation.name })
-		expect(row.getAttribute("href")).toBe("/automations/auto_1")
+		const target = new URL(row.getAttribute("href") ?? "", "http://dashboard.test")
+		expect(target.pathname).toBe("/automations/auto_1")
+		expect(target.searchParams.get("from")).toBe(
+			`/automations?${new URLSearchParams({ page: last })}`,
+		)
 		expect(page.queryByText("No automations yet.")).toBeNull()
 		expect(reads).toEqual([null, next, last])
 	} finally {

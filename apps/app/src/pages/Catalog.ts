@@ -23,6 +23,7 @@ import {
 	Plus,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { readSchedulePreset } from "../automation-schedule-preset.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
@@ -350,6 +351,8 @@ export const Catalog = Html.component({
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.catalog))
 			const path = `/${kind}`
+			const listPath = catalogHref(h.props, page)
+			const from = kind === "automations" && listPath !== path ? listPath : undefined
 			const newPath = hrefWith(`${path}/new`, { connector })
 			const link = (href: string) => CatalogMessage.ClickedLink({ href })
 			const firstPageEmpty =
@@ -476,11 +479,18 @@ export const Catalog = Html.component({
 										heading: "Name",
 										...(!hasStatus ? { style: styles.compactFullName } : {}),
 										cell: ({ id, name }) => {
-											const target = hrefWith(`${path}/${encodeURIComponent(id)}`, { connector })
+											const target = hrefWith(`${path}/${encodeURIComponent(id)}`, {
+												connector,
+												from,
+											})
 											const href = connector === undefined ? target : target + "#vault-credentials"
-											return routeLink(h, href, link(href))
-												.attrs(sx(ui.link, styles.compactName))
+											const anchor = kind === "automations" ? id : undefined
+											const rowLink = routeLink(h, href, link(href))
+												.attrs({ id: anchor, ...sx(ui.link, styles.compactName) })
 												.children(name)
+											return anchor === undefined
+												? rowLink
+												: rowLink.onMount(FocusFragmentTarget({ anchor, pathname: path }))
 										},
 									},
 									...headings.map((heading, index) => ({

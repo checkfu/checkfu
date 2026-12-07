@@ -15,20 +15,15 @@ import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel } from "../automation-firing-label.ts"
 import { messageOf } from "../automation-labels.ts"
-import { readSchedulePreset } from "../automation-schedule-preset.ts"
 import {
 	matchesRunHistory,
 	readRunHistoryFilter,
 	RunHistoryFilter,
 	runHistoryFilterLabel,
 } from "../automation-run-filter.ts"
+import { automationLinks } from "../automation-catalog-navigation.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
-import {
-	automationPath,
-	automationRunHistoryAnchor,
-	automationRunPath,
-	automationRunSessionPath,
-} from "../automation-run-path.ts"
+import { automationRunHistoryAnchor } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
@@ -129,6 +124,16 @@ const AutomationInputs = Component.lazy("AutomationInputs", () =>
 )
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
+)
+const ScheduleSummary = Component.lazy("AutomationScheduleSummary", () =>
+	import("./AutomationScheduleSummary.ts").then(
+		({ AutomationScheduleSummary }) => AutomationScheduleSummary,
+	),
+)
+const UpcomingRuns = Component.lazy("AutomationUpcomingRuns", () =>
+	import("./AutomationScheduleSummary.ts").then(
+		({ AutomationUpcomingRuns }) => AutomationUpcomingRuns,
+	),
 )
 const pathId = (run: number) => `automation-run-path-${run}`
 const RequestedAutomationRun = Component.lazy("RequestedAutomationRun", () =>
@@ -270,14 +275,18 @@ const AutomationRoute = Schema.Struct({
 	id: Schema.String,
 	runs: Schema.optionalKey(Schema.String),
 	page: Schema.optionalKey(Schema.String),
+	from: Schema.optionalKey(Schema.String),
 })
 const historyQuery = ({ id, runs, page }: typeof AutomationRoute.Type) => ({
 	id,
 	filter: readRunHistoryFilter(runs),
 	...(page === undefined ? {} : { page }),
 })
-const signInHref = ({ id, runs, page }: typeof AutomationRoute.Type) =>
-	hrefWith("/sign-in", signInSearch(automationPath(id, readRunHistoryFilter(runs), page)))
+const signInHref = ({ id, runs, page, from }: typeof AutomationRoute.Type) =>
+	hrefWith(
+		"/sign-in",
+		signInSearch(automationLinks(id, from).detail(readRunHistoryFilter(runs), page)),
+	)
 
 class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutomation", {
 	args: RunAttempt,
@@ -798,7 +807,12 @@ export const Automation = Html.component({
 					runRecovery: null,
 				})
 				return $.props.runs !== undefined || $.props.page !== undefined
-					? changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
+					? changed.run(
+							Navigate.make({
+								href: automationLinks($.props.id, $.props.from).detail(),
+								replace: true,
+							}),
+						)
 					: changed
 			},
 			DiscardRun: ($) =>
@@ -874,7 +888,8 @@ export const Automation = Html.component({
 				routeLink(h, path, Message.Link({ href: path }))
 					.attrs(sx(ui.link))
 					.children(text)
-			const breadcrumb = [link("/automations", "Automations")]
+			const links = automationLinks(h.props.id, h.props.from)
+			const breadcrumb = [link(links.catalog, "Automations")]
 			const busy = model.pending
 			const { archiveReview, archiveError } = model
 			const editingRunInput = model.runInput !== null
@@ -977,10 +992,7 @@ export const Automation = Html.component({
 								: h.span
 										.attrs(sx(ui.muted, result === undefined ? null : styles.runResultPreview))
 										.children(detail)
-							: link(
-									automationRunSessionPath(session_id, automation.id, run, filter, pageForRun(run)),
-									"Open session",
-								),
+							: link(links.session(session_id, run, filter, pageForRun(run)), "Open session"),
 						archived || runIsInProgress(status) || status === "waiting"
 							? null
 							: Button(h, { size: "sm", variant: "outline" })
@@ -1034,7 +1046,7 @@ export const Automation = Html.component({
 									props: {
 										automation: automation.id,
 										run: id,
-										runHref: automationRunPath(automation.id, run, filter, pageForRun(run)),
+										runHref: links.run(run, filter, pageForRun(run)),
 										steps,
 									},
 									onEmit: { Open: ({ href }) => Message.Link({ href }) },
@@ -1058,7 +1070,7 @@ export const Automation = Html.component({
 						)
 				}
 				const runLink = (run: number, label: string) => {
-					const href = automationRunPath(automation.id, run, filter, pageForRun(run))
+					const href = links.run(run, filter, pageForRun(run))
 					const anchor = automationRunHistoryAnchor(run)
 					return routeLink(h, href, Message.Link({ href }))
 						.attrs({ id: anchor, ...sx(ui.link) })
@@ -1107,7 +1119,7 @@ export const Automation = Html.component({
 									),
 						page === undefined
 							? null
-							: routeLink(h, automationPath(automation.id, filter), Message.FilterRuns({ filter }))
+							: routeLink(h, links.detail(filter), Message.FilterRuns({ filter }))
 									.attrs(sx(ui.link))
 									.children("Latest runs"),
 						Button(h, { size: "sm", variant: "outline" })
@@ -1207,7 +1219,6 @@ export const Automation = Html.component({
 					.children(label)
 			const schedule = automation.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
-			const preset = schedule?.type === "cron" ? readSchedulePreset(schedule.expression) : undefined
 			const eventTriggers = [
 				...((automation.triggers?.incoming.length ?? 0) > 0 ? ["Incoming endpoint"] : []),
 				...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
@@ -1223,7 +1234,7 @@ export const Automation = Html.component({
 			const requestedResult = runFeedback?.status === "started" ? runResult(runFeedback) : null
 			const sessionPath =
 				runFeedback !== undefined && runFeedback.session_id !== null
-					? automationRunSessionPath(runFeedback.session_id, automation.id, runFeedback.run, filter)
+					? links.session(runFeedback.session_id, runFeedback.run, filter)
 					: null
 			return h.div.children(
 				PageHeader(h, {
@@ -1288,10 +1299,7 @@ export const Automation = Html.component({
 									waitMessage: runFeedback?.wait?.message ?? null,
 									result: requestedResult,
 									sessionHref: sessionPath,
-									runHref:
-										runFeedback === undefined
-											? null
-											: automationRunPath(automation.id, runFeedback.run, filter),
+									runHref: runFeedback === undefined ? null : links.run(runFeedback.run, filter),
 									problem: requestProblem?.unavailable === true ? null : (requestProblem ?? null),
 								},
 								onEmit: { Link: Message.Link },
@@ -1320,20 +1328,9 @@ export const Automation = Html.component({
 													schedule === null
 														? [eventTriggers.length === 0 ? "On demand" : eventTriggers.join(" · ")]
 														: [
-																h.div
-																	.attrs(sx(styles.stack))
-																	.children(
-																		preset === undefined
-																			? null
-																			: h.span.children(`${preset.label} at ${preset.time}`),
-																		schedule.type === "cron"
-																			? h.code.attrs(sx(ui.code)).children(schedule.expression)
-																			: h.time
-																					.attr("datetime", schedule.at)
-																					.children(firingLabel(schedule.at, zone)),
-																		h.span.attrs(sx(ui.hint)).children(zone),
-																		eventTriggers.length === 0 ? null : eventTriggers.join(" · "),
-																	),
+																ScheduleSummary(h, {
+																	props: { schedule, zone, events: eventTriggers.join(" · ") },
+																}),
 															],
 												),
 												...Description(h, "Agent", [
@@ -1358,20 +1355,7 @@ export const Automation = Html.component({
 											]),
 											automation.upcoming_runs_at.length === 0
 												? null
-												: h.div
-														.attrs({ "aria-label": "Upcoming runs", ...sx(styles.stack) })
-														.children(
-															h.h3.attrs(sx(ui.label)).children("Next runs"),
-															h.ul.children(
-																automation.upcoming_runs_at.map((at) =>
-																	h.li
-																		.key(at)
-																		.children(
-																			h.time.attr("datetime", at).children(firingLabel(at, zone)),
-																		),
-																),
-															),
-														),
+												: UpcomingRuns(h, { props: { times: automation.upcoming_runs_at, zone } }),
 											archived
 												? null
 												: h.div
