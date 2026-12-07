@@ -6,7 +6,9 @@ import { nativeImageProps } from "../../src/Harness/Native/NativeContainer.ts"
 import { sandboxMachineProps } from "../../src/Sandbox/CloudflareSandboxes.do.ts"
 
 // The GitHub Actions cache keeps every layer between runs, so only a change to an image's inputs
-// builds cold. The workflow's setup exposes the cache service to this process.
+// builds cold. The workflow's setup exposes the cache service to this process. Layer compression
+// is not reproducible, so parallel jobs that each build cold would each upload their own copy of
+// every layer; only the job the workflow names writes.
 const actionsCache = (name: string) =>
 	process.env["ACTIONS_RUNTIME_TOKEN"] === undefined ||
 	process.env["ACTIONS_RESULTS_URL"] === undefined
@@ -14,8 +16,9 @@ const actionsCache = (name: string) =>
 		: [
 				"--cache-from",
 				`type=gha,version=2,scope=machine-${name}`,
-				"--cache-to",
-				`type=gha,version=2,scope=machine-${name},mode=max,ignore-error=true`,
+				...(process.env["CHECKFU_MACHINE_CACHE_WRITE"] === "true"
+					? ["--cache-to", `type=gha,version=2,scope=machine-${name},mode=max,ignore-error=true`]
+					: []),
 			]
 
 // Plain progress names each step once (`#7 [stage-1 2/8] RUN ...`) and then reports
