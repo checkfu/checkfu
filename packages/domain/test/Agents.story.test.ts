@@ -17,7 +17,7 @@ import {
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
-import { encodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
+import { NO_AGENT_SUBAGENTS, encodeAgentSubagents } from "../src/Agent/AgentSubagents.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -66,7 +66,7 @@ const standardConfiguration = {
 } as const
 
 describe("Agents", () => {
-	it("round-trips current Agent facts with their full configuration", () => {
+	it("round-trips full Agent configuration and reads events without newly added fields", () => {
 		const codec = Schema.toCodecJson(Schema.Union([AgentCreated, AgentUpdated]))
 		for (const [_tag, version] of [
 			["agent.created", 1],
@@ -91,12 +91,13 @@ describe("Agents", () => {
 			expect(() => Schema.decodeSync(codec)(missingHarness)).toThrow()
 			const { provider_credential_id: _credential, ...model } = fact.model
 			expect(() => Schema.decodeSync(codec)({ ...fact, model })).toThrow()
-			const { effort: _effort, ...effortless } = fact.model
-			expect(() => Schema.decodeSync(codec)({ ...fact, model: effortless })).toThrow()
-			const { skills: _skills, ...withoutSkills } = fact
-			expect(() => Schema.decodeSync(codec)(withoutSkills)).toThrow()
-			const { subagents: _subagents, ...withoutSubagents } = fact
-			expect(() => Schema.decodeSync(codec)(withoutSubagents)).toThrow()
+			const { effort: _effort, ...storedModel } = fact.model
+			const { skills: _skills, subagents: _subagents, ...stored } = fact
+			expect(Schema.decodeSync(codec)({ ...stored, model: storedModel })).toMatchObject({
+				model: { ...storedModel, effort: "" },
+				skills: NO_AGENT_SKILLS,
+				subagents: NO_AGENT_SUBAGENTS,
+			})
 		}
 	})
 

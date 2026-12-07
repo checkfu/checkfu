@@ -39,8 +39,12 @@ export const EnvironmentState = Schema.Struct({
 	description: Schema.NullOr(Schema.String),
 	config: Schema.NullOr(EnvironmentConfig),
 	metadata: StoredResourceMetadata,
-	runner_key_digest: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
+	runner_key_digest: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("")),
+		Schema.withConstructorDefault(Effect.succeed("")),
+	),
 	runner_key_created_at: Schema.NullOr(NonNegativeInt).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 		Schema.withConstructorDefault(Effect.succeed(null)),
 	),
 	...resourceTimestampFields,

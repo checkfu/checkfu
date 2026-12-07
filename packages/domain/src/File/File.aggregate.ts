@@ -34,8 +34,8 @@ export const FileState = Schema.Struct({
 	reservations: NonNegativeInt,
 	open_reservation: NonNegativeInt,
 	created_at: NonNegativeInt,
-	expires_in_seconds: NonNegativeInt,
-	internal: Schema.Boolean,
+	expires_in_seconds: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+	internal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type FileState = typeof FileState.Type
 
