@@ -13,6 +13,7 @@ import type { FakeMcpServer } from "./FakeMcpServer.ts"
 import { orderApprovalCases } from "./OpenApiApprovalJourney.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
 import { userMessage } from "./WorkerdStack.ts"
+import type { SessionEventItem } from "./WorkerdStack.ts"
 
 export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
@@ -427,6 +428,9 @@ export const createHandoffAutomation = async (
 	return opened.body.id
 }
 
+const stopReason = (event: SessionEventItem | undefined) =>
+	event?.type === "session.status_terminated" ? "terminated" : event?.stop_reason?.type
+
 export const runProductJourney = async (
 	helpers: ReturnType<typeof piSessionHelpers>,
 	engine: { readonly harness: AgentHarness; readonly model: string },
@@ -583,17 +587,25 @@ export const runProductJourney = async (
 		artifact_id: inputArtifact.id,
 		version: 1,
 	})
+	const stopQuery = new URLSearchParams({ order: "desc", limit: "1" })
+	stopQuery.append("types[]", "session.status_idle")
+	stopQuery.append("types[]", "session.status_terminated")
+	const readStop = async () => {
+		const page = await apiJson<{ readonly data: ReadonlyArray<SessionEventItem> }>(
+			`/v1/sessions/${session}/events?${stopQuery}`,
+		)
+		expect(page.status).toBe(200)
+		return stopReason(page.body.data[0])
+	}
 	const stopped = async () => {
 		const events = await listAllEvents(session)
 		const terminal = events.findLast(
 			({ type }) => type === "session.status_idle" || type === "session.status_terminated",
 		)
-		const stop =
-			terminal?.type === "session.status_terminated" ? "terminated" : terminal?.stop_reason?.type
-		return { stop, events }
+		return { stop: stopReason(terminal), events }
 	}
 	await expect
-		.poll(async () => (await stopped()).stop, {
+		.poll(readStop, {
 			timeout: 180_000,
 			message: `Wait for handoff Session ${session}`,
 		})
@@ -617,7 +629,7 @@ export const runProductJourney = async (
 	await expect
 		.poll(
 			async () => {
-				const { stop } = await stopped()
+				const stop = await readStop()
 				return stop === "requires_action" ? undefined : stop
 			},
 			{ timeout: 90_000 },
