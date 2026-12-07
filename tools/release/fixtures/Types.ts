@@ -14,8 +14,8 @@ const client = new Checkfu({ apiKey: "type-check", baseURL: "https://example.com
 type JsonInboundBinding = {
 	readonly id: string
 	readonly metadata: Readonly<Record<string, string>>
-	readonly created_at: string
-	readonly updated_at: string
+	readonly created_at: string | null
+	readonly updated_at: string | null
 }
 export const inboundBindings = (binding_id: string) => {
 	const request = createFetchClient()
