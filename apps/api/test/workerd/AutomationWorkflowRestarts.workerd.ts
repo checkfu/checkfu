@@ -26,7 +26,7 @@ describe("automation workflow recovery through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
-		"fires a one-time workflow once after the Worker misses its scheduled instant",
+		"fires a model-free workflow once after the Worker misses its scheduled instant",
 		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
 		async ({ signal }) => {
 			const due = Date.now() + 35_000
@@ -35,14 +35,21 @@ describe("automation workflow recovery through native Workers", () => {
 				method: "POST",
 				headers: { "idempotency-key": crypto.randomUUID() },
 				body: {
-					...workflow("Recover scheduled run", {
-						start: "done",
-						nodes: { done: { type: "end", result: "The scheduled workflow finished." } },
-					}),
+					name: "Recover scheduled run",
+					start: "done",
+					nodes: { done: { type: "end", result: "The scheduled workflow finished." } },
 					schedule: { type: "once", at },
 				},
 			})
-			expect(created).toMatchObject({ status: 201, body: { schedule: { type: "once", at } } })
+			expect(created).toMatchObject({
+				status: 201,
+				body: {
+					schedule: { type: "once", at },
+					agent: null,
+					environment_id: null,
+					initial_events: null,
+				},
+			})
 			const automation = `/v1/automations/${created.body.id}`
 			const history = () => apiJson(`${automation}/runs`)
 			expect(await history()).toMatchObject({ status: 200, body: { data: [] } })
@@ -59,6 +66,8 @@ describe("automation workflow recovery through native Workers", () => {
 				run: 1,
 				status: "succeeded",
 				result: "The scheduled workflow finished.",
+				agent: null,
+				session_id: null,
 				trigger: { type: "schedule", scheduled_at: at },
 			}
 			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
