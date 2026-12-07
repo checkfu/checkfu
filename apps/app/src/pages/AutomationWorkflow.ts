@@ -1318,7 +1318,7 @@ function agentFields(
 	h: Html.H<Message>,
 	id: string,
 	node: AgentStep,
-	defaultAgent: typeof WorkflowAgentIdentity.Type,
+	defaultAgent: typeof WorkflowAgentIdentity.Type | null,
 	targets: ReadonlyArray<string>,
 	invalidTimeout: string | undefined,
 	busy: boolean,
@@ -1339,7 +1339,9 @@ function agentFields(
 				h.span
 					.attrs(sx(ui.label))
 					.children(node.agent === undefined ? "Workflow Agent" : "Pinned Agent"),
-				WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
+				agent === null
+					? "Choose an Agent"
+					: WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
 			),
 		Field(
 			h,
@@ -1524,7 +1526,7 @@ const AutomationWorkflow = Html.component({
 		graph: AutomationGraph,
 		revision: Schema.Finite,
 		prompt: Schema.String,
-		agent: WorkflowAgentIdentity,
+		agent: Schema.NullOr(WorkflowAgentIdentity),
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,
@@ -3067,7 +3069,7 @@ export const AutomationWorkflowEditor = Html.component({
 		definition: Schema.JsonObject,
 		revision: Schema.Finite,
 		prompt: Schema.String,
-		agent: WorkflowAgentIdentity,
+		agent: Schema.NullOr(WorkflowAgentIdentity),
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,

@@ -54,11 +54,19 @@ const pendingCreate = Effect.fnUntraced(function* (
 		return { kind: definition.kind, key, hash }
 	}
 	const { agent, environment_id } = definition.body
-	if (typeof agent === "string" || agent.version === undefined) {
-		return yield* usageError("An automation requires a pinned agent before applying.")
-	}
 	const agentPath = source.references.find(({ field }) => field === "agent")?.target
 	const environmentPath = source.references.find(({ field }) => field === "environment_id")?.target
+	const pin =
+		typeof agent === "object" && agent.version !== undefined
+			? {
+					id: agent.id,
+					version: agent.version,
+					...(agentPath === undefined ? {} : { path: agentPath }),
+				}
+			: undefined
+	if (agent !== undefined && pin === undefined) {
+		return yield* usageError("Pin the Automation's default Agent before applying.")
+	}
 	const attachments: Record<string, string> = {}
 	const nodeAgents: Record<string, { readonly id: string; readonly version: number }> = {}
 	for (const ref of source.references) {
@@ -85,15 +93,15 @@ const pendingCreate = Effect.fnUntraced(function* (
 		dependencies: {
 			...(Object.keys(attachments).length > 0 ? { attachments } : {}),
 			...(Object.keys(nodeAgents).length > 0 ? { node_agents: nodeAgents } : {}),
-			agent: {
-				id: agent.id,
-				version: agent.version,
-				...(agentPath === undefined ? {} : { path: agentPath }),
-			},
-			environment_id: {
-				id: environment_id,
-				...(environmentPath === undefined ? {} : { path: environmentPath }),
-			},
+			...(pin === undefined ? {} : { agent: pin }),
+			...(environment_id === undefined
+				? {}
+				: {
+						environment_id: {
+							id: environment_id,
+							...(environmentPath === undefined ? {} : { path: environmentPath }),
+						},
+					}),
 		},
 	}
 })

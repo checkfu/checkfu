@@ -649,9 +649,32 @@ const unavailableReferences = (
 			: [`${label}: "${id}" must run before this reference on every path.`]
 	})
 
+type DefaultResources = { readonly agent_id: string | null; readonly environment_id: string | null }
+
+const agentDefaultProblems = (
+	id: string,
+	node: AutomationNode,
+	defaults: DefaultResources,
+	startingMessage: string | undefined,
+): ReadonlyArray<string> =>
+	node.type !== "agent"
+		? []
+		: [
+				...(node.agent === undefined && defaults.agent_id === null
+					? [`${id}: choose an Agent for this node or set a default Agent.`]
+					: []),
+				...(node.environment_id === undefined && defaults.environment_id === null
+					? [`${id}: choose an Environment for this node or set a default Environment.`]
+					: []),
+				...(node.prompt === undefined && startingMessage === undefined
+					? [`${id}: write a prompt for this node or set a default prompt.`]
+					: []),
+			]
+
 export const graphProblems = (
 	graph: AutomationGraph,
 	startingMessage?: string,
+	defaults?: DefaultResources,
 ): ReadonlyArray<string> => {
 	const ids = Object.keys(graph.nodes)
 	const problems: Array<string> = []
@@ -675,6 +698,7 @@ export const graphProblems = (
 			...eachProblems(id, node),
 			...guardProblems(id, node),
 			...agentProblems(id, node),
+			...(defaults === undefined ? [] : agentDefaultProblems(id, node, defaults, startingMessage)),
 		)
 	}
 	if (startingMessage !== undefined) {
@@ -715,9 +739,6 @@ export const graphProblems = (
 		return unreachable.map((id) => `${id}: nothing leads to this node.`)
 	}
 	const agents = ids.filter((id) => graph.nodes[id]?.type === "agent")
-	if (agents.length === 0 && !ids.some((id) => graph.nodes[id]?.type === "end")) {
-		return ["An automation needs a node that runs its agent or ends with a result."]
-	}
 	const paths = previousNodes(graph, finished.toReversed())
 	for (const [id, node] of Object.entries(graph.nodes)) {
 		const prior = paths.get(id) ?? new Set<string>()
@@ -756,10 +777,14 @@ export const decodeGraph = (text: string | undefined): Option.Option<AutomationG
 export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 	Option.getOrUndefined(Option.filter(encodeGraphJson(graph), fitsGraphText))
 
-export const isUsableGraphText = (text: string | undefined, startingMessage?: string): boolean =>
+export const isUsableGraphText = (
+	text: string | undefined,
+	startingMessage?: string,
+	defaults?: DefaultResources,
+): boolean =>
 	Option.match(decodeGraph(text), {
 		onNone: () => false,
-		onSome: (graph) => graphProblems(graph, startingMessage).length === 0,
+		onSome: (graph) => graphProblems(graph, startingMessage, defaults).length === 0,
 	})
 
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>

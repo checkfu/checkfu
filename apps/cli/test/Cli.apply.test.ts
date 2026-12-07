@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
 import { OpenApiDocumentFetch } from "@checkfu/api/Http/OpenApiTools"
 import {
@@ -44,7 +45,7 @@ describe("YAML projects", () => {
 				parseProjectDocument(yaml ?? "", "mapping").body,
 			]),
 		)
-		expect(recipes.size).toBe(3)
+		expect(recipes.size).toBe(4)
 
 		await Effect.runPromise(
 			Effect.scoped(
@@ -73,19 +74,25 @@ describe("YAML projects", () => {
 					const agentId = (JSON.parse(agent.stdout) as JsonAgent).id
 					const environmentId = (JSON.parse(environment.stdout) as JsonEnvironment).id
 					for (const [file, graph] of recipes) {
+						const { nodes } = yield* Schema.decodeUnknownEffect(AutomationGraph)(graph)
+						const needsAgent = Object.values(nodes).some((node) => node.type === "agent")
 						yield* fs.writeFileString(
 							path.join(root, file),
 							stringify({
 								type: "automation",
 								name: path.basename(file, ".yaml"),
-								agent: agentId,
-								environment_id: environmentId,
-								initial_events: [
-									{
-										type: "user.message",
-										content: [{ type: "text", text: "Run the recipe." }],
-									},
-								],
+								...(needsAgent
+									? {
+											agent: agentId,
+											environment_id: environmentId,
+											initial_events: [
+												{
+													type: "user.message",
+													content: [{ type: "text", text: "Run the recipe." }],
+												},
+											],
+										}
+									: {}),
 								...graph,
 							}),
 						)
@@ -93,7 +100,7 @@ describe("YAML projects", () => {
 
 					const preview = plan(yield* apply("--dry-run"))
 					expect(preview).toHaveLength(recipes.size)
-					expect(preview.map(({ action }) => action)).toEqual(["create", "create", "create"])
+					expect(preview.every(({ action }) => action === "create")).toBe(true)
 					const saved = plan(yield* apply("--yes"))
 					expect(saved).toHaveLength(recipes.size)
 					for (const { action, file, id } of saved) {
@@ -109,11 +116,9 @@ describe("YAML projects", () => {
 						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
 						expect({ start, nodes }).toEqual(recipes.get(file))
 					}
-					expect(plan(yield* apply("--dry-run")).map(({ action }) => action)).toEqual([
-						"unchanged",
-						"unchanged",
-						"unchanged",
-					])
+					const unchanged = plan(yield* apply("--dry-run"))
+					expect(unchanged).toHaveLength(recipes.size)
+					expect(unchanged.every(({ action }) => action === "unchanged")).toBe(true)
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)

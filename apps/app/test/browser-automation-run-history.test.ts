@@ -846,6 +846,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + runPath(first.run) })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								assert.ok(first.agent)
 								await openRun(first.run)
 								expect(await evaluate<string>("document.title")).toBe(
 									`${automation.name} · Run #${first.run} · Checkfu`,
@@ -1181,7 +1182,8 @@ it.skipIf(!required && !chrome)(
 								await until(async () => {
 									const updated = await owner.automations.retrieve(automation.id)
 									return (
-										updated.agent.id === available.id && updated.agent.version === available.version
+										updated.agent?.id === available.id &&
+										updated.agent.version === available.version
 									)
 								}, "the repaired Automation's saved Agent pin")
 								await click("Resume")
@@ -1486,7 +1488,7 @@ it.skipIf(!required && !chrome)(
 								{ type: "user.message", content: [{ type: "text", text: editedTask }] },
 							],
 						})
-						expect(edited.initial_events[0]?.content[0]?.text).toBe(editedTask)
+						expect(edited.initial_events?.[0]?.content[0]?.text).toBe(editedTask)
 						await owner.sessions.events.send(session, {
 							events: [{ type: "user.message", content: [{ type: "text", text: unavailable }] }],
 						})

@@ -272,6 +272,112 @@ const workflow = {
 	},
 } satisfies AutomationGraph
 
+it("runs a workflow without Automation defaults", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const graph = {
+				start: "choose",
+				nodes: {
+					choose: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{trigger.body.ok}}", op: "equals", to: true }] },
+								then: "done",
+							},
+						],
+						else: "done",
+					},
+					done: { type: "end", result: "Finished" },
+				},
+			}
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Model-free workflow",
+				...graph,
+			})
+			expect(saved.status).toBe(201)
+			expect(saved.body).toMatchObject({ agent: null, environment_id: null, initial_events: null })
+			const queued = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${saved.body.id}/run`)
+			expect(queued.status).toBe(201)
+			const settled = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+			)
+			expect(settled.body).toMatchObject({
+				status: "succeeded",
+				session_id: null,
+				agent: null,
+				result: "Finished",
+			})
+			const missing = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Incomplete workflow",
+				start: "delegate",
+				nodes: { delegate: { type: "agent" } },
+			})
+			expect(missing.status).toBe(400)
+			expect(missing.body.error.message).toContain("delegate:")
+		}),
+	))
+
+it("clears workflow defaults and removes the Automation from the default Agent filter", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const base = {
+				name: "Optional defaults",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Review."),
+			}
+			const shortcut = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Incomplete shortcut",
+			})
+			expect(shortcut.status).toBe(400)
+			const delegated = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Independent Agent node",
+				start: "delegate",
+				nodes: {
+					delegate: {
+						type: "agent",
+						agent: { type: "agent", id: agentId, version: 1 },
+						environment_id: environmentId,
+						prompt: "Review.",
+					},
+				},
+			})
+			expect(delegated.status).toBe(201)
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...base,
+				start: "done",
+				nodes: { done: { type: "end", result: "Finished" } },
+			})
+			expect(saved.status).toBe(201)
+			const byAgent = `/v1/automations?agent_id=${agentId}`
+			const list = (path: string) =>
+				call<{ data: ReadonlyArray<AutomationBody> }>(apiFetch, "GET", path)
+			expect((yield* list(byAgent)).body.data.map(({ id }) => id)).toEqual([saved.body.id])
+			const updated = yield* call<AutomationBody>(
+				apiFetch,
+				"POST",
+				`/v1/automations/${saved.body.id}`,
+				{
+					agent: null,
+					environment_id: null,
+					initial_events: null,
+				},
+			)
+			expect(updated.status).toBe(200)
+			expect(updated.body).toMatchObject({
+				agent: null,
+				environment_id: null,
+				initial_events: null,
+			})
+			expect((yield* list(byAgent)).body.data).toEqual([])
+			expect((yield* list("/v1/automations")).body.data.map(({ id }) => id)).toEqual(
+				expect.arrayContaining([saved.body.id, delegated.body.id]),
+			)
+		}),
+	))
+
 it("refuses incomplete graphs, invalid references and decisions without a configured provider", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

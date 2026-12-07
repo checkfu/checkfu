@@ -81,7 +81,7 @@ export const WorkflowOverview = Schema.Struct({
 export const WorkflowRevision = Schema.Struct({
 	revision: Schema.Finite,
 	prompt: Schema.String,
-	agent: WorkflowAgentIdentity,
+	agent: Schema.NullOr(WorkflowAgentIdentity),
 	workflow: WorkflowOverview,
 })
 const decodeDefinition = Schema.decodeUnknownSync(WorkflowDefinition)
@@ -89,10 +89,15 @@ const decodeDefinition = Schema.decodeUnknownSync(WorkflowDefinition)
 export const describeWorkflow = (graph: Graph): typeof WorkflowOverview.Type => {
 	const replayAgent = defaultAutomationReplayNode(graph.nodes)
 	const order = simpleChain(graph)
+	const startNode = graph.nodes[graph.start]
 	return {
 		start: graph.start,
 		definition: decodeDefinition(graph),
-		agentOnly: order?.length === 1 && graph.start === DEFAULT_AUTOMATION_GRAPH.start,
+		agentOnly:
+			Object.keys(graph.nodes).length === 1 &&
+			graph.start === DEFAULT_AUTOMATION_GRAPH.start &&
+			startNode?.type === "agent" &&
+			Object.keys(startNode).length === 1,
 		...(replayAgent === undefined ? {} : { replayAgent }),
 		order,
 		nodes: Object.entries(graph.nodes).map(([id, node]) => ({

@@ -44,8 +44,9 @@ const readAutomationSnapshot = (
 		return {
 			id: snapshot.id,
 			revision: snapshot.revision,
-			agent_id: AgentId.make(snapshot.agent_id),
-			environment_id: EnvironmentId.make(snapshot.environment_id),
+			agent_id: snapshot.agent_id === null ? null : AgentId.make(snapshot.agent_id),
+			environment_id:
+				snapshot.environment_id === null ? null : EnvironmentId.make(snapshot.environment_id),
 			graph_uses_resource,
 			archived_at: snapshot.archived_at,
 		}

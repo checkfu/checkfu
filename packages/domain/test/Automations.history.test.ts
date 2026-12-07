@@ -25,12 +25,18 @@ const createdBeforeDescriptions = {
 }
 
 describe("automation event decoding", () => {
-	it("requires the description and pinned version when decoding a creation", () => {
+	it("reads both older pins and explicitly absent defaults in a creation", () => {
 		const decode = Schema.decodeUnknownSync(AutomationCreated)
 		expect(() => decode(createdBeforeDescriptions)).toThrow()
-		expect(() =>
-			decode({ ...createdBeforeDescriptions, description: null, agent_version: null }),
-		).toThrow()
+		const withoutDefaults = {
+			agent_id: null,
+			agent_version: null,
+			environment_id: null,
+			text: null,
+		}
+		expect(
+			decode({ ...createdBeforeDescriptions, description: null, ...withoutDefaults }),
+		).toMatchObject(withoutDefaults)
 		expect(decode({ ...createdBeforeDescriptions, description: null }).agent_version).toBe(1)
 	})
 
@@ -130,7 +136,9 @@ describe("automation event decoding", () => {
 		const state = {
 			...Automation.definition.initial,
 			status: "active" as const,
+			agent_id: "agent_1",
 			agent_version: 1,
+			environment_id: "env_1",
 			schedule_once_at: 20_000,
 			polling: '{"url":"https://example.com/items","interval_seconds":60}',
 			poll_cursor: "next-page",
@@ -141,7 +149,7 @@ describe("automation event decoding", () => {
 		expect(decode(encode(state))).toEqual(state)
 	})
 
-	it("requires the pinned agent when decoding a run outcome", () => {
+	it("reads older run outcomes and explicitly absent Agent pins", () => {
 		const fields = { run: 1, trigger: "manual", scheduled_at: null }
 		const started = { ...fields, _tag: "automation.run_started", session_id: "sess_auto_1_1" }
 		const failed = {
@@ -151,5 +159,12 @@ describe("automation event decoding", () => {
 		}
 		expect(() => Schema.decodeUnknownSync(AutomationRunStarted)(started)).toThrow()
 		expect(() => Schema.decodeUnknownSync(AutomationRunFailed)(failed)).toThrow()
+		expect(
+			Schema.decodeUnknownSync(AutomationRunFailed)({
+				...failed,
+				agent_id: null,
+				agent_version: null,
+			}),
+		).toMatchObject({ agent_id: null, agent_version: null })
 	})
 })

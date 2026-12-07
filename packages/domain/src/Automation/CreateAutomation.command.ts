@@ -31,10 +31,18 @@ export const AutomationCreationFields = {
 	polling: AutomationPollingSetting,
 }
 
+const nullableDefaultFields = {
+	agent_id: Schema.NullOr(ResourceId),
+	agent_version: Schema.NullOr(PositiveInt),
+	environment_id: Schema.NullOr(ResourceId),
+	text: Schema.NullOr(MessageText),
+}
+
 export class AutomationCreated extends Domain.Event("automation.created", {
 	workspace_id: StoredWorkspaceId,
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
 	...AutomationCreationFields,
+	...nullableDefaultFields,
 	metadata: StoredResourceMetadata,
 }) {}
 

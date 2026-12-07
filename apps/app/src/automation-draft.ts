@@ -25,7 +25,7 @@ const agentOf = (draft: AutomationDraft) =>
 		? { type: "agent" as const, id: draft.agentPin.id, version: draft.agentPin.version }
 		: draft.agentId
 
-type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin" | "onceAt">
+type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin" | "onceAt" | "workflow">
 
 const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 	const before = contextBody(base)
@@ -49,9 +49,12 @@ export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => {
 	return {
 		name: draft.name.trim(),
 		description: descriptionOf(draft),
-		agent: agentOf(draft),
-		environment_id: draft.environmentId,
-		initial_events: initialEvents(draft.message),
+		...(draft.agentId === "" ? {} : { agent: agentOf(draft) }),
+		...(draft.environmentId === "" ? {} : { environment_id: draft.environmentId }),
+		...(draft.message.trim() === "" ? {} : { initial_events: initialEvents(draft.message) }),
+		...(draft.workflow === true
+			? { start: "finish", nodes: { finish: { type: "end" as const } } }
+			: {}),
 		schedule,
 		...(draft.context.resources.length === 0
 			? {}
@@ -81,10 +84,10 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 		...(edited("description") ? { description: next.description ?? null } : {}),
 		...(canonicalJson(agentOf(base)) === canonicalJson(agentOf(draft))
 			? {}
-			: { agent: next.agent }),
+			: { agent: next.agent ?? null }),
 		...contextChanges(base.context, draft.context),
-		...(edited("environmentId") ? { environment_id: draft.environmentId } : {}),
-		...(edited("message") ? { initial_events: next.initial_events } : {}),
+		...(edited("environmentId") ? { environment_id: next.environment_id ?? null } : {}),
+		...(edited("message") ? { initial_events: next.initial_events ?? null } : {}),
 		...(canonicalJson(nextSchedule) !== canonicalJson(before)
 			? {
 					schedule:
@@ -99,7 +102,8 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 	}
 }
 
-const agentPin = ({ agent }: Automation) => `${agent.id} (version ${agent.version})`
+const agentPin = ({ agent }: Automation) =>
+	agent === null ? null : `${agent.id} (version ${agent.version})`
 
 const scheduleLabel = (schedule: Automation["schedule"]) =>
 	schedule === null

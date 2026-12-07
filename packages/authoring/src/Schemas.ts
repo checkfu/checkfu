@@ -74,8 +74,16 @@ const automationProject = Schema.Struct({
 				description: "Resources to mount for each run. Use a Vault for repository authorization.",
 			}),
 	),
-	agent: Schema.Union([CreateAutomationBody.fields.agent, ScalarResourcePath, AgentFileReference]),
-	environment_id: Schema.Union([CreateAutomationBody.fields.environment_id, ScalarResourcePath]),
+	agent: Schema.optionalKey(
+		Schema.Union([
+			CreateAutomationBody.fields.agent.schema,
+			ScalarResourcePath,
+			AgentFileReference,
+		]),
+	),
+	environment_id: Schema.optionalKey(
+		Schema.Union([CreateAutomationBody.fields.environment_id.schema, ScalarResourcePath]),
+	),
 	nodes: Schema.optionalKey(
 		Schema.Record(AutomationNodeId, ProjectAutomationNode).annotate({
 			description: Schema.resolveAnnotations(CreateAutomationBody.fields.nodes.schema)?.description,

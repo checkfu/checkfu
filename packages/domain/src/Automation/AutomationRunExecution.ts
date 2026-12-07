@@ -100,10 +100,11 @@ export interface AutomationRunTrigger {
 export const automationAgentPin = (
 	state: AutomationSnapshot,
 	node: Extract<AutomationNode, { readonly type: "agent" }> | undefined,
-) => ({
-	id: node?.agent?.id ?? state.agent_id,
-	version: node?.agent?.version ?? state.agent_version,
-})
+) => {
+	const id = node?.agent?.id ?? state.agent_id
+	const version = node?.agent?.version ?? state.agent_version
+	return id === null || version === null ? null : { id, version }
+}
 
 export const resolveAutomationRunJudgment = Effect.map(
 	Effect.serviceOption(Judgment),
@@ -160,11 +161,20 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		steps: ReadonlyArray<AutomationRunStep>,
 		link?: WorkflowSessionLink,
 	) {
-		const prompt = renderStartingMessage(
-			node?.prompt ?? state.text,
-			() => triggerContext(event),
-			steps,
-		)
+		const agent = automationAgentPin(state, node)
+		if (agent === null) {
+			return refused(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, false)
+		}
+		const { id: agent_id, version: agent_version } = agent
+		const environment_id = node?.environment_id ?? state.environment_id
+		if (environment_id === null) {
+			return refused(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE, false)
+		}
+		const promptText = node?.prompt ?? state.text
+		if (promptText === null) {
+			return refused(GRAPH_UNUSABLE, "The agent node has no prompt.", false)
+		}
+		const prompt = renderStartingMessage(promptText, () => triggerContext(event), steps)
 		if (!prompt.ok) {
 			return refused(prompt.error_type, prompt.message, false)
 		}
@@ -186,8 +196,6 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 				)
 			}
 		}
-		const { id: agent_id, version: agent_version } = automationAgentPin(state, node)
-		const environment_id = node?.environment_id ?? state.environment_id
 		const incomingEvent = event.incoming_event
 		return yield* inputs === undefined
 			? opening
@@ -287,6 +295,11 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		const graph = Option.getOrUndefined(decodeGraph(state.graph))
 		const node = id === undefined ? undefined : graph?.nodes[id]
 		const agentNode = node?.type === "agent" ? node : undefined
+		const agent = automationAgentPin(state, agentNode)
+		if (agent === null) {
+			yield* fail(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, false)
+			return
+		}
 		const outcome = yield* openAgent({ source, state, event }, event.session_id, agentNode, steps, {
 			run_id: automationRunId(source.id, event.run),
 			automation_id: source.id,
@@ -302,7 +315,6 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			)
 			return
 		}
-		const agent = automationAgentPin(state, agentNode)
 		yield* starts.send(
 			new RecordAutomationRunStarted({
 				...run,

@@ -442,9 +442,7 @@ export const Automation = Html.component({
 			query: GetAgent,
 			args: ({ queries }) => {
 				const automation = valueOf(queries.automation)
-				return automation === undefined
-					? undefined
-					: { id: automation.agent.id, version: automation.agent.version }
+				return automation?.agent ?? undefined
 			},
 			dropPrevious: true,
 		},
@@ -452,7 +450,9 @@ export const Automation = Html.component({
 			query: GetWorkspaceEnvironment,
 			args: ({ queries }) => {
 				const automation = valueOf(queries.automation)
-				return automation === undefined ? undefined : { id: automation.environment_id }
+				return automation === undefined || automation.environment_id === null
+					? undefined
+					: { id: automation.environment_id }
 			},
 			dropPrevious: true,
 		},
@@ -462,7 +462,8 @@ export const Automation = Html.component({
 				const automation = valueOf(queries.automation)
 				return model.edit !== null ||
 					automation?.type !== "automation" ||
-					automation.status === "archived"
+					automation.status === "archived" ||
+					automation.agent === null
 					? undefined
 					: { id: automation.agent.id }
 			},
@@ -681,7 +682,7 @@ export const Automation = Html.component({
 								action: "archive",
 								id: archiveReview.id,
 								revision: archiveReview.revision,
-								agentId: automation.agent.id,
+								agentId: automation.agent?.id ?? "",
 								agentVersion: null,
 							}),
 						)
@@ -703,7 +704,7 @@ export const Automation = Html.component({
 						action,
 						id: automation.id,
 						revision: automation.revision,
-						agentId: automation.agent.id,
+						agentId: automation.agent?.id ?? "",
 						agentVersion: version,
 					}),
 				)
@@ -1205,6 +1206,7 @@ export const Automation = Html.component({
 			const newer =
 				agent !== undefined &&
 				agent.archived_at === null &&
+				automation.agent !== null &&
 				agent.version > automation.agent.version
 					? agent.version
 					: undefined
@@ -1307,7 +1309,11 @@ export const Automation = Html.component({
 						: null,
 					model.edit !== null
 						? Editor(h, {
-								props: { initial: model.edit, seed: null },
+								props: {
+									initial: model.edit,
+									seed: null,
+									workflow: !automation.workflow.agentOnly,
+								},
 								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
 								fallback: () => h.p.attr("role", "status").children("Loading automation editor…"),
 							})
@@ -1333,25 +1339,29 @@ export const Automation = Html.component({
 																}),
 															],
 												),
-												...Description(h, "Agent", [
-													link(
-														hrefWith(`/agents/${encodeURIComponent(automation.agent.id)}`, {
-															version: automation.agent.version,
-														}),
-														pinned?.name ?? shortId(automation.agent.id),
-													),
-													" ",
-													h.span
-														.attrs(sx(ui.muted))
-														.children(`pinned to v${automation.agent.version}`),
-													newer === undefined ? null : action("repin", `Use v${newer}`, newer),
-												]),
-												...Description(h, "Environment", [
-													link(
-														`/environments/${encodeURIComponent(automation.environment_id)}`,
-														environment?.name ?? shortId(automation.environment_id),
-													),
-												]),
+												...(automation.agent === null
+													? []
+													: Description(h, "Default Agent", [
+															link(
+																hrefWith(`/agents/${encodeURIComponent(automation.agent.id)}`, {
+																	version: automation.agent.version,
+																}),
+																pinned?.name ?? shortId(automation.agent.id),
+															),
+															" ",
+															h.span
+																.attrs(sx(ui.muted))
+																.children(`pinned to v${automation.agent.version}`),
+															newer === undefined ? null : action("repin", `Use v${newer}`, newer),
+														])),
+												...(automation.environment_id === null
+													? []
+													: Description(h, "Default Environment", [
+															link(
+																`/environments/${encodeURIComponent(automation.environment_id)}`,
+																environment?.name ?? shortId(automation.environment_id),
+															),
+														])),
 											]),
 											automation.upcoming_runs_at.length === 0
 												? null

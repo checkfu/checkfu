@@ -92,9 +92,11 @@ export const savedAutomationDefinition = ({
 	body: {
 		name,
 		description,
-		agent: { type: "agent" as const, id: agent.id, version: agent.version },
-		environment_id,
-		initial_events,
+		...(agent === null
+			? {}
+			: { agent: { type: "agent" as const, id: agent.id, version: agent.version } }),
+		...(environment_id === null ? {} : { environment_id }),
+		...(initial_events === null ? {} : { initial_events }),
 		schedule,
 		...unlessEmpty("resources", resources),
 		...unlessEmpty("vault_ids", vault_ids),
@@ -132,21 +134,29 @@ export const automationProjectDefinition = ({
 	body: {
 		name,
 		description: description ?? null,
-		agent: typeof agent === "string" ? agent : agent.version === undefined ? agent.id : agent,
-		environment_id,
-		initial_events: [
-			{
-				type: "user.message" as const,
-				content: [
-					{
-						type: "text" as const,
-						text: initial_events
-							.flatMap((event) => event.content.map((block) => block.text))
-							.join("\n"),
-					},
-				],
-			},
-		],
+		...(agent === undefined
+			? {}
+			: {
+					agent: typeof agent === "string" ? agent : agent.version === undefined ? agent.id : agent,
+				}),
+		...(environment_id === undefined ? {} : { environment_id }),
+		...(initial_events === undefined
+			? {}
+			: {
+					initial_events: [
+						{
+							type: "user.message" as const,
+							content: [
+								{
+									type: "text" as const,
+									text: initial_events
+										.flatMap((event) => event.content.map((block) => block.text))
+										.join("\n"),
+								},
+							],
+						},
+					],
+				}),
 		schedule: schedule ?? null,
 		...unlessEmpty(
 			"resources",

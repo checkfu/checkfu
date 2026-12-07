@@ -180,3 +180,58 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"creates a workflow from the Dashboard without an Agent or Environment",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill } = connectionControls(browser)
+								await send("Page.navigate", { url: origin + "/automations" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDashboardLink(evaluate, "/automations/new")
+								await click("Build a workflow")
+								await fill("#automation-name", "Model-free starter")
+								await click("Create automation")
+								const row = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the saved workflow",
+								)
+								expect(await owner.automations.retrieve(row.id)).toMatchObject({
+									name: "Model-free starter",
+									agent: null,
+									environment_id: null,
+									initial_events: null,
+									start: "finish",
+									nodes: { finish: { type: "end" } },
+								})
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify(`/automations/${row.id}`)} && document.body.innerText.includes("finish")`,
+										),
+									"the saved workflow and its finish node",
+								)
+							}),
+						)
+					})
+				}),
+			),
+		)
+	},
+)

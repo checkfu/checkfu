@@ -429,7 +429,7 @@ type OwnedBy = (resource: unknown, parent: string) => boolean
 const ownedByAgent: OwnedBy = (resource, parent) =>
 	Predicate.hasProperty(resource, "agent") &&
 	Predicate.hasProperty(resource.agent, "id") &&
-	resource.agent.id === parent
+	resource.agent?.id === parent
 
 const ownedByVault: OwnedBy = (resource, parent) =>
 	Predicate.hasProperty(resource, "vault_id") && resource.vault_id === parent

@@ -29,7 +29,7 @@ import { AutomationPollingSetting } from "./Polling.ts"
 const AutomationConfiguration = {
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
-	text: MessageText,
+	text: Schema.NullOr(MessageText),
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	metadata: Schema.optionalKey(Schema.String),
@@ -40,9 +40,9 @@ const AutomationConfiguration = {
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {
 	...AutomationConfiguration,
-	agent_version: PositiveInt,
-	agent_id: ResourceId,
-	environment_id: ResourceId,
+	agent_version: Schema.NullOr(PositiveInt),
+	agent_id: Schema.NullOr(ResourceId),
+	environment_id: Schema.NullOr(ResourceId),
 	revision: PositiveInt,
 	activation: NonNegativeInt,
 	rescheduled: Schema.Boolean,
@@ -62,8 +62,8 @@ export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
 		automation_id: AutomationId,
 		expected_revision: PositiveInt,
 		...AutomationConfiguration,
-		agent_id: BoundedAgentId,
-		environment_id: BoundedEnvironmentId,
+		agent_id: Schema.NullOr(BoundedAgentId),
+		environment_id: Schema.NullOr(BoundedEnvironmentId),
 		content_changed: Schema.Boolean,
 		agent_version: Schema.NullOr(PositiveInt),
 	},

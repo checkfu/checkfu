@@ -51,7 +51,7 @@
 							"additionalProperties": false
 						}
 					],
-					"description": "Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version."
+					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version."
 				},
 				{
 					"type": "string",
@@ -82,7 +82,7 @@
 					"type": "string",
 					"minLength": 1,
 					"maxLength": 256,
-					"description": "Environment ID each run's session uses"
+					"description": "Default Environment for agent nodes"
 				},
 				{
 					"type": "string",
@@ -125,7 +125,7 @@
 			},
 			"minItems": 1,
 			"maxItems": 1,
-			"description": "Initial events sent when each run creates a session. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines."
+			"description": "Default prompt for agent nodes. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines."
 		},
 		"schedule": {
 			"anyOf": [
@@ -567,7 +567,7 @@
 			"type": "string"
 		}
 	},
-	"required": ["name", "agent", "environment_id", "initial_events"],
+	"required": ["name"],
 	"additionalProperties": false,
 	"$defs": {
 		"AutomationCriteria": {

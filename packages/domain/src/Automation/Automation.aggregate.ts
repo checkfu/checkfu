@@ -298,7 +298,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				[s.status === "", s.workspace_id === "", s.revision === 0].every((ok) => ok),
 				[s.status !== "", s.workspace_id !== "", s.revision > 0].every((ok) => ok),
 			].some((ok) => ok),
-		PinsAnAgentVersionOnceCreated: (s) => [s.status === "", s.agent_version > 0].some((ok) => ok),
+		ADefaultAgentIsAlwaysPinnedToAVersion: (s) => (s.agent_id === "") === (s.agent_version === 0),
 	},
 	transitions: {
 		WorkspaceImmutable: ({ before, after }) =>
@@ -616,9 +616,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 						revision: 1,
 						...(e.capacity_id === undefined ? {} : { capacity_id: e.capacity_id }),
 						polling: e.polling,
-						agent_id: e.agent_id,
-						agent_version: e.agent_version,
-						environment_id: e.environment_id,
+						agent_id: e.agent_id ?? "",
+						agent_version: e.agent_version ?? 0,
+						environment_id: e.environment_id ?? "",
 						...automationScheduleFields(e.schedule),
 					}
 				: state,
@@ -647,9 +647,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 				polling: e.polling,
 				revision: e.revision,
 				activation: e.activation,
-				agent_id: e.agent_id,
-				agent_version: e.agent_version,
-				environment_id: e.environment_id,
+				agent_id: e.agent_id ?? "",
+				agent_version: e.agent_version ?? 0,
+				environment_id: e.environment_id ?? "",
 				...automationScheduleFields(e.schedule),
 			}
 		},

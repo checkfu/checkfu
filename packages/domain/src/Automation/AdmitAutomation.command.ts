@@ -9,6 +9,7 @@ import {
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../Session/AdmitSession.command.ts"
+import { MessageText } from "../Session/SessionTypes.ts"
 import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationSlotReserved } from "./AutomationCapacity.aggregate.ts"
@@ -55,9 +56,10 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 		workspace_id: StoredWorkspaceId,
 		capacity_id: AutomationCapacityId,
 		...AutomationCreationFields,
-		agent_id: BoundedAgentId,
+		agent_id: Schema.NullOr(BoundedAgentId),
 		agent_version: Schema.NullOr(PositiveInt),
-		environment_id: BoundedEnvironmentId,
+		environment_id: Schema.NullOr(BoundedEnvironmentId),
+		text: Schema.NullOr(MessageText),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [
