@@ -263,6 +263,7 @@ describe("PiProviderRuntime", () => {
 								mcpCall: () => Effect.die(new Error("Unexpected MCP call")),
 								mcpCancel: () => Effect.void,
 								apiCall: () => Effect.die(new Error("Unexpected OpenAPI call")),
+								downloadChannelFile: planOnly,
 								catalogPoll: () => Effect.die(new Error("Unexpected catalog poll")),
 								readSkill: () => Effect.die(new Error("plan only")),
 								leaseWork: () => Effect.die(new Error("plan only")),

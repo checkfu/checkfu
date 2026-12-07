@@ -60,6 +60,7 @@
         "@emulators/core": "catalog:",
         "@emulators/github": "catalog:",
         "@emulators/linear": "catalog:",
+        "@emulators/slack": "catalog:",
         "@modelcontextprotocol/conformance": "catalog:",
         "@modelcontextprotocol/server": "catalog:",
         "fast-check": "catalog:",
@@ -279,6 +280,7 @@
     "@emulators/core": "0.15.0",
     "@emulators/github": "0.15.0",
     "@emulators/linear": "0.15.0",
+    "@emulators/slack": "0.15.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/conformance": "0.1.16",
     "@modelcontextprotocol/server": "2.4.0",
@@ -636,6 +638,8 @@
     "@emulators/github": ["@emulators/github@0.15.0", "", { "dependencies": { "@emulators/core": "0.15.0" } }, "sha512-lFG1hYdK6GrZrJSXSfnUFKkMCAR/FaupODT9tYLGrRvBsc8dIO4QwVxHVQSngSIuFqMCMQiCkpm1kikr2inevg=="],
 
     "@emulators/linear": ["@emulators/linear@0.15.0", "", { "dependencies": { "@emulators/core": "0.15.0", "graphql": "^17.0.0" } }, "sha512-znX6hF1Q9ij+wcTID8Z0pdNyKn3L5M6Io7DvytBKQYnqmSdEFQH8bee0z/F3gavmxpXRYrj/edMSYrG30p0y2A=="],
+
+    "@emulators/slack": ["@emulators/slack@0.15.0", "", { "dependencies": { "@emulators/core": "0.15.0" } }, "sha512-I+ZELx8Ij+xJiUH392YqmCS/2N7E/i1Ro68om+/IGvYQ1FMDxsp/PQ3Ra1DLWyuo8go2v3U7aZH0NzRQrdNgjQ=="],
 
     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.28.2", "", { "os": "aix", "cpu": "ppc64" }, "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ=="],
 

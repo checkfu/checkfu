@@ -4,11 +4,13 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
+import { FileId } from "@checkfu/domain/File/File.id"
 import {
 	AdmitMountedSession,
 	AdmitMountedSessionDecision,
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
@@ -19,7 +21,7 @@ import { channels } from "@checkfu/integrations/channels"
 import { webhookHandshake } from "@checkfu/integrations/webhooks"
 import { statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
-import { truncateText } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_IMAGES, truncateText } from "@checkfu/sdk/Schemas"
 import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
@@ -33,8 +35,11 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Semaphore from "effect/Semaphore"
 import { idempotentCommandId, idempotentId } from "../Http/HttpHelpers.ts"
+import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
+import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -89,6 +94,8 @@ interface DeliveryJob {
 	readonly thread: string
 	readonly text: string
 	readonly receivedAt: number
+	readonly file?: ChannelImageRequest
+	readonly image?: MessageImage | null
 }
 
 interface ReplyJob {
@@ -137,6 +144,7 @@ const channelObject = Effect.gen(function* () {
 	const admit = yield* AdmitMountedSessionDecision
 	const inputs = yield* makeSessionInputs
 	const vault = yield* InboundChannelVault
+	const images = yield* makeInboundChannelImages
 	const digest = yield* Digest.Digest
 	const secrets = yield* InboundSecrets
 
@@ -154,9 +162,9 @@ const channelObject = Effect.gen(function* () {
 			: null
 	})
 
-	return { sessions, views, turns, admit, inputs, vault, digest, secrets, target }
+	return { sessions, views, turns, admit, inputs, vault, images, digest, secrets, target }
 }).pipe(
-	Effect.map(({ sessions, views, turns, admit, inputs, vault, digest, secrets, target }) =>
+	Effect.map(({ sessions, views, turns, admit, inputs, vault, images, digest, secrets, target }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -304,19 +312,67 @@ const channelObject = Effect.gen(function* () {
 				if (session === null) {
 					return null
 				}
-				const current = yield* vault.active(owned)
-				if (current !== "active") {
-					return current === "unavailable" ? "retry" : null
-				}
 				const commandId = yield* idempotentCommandId(digest, "channel-message", [
 					owned.channel.id,
 					job.deliveryId,
 				])
+				let image = job.image ?? null
+				if (job.file !== undefined && job.image === undefined) {
+					const view = Option.getOrNull(
+						yield* views.get(Session.ref(session)).pipe(Effect.orElseSucceed(Option.none)),
+					)
+					if (view === null) {
+						return "retry"
+					}
+					const prepared = yield* images.prepare(
+						owned,
+						owned.channel.type,
+						job.file,
+						view,
+						job.deliveryId,
+					)
+					if (prepared === "retry") {
+						return "retry"
+					}
+					image = prepared
+					// Fence the message content before a command whose receipt could be lost.
+					yield* storage.put(jobKey(job.deliveryId), { ...job, image })
+				}
+				if (job.text === "" && image === null) {
+					return null
+				}
+				// Published turns require nonempty user text, including a turn carrying only an image.
+				const text = job.text === "" ? "Image attachment" : job.text
+				if (image !== null && (yield* sessions.get(session))._tag === "Running") {
+					const turn = Option.getOrNull(
+						yield* turns.get(Session.ref(session)).pipe(Effect.orElseSucceed(Option.none)),
+					)
+					if (turn === null) {
+						return "retry"
+					}
+					if (!turn.unsent_command_ids?.includes(commandId)) {
+						const next = [...(turn.unsent_images ?? []), image]
+						const sizes = yield* Effect.forEach(next, ({ file_id }) =>
+							Effect.map(images.files.get(FileId.make(file_id)), (file) => file.size),
+						)
+						if (
+							next.length > MAX_MESSAGE_IMAGES ||
+							queuedImagesTooLarge([...turn.unsent, text], sizes) !== undefined
+						) {
+							return "retry"
+						}
+					}
+				}
+				const current = yield* vault.active(owned)
+				if (current !== "active") {
+					return current === "unavailable" ? "retry" : null
+				}
 				const sent = yield* sessions
 					.send(
 						new SendUserMessage({
 							session_id: session,
-							content: messageContent(job.text),
+							content: messageContent(text),
+							...(image === null ? {} : { images: [image] }),
 						}),
 						{ commandId },
 					)
@@ -491,11 +547,16 @@ const channelObject = Effect.gen(function* () {
 					admission.installation.botUser !== owned.channel.bot_user_id ||
 					admission.reply.space !== owned.channel.space ||
 					message === undefined ||
-					message.text === "" ||
 					message.text.length > MAX_MESSAGE_TEXT_LENGTH
 				) {
 					return ignored
 				}
+				const file = channelImage(owned.channel.type, message.files ?? [])
+				if (file === undefined && message.text === "") {
+					return ignored
+				}
+				const text =
+					file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
 				return yield* storage.transaction(
 					Effect.gen(function* () {
 						if ((yield* binding) === undefined) {
@@ -523,8 +584,9 @@ const channelObject = Effect.gen(function* () {
 							deliveryId: admission.deliveryId,
 							position,
 							thread,
-							text: message.text,
+							text,
 							receivedAt: now,
+							...(file === undefined ? {} : { file }),
 						} satisfies DeliveryJob)
 						yield* deliver.schedule(admission.deliveryId, {
 							after: "1 second",

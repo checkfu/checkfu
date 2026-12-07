@@ -22,6 +22,11 @@ import type {
 import { harnessCall } from "../HarnessCall.ts"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import type {
+	ChannelImageDownload,
+	ChannelImageRequest,
+	ChannelImageSource,
+} from "../Connection/VaultChannelFile.ts"
 
 interface Scope {
 	readonly workspaceId: string
@@ -43,6 +48,13 @@ interface ChannelTransport {
 		callId: string,
 		authorization: string,
 	) => Effect.Effect<Schema.Json, HarnessCallFailed>
+	readonly file: (
+		credential: WorkspaceCredential,
+		authorization: string,
+		source: ChannelImageSource,
+		file: ChannelImageRequest,
+		callId: string,
+	) => Effect.Effect<ChannelImageDownload, HarnessCallFailed>
 }
 
 const decode = Schema.decodeUnknownOption(ApiAnswer)
@@ -120,6 +132,20 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			return { installation, authorization }
 		}),
 		active,
+		file: Effect.fnUntraced(function* (
+			scope: BoundScope,
+			source: ChannelImageSource,
+			file: ChannelImageRequest,
+			callId: string,
+		) {
+			const access = yield* active(scope)
+			if (access !== "active") {
+				return { status: access === "unavailable" ? "retry" : "refused" } as const
+			}
+			return yield* transport
+				.file(scope.credential, scope.authorization, source, file, callId)
+				.pipe(Effect.orElseSucceed(() => ({ status: "retry" as const })))
+		}),
 		reply: Effect.fnUntraced(function* (
 			scope: BoundScope,
 			source: string,
@@ -160,6 +186,12 @@ export const InboundChannelVaultLive = Layer.effect(
 				harnessCall(
 					Effect.suspend(() =>
 						host.apiCall(vault_id, credential_id, request, callId, revision, 16 * 1024),
+					),
+				),
+			file: ({ vault_id, credential_id }, revision, source, file, callId) =>
+				harnessCall(
+					Effect.suspend(() =>
+						host.downloadChannelFile(vault_id, callId, credential_id, revision, source, file),
 					),
 				),
 		})

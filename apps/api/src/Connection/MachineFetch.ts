@@ -34,6 +34,7 @@ export interface Refused {
 interface CredentialedResponse {
 	readonly response: Response
 	readonly contentType: string | null
+	readonly contentLength: string | null
 	readonly redact: (value: Schema.Json) => Schema.Json
 }
 
@@ -133,6 +134,7 @@ export const makeCredentialedFetch =
 		return {
 			response: new Response(body, { status: response.status, headers: answered }),
 			contentType: response.headers.get("content-type"),
+			contentLength: response.headers.get("content-length"),
 			redact: scrub,
 		}
 	}

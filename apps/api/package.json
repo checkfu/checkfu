@@ -46,6 +46,7 @@
 		"@emulators/core": "catalog:",
 		"@emulators/github": "catalog:",
 		"@emulators/linear": "catalog:",
+		"@emulators/slack": "catalog:",
 		"@modelcontextprotocol/conformance": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"fast-check": "catalog:",
