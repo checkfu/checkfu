@@ -1,0 +1,58 @@
+name: Scorecard (tool surface)
+
+# Real models on three harnesses, one per architecture, each on its provider's cheapest model.
+# Runs only when a maintainer labels a pull request `tool-surface`. pull_request never exposes
+# secrets to forks; the job skips when the keys are absent.
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scorecard:
+    if: contains(github.event.pull_request.labels.*.name, 'tool-surface')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OPENAI_API_KEY: ${{ secrets.SCORECARD_OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.SCORECARD_ANTHROPIC_API_KEY }}
+      SCORECARD_MONTHLY_INPUT_TOKENS: ${{ vars.SCORECARD_MONTHLY_INPUT_TOKENS }}
+    steps:
+      - name: Skip without keys
+        id: keys
+        run: |
+          if [ -z "$OPENAI_API_KEY" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "Scorecard keys are not configured; skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          machine-images: "true"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          path: .scorecard
+          key: scorecard-${{ github.event.pull_request.base.sha }}-${{ github.run_id }}
+          restore-keys: |
+            scorecard-${{ github.event.pull_request.base.sha }}-
+            scorecard-
+      - if: steps.keys.outputs.ready == 'true'
+        run: >-
+          bun tools/scorecard/main.ts
+          --compare ${{ github.event.pull_request.base.sha }}
+          --harness pi --harness claude-code --harness opencode
+          --models cheap --trials 10 --max-sessions 400
