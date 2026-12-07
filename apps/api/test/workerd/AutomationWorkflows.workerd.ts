@@ -25,6 +25,81 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"loads committed script state across runs and discards failed and preview writes",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const graph = {
+				start: "count",
+				nodes: {
+					count: {
+						type: "code",
+						script: `
+							const n = load("n") ?? 0;
+							store("n", n + 1);
+							if (trigger.body?.fail) throw new Error("Failed after storing");
+							if (trigger.body?.overBudget) store("large", "é".repeat(34_000));
+							return n;`,
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "{{nodes.count.output}}" },
+				},
+			} satisfies WorkflowGraph
+			const id = await createWorkflow({ name: "Remember the last run", ...graph }, signal)
+			const path = `/v1/automations/${id}`
+			const run = async (
+				input: { readonly fail?: boolean; readonly overBudget?: boolean } = {},
+			) => {
+				const receipt = await apiJson<{ readonly id: string }>(`${path}/run_with_input`, {
+					method: "POST",
+					body: { input },
+					signal,
+				})
+				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+				const get = async () =>
+					(
+						await apiJson<typeof AutomationRunResource.Encoded>(
+							`/v1/automation_runs/${receipt.body.id}`,
+							{ signal },
+						)
+					).body
+				await expect
+					.poll(async () => (await get()).status, { timeout: 12_000 })
+					.toMatch(/^(succeeded|failed)$/u)
+				return (await get()).steps?.[0]
+			}
+			expect(await run()).toMatchObject({ exit: "out", output: 0 })
+			expect(await run()).toMatchObject({ exit: "out", output: 1 })
+			expect(await run({ fail: true })).toMatchObject({
+				exit: "error",
+				error: { type: "code_failed" },
+			})
+			expect(await run({ overBudget: true })).toMatchObject({
+				exit: "error",
+				error: { type: "code_state_limit" },
+			})
+			const read = () => apiJson(`${path}/state`, { signal })
+			expect(await read()).toMatchObject({ status: 200, body: { revision: 2, values: { n: 2 } } })
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					signal,
+					body: { ...graph, automation_id: id, trigger: { body: {} } },
+				}),
+			).toMatchObject({
+				status: 200,
+				body: { verdict: "completed", steps: [{ exit: "out", output: 2 }, { node: "done" }] },
+			})
+			expect(await read()).toMatchObject({ body: { revision: 2, values: { n: 2 } } })
+			expect(await apiJson(`${path}/state`, { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { cleared: true },
+			})
+			expect(await read()).toMatchObject({ body: { revision: 3, values: {} } })
+			expect(await run()).toMatchObject({ exit: "out", output: 0 })
+		},
+	)
+
+	it(
 		"delivers a child's completion to another subscriber without restarting its parent",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async ({ signal, task }) => {

@@ -6,7 +6,11 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { localTimezone } from "../automation-form-draft.ts"
-import { readSchedulePreset, scheduleFrequencies } from "../automation-schedule-preset.ts"
+import {
+	intervalFrequencies,
+	readSchedulePreset,
+	scheduleFrequencies,
+} from "../automation-schedule-preset.ts"
 import { Message } from "./automation-form-messages.ts"
 
 const styles = stylex.create({
@@ -139,7 +143,7 @@ const readFixedTime = (expression: string): string | undefined => {
 
 export const AutomationSchedulePreset = Html.component({
 	name: "AutomationSchedulePreset",
-	props: Schema.String,
+	props: Schema.Struct({ expression: Schema.String, frequent: Schema.Boolean }),
 	model: Schema.Null,
 	message: Message,
 	events: Message,
@@ -148,26 +152,29 @@ export const AutomationSchedulePreset = Html.component({
 	init: () => null,
 	update: ($, message) => $.emit(message),
 	view: (h) => {
-		const expression = h.props
-		const preset = readSchedulePreset(expression)
+		const { expression, frequent } = h.props
+		const found = readSchedulePreset(expression)
+		const preset = !frequent && found?.time === null ? undefined : found
 		return h.div.attrs(sx(styles.contents)).children(
 			Field(h, { id: "automation-frequency", label: "Repeat" }, (attrs) => [
 				Select(h)
 					.attrs(attrs)
 					.value(preset?.frequency ?? "")
 					.on("change", ({ value }) =>
-						changePreset(value, preset?.time ?? readFixedTime(expression) ?? "09:00"),
+						intervalFrequencies.some(([interval]) => interval === value)
+							? Message.ChangeText({ field: "expression", value })
+							: changePreset(value, preset?.time ?? readFixedTime(expression) ?? "09:00"),
 					)
 					.children(
 						preset === undefined
 							? h.option.attrs({ value: "", disabled: "" }).children("Custom cron")
 							: null,
-						scheduleFrequencies.map(([value, label]) =>
-							h.option.key(value).attr("value", value).children(label),
+						(frequent ? [...intervalFrequencies, ...scheduleFrequencies] : scheduleFrequencies).map(
+							([value, label]) => h.option.key(value).attr("value", value).children(label),
 						),
 					),
 			]),
-			preset === undefined
+			preset === undefined || preset.time === null
 				? null
 				: Field(h, { id: "automation-local-time", label: "Local time" }, (attrs) => [
 						Input(h)

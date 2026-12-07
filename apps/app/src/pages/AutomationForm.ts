@@ -173,6 +173,7 @@ const Props = Schema.Struct({
 	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	workflow: Schema.optionalKey(Schema.Boolean),
+	frequentSchedule: Schema.optionalKey(Schema.Boolean),
 	source: Schema.optionalKey(Schema.String),
 })
 const Model = Schema.Struct({
@@ -979,7 +980,10 @@ export const AutomationForm = Html.component({
 										? [
 												h.div.attrs(sx(styles.columns)).children(
 													AutomationSchedulePreset(h, {
-														props: model.draft.expression,
+														props: {
+															expression: draft.expression,
+															frequent: h.props.frequentSchedule ?? draft.workflow === true,
+														},
 														onEmit: (message) => message,
 													}),
 												),

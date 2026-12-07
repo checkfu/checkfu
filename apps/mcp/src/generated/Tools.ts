@@ -3844,7 +3844,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled.",
+								"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled.",
 						},
 						resources: {
 							type: "array",
@@ -4746,6 +4746,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													description:
 														"Allow repeating the call only if the operation is safe to repeat.",
 												},
+												retry: {
+													$ref: "#/$defs/AutomationActionRetry",
+												},
 											},
 											required: ["target", "vault_id", "credential_id"],
 											additionalProperties: false,
@@ -5306,6 +5309,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							required: ["vault_id", "credential_id"],
 							additionalProperties: false,
 						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
+						},
 						guard: {
 							type: "object",
 							properties: {
@@ -5396,6 +5402,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						arguments: {
 							type: "object",
+						},
+						idempotent: {
+							type: "boolean",
+						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
 						},
 						guard: {
 							type: "object",
@@ -5589,6 +5601,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationActionRetry: {
+					type: "object",
+					properties: {
+						max_attempts: {
+							type: "integer",
+							minimum: 2,
+							maximum: 3,
+						},
+						backoff_seconds: {
+							type: "integer",
+							minimum: 1,
+							maximum: 30,
+						},
+					},
+					required: ["max_attempts", "backoff_seconds"],
+					additionalProperties: false,
+				},
 				AutomationEachNode: {
 					type: "object",
 					properties: {
@@ -5658,6 +5687,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
+										},
 										guard: {
 											not: {},
 										},
@@ -5690,6 +5722,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										idempotent: {
+											type: "boolean",
+										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
 										},
 										guard: {
 											not: {},
@@ -5741,6 +5779,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "boolean",
 															description:
 																"Allow repeating the call only if the operation is safe to repeat.",
+														},
+														retry: {
+															$ref: "#/$defs/AutomationActionRetry",
 														},
 													},
 													required: ["target", "vault_id", "credential_id"],
@@ -6257,6 +6298,68 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_resetState",
+		title: "Clear the saved state of an Automation",
+		description: "Clear the saved state of an Automation",
+		method: "DELETE",
+		path: "/v1/automations/{automation_id}/state",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automations_retrieveState",
+		title: "Read the saved state of an Automation",
+		description: "Read the saved state of an Automation",
+		method: "GET",
+		path: "/v1/automations/{automation_id}/state",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_runAutomation",
 		title: "Run an automation now",
 		description:
@@ -6348,7 +6451,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_testAutomation",
 		title: "Test an automation graph",
 		description:
-			"Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges.",
+			"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
 		method: "POST",
 		path: "/v1/automations/test",
 		readOnly: true,
@@ -6378,6 +6481,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							description:
 								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
 						},
 						text: {
 							type: "string",
@@ -6829,6 +6937,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													type: "boolean",
 													description:
 														"Allow repeating the call only if the operation is safe to repeat.",
+												},
+												retry: {
+													$ref: "#/$defs/AutomationActionRetry",
 												},
 											},
 											required: ["target", "vault_id", "credential_id"],
@@ -7390,6 +7501,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							required: ["vault_id", "credential_id"],
 							additionalProperties: false,
 						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
+						},
 						guard: {
 							type: "object",
 							properties: {
@@ -7480,6 +7594,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						arguments: {
 							type: "object",
+						},
+						idempotent: {
+							type: "boolean",
+						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
 						},
 						guard: {
 							type: "object",
@@ -7673,6 +7793,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationActionRetry: {
+					type: "object",
+					properties: {
+						max_attempts: {
+							type: "integer",
+							minimum: 2,
+							maximum: 3,
+						},
+						backoff_seconds: {
+							type: "integer",
+							minimum: 1,
+							maximum: 30,
+						},
+					},
+					required: ["max_attempts", "backoff_seconds"],
+					additionalProperties: false,
+				},
 				AutomationEachNode: {
 					type: "object",
 					properties: {
@@ -7742,6 +7879,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
+										},
 										guard: {
 											not: {},
 										},
@@ -7774,6 +7914,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										idempotent: {
+											type: "boolean",
+										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
 										},
 										guard: {
 											not: {},
@@ -7825,6 +7971,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "boolean",
 															description:
 																"Allow repeating the call only if the operation is safe to repeat.",
+														},
+														retry: {
+															$ref: "#/$defs/AutomationActionRetry",
 														},
 													},
 													required: ["target", "vault_id", "credential_id"],
@@ -8556,6 +8705,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													description:
 														"Allow repeating the call only if the operation is safe to repeat.",
 												},
+												retry: {
+													$ref: "#/$defs/AutomationActionRetry",
+												},
 											},
 											required: ["target", "vault_id", "credential_id"],
 											additionalProperties: false,
@@ -9116,6 +9268,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							required: ["vault_id", "credential_id"],
 							additionalProperties: false,
 						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
+						},
 						guard: {
 							type: "object",
 							properties: {
@@ -9206,6 +9361,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						arguments: {
 							type: "object",
+						},
+						idempotent: {
+							type: "boolean",
+						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
 						},
 						guard: {
 							type: "object",
@@ -9399,6 +9560,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationActionRetry: {
+					type: "object",
+					properties: {
+						max_attempts: {
+							type: "integer",
+							minimum: 2,
+							maximum: 3,
+						},
+						backoff_seconds: {
+							type: "integer",
+							minimum: 1,
+							maximum: 30,
+						},
+					},
+					required: ["max_attempts", "backoff_seconds"],
+					additionalProperties: false,
+				},
 				AutomationEachNode: {
 					type: "object",
 					properties: {
@@ -9468,6 +9646,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
+										},
 										guard: {
 											not: {},
 										},
@@ -9500,6 +9681,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										idempotent: {
+											type: "boolean",
+										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
 										},
 										guard: {
 											not: {},
@@ -9551,6 +9738,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "boolean",
 															description:
 																"Allow repeating the call only if the operation is safe to repeat.",
+														},
+														retry: {
+															$ref: "#/$defs/AutomationActionRetry",
 														},
 													},
 													required: ["target", "vault_id", "credential_id"],
@@ -10957,6 +11147,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													description:
 														"Allow repeating the call only if the operation is safe to repeat.",
 												},
+												retry: {
+													$ref: "#/$defs/AutomationActionRetry",
+												},
 											},
 											required: ["target", "vault_id", "credential_id"],
 											additionalProperties: false,
@@ -11517,6 +11710,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							required: ["vault_id", "credential_id"],
 							additionalProperties: false,
 						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
+						},
 						guard: {
 							type: "object",
 							properties: {
@@ -11607,6 +11803,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						arguments: {
 							type: "object",
+						},
+						idempotent: {
+							type: "boolean",
+						},
+						retry: {
+							$ref: "#/$defs/AutomationActionRetry",
 						},
 						guard: {
 							type: "object",
@@ -11800,6 +12002,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationActionRetry: {
+					type: "object",
+					properties: {
+						max_attempts: {
+							type: "integer",
+							minimum: 2,
+							maximum: 3,
+						},
+						backoff_seconds: {
+							type: "integer",
+							minimum: 1,
+							maximum: 30,
+						},
+					},
+					required: ["max_attempts", "backoff_seconds"],
+					additionalProperties: false,
+				},
 				AutomationEachNode: {
 					type: "object",
 					properties: {
@@ -11869,6 +12088,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
+										},
 										guard: {
 											not: {},
 										},
@@ -11901,6 +12123,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										idempotent: {
+											type: "boolean",
+										},
+										retry: {
+											$ref: "#/$defs/AutomationActionRetry",
 										},
 										guard: {
 											not: {},
@@ -11952,6 +12180,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "boolean",
 															description:
 																"Allow repeating the call only if the operation is safe to repeat.",
+														},
+														retry: {
+															$ref: "#/$defs/AutomationActionRetry",
 														},
 													},
 													required: ["target", "vault_id", "credential_id"],

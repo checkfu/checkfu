@@ -2876,7 +2876,7 @@ const automationsCreateCommand = CommandMake(
 		schedule: FlagString("schedule").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled. (JSON, YAML, or @file)",
+				"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -3098,6 +3098,34 @@ const automationsPauseCommand = CommandMake(
 	),
 )
 
+const automationsResetStateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations reset-state",
+	apiGroup: "automations",
+	apiEndpoint: "resetState",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsResetStateCommand = CommandMake(
+	"reset-state",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsResetStateCommandSpec, flags),
+).pipe(CommandWithDescription("Clear the saved state of an Automation"))
+
 const automationsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations retrieve",
 	apiGroup: "automations",
@@ -3125,6 +3153,34 @@ const automationsRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an automation by ID"))
+
+const automationsRetrieveStateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations retrieve-state",
+	apiGroup: "automations",
+	apiEndpoint: "retrieveState",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsRetrieveStateCommand = CommandMake(
+	"retrieve-state",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsRetrieveStateCommandSpec, flags),
+).pipe(CommandWithDescription("Read the saved state of an Automation"))
 
 const automationsRunCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations run",
@@ -3259,6 +3315,14 @@ const automationsTestCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "text",
 			flagName: "text",
 			wireName: "text",
@@ -3291,6 +3355,11 @@ const automationsTestCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field automation_id"),
+			FlagOptional,
+		),
 		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
 		trigger: FlagString("trigger").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -3301,7 +3370,7 @@ const automationsTestCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsTestCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges. (accepts flags and/or JSON/YAML on stdin)",
+		"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9639,7 +9708,9 @@ export const buildGeneratedResourceCommands = <
 				automationsCreateCommand,
 				automationsListCommand,
 				automationsPauseCommand,
+				automationsResetStateCommand,
 				automationsRetrieveCommand,
+				automationsRetrieveStateCommand,
 				automationsRunCommand,
 				automationsRunWithInputCommand,
 				automationsTestCommand,

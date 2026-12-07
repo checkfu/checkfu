@@ -33,10 +33,12 @@ const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 const decodeAnswer = Schema.decodeUnknownOption(ApiAnswer)
 const refuse = (error_type: string, message: string) =>
 	WorkflowHttpRefused.make({ error_type, message, unrecoverable: false })
-const networkFailure = refuse(
-	"http_failed",
-	"The HTTP request failed. Check the destination before retrying.",
-)
+const networkFailure = WorkflowHttpRefused.make({
+	error_type: "http_failed",
+	message: "The HTTP request failed. Check the destination before retrying.",
+	unrecoverable: false,
+	retryable: true,
+})
 const notAvailable = refuse(
 	"http_unavailable",
 	"This deployment could not use the selected vault credential.",
@@ -133,7 +135,12 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 			}
 			if (answer.status < 200 || answer.status >= 300) {
 				return yield* Effect.fail(
-					refuse("http_status_refused", `The server returned HTTP ${answer.status}.`),
+					WorkflowHttpRefused.make({
+						error_type: "http_status_refused",
+						message: `The server returned HTTP ${answer.status}.`,
+						unrecoverable: false,
+						http_status: answer.status,
+					}),
 				)
 			}
 			const value = Option.getOrElse(parseJson(answer.body), () => answer.body)
@@ -152,7 +159,7 @@ export const AutomationHttpLive = WorkflowHttp.toLayer(
 		return yield* makeAutomationHttp({
 			hasCredential: yield* makeWorkspaceCredentialCheck,
 			send: (vault, id, request, callId) => {
-				const { credential: _credential, ...apiRequest } = request
+				const { credential: _credential, retry: _retry, ...apiRequest } = request
 				return harness.apiCall(
 					vault,
 					id,

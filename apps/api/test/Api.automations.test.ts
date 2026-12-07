@@ -8197,6 +8197,39 @@ describe("Automations API", () => {
 			}),
 		))
 
+	it("arms a five-minute workflow and refuses an update that starts with an Agent step", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const schedule = { type: "cron", expression: "*/5 * * * *", timezone: "UTC" }
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Check every five minutes",
+					schedule,
+					start: "check",
+					nodes: { check: { type: "code", script: "return 1", then: { out: null, error: null } } },
+				})
+				expect(saved.status).toBe(201)
+				const [first, second] = saved.body.upcoming_runs_at.map((at) => Date.parse(at))
+				expect((second ?? 0) - (first ?? 0)).toBe(300_000)
+				const update = yield* call<ErrorBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${saved.body.id}`,
+					{
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Check the report."),
+						start: "wake",
+						nodes: { wake: { type: "agent" } },
+					},
+				)
+				expect([update.status, update.body.error.code]).toEqual([
+					400,
+					"automation_schedule_unusable",
+				])
+			}),
+		))
+
 	it("refuses schedules it cannot run and resources that are not available", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

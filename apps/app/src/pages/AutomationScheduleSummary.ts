@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { firingLabel } from "../automation-firing-label.ts"
-import { readSchedulePreset } from "../automation-schedule-preset.ts"
+import { schedulePresetLabel } from "../automation-schedule-preset.ts"
 import { Schedule } from "../effect-ui/AutomationData.ts"
 
 const styles = stylex.create({
@@ -23,11 +23,11 @@ export const AutomationScheduleSummary = Html.component({
 	update: ($) => $.model,
 	view: (h) => {
 		const { schedule, zone, events } = h.props
-		const preset = schedule.type === "cron" ? readSchedulePreset(schedule.expression) : undefined
+		const preset = schedule.type === "cron" ? schedulePresetLabel(schedule.expression) : undefined
 		return h.div
 			.attrs(sx(styles.stack))
 			.children(
-				preset === undefined ? null : h.span.children(`${preset.label} at ${preset.time}`),
+				preset === undefined ? null : h.span.children(preset),
 				schedule.type === "cron"
 					? h.code.attrs(sx(ui.code)).children(schedule.expression)
 					: h.time.attr("datetime", schedule.at).children(firingLabel(schedule.at, zone)),

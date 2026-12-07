@@ -1,5 +1,6 @@
 import { AutomationScriptToolName } from "@checkfu/sdk/AutomationRuns"
 import {
+	AutomationActionRetry,
 	AutomationScriptCallLimit,
 	AutomationScriptTools,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
@@ -27,6 +28,8 @@ import {
 	workflowOpenApiFields,
 } from "./WorkflowOpenApiEditor.ts"
 
+import { workflowRetryFields } from "./WorkflowRetryFields.ts"
+
 export const ScriptToolsFields = {
 	tools: Schema.optionalKey(Schema.toEncoded(AutomationScriptTools)),
 	max_calls: Schema.optionalKey(AutomationScriptCallLimit),
@@ -40,6 +43,7 @@ const Draft = Schema.Struct({
 	previous: Schema.NullOr(Schema.String),
 	name: Schema.String,
 	idempotent: Schema.Boolean,
+	retry: Schema.optionalKey(AutomationActionRetry),
 	mcp: McpDraft,
 	openapi: OpenApiDraft,
 })
@@ -62,6 +66,7 @@ const toolOf = (draft: typeof Draft.Type): Tool | undefined => {
 		vault_id: node.vault_id,
 		credential_id: node.credential_id,
 		...(draft.idempotent ? { idempotent: true } : {}),
+		...(draft.idempotent && draft.retry !== undefined ? { retry: draft.retry } : {}),
 	}
 }
 
@@ -73,6 +78,7 @@ const draftOf = (name: string, tool: Tool): typeof Draft.Type => {
 		previous: name,
 		name,
 		idempotent: tool.idempotent === true,
+		...(tool.retry === undefined ? {} : { retry: tool.retry }),
 	}
 	return target.type === "mcp"
 		? { ...initial, mcp: mcpDraftOf({ ...node, target }) }
@@ -276,6 +282,14 @@ export const WorkflowScriptTools = Html.component({
 									),
 							],
 						),
+						...(draft.idempotent
+							? workflowRetryFields(h, field, draft.retry, busy, (retry) => {
+									const { retry: _previous, ...other } = draft
+									return Message.Change({
+										draft: retry === undefined ? other : { ...other, retry },
+									})
+								})
+							: []),
 						button(
 							"Save script tool",
 							Message.Save(),

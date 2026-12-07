@@ -25,7 +25,7 @@ import {
 } from "../effect-ui/Collection.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { readSchedulePreset } from "../automation-schedule-preset.ts"
+import { schedulePresetLabel } from "../automation-schedule-preset.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -257,11 +257,9 @@ const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: str
 		case "Badge":
 			return Chip(h, cell.value, cell.tone)
 		case "Schedule": {
-			const preset = readSchedulePreset(cell.expression)
+			const preset = schedulePresetLabel(cell.expression)
 			return h.span.children(
-				preset === undefined
-					? h.span.attrs(sx(ui.code)).children(cell.expression)
-					: `${preset.label} at ${preset.time}`,
+				preset === undefined ? h.span.attrs(sx(ui.code)).children(cell.expression) : preset,
 				" ",
 				h.span.attrs(sx(ui.muted)).children(cell.timezone),
 				cell.events === "" ? null : h.span.attrs(sx(ui.muted)).children(" · ", cell.events),

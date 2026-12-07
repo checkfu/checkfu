@@ -82,7 +82,7 @@ const planUpdate = (
 	) {
 		return null
 	}
-	if (!isUsableAutomationSchedule(update.schedule)) {
+	if (!isUsableAutomationSchedule(update.schedule, update.graph)) {
 		const fields = automationScheduleFields(update.schedule)
 		return new AutomationScheduleUnusable({
 			expression: fields.schedule_expression,
@@ -182,8 +182,14 @@ const changedEnvironmentIsAvailable = (
 		environmentIsAvailable(before.workspace_id, environment),
 	])
 
-const storesUsableSchedule = ({ before, after }: StateChange, schedule: Update["schedule"]) =>
-	Boolean.some([after.revision === before.revision, isUsableAutomationSchedule(schedule)])
+const storesUsableSchedule = (
+	{ before, after }: StateChange,
+	command: Pick<Update, "schedule" | "graph">,
+) =>
+	Boolean.some([
+		after.revision === before.revision,
+		isUsableAutomationSchedule(command.schedule, command.graph),
+	])
 
 const storesUsableGraph = (
 	{ before, after }: StateChange,
@@ -295,10 +301,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				before.environment,
 			),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
-			storesUsableSchedule(
-				{ before: before.automation, after: after.automation },
-				command.schedule,
-			),
+			storesUsableSchedule({ before: before.automation, after: after.automation }, command),
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 			storesUsableGraph({ before: before.automation, after: after.automation }, command, {
 				agent_id: command.agent_id,
@@ -351,10 +354,7 @@ export class UpdateAutomationWithAgentDecision extends Domain.Decision(UpdateAut
 				command.agent_version,
 			),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
-			storesUsableSchedule(
-				{ before: before.automation, after: after.automation },
-				command.schedule,
-			),
+			storesUsableSchedule({ before: before.automation, after: after.automation }, command),
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 			storesUsableGraph({ before: before.automation, after: after.automation }, command, {
 				agent_id: command.agent_id,
@@ -423,10 +423,7 @@ export class UpdateAutomationWithEnvironmentDecision extends Domain.Decision(
 					before.environment,
 				),
 			AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
-				storesUsableSchedule(
-					{ before: before.automation, after: after.automation },
-					command.schedule,
-				),
+				storesUsableSchedule({ before: before.automation, after: after.automation }, command),
 			AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 				storesUsableGraph({ before: before.automation, after: after.automation }, command, command),
 			AnEnvironmentUpdateOnlyRetainsOrClearsTheAgent: ({ before, after }) =>
@@ -471,10 +468,7 @@ export class UpdateAutomationWithoutDefaultsDecision extends Domain.Decision(
 		reply: (states) => ({ revision: states.automation.revision }),
 		transitions: {
 			AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
-				storesUsableSchedule(
-					{ before: before.automation, after: after.automation },
-					command.schedule,
-				),
+				storesUsableSchedule({ before: before.automation, after: after.automation }, command),
 			AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 				storesUsableGraph(
 					{ before: before.automation, after: after.automation },

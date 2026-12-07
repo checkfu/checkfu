@@ -1377,7 +1377,7 @@ export const CreateAutomationBody = Schema.Struct({
 	schedule: Schema.optionalKey(
 		Schema.NullOr(AutomationSchedule).annotate({
 			description:
-				"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled.",
+				"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled.",
 		}),
 	),
 	resources: Schema.optionalKey(automationSessionFields.resources),
@@ -2017,6 +2017,7 @@ export const AutomationDecisionCalibration = Schema.Struct({
 
 export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
+	automation_id: Schema.optionalKey(AutomationId),
 	text: Schema.optionalKey(MessageText),
 	trigger: Schema.Struct({
 		type: Schema.optionalKey(
@@ -4611,7 +4612,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Test an automation graph")
 			.annotate(
 				OpenApi.Description,
-				"Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges.",
+				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -4743,6 +4744,35 @@ const Automations = HttpApiGroup.make("automations")
 						description: "The user message later runs start with, as JSON, YAML, or @file",
 					},
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("retrieveState", "/v1/automations/:automation_id/state", {
+			params: automationParams,
+			success: Schema.Struct({ revision: NonNegativeInt, values: Schema.JsonObject }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read the saved state of an Automation")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "retrieveState",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "retrieveState" },
+				"x-checkfu-mcp": { name: "automations_retrieveState", readOnly: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("resetState", "/v1/automations/:automation_id/state", {
+			params: automationParams,
+			success: Schema.Struct({ cleared: Schema.Literal(true) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Clear the saved state of an Automation")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "resetState",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "resetState" },
+				"x-checkfu-idempotent": false,
+				"x-checkfu-mcp": { name: "automations_resetState", destructive: true },
 			}),
 	)
 	.add(

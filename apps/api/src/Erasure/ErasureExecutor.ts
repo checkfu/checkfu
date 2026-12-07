@@ -9,6 +9,11 @@ import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import {
+	AutomationState,
+	EraseAutomationState,
+	SealAutomationState,
+} from "@checkfu/domain/Automation/AutomationState.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
 import { ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
@@ -103,6 +108,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const agents = yield* Agent
 	const environments = yield* Environment
 	const automations = yield* Automation
+	const automationStates = yield* AutomationState
 	const artifacts = yield* Artifact
 	const files = yield* File
 	const memoryStores = yield* MemoryStore
@@ -309,6 +315,19 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						}),
 					)
 
+					for (const id of automationIds) {
+						const automation_id = AutomationId.make(id)
+						yield* automationStates.send(new SealAutomationState({ automation_id }))
+						const receipt = yield* automationStates.rewrite(
+							automation_id,
+							new EraseAutomationState(),
+							{
+								rewriteId: `workspace-erasure/${erasureJobId}`,
+							},
+						)
+						yield* automationStates.rewritten(receipt)
+						storagePurged += 1
+					}
 					for (const id of artifactIds) {
 						yield* artifactStore.purge(id)
 						storagePurged += 1

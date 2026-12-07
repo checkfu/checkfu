@@ -42,6 +42,15 @@ const readBody = async (request: IncomingMessage): Promise<string> => {
 	return Buffer.concat(chunks).toString("utf8")
 }
 
+type GetResponse = string | { readonly body: string; readonly status: number } | undefined
+
+interface WorkflowRunFixture {
+	readonly id: number
+	readonly conclusion: string
+	readonly name: string
+	readonly html_url: string
+}
+
 export const startFakeMcpServer = async (
 	accepted: ReadonlyArray<string> | null,
 	options: {
@@ -57,10 +66,8 @@ export const startFakeMcpServer = async (
 		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool> | undefined
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
-		readonly get?: (
-			url: string,
-			token: string | undefined,
-		) => string | undefined | Promise<string | undefined>
+		readonly listWorkflowRuns?: () => ReadonlyArray<WorkflowRunFixture>
+		readonly get?: (url: string, token: string | undefined) => GetResponse | Promise<GetResponse>
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -122,6 +129,23 @@ export const startFakeMcpServer = async (
 					return {
 						content: [{ type: "text", text: "Report status." }],
 						structuredContent: { status: "ready", count: 42 },
+					}
+				},
+			)
+		}
+		const listWorkflowRuns = options.listWorkflowRuns
+		if (listWorkflowRuns !== undefined) {
+			server.registerTool(
+				"list_workflow_runs",
+				{
+					description: "List recent CI workflow runs.",
+					inputSchema: z.object({ repo: z.string(), branch: z.string() }),
+				},
+				(args) => {
+					recordCall({ tool: "list_workflow_runs", arguments: args, token, session: session() })
+					return {
+						content: [{ type: "text", text: "Recent CI runs." }],
+						structuredContent: { workflow_runs: listWorkflowRuns() },
 					}
 				},
 			)
@@ -224,8 +248,10 @@ export const startFakeMcpServer = async (
 			if (options.get !== undefined && request.method === "GET" && typeof target === "string") {
 				const body = await options.get(target, token)
 				if (body !== undefined) {
-					response.writeHead(200, { "content-type": "text/plain; charset=utf-8" })
-					response.write(body)
+					response.writeHead(typeof body === "string" ? 200 : body.status, {
+						"content-type": "text/plain; charset=utf-8",
+					})
+					response.write(typeof body === "string" ? body : body.body)
 					response.end()
 					return
 				}

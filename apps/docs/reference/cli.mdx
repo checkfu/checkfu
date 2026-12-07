@@ -91,39 +91,39 @@ For an interrupted Automation create, `--dry-run` and **Show details** display a
 
 There is one command per HTTP endpoint. Path parameters become flags such as `--agent-id`, and subresources use a colon: `checkfu sessions:events send`.
 
-| Group                     | Commands                                                                                                                                                     |
-| :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents`                  | `create`, `list`, `retrieve`, `update`, `archive`                                                                                                            |
-| `agents:versions`         | `list`                                                                                                                                                       |
-| `environments`            | `create`, `list`, `retrieve`, `update`, `archive`, `delete`, `create-runner-key`, `delete-runner-key`                                                        |
-| `sessions`                | `create`, `list`, `retrieve`, `update`, `select-runtime`, `archive`, `delete`, `connect`                                                                     |
-| `sessions:events`         | `send`, `list`, `stream`                                                                                                                                     |
-| `sessions:outputs`        | `retrieve`, `history`                                                                                                                                        |
-| `sessions:resources`      | `list`, `retrieve`, `add`, `update`, `delete`                                                                                                                |
-| `sessions:usage`          | `retrieve`                                                                                                                                                   |
-| `sessions:usage:requests` | `list`                                                                                                                                                       |
-| `memory-stores`           | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                                                                                  |
-| `memory-stores:memories`  | `create`, `list`, `retrieve`, `update`, `delete`                                                                                                             |
-| `files`                   | `upload`, `list`, `retrieve`, `download`, `delete`                                                                                                           |
-| `inbound-bindings`        | `list`, `create`, `retrieve`, `update`, `setup`, `confirm`, `set-signing-secret`, `register-subscription`, `revoke`                                          |
-| `artifacts`               | `create`, `list`, `retrieve`, `inspect-skill`, `publish`, `unpublish`, `delete`, `download`                                                                  |
-| `artifacts:versions`      | `create`, `list`, `retrieve`, `file`, `link`                                                                                                                 |
-| `artifacts:data`          | `describe`, `list`, `add`, `put`, `retrieve`, `delete`                                                                                                       |
-| `vaults`                  | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                                                                                  |
-| `vaults:credentials`      | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                                                                                  |
-| `automations`             | `create`, `list`, `retrieve`, `update`, `pause`, `unpause`, `run`, `run-with-input`, `test`, `test-tools`, `calibration`, `clear-decision-labels`, `archive` |
-| `automations:runs`        | `list`, `retrieve`                                                                                                                                           |
-| `automation-runs`         | `list`, `retrieve`, `delivery`, `delete-delivery`, `rerun`, `resolve-approval`, `signal-token`, `resume`, `label-decision`, `cancel`                         |
-| `models`                  | `list`, `retrieve`                                                                                                                                           |
-| `provider-credentials`    | `create`, `list`, `retrieve`, `update`, `delete`                                                                                                             |
-| `webhooks`                | `create`, `list`, `retrieve`, `update`, `pause`, `resume`, `rotate-secret`, `test`, `delete`                                                                 |
-| `webhooks:deliveries`     | `list`, `retrieve`, `redeliver`                                                                                                                              |
-| `workspaces`              | `create`, `list`, `retrieve`, `update`, `archive`, `restore`, `delete`                                                                                       |
-| `api-keys`                | `create`, `list`, `retrieve`, `archive`                                                                                                                      |
-| `budgets`                 | `create`, `list`, `retrieve`, `update`, `pause`, `resume`, `archive`                                                                                         |
-| `usage`                   | `list`, `series`                                                                                                                                             |
-| `audit`                   | `list`, `verify`, `export`                                                                                                                                   |
-| `erasure-jobs`            | `create`, `list`, `retrieve`, `retry`                                                                                                                        |
+| Group                     | Commands                                                                                                                                                                                      |
+| :------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents`                  | `create`, `list`, `retrieve`, `update`, `archive`                                                                                                                                             |
+| `agents:versions`         | `list`                                                                                                                                                                                        |
+| `environments`            | `create`, `list`, `retrieve`, `update`, `archive`, `delete`, `create-runner-key`, `delete-runner-key`                                                                                         |
+| `sessions`                | `create`, `list`, `retrieve`, `update`, `select-runtime`, `archive`, `delete`, `connect`                                                                                                      |
+| `sessions:events`         | `send`, `list`, `stream`                                                                                                                                                                      |
+| `sessions:outputs`        | `retrieve`, `history`                                                                                                                                                                         |
+| `sessions:resources`      | `list`, `retrieve`, `add`, `update`, `delete`                                                                                                                                                 |
+| `sessions:usage`          | `retrieve`                                                                                                                                                                                    |
+| `sessions:usage:requests` | `list`                                                                                                                                                                                        |
+| `memory-stores`           | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                                                                                                                   |
+| `memory-stores:memories`  | `create`, `list`, `retrieve`, `update`, `delete`                                                                                                                                              |
+| `files`                   | `upload`, `list`, `retrieve`, `download`, `delete`                                                                                                                                            |
+| `inbound-bindings`        | `list`, `create`, `retrieve`, `update`, `setup`, `confirm`, `set-signing-secret`, `register-subscription`, `revoke`                                                                           |
+| `artifacts`               | `create`, `list`, `retrieve`, `inspect-skill`, `publish`, `unpublish`, `delete`, `download`                                                                                                   |
+| `artifacts:versions`      | `create`, `list`, `retrieve`, `file`, `link`                                                                                                                                                  |
+| `artifacts:data`          | `describe`, `list`, `add`, `put`, `retrieve`, `delete`                                                                                                                                        |
+| `vaults`                  | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                                                                                                                   |
+| `vaults:credentials`      | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                                                                                                                   |
+| `automations`             | `create`, `list`, `retrieve`, `update`, `pause`, `unpause`, `run`, `run-with-input`, `test`, `test-tools`, `retrieve-state`, `reset-state`, `calibration`, `clear-decision-labels`, `archive` |
+| `automations:runs`        | `list`, `retrieve`                                                                                                                                                                            |
+| `automation-runs`         | `list`, `retrieve`, `delivery`, `delete-delivery`, `rerun`, `resolve-approval`, `signal-token`, `resume`, `label-decision`, `cancel`                                                          |
+| `models`                  | `list`, `retrieve`                                                                                                                                                                            |
+| `provider-credentials`    | `create`, `list`, `retrieve`, `update`, `delete`                                                                                                                                              |
+| `webhooks`                | `create`, `list`, `retrieve`, `update`, `pause`, `resume`, `rotate-secret`, `test`, `delete`                                                                                                  |
+| `webhooks:deliveries`     | `list`, `retrieve`, `redeliver`                                                                                                                                                               |
+| `workspaces`              | `create`, `list`, `retrieve`, `update`, `archive`, `restore`, `delete`                                                                                                                        |
+| `api-keys`                | `create`, `list`, `retrieve`, `archive`                                                                                                                                                       |
+| `budgets`                 | `create`, `list`, `retrieve`, `update`, `pause`, `resume`, `archive`                                                                                                                          |
+| `usage`                   | `list`, `series`                                                                                                                                                                              |
+| `audit`                   | `list`, `verify`, `export`                                                                                                                                                                    |
+| `erasure-jobs`            | `create`, `list`, `retrieve`, `retry`                                                                                                                                                         |
 
 ## Exit codes
 

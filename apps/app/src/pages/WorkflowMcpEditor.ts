@@ -7,12 +7,18 @@ import { Schema } from "effect"
 import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { ConnectionCheck } from "./ConnectionCheck.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+import {
+	ToolRetryFields,
+	workflowRetrySettings,
+	workflowToolRetryFields,
+} from "./WorkflowRetryFields.ts"
 
 type ToolNode = typeof AutomationToolNode.Encoded
 type McpTarget = Extract<ToolNode["target"], { type: "mcp" }>
 export type McpNode = Omit<ToolNode, "target"> & { readonly target: McpTarget }
 
 export const McpDraft = Schema.Struct({
+	...ToolRetryFields,
 	url: Schema.String,
 	name: Schema.String,
 	arguments: Schema.String,
@@ -23,6 +29,7 @@ export const McpDraft = Schema.Struct({
 export type McpDraft = typeof McpDraft.Type
 export const emptyMcpDraft: McpDraft = { url: "", name: "", arguments: "{}", credential: null }
 export const mcpDraftOf = (node: McpNode): McpDraft => ({
+	...workflowRetrySettings(node),
 	url: node.target.url,
 	name: node.target.name,
 	arguments: JSON.stringify(node.arguments, null, 2),
@@ -44,6 +51,7 @@ export function mcpNodeOf(draft: McpDraft): McpNode | undefined {
 		target: { type: "mcp", url: draft.url.trim(), name: draft.name.trim() },
 		...credential,
 		arguments: args.value,
+		...workflowRetrySettings(draft),
 		then: { out: null, error: null },
 	} as const
 	return validNode(node) ? node : undefined
@@ -145,5 +153,15 @@ export function workflowMcpFields<M>(
 					],
 				)
 			: null,
+		...(showArguments
+			? workflowToolRetryFields(
+					h,
+					field,
+					draft,
+					busy,
+					({ idempotent: _repeatable, retry: _retry, ...other }, settings) =>
+						update({ ...other, ...settings }),
+				)
+			: []),
 	]
 }

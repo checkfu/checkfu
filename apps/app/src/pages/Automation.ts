@@ -4,7 +4,7 @@ import { AutomationRunOutcome, automationRunOutcome } from "@checkfu/sdk/Automat
 import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -77,16 +77,6 @@ const styles = stylex.create({
 	},
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
-	pre: {
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
-		padding: space.xl,
-		fontSize: font.control,
-		whiteSpace: "pre-wrap",
-	},
 })
 const Editor = Component.lazy("AutomationForm", () =>
 	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
@@ -94,8 +84,8 @@ const Editor = Component.lazy("AutomationForm", () =>
 const AutomationDefaults = Component.lazy("AutomationDefaults", () =>
 	import("./AutomationDefaults.ts").then(({ AutomationDefaults }) => AutomationDefaults),
 )
-const AutomationInputs = Component.lazy("AutomationInputs", () =>
-	import("./AutomationInputs.ts").then(({ AutomationInputs }) => AutomationInputs),
+const AutomationContext = Component.lazy("AutomationContext", () =>
+	import("./AutomationInputs.ts").then(({ AutomationContext }) => AutomationContext),
 )
 const AutomationRunHistoryRows = Component.lazy("AutomationRunHistoryRows", () =>
 	import("./AutomationRunHistoryRows.ts").then(
@@ -192,7 +182,6 @@ const Message = UiSchema.TaggedEnum({
 	PollRequestedRun: {},
 	MoreRuns: {},
 	TogglePath: { id: Schema.String, open: Schema.Boolean },
-	ToggleInputs: { open: Schema.Boolean },
 	EditTriggers: {},
 	EditWorkflow: {},
 	WorkflowEditing: { active: Schema.Boolean },
@@ -371,7 +360,6 @@ export const Automation = Html.component({
 		runFollow: Schema.NullOr(RunFollow),
 		runPaths: Schema.Record(Schema.String, Schema.Boolean),
 		narrowHistory: Schema.Boolean,
-		inputsOpen: Schema.Boolean,
 		editTriggers: Schema.Boolean,
 		editWorkflow: Schema.Boolean,
 		editingWorkflow: Schema.Boolean,
@@ -431,7 +419,6 @@ export const Automation = Html.component({
 			runFollow: null,
 			runPaths: {},
 			narrowHistory: runHistoryViewport()?.matches === false,
-			inputsOpen: false,
 			editTriggers: false,
 			editWorkflow: false,
 			editingWorkflow: false,
@@ -540,7 +527,6 @@ export const Automation = Html.component({
 				)
 			},
 			MoreRuns: ($) => $.loadMore("runs"),
-			ToggleInputs: ($, { open }) => $.evolve({ inputsOpen: open }),
 			EditTriggers: ($) => $.evolve({ editTriggers: true }),
 			EditWorkflow: ($) => $.evolve({ editWorkflow: true, editingWorkflow: true }),
 			WorkflowEditing: ($, { active }) => $.evolve({ editingWorkflow: active }),
@@ -1106,6 +1092,9 @@ export const Automation = Html.component({
 									initial: model.edit,
 									seed: null,
 									workflow: !automation.workflow.agentOnly,
+									frequentSchedule: automation.workflow.nodes.some(
+										(node) => node.id === automation.workflow.start && node.type !== "agent",
+									),
 								},
 								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
 								fallback: () => h.p.attr("role", "status").children("Loading automation editor…"),
@@ -1284,30 +1273,7 @@ export const Automation = Html.component({
 											),
 											h.p.attrs(sx(ui.muted)).children("Each run starts the configured agent."),
 										),
-								h.section
-									.attrs(sx(styles.stack))
-									.children(
-										h.h2.attrs(sx(styles.panelTitle)).children("Message"),
-										h.pre.attrs(sx(styles.pre)).children(messageOf(automation)),
-									),
-								h.details
-									.attrs({
-										"aria-label": "Run context",
-										open: model.inputsOpen ? "" : undefined,
-										...sx(styles.panel),
-									})
-									.on("toggle", ({ open }) => Message.ToggleInputs({ open }))
-									.children(
-										h.summary.attrs(sx(ui.label)).children("Session inputs"),
-										model.inputsOpen
-											? AutomationInputs(h, {
-													key: automation.id,
-													props: automation,
-													fallback: () =>
-														h.p.attr("role", "status").children("Loading session inputs…"),
-												})
-											: null,
-									),
+								AutomationContext(h, { key: automation.id, props: automation }),
 							],
 				),
 			)
