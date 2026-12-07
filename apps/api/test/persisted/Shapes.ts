@@ -308,21 +308,13 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 	],
 )
 
-export const persistedShapes: ReadonlyArray<PersistedShape> = [
+/** Shapes provided by the shared hosted API, harness, and storage runtime. */
+export const hostedPersistedShapes: ReadonlyArray<PersistedShape> = [
 	...shapesOfModel(Checkfu as unknown as PersistedModelClass),
-	...shapesOfModel(Workspaces as unknown as PersistedModelClass),
-	...shapesOfModel(ApiKeys as unknown as PersistedModelClass),
-	...shapesOfModel(SiteAccess as unknown as PersistedModelClass),
-	...shapesOfModel(Budgets as unknown as PersistedModelClass),
-	...shapesOfModel(Audit as unknown as PersistedModelClass),
-	...shapesOfModel(Erasure as unknown as PersistedModelClass),
-	...shapesOfModel(Webhooks as unknown as PersistedModelClass),
 	...shapesOfModel(Vaults as unknown as PersistedModelClass),
 	...SAGA_STEPS,
 	...harnessStorageManifest,
 	...HARNESS_CALLS,
-	...WEBHOOK_RECORDS,
-	...WEBHOOK_CALLBACKS,
 	...VAULT_TABLES,
 	{
 		id: "provider-credential-table:provider_credentials",
@@ -354,6 +346,19 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...ARTIFACT_OBJECTS,
 	...ARTIFACT_MARKS,
 	...SIGNED_LINKS,
+]
+
+export const persistedShapes: ReadonlyArray<PersistedShape> = [
+	...hostedPersistedShapes,
+	...shapesOfModel(Workspaces as unknown as PersistedModelClass),
+	...shapesOfModel(ApiKeys as unknown as PersistedModelClass),
+	...shapesOfModel(SiteAccess as unknown as PersistedModelClass),
+	...shapesOfModel(Budgets as unknown as PersistedModelClass),
+	...shapesOfModel(Audit as unknown as PersistedModelClass),
+	...shapesOfModel(Erasure as unknown as PersistedModelClass),
+	...shapesOfModel(Webhooks as unknown as PersistedModelClass),
+	...WEBHOOK_RECORDS,
+	...WEBHOOK_CALLBACKS,
 	...API_CALLS,
 ]
 
