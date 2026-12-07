@@ -414,7 +414,9 @@ it("clears workflow defaults and removes the Automation from the default Agent f
 			expect(saved.status).toBe(201)
 			const byAgent = `/v1/automations?agent_id=${agentId}`
 			const list = (path: string) =>
-				call<{ data: ReadonlyArray<AutomationBody> }>(apiFetch, "GET", path)
+				call<{ data: ReadonlyArray<AutomationBody> }>(apiFetch, "GET", path, undefined, {
+					[AUTOMATION_DEFAULTS_HEADER]: "optional",
+				})
 			expect((yield* list(byAgent)).body.data.map(({ id }) => id)).toEqual([saved.body.id])
 			const path = `/v1/automations/${saved.body.id}`
 			const agentOnly = yield* call<AutomationBody>(apiFetch, "POST", path, {
