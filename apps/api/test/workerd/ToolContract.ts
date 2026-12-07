@@ -219,7 +219,7 @@ export const contractSteps = (
 		"slow-restart",
 		[
 			...smallReach(harness, "slow", "slow"),
-			direct("slow", "slow", { text: "restart" }, "unconfirmed", true),
+			direct("slow", "slow", { text: "restart" }, "Its result is unavailable", true),
 		],
 	],
 	[
