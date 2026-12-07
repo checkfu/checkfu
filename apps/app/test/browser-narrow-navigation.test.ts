@@ -434,6 +434,8 @@ it.skipIf(!required && !chrome)(
 							let failing: "off" | "once" | "always" = "once"
 							let target: string | undefined
 							let failures = 0
+							const interceptions = new Set<Promise<void>>()
+							const interceptionErrors: Array<unknown> = []
 							browser.onEvent("Fetch.requestPaused", (params) => {
 								const { requestId, request } = params as {
 									requestId: string
@@ -447,10 +449,25 @@ it.skipIf(!required && !chrome)(
 									target ??= request.url
 									failures++
 								}
-								void send(
+								const interception = send(
 									fails ? "Fetch.failRequest" : "Fetch.continueRequest",
 									fails ? { requestId, errorReason: "InternetDisconnected" } : { requestId },
+								).then(
+									() => undefined,
+									(error: unknown) => {
+										// Reloading can cancel unrelated scripts before Chrome continues them.
+										if (
+											!fails &&
+											error instanceof Error &&
+											error.message === "Invalid InterceptionId."
+										) {
+											return
+										}
+										interceptionErrors.push(error)
+									},
 								)
+								interceptions.add(interception)
+								void interception.then(() => interceptions.delete(interception))
 							})
 							await send("Fetch.enable", {
 								patterns: [{ urlPattern: `${origin}/assets/*.js`, requestStage: "Request" }],
@@ -491,7 +508,10 @@ it.skipIf(!required && !chrome)(
 								expect(await evaluate<string>("location.pathname")).toBe("/agents")
 							} finally {
 								failing = "off"
+								await send("Fetch.disable")
+								await Promise.all(interceptions)
 							}
+							expect(interceptionErrors).toEqual([])
 							const failedDocument = await documentOf()
 							expect(
 								await evaluate<boolean>(`(() => {
@@ -516,7 +536,6 @@ it.skipIf(!required && !chrome)(
 									),
 								"the Agents page in a fresh document",
 							)
-							await send("Fetch.disable")
 							expect(await evaluate<string>("location.pathname")).toBe("/agents")
 							expect(
 								await evaluate<string>(
