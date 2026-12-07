@@ -89,9 +89,14 @@ export const installCodingClients = async () => {
 		const binary = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 		return {
 			root,
-			startCli: (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
+			startCli: (
+				args: ReadonlyArray<string>,
+				env: Readonly<Record<string, string>>,
+				options: { readonly cwd?: string; readonly signal?: AbortSignal } = {},
+			) =>
 				spawn(process.execPath, [binary, ...args], {
-					cwd: consumer,
+					cwd: options.cwd ?? consumer,
+					signal: options.signal,
 					env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config, ...env }),
 					stdio: ["ignore", "pipe", "pipe"],
 				}),
