@@ -9,7 +9,8 @@ import { Html, HtmlSubscription } from "effect/ui/html"
 import { Schema } from "effect"
 import { ReloadAgentConnection, ResolveAgentConnection } from "../agent-connection.ts"
 import { AgentTestAccount, agentTestAccountLabel } from "../agent-test-setup.ts"
-import { toolStyles as styles } from "../agent-styles.ts"
+import { toolFormStyles } from "../agent-styles.ts"
+import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { hrefWith, vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { ListVaultCredentials, RefreshVault } from "../effect-ui/VaultData.ts"
@@ -209,7 +210,7 @@ export const AgentMcpPreview = Html.component({
 							.children("Remove test account"),
 					),
 				model.open &&
-					h.div.attrs(sx(styles.section)).children(
+					h.div.attrs(sx(toolFormStyles.section)).children(
 						Field(h, { id: `${id}-access-mode`, label: "Connection access" }, (attrs) => [
 							Select(h)
 								.attrs(attrs)

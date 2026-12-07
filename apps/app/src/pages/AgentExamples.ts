@@ -6,13 +6,73 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Option, Schema } from "effect"
-import { integrationStyles as styles } from "../agent-styles.ts"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
 import { checkfu } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { integrationExamples, normalizeIntegrationUrl } from "../integration-examples.ts"
 import { selection } from "../selection.ts"
+
+const styles = stylex.create({
+	section: {
+		maxWidth: "48rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.page,
+	},
+	description: {
+		marginTop: space.xs,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		color: color.mutedText,
+	},
+	panel: {
+		minWidth: "0",
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 30%, transparent)`,
+	},
+	toolbar: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+		borderBottomStyle: "solid",
+		borderBottomWidth: 1,
+		borderBottomColor: color.border,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.xs,
+	},
+	exampleInstructions: {
+		borderBottomStyle: "solid",
+		borderBottomWidth: 1,
+		borderBottomColor: color.border,
+		paddingInline: space.xl,
+		paddingBlock: space.md,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+		color: color.mutedText,
+	},
+	preview: {
+		maxHeight: "32rem",
+		overflow: "auto",
+		padding: space.xl,
+		fontSize: font.control,
+	},
+})
 
 const NewEnvironment = Component.lazy("ExampleEnvironment", () =>
 	import("./NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),

@@ -6,7 +6,8 @@ import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { McpPreview, McpPreviewRequest } from "@checkfu/api/Connection/McpPreview"
-import { toolStyles as styles } from "../agent-styles.ts"
+import { toolFormStyles } from "../agent-styles.ts"
+import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
@@ -145,7 +146,7 @@ export const ConnectionCheck = Html.component({
 			const { id, connection, label, server, reconnectHref } = h.props
 			const { catalog, detail } = h.queries
 			const result = valueOf(catalog)
-			return h.div.attrs(sx(styles.section, styles.previewResults)).children(
+			return h.div.attrs(sx(toolFormStyles.section, styles.previewResults)).children(
 				h.div.attrs(sx(styles.row)).children(
 					h.p.attrs(sx(ui.controlHint)).children(label),
 					Button(h, { size: "sm", variant: "outline" })
@@ -257,7 +258,7 @@ function ListedTools(
 	}
 	const pageSize = 10
 	const page = toolPage(tools, search, offset, pageSize)
-	return h.div.attrs(sx(styles.section, styles.previewResults)).children(
+	return h.div.attrs(sx(toolFormStyles.section, styles.previewResults)).children(
 		Field(h, { id: `${id}-search`, label: "Find a tool" }, (attrs) => [
 			Input(h)
 				.attrs({ ...attrs, maxlength: "256", type: "search" })
@@ -287,7 +288,7 @@ function ListedTools(
 				const detailId = `${id}-tool-${offset + index}`
 				return h.li
 					.key(name)
-					.attrs(sx(styles.section))
+					.attrs(sx(toolFormStyles.section))
 					.children(
 						h.div.attrs(sx(styles.previewItem)).children(
 							h.div.children(
@@ -339,7 +340,7 @@ function ListedTools(
 									detail?.status === "schema" &&
 										detail.name === name &&
 										h.div
-											.attrs(sx(styles.section))
+											.attrs(sx(toolFormStyles.section))
 											.children(
 												h.p.attrs(sx(ui.label)).children("Input schema"),
 												h.pre
@@ -347,7 +348,7 @@ function ListedTools(
 													.children(JSON.stringify(detail.input_schema, null, 2)),
 												detail.output_schema !== undefined &&
 													h.div
-														.attrs(sx(styles.section))
+														.attrs(sx(toolFormStyles.section))
 														.children(
 															h.p.attrs(sx(ui.label)).children("Output schema"),
 															h.pre
@@ -360,7 +361,7 @@ function ListedTools(
 										detail.status !== "schema" &&
 										detail.status !== "listed" &&
 										h.div
-											.attrs(sx(styles.section))
+											.attrs(sx(toolFormStyles.section))
 											.children(
 												ConnectionNotice(h, detail.status, reconnectHref),
 												isAccountFailure(detail.status) &&

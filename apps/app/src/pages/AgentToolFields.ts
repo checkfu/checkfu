@@ -7,7 +7,7 @@ import type { Html } from "effect/ui/html"
 import { newServer, withServer, withoutServer, workspaceToolIssue } from "../agent-draft.ts"
 import type { AgentDraft, DraftProblems } from "../agent-draft.ts"
 import type { AgentTestAccount, AgentTestAccounts } from "../agent-test-setup.ts"
-import { toolStyles as styles } from "../agent-styles.ts"
+import { toolFormStyles as styles } from "../agent-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
 
 const EMPTY_SCHEMA = '{\n  "type": "object",\n  "properties": {}\n}'
