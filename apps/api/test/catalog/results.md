@@ -1,6 +1,9 @@
 | provider | result |
 |---|---|
+| affinity | client-ID document (none) |
+| agentmail | dynamic registration |
 | airtable | client-ID document (none) |
+| apify | client-ID document (none) |
 | asana | needs a pre-registered client |
 | attio | dynamic registration |
 | bamboohr | skipped: address has a placeholder |
@@ -10,7 +13,9 @@
 | bitbucket | client-ID document (none) |
 | bitly | dynamic registration |
 | box | needs a pre-registered client |
+| brandfetch | dynamic registration |
 | brevo | dynamic registration |
+| buffer | dynamic registration |
 | calcom | client-ID document (none) |
 | calendly | dynamic registration |
 | checkr | client-ID document (none) |
@@ -30,9 +35,13 @@
 | docusign | skipped: address has a placeholder |
 | dropbox | dynamic registration |
 | dropcontact | client-ID document (none) |
+| fathom | dynamic registration |
 | figma | skipped: address has a placeholder |
+| firecrawl | client-ID document (none) |
 | freshdesk | skipped: address has a placeholder |
+| freshservice | skipped: address has a placeholder |
 | front | needs a pre-registered client |
+| getresponse | dynamic registration |
 | github | needs a pre-registered client |
 | gitlab | skipped: address has a placeholder |
 | gmail | needs a pre-registered client |
@@ -87,6 +96,7 @@
 | salesforce | skipped: address has a placeholder |
 | sanity | dynamic registration |
 | sentry | client-ID document (none) |
+| serpapi | refused: The server does not advertise authorization code support with PKCE. |
 | seven | dynamic registration |
 | slack | needs a pre-registered client |
 | smartsheet | refused: The server does not advertise authorization code support with PKCE. |
@@ -94,13 +104,16 @@
 | stripe | dynamic registration |
 | supabase | dynamic registration |
 | tally | dynamic registration |
+| tavily | client-ID document (none) |
 | todoist | client-ID document (none) |
 | typeform | client-ID document (none) |
 | uptimerobot | dynamic registration |
 | vercel | client-ID document (none) |
+| vero | client-ID document (none) |
 | webex | needs a pre-registered client |
 | webflow | dynamic registration |
 | wordpress | dynamic registration |
+| workable | dynamic registration |
 | wrike | needs a pre-registered client |
 | x | needs a pre-registered client |
 | zendesk | skipped: address has a placeholder |

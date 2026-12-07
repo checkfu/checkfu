@@ -1,4 +1,5 @@
 import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
+import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { allWebhookHeaders } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
@@ -68,6 +69,28 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const inbound = yield* service
+						if (payload.type === "webhook") {
+							if (payload.catalog_source === undefined) {
+								if (payload.event !== undefined || payload.source_account !== undefined) {
+									return yield* reject(400, "Choose a catalog source to pin an event or account.")
+								}
+							} else {
+								const setup = manualWebhookSetup(payload.catalog_source)
+								if (
+									setup === null ||
+									payload.event === undefined ||
+									!setup.events.includes(payload.event)
+								) {
+									return yield* reject(400, "Choose a supported catalog source and an event.")
+								}
+								if (setup.requiresAccount !== (payload.source_account !== undefined)) {
+									return yield* reject(
+										400,
+										"Check the account field for the selected webhook source.",
+									)
+								}
+							}
+						}
 						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
 							const events: ReadonlyArray<string> = inboundWebhookEvents[payload.type]
 							if (!events.includes(payload.event)) {

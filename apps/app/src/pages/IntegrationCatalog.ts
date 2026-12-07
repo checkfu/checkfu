@@ -103,9 +103,10 @@ const Message = UiSchema.TaggedEnum({
 
 function setupAction(
 	{ id, name, apiTools }: CatalogRow,
-	surface: CatalogSurface,
+	capability: CatalogRow["capabilities"][number],
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
+	const { surface } = capability
 	if (surface === "api" && apiTools === true) {
 		return {
 			href: hrefWith("/agents/new", { api: id }),
@@ -141,7 +142,9 @@ function setupAction(
 		}
 	}
 	if (
-		(surface === "webhook" && id !== "discord" && isSource(id)) ||
+		(surface === "webhook" &&
+			id !== "discord" &&
+			(isSource(id) || capability.manualSetup === true)) ||
 		(surface === "channel" && id === "discord")
 	) {
 		return {
@@ -218,9 +221,9 @@ export const IntegrationCatalog = Html.component({
 				.map((entry) => {
 					const rows = entry.capabilities
 						.filter((capability) => kind === "all" || capability.kind === kind)
-						.map(({ surface, supported }) => ({
-							surface,
-							action: supported ? setupAction(entry, surface, h.props) : undefined,
+						.map((capability) => ({
+							surface: capability.surface,
+							action: capability.supported ? setupAction(entry, capability, h.props) : undefined,
 						}))
 					return { ...entry, rows, hasSetup: rows.some(({ action }) => action !== undefined) }
 				})

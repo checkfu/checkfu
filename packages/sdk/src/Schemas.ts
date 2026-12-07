@@ -2621,6 +2621,7 @@ export type AutomationGraph = typeof AutomationGraph.Type
 export const InboundBinding = Schema.Struct({
 	id: InboundBindingId,
 	type: InboundBindingType,
+	catalog_source: Schema.optionalKey(Schema.String),
 	automation_id: AutomationId,
 	path: Schema.String,
 	event: Schema.optionalKey(Schema.String),

@@ -1,0 +1,51 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":{\"code\":-32601,\"data\":\"server/discover\",\"message\":\"Method not found\"},\"id\":\"authorization-discovery\",\"jsonrpc\":\"2.0\"}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "POST",
+			"status": 200,
+			"url": "https://mcp.serpapi.com/mcp"
+		},
+		{
+			"body": "Not Found",
+			"headers": {
+				"content-type": "text/plain; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.serpapi.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "Not Found",
+			"headers": {
+				"content-type": "text/plain; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.serpapi.com/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "Not Found",
+			"headers": {
+				"content-type": "text/plain; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.serpapi.com/.well-known/oauth-authorization-server"
+		},
+		{
+			"body": "Not Found",
+			"headers": {
+				"content-type": "text/plain; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 404,
+			"url": "https://mcp.serpapi.com/.well-known/openid-configuration"
+		}
+	],
+	"id": "serpapi",
+	"url": "https://mcp.serpapi.com/mcp"
+}

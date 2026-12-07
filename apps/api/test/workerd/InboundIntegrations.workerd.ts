@@ -319,6 +319,102 @@ it(
 )
 
 it(
+	"fires once from a catalog-signed Typeform delivery for the pinned account",
+	{ timeout: 480_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const provider = await startFakeOpenAIResponsesServer(() => ({
+			kind: "reply",
+			text: "Received the form",
+			inputTokens: 12,
+			outputTokens: 8,
+		}))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startInbound(provider.baseUrl, provider.baseUrl, signal)
+			const { baseUrl } = worker
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Catalog webhook fixture",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource("/v1/environments", {
+				name: "Catalog webhook environment",
+			})
+			const automation = await automationCreator(api)(crypto.randomUUID(), {
+				name: "Typeform Automation",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Review the form" }] },
+				],
+			})
+			const { status, body: binding } = await api.apiJson<{
+				readonly id: string
+				readonly path: string
+			}>("/v1/inbound_bindings", {
+				method: "POST",
+				body: {
+					type: "webhook",
+					catalog_source: "typeform",
+					event: "form_response",
+					source_account: "fixture-form",
+					automation_id: automation.id,
+				},
+				signal,
+			})
+			expect(status, JSON.stringify(binding)).toBe(201)
+			const secret = randomBytes(32).toString("base64")
+			const endpoint = `/v1/inbound_bindings/${binding.id}`
+			expect(
+				(
+					await api.apiFetch(endpoint + "/signing_secret", {
+						method: "PUT",
+						body: { signing_secret: secret },
+						signal,
+					})
+				).status,
+			).toBe(200)
+			const deliver = (form_id: string) => {
+				const body = JSON.stringify({
+					event_id: "typeform-event-fixture",
+					event_type: "form_response",
+					form_response: { form_id },
+				})
+				const signature = createHmac("sha256", secret).update(body).digest("base64")
+				return fetch(baseUrl + binding.path, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"typeform-signature": `sha256=${signature}`,
+					},
+					body,
+					signal,
+				})
+			}
+			expect(await (await deliver("another-form")).json()).toEqual({ status: "ignored" })
+			const accepted = await deliver("fixture-form")
+			expect(accepted.status).toBe(200)
+			const receipt = (await accepted.json()) as { readonly session_id: string }
+			expect(await (await deliver("fixture-form")).json()).toEqual(receipt)
+			await api.waitForSession(
+				receipt.session_id,
+				(session) => session.status === "idle" && session.turn === 1,
+			)
+			expect(provider.requests).toHaveLength(1)
+			expect((await api.apiFetch(endpoint, { method: "DELETE", signal })).status).toBe(200)
+			expect((await deliver("fixture-form")).status).toBe(404)
+		} finally {
+			await worker?.stop()
+			await provider.close()
+		}
+	},
+)
+
+it(
 	"fires each added native webhook once with its own imported secret",
 	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {

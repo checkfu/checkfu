@@ -4985,6 +4985,30 @@ const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "catalogSource",
+			flagName: "catalog-source",
+			wireName: "catalog_source",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "event",
+			flagName: "event",
+			wireName: "event",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sourceAccount",
+			flagName: "source-account",
+			wireName: "source_account",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "applicationId",
 			flagName: "application-id",
 			wireName: "application_id",
@@ -5025,14 +5049,6 @@ const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "event",
-			flagName: "event",
-			wireName: "event",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "organizationId",
 			flagName: "organization-id",
 			wireName: "organization_id",
@@ -5068,6 +5084,15 @@ const inboundBindingsCreateCommand = CommandMake(
 			FlagWithDescription("Key-value metadata for the incoming endpoint. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
+		catalogSource: FlagString("catalog-source").pipe(
+			FlagWithDescription("Body field catalog_source"),
+			FlagOptional,
+		),
+		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
+		sourceAccount: FlagString("source-account").pipe(
+			FlagWithDescription("Body field source_account"),
+			FlagOptional,
+		),
 		applicationId: FlagString("application-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Body field application_id"),
@@ -5092,12 +5117,6 @@ const inboundBindingsCreateCommand = CommandMake(
 			FlagWithDescription("Body field repository_id"),
 			FlagOptional,
 		),
-		event: FlagLiterals("event", [
-			"issues.opened",
-			"issues.closed",
-			"pull_request.opened",
-			"pull_request.closed",
-		]).pipe(FlagWithDescription("Body field event"), FlagOptional),
 		organizationId: FlagString("organization-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Body field organization_id"),

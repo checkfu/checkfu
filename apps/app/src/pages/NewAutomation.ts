@@ -18,7 +18,9 @@ const Message = UiSchema.TaggedEnum({
 })
 
 const selectedSource = (props: { readonly source?: string; readonly from_session?: string }) =>
-	!props.from_session && props.source !== undefined && isSource(props.source)
+	!props.from_session &&
+	props.source !== undefined &&
+	(isSource(props.source) || /^catalog:[a-z0-9][a-z0-9-]{0,79}$/u.test(props.source))
 		? props.source
 		: undefined
 
@@ -68,7 +70,11 @@ export const NewAutomation = Html.component({
 				}),
 				source === undefined
 					? null
-					: h.p.attrs(sx(ui.hint)).children(`Configure the ${sources[source]} run, then connect.`),
+					: h.p
+							.attrs(sx(ui.hint))
+							.children(
+								`Configure the ${isSource(source) ? sources[source] : "webhook"} run, then connect.`,
+							),
 				error === undefined
 					? null
 					: Callout(h, "error", [

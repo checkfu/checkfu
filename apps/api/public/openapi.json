@@ -27998,6 +27998,9 @@
 															"stripe"
 														]
 													},
+													"catalog_source": {
+														"type": "string"
+													},
 													"automation_id": {
 														"type": "string",
 														"minLength": 1,
@@ -28510,6 +28513,9 @@
 												"resend",
 												"stripe"
 											]
+										},
+										"catalog_source": {
+											"type": "string"
 										},
 										"automation_id": {
 											"type": "string",
@@ -29089,6 +29095,19 @@
 												},
 												"maxProperties": 16,
 												"description": "Key-value metadata for the incoming endpoint."
+											},
+											"catalog_source": {
+												"type": "string",
+												"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+											},
+											"event": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											},
+											"source_account": {
+												"type": "string",
+												"pattern": "^[!-~]{1,256}$"
 											}
 										},
 										"required": ["type", "automation_id"],
@@ -29356,6 +29375,9 @@
 												"resend",
 												"stripe"
 											]
+										},
+										"catalog_source": {
+											"type": "string"
 										},
 										"automation_id": {
 											"type": "string",
@@ -29864,6 +29886,9 @@
 												"resend",
 												"stripe"
 											]
+										},
+										"catalog_source": {
+											"type": "string"
 										},
 										"automation_id": {
 											"type": "string",
@@ -31394,6 +31419,9 @@
 												"stripe"
 											]
 										},
+										"catalog_source": {
+											"type": "string"
+										},
 										"automation_id": {
 											"type": "string",
 											"minLength": 1,
@@ -32017,6 +32045,9 @@
 												"resend",
 												"stripe"
 											]
+										},
+										"catalog_source": {
+											"type": "string"
 										},
 										"automation_id": {
 											"type": "string",
@@ -32642,6 +32673,9 @@
 												"resend",
 												"stripe"
 											]
+										},
+										"catalog_source": {
+											"type": "string"
 										},
 										"automation_id": {
 											"type": "string",

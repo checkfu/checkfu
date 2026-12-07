@@ -436,6 +436,24 @@ it.skipIf(!required && !chrome)(
 					await selected("#incoming-source", "github")
 
 					await browse()
+					await find("Triggers", "typeform")
+					await click("Add Typeform endpoint")
+					await selected("#incoming-event", "form_response")
+					await until(
+						() =>
+							evaluate<boolean>('Boolean(document.querySelector("input[name=source_account]"))'),
+						"Typeform's source account field",
+					)
+					await click("Create an on-demand automation", "a")
+					await until(
+						() =>
+							evaluate<boolean>(
+								'document.body.innerText.includes("Configure the webhook run, then connect.")',
+							),
+						"Typeform's on-demand Automation setup",
+					)
+					await click("Endpoint setup", "a")
+					await browse()
 					await find("Channels", "discord")
 					await click("Add Discord endpoint")
 					await selected("#incoming-source", "discord")
