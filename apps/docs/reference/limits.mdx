@@ -116,48 +116,48 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 
 ## Vaults, Automations, Webhooks
 
-| Limit                               | Value                                                      |
-| :---------------------------------- | :--------------------------------------------------------- |
-| Vault and Credential `display_name` | 255                                                        |
-| Credentials per Vault               | 20 (over it returns `409`)                                 |
-| Credential secret                   | 8 to 16,384                                                |
-| Live Automations                    | 100. The next returns `429` `automation_capacity_reached`. |
-| Automation `name` / `description`   | 256 / 2,048                                                |
-| Workflow nodes / node name          | 32 per automation / 40 characters                          |
-| Condition cases / comparisons       | 16 per condition node / 8 per case                         |
-| Choice options / score levels       | 32 options / 10 levels                                     |
-| Decision question / criterion       | 4,096 / 1,024 characters                                   |
-| Workflow template                   | 4,096 characters                                           |
-| Workflow result                     | 65,536 characters                                          |
-| Agent node timeout                  | 24 hours maximum, 1 hour by default                        |
-| Workflow run deadline               | 24 hours                                                   |
-| Agent output in a workflow          | First 2,048 characters of the last reply                   |
-| Wait and approval timeout           | 30 days maximum                                            |
-| HTTP response in a workflow         | 2 KiB                                                      |
-| Workflow script source              | 16,384 characters                                          |
-| Workflow script timeout             | 30 seconds maximum, 5 seconds by default                   |
-| Workflow script input / output      | 64 KiB / 2 KiB                                             |
-| Declared tools / calls per script   | 16 tools / 8 calls by default, up to 16 calls              |
-| Script tool arguments / result      | 64 KiB / 256 KiB                                           |
-| Script timeout with tools           | 5 seconds by default, up to 300 seconds                    |
-| Script calls in a single each step  | 400, based on item limit × calls per script                |
-| Workflow tool arguments / result    | 64 KiB / 2 KiB                                             |
-| Workflow steps                      | 100 per run, including each item action                    |
-| Workflow each items / concurrency   | 50 items / 8 concurrent actions, 1 by default              |
-| Workflow each combined result       | 16 KiB                                                     |
-| Workflow nested automation depth    | 3 child calls from the original run                        |
-| Workflow repeat attempts            | 10 per repeated exit                                       |
-| Unfinished runs per automation      | 50                                                         |
-| Firings per automation              | 60 per rolling minute                                      |
-| Criteria per agent node / attempts  | 16 checks / 5 attempts                                     |
-| Calibration labels per decision     | 500                                                        |
-| Incoming delivery                   | 64 KiB                                                     |
-| Cron `expression` / `timezone`      | 256 / 64                                                   |
-| Schedule                            | Fires at most once per clock hour                          |
-| Webhook `url` / `description`       | 2,048 / 1,024                                              |
-| Event types per Webhook             | 64                                                         |
-| Pending deliveries per Webhook      | 1,000                                                      |
-| SDK signature tolerance             | 300 seconds                                                |
+| Limit                               | Value                                                                               |
+| :---------------------------------- | :---------------------------------------------------------------------------------- |
+| Vault and Credential `display_name` | 255                                                                                 |
+| Credentials per Vault               | 20 (over it returns `409`)                                                          |
+| Credential secret                   | 8 to 16,384                                                                         |
+| Live Automations                    | 100. The next returns `429` `automation_capacity_reached`.                          |
+| Automation `name` / `description`   | 256 / 2,048                                                                         |
+| Workflow nodes / node name          | 32 per automation / 40 characters                                                   |
+| Condition cases / comparisons       | 16 per condition node / 8 per case                                                  |
+| Choice options / score levels       | 32 options / 10 levels                                                              |
+| Decision question / criterion       | 4,096 / 1,024 characters                                                            |
+| Workflow template                   | 4,096 characters                                                                    |
+| Workflow result                     | 65,536 characters                                                                   |
+| Agent node timeout                  | 24 hours maximum, 1 hour by default                                                 |
+| Workflow run deadline               | 24 hours                                                                            |
+| Agent output in a workflow          | First 2,048 characters of the last reply                                            |
+| Wait and approval timeout           | 30 days maximum                                                                     |
+| HTTP response in a workflow         | 2 KiB                                                                               |
+| Workflow script source              | 16,384 characters                                                                   |
+| Workflow script timeout             | 30 seconds maximum, 5 seconds by default                                            |
+| Workflow script input / output      | 64 KiB / 2 KiB                                                                      |
+| Declared tools / calls per script   | 16 tools / 8 calls by default, up to 16 calls                                       |
+| Script tool arguments / result      | 64 KiB / 256 KiB                                                                    |
+| Script timeout with tools           | 5 seconds by default, up to 300 seconds                                             |
+| Script calls in a single each step  | 400, based on item limit × calls per script                                         |
+| Workflow tool arguments / result    | 64 KiB / 2 KiB                                                                      |
+| Workflow steps                      | 100 per run, including each item action                                             |
+| Workflow each items / concurrency   | 50 items / 8 concurrent actions, 1 by default                                       |
+| Workflow each combined result       | 16 KiB                                                                              |
+| Workflow nested automation depth    | 3 child calls from the original run                                                 |
+| Workflow repeat attempts            | 10 per repeated exit                                                                |
+| Unfinished runs per automation      | 50                                                                                  |
+| Firings per automation              | 60 per rolling minute                                                               |
+| Criteria per agent node / attempts  | 16 checks / 5 attempts                                                              |
+| Calibration labels per decision     | 500                                                                                 |
+| Incoming delivery                   | 64 KiB                                                                              |
+| Cron `expression` / `timezone`      | 256 / 64                                                                            |
+| Schedule                            | Once per minute, or once per clock hour if the workflow starts with an `agent` node |
+| Webhook `url` / `description`       | 2,048 / 1,024                                                                       |
+| Event types per Webhook             | 64                                                                                  |
+| Pending deliveries per Webhook      | 1,000                                                                               |
+| SDK signature tolerance             | 300 seconds                                                                         |
 
 ## Rate limits
 

@@ -48,7 +48,7 @@ JSON
 
 Send the same `Idempotency-Key` and body when retrying a create. Set `AUTOMATION_CREATE_KEY` from your saved key when using the SDK.
 
-Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. Each Automation can fire on a schedule at most once per hour. To remove its schedule, update it with `schedule: null`.
+Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. To remove its schedule, update it with `schedule: null`.
 
 Passing an Agent ID pins its latest version. To move to a newer version, update the Automation's `agent`.
 
