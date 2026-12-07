@@ -131,6 +131,7 @@ export {
 export type {
 	FetchRequestOptions,
 	HeaderMap,
+	HeadersLike,
 	LogLevel,
 	Logger,
 	NormalizeApiUrlOptions,

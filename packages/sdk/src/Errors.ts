@@ -41,7 +41,7 @@ export interface ApiStatusErrorFields<Status extends number = number> {
 	readonly message: string
 	readonly errorType?: string | undefined
 	readonly requestId?: string | undefined
-	readonly headers?: Readonly<Record<string, string>> | undefined
+	readonly headers?: Headers | undefined
 	readonly body?: ApiErrorBody
 	readonly accepted?: ReadonlyArray<unknown> | undefined
 	readonly failedIndex?: number | undefined
@@ -127,6 +127,23 @@ export class APIConnectionError extends Data.TaggedError("APIConnectionError")<{
 	readonly cause?: unknown
 	readonly transient?: boolean | undefined
 }> {
+	static override [Symbol.hasInstance](
+		value: unknown,
+	): value is APIConnectionError | APIConnectionTimeoutError {
+		return (
+			Predicate.isTagged(value, "APIConnectionError") ||
+			Predicate.isTagged(value, "APIConnectionTimeoutError")
+		)
+	}
+	get status(): undefined {
+		return undefined
+	}
+	get requestId(): undefined {
+		return undefined
+	}
+	get headers(): undefined {
+		return undefined
+	}
 	get retryable(): boolean {
 		return this.transient !== false
 	}
@@ -136,6 +153,15 @@ export class APIConnectionTimeoutError extends Data.TaggedError("APIConnectionTi
 	readonly message: string
 	readonly cause?: unknown
 }> {
+	get status(): undefined {
+		return undefined
+	}
+	get requestId(): undefined {
+		return undefined
+	}
+	get headers(): undefined {
+		return undefined
+	}
 	get retryable(): boolean {
 		return true
 	}
@@ -145,6 +171,15 @@ export class APIUserAbortError extends Data.TaggedError("APIUserAbortError")<{
 	readonly message: string
 	readonly cause?: unknown
 }> {
+	get status(): undefined {
+		return undefined
+	}
+	get requestId(): undefined {
+		return undefined
+	}
+	get headers(): undefined {
+		return undefined
+	}
 	get retryable(): boolean {
 		return false
 	}
@@ -167,7 +202,7 @@ export class CheckfuConfigError extends Data.TaggedError("CheckfuConfigError")<{
 	}
 }
 
-export type CheckfuApiError =
+export type CheckfuApiStatusError =
 	| BadRequestError
 	| AuthenticationError
 	| PermissionDeniedError
@@ -181,15 +216,15 @@ export type CheckfuApiError =
 	| ServiceUnavailableError
 	| UnexpectedStatusError
 
-export type CheckfuSdkError =
-	| CheckfuApiError
+export type CheckfuApiError =
+	| CheckfuApiStatusError
 	| APIConnectionError
 	| APIConnectionTimeoutError
 	| APIUserAbortError
-	| PaginationCursorCycleError
-	| CheckfuConfigError
 
-const API_ERROR_TAGS = new Set<string>([
+export type CheckfuSdkError = CheckfuApiError | PaginationCursorCycleError | CheckfuConfigError
+
+const API_STATUS_ERROR_TAGS = new Set<string>([
 	"BadRequestError",
 	"AuthenticationError",
 	"PermissionDeniedError",
@@ -204,40 +239,55 @@ const API_ERROR_TAGS = new Set<string>([
 	"UnexpectedStatusError",
 ])
 
-const SDK_ERROR_TAGS = new Set<string>([
-	...API_ERROR_TAGS,
+const API_ERROR_TAGS = new Set<string>([
+	...API_STATUS_ERROR_TAGS,
 	"APIConnectionError",
 	"APIConnectionTimeoutError",
 	"APIUserAbortError",
+])
+
+const SDK_ERROR_TAGS = new Set<string>([
+	...API_ERROR_TAGS,
 	"PaginationCursorCycleError",
 	"CheckfuConfigError",
 ])
 
-export const isAPIError = (value: unknown): value is CheckfuApiError =>
+const hasTagIn = (tags: ReadonlySet<string>, value: unknown): boolean =>
 	typeof value === "object" &&
 	value !== null &&
 	"_tag" in value &&
 	typeof value._tag === "string" &&
-	API_ERROR_TAGS.has(value._tag)
+	tags.has(value._tag)
+
+/** An HTTP error response: the error carries its status, headers and body. */
+export const isAPIStatusError = (value: unknown): value is CheckfuApiStatusError =>
+	hasTagIn(API_STATUS_ERROR_TAGS, value)
+
+/** A failed API request: an HTTP error response, or a connection failure, timeout or abort. */
+export const isAPIError = (value: unknown): value is CheckfuApiError =>
+	hasTagIn(API_ERROR_TAGS, value)
 
 export const isCheckfuError = (value: unknown): value is CheckfuSdkError =>
-	typeof value === "object" &&
-	value !== null &&
-	"_tag" in value &&
-	typeof value._tag === "string" &&
-	SDK_ERROR_TAGS.has(value._tag)
+	hasTagIn(SDK_ERROR_TAGS, value)
 
+/** The SDK's base error: every error the SDK raises is an instance. */
 export class CheckfuError extends Error {
-	static override [Symbol.hasInstance](value: unknown): value is CheckfuSdkError {
-		return isCheckfuError(value)
+	override readonly name: string = "CheckfuError"
+
+	static override [Symbol.hasInstance](value: unknown): value is CheckfuSdkError | CheckfuError {
+		return (
+			isCheckfuError(value) ||
+			(Predicate.isObject(value) &&
+				Object.prototype.isPrototypeOf.call(CheckfuError.prototype, value))
+		)
 	}
 }
 
 export class APIError extends CheckfuError {
-	readonly status: number = 0
+	readonly status: number | undefined = undefined
 	readonly errorType: string | undefined = undefined
 	readonly requestId: string | undefined = undefined
-	readonly headers: Readonly<Record<string, string>> | undefined = undefined
+	readonly headers: Headers | undefined = undefined
 	readonly body: ApiErrorBody = undefined
 	readonly accepted: ReadonlyArray<unknown> | undefined = undefined
 	readonly failedIndex: number | undefined = undefined
@@ -291,7 +341,7 @@ const buildApiStatusFields = (
 	message,
 	...(options?.errorType === undefined ? {} : { errorType: options.errorType }),
 	...(options?.requestId === undefined ? {} : { requestId: options.requestId }),
-	...(options?.headers === undefined ? {} : { headers: options.headers }),
+	...(options?.headers === undefined ? {} : { headers: new Headers(options.headers) }),
 	...(options?.body === undefined ? {} : { body: options.body }),
 	...(options?.accepted === undefined ? {} : { accepted: options.accepted }),
 	...(options?.failedIndex === undefined ? {} : { failedIndex: options.failedIndex }),
@@ -312,7 +362,7 @@ export const makeApiStatusError = (
 		readonly failedIndex?: number | undefined
 		readonly unconfirmedIndex?: number | undefined
 	},
-): CheckfuApiError => {
+): CheckfuApiStatusError => {
 	const base = buildApiStatusFields(status, message, options)
 	switch (status) {
 		case 400:
@@ -349,7 +399,7 @@ export const fromApiErrorEnvelope = (
 		readonly status?: number | undefined
 		readonly headers?: Readonly<Record<string, string>> | undefined
 	},
-): CheckfuApiError => {
+): CheckfuApiStatusError => {
 	const status = options?.status ?? apiErrorStatus(envelope)
 	const requestId =
 		envelope.request_id ?? options?.headers?.["request-id"] ?? options?.headers?.["x-request-id"]

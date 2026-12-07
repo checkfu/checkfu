@@ -37,7 +37,7 @@ import {
 	CheckfuConfigError,
 	makeApiStatusError,
 	PaginationCursorCycleError,
-	isAPIError,
+	isAPIStatusError,
 	mapRawClientError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -60,7 +60,7 @@ import {
 	shouldRetryError,
 	validatePathSegment,
 } from "./Transport.ts"
-import type { HeaderMap, Logger, ReplayRequest, RetrySafety } from "./Transport.ts"
+import type { HeaderMap, HeadersLike, Logger, ReplayRequest, RetrySafety } from "./Transport.ts"
 
 export { dropUndefinedKeys, forbidIdempotencyKey }
 
@@ -193,7 +193,7 @@ export interface PageEnvelope<Item> {
 }
 
 export interface RequestOptions<Key extends string = string> {
-	readonly headers?: HeaderMap | undefined
+	readonly headers?: HeadersLike | undefined
 	readonly timeout?: Duration.Input | null | undefined
 	readonly maxRetries?: number | undefined
 	readonly idempotencyKey?: Key | undefined
@@ -201,7 +201,7 @@ export interface RequestOptions<Key extends string = string> {
 }
 
 export interface WithResponseRequestOptions<Key extends string = string> {
-	readonly headers?: HeaderMap | undefined
+	readonly headers?: HeadersLike | undefined
 	readonly timeout?: Duration.Input | null | undefined
 	readonly maxRetries?: number | undefined
 	readonly idempotencyKey?: Key | undefined
@@ -536,7 +536,10 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 				return yield* err
 			}
 			const nowMillis = yield* Clock.currentTimeMillis
-			const retryAfterMs = isAPIError(err) ? parseRetryAfterMs(err.headers, nowMillis) : undefined
+			const retryAfterMs =
+				isAPIStatusError(err) && err.headers !== undefined
+					? parseRetryAfterMs(Object.fromEntries(err.headers), nowMillis)
+					: undefined
 			const jitterInt = yield* runtime.random.intBetween(0, 1000)
 			const delayMs = computeRetryDelayMs(attemptNumber, retryAfterMs, jitterInt / 1000)
 			attemptNumber += 1

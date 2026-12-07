@@ -79,7 +79,7 @@ import {
 	resolveDefaultHeaders,
 	resolveLogger,
 } from "./Transport.ts"
-import type { FetchRequestOptions, HeaderMap, LogLevel, Logger } from "./Transport.ts"
+import type { FetchRequestOptions, HeaderMap, HeadersLike, LogLevel, Logger } from "./Transport.ts"
 
 export { APIPromise, CursorPage, EventStream, EventStreamPromise, PagePromise }
 export type { IsoDateTimes, PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
@@ -114,7 +114,7 @@ export interface CheckfuOptions {
 	 * Headers applied to each request. Set Idempotency-Key to null to disable automatic keys.
 	 * Pass idempotencyKey in the options for an individual request.
 	 */
-	readonly defaultHeaders?: HeaderMap | undefined
+	readonly defaultHeaders?: HeadersLike | undefined
 	readonly fetch?: typeof globalThis.fetch | undefined
 	readonly fetchOptions?: FetchRequestOptions | undefined
 	readonly logLevel?: LogLevel | undefined

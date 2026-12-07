@@ -85,7 +85,7 @@ import {
 	UnexpectedStatusError,
 	UnprocessableEntityError,
 	UnsupportedMediaTypeError,
-	isAPIError,
+	isAPIStatusError,
 	normalizeApiUrl,
 	resumeToolCalls,
 	streamApiSse,
@@ -2026,7 +2026,7 @@ describe("@checkfu/sdk", () => {
 						expect(error).toBeInstanceOf(Checkfu.NotFoundError)
 						expect(error).toBeInstanceOf(Checkfu.APIError)
 						expect(error).toBeInstanceOf(Checkfu.CheckfuError)
-						if (isAPIError(error)) {
+						if (isAPIStatusError(error)) {
 							expect(error.status).toBe(404)
 							expect(error.requestID).toBe("req_err_456")
 						}
@@ -2640,10 +2640,10 @@ describe("@checkfu/sdk", () => {
 			}).pipe(Effect.provide(makeEffectLayer(fetch)))
 		})
 
-		it("checks APIConnectionError instanceof CheckfuError without matching APIError", () => {
+		it("checks APIConnectionError instanceof CheckfuError and APIError", () => {
 			const conn = new APIConnectionError({ message: "offline" })
 			expect(conn).toBeInstanceOf(CheckfuError)
-			expect(conn).not.toBeInstanceOf(APIError)
+			expect(conn).toBeInstanceOf(APIError)
 			expect(conn.retryable).toBe(true)
 
 			const unprocessable = new UnprocessableEntityError({ status: 422, message: "invalid" })
@@ -6236,6 +6236,48 @@ describe("requests the SDK sends", () => {
 			for (const request of requests) {
 				expect(request.headers.get("accept-encoding")).toBeNull()
 			}
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("accept request headers as Headers, pairs or a record", async () => {
+		const { client, requests } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
+		const scoped = client.withOptions({ defaultHeaders: new Headers({ "x-default": "headers" }) })
+		try {
+			await client.agents.list(undefined, { headers: new Headers({ "x-caller": "headers" }) })
+			await client.agents.list(undefined, { headers: [["x-caller", "pairs"]] })
+			await client.agents.list(undefined, { headers: { "x-caller": "record" } })
+			await scoped.agents.list(undefined, { headers: [["x-caller", "scoped"]] })
+			expect(
+				requests.map((request) => [
+					request.headers.get("x-caller"),
+					request.headers.get("x-default"),
+				]),
+			).toEqual([
+				["headers", null],
+				["pairs", null],
+				["record", null],
+				["scoped", "headers"],
+			])
+		} finally {
+			await scoped.close()
+			await client.close()
+		}
+	})
+
+	it("raise the SDK base error for a page that has no next page", async () => {
+		const { client } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
+		try {
+			const page = await client.agents.list()
+			expect(page.getPaginatedItems()).toEqual([])
+			const failure: unknown = await page.getNextPage().then(
+				() => undefined,
+				(error: unknown) => error,
+			)
+			expect(failure).toBeInstanceOf(CheckfuError)
+			expect(failure).not.toBeInstanceOf(APIError)
+			expect(failure).toMatchObject({ message: expect.stringContaining("hasNextPage") })
 		} finally {
 			await client.close()
 		}
