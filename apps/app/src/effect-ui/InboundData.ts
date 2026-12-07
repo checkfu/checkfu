@@ -12,6 +12,7 @@ export const InboundEndpoint = Schema.Struct({
 	id: Schema.String,
 	type: InboundSource,
 	catalog_source: Schema.optionalKey(Schema.String),
+	verification_kind: Schema.optionalKey(Schema.Literal("hmac_header")),
 	path: Schema.String,
 	automation_id: Schema.String,
 })

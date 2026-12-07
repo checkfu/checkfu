@@ -43,6 +43,9 @@ const InboundReceiptSteps = Component.lazy("InboundReceiptSteps", () =>
 const RegisterEndpoint = Component.lazy("RegisterEndpoint", () =>
 	import("./RegisterEndpoint.ts").then(({ RegisterEndpoint }) => RegisterEndpoint),
 )
+const CustomWebhookFields = Component.lazy("CustomWebhookFields", () =>
+	import("./CustomWebhookFields.ts").then(({ CustomWebhookFields }) => CustomWebhookFields),
+)
 const styles = stylex.create({
 	root: { display: "flex", flexDirection: "column", gap: space.xl, maxWidth: "48rem" },
 	stack: { display: "flex", flexDirection: "column", gap: space.md, minWidth: 0 },
@@ -79,6 +82,7 @@ const Reveal = Schema.Struct({
 const Fields = Schema.Record(Schema.String, Schema.String)
 const Message = UiSchema.TaggedEnum({
 	SelectedSource: { type: InboundSource },
+	SelectedVerification: { customHmac: Schema.Boolean },
 	SelectedAutomation: { id: Schema.String },
 	ToggleManualAutomation: {},
 	ToggleEndpointScope: {},
@@ -133,6 +137,9 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 						automation_id: saved.automation_id,
 						path: saved.path,
 						...(saved.catalog_source === undefined ? {} : { catalog_source: saved.catalog_source }),
+						...(saved.verification_kind === undefined
+							? {}
+							: { verification_kind: saved.verification_kind }),
 						...(saved.source_account === undefined ? {} : { source_account: saved.source_account }),
 						...(saved.event === undefined ? {} : { event: saved.event }),
 						secret: saved.signing_secret === undefined ? null : Redacted.make(saved.signing_secret),
@@ -169,8 +176,12 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeIncomingEndpoint
 
 const endpointHref = (endpoint: typeof InboundEndpoint.Type, origin: string | undefined) =>
 	origin === undefined ? endpoint.path : new URL(endpoint.path, origin).href
-const setupProvider = ({ type, catalog_source }: typeof InboundEndpoint.Type) => {
-	if (catalog_source !== undefined) {
+const setupProvider = ({
+	type,
+	catalog_source,
+	verification_kind,
+}: typeof InboundEndpoint.Type) => {
+	if (catalog_source !== undefined || verification_kind !== undefined) {
 		return "webhook" as const
 	}
 	return type === "linear" || type === "notion" || isEndpointWebhookSource(type) ? type : undefined
@@ -189,6 +200,7 @@ export const Integrations = Html.component({
 	}),
 	model: Schema.Struct({
 		source: InboundSource,
+		customHmac: Schema.Boolean,
 		automation: Schema.String,
 		manualAutomation: Schema.Boolean,
 		automationEndpointsOnly: Schema.Boolean,
@@ -222,6 +234,7 @@ export const Integrations = Html.component({
 	.make({
 		init: ({ props }) => ({
 			source: props.source !== undefined && isSource(props.source) ? props.source : "webhook",
+			customHmac: false,
 			automation: props.automation ?? "",
 			manualAutomation: false,
 			automationEndpointsOnly: props.automation !== undefined,
@@ -236,6 +249,7 @@ export const Integrations = Html.component({
 		}),
 		update: {
 			SelectedSource: ($, { type }) => $.evolve({ source: type }),
+			SelectedVerification: ($, { customHmac }) => $.evolve({ customHmac }),
 			SelectedAutomation: ($, { id }) => $.evolve({ automation: id }),
 			ToggleManualAutomation: ($) => $.evolve({ manualAutomation: !$.model.manualAutomation }),
 			ToggleEndpointScope: ($) =>
@@ -292,6 +306,7 @@ export const Integrations = Html.component({
 			h,
 			{
 				source,
+				customHmac,
 				automation,
 				manualAutomation,
 				automationEndpointsOnly,
@@ -311,12 +326,14 @@ export const Integrations = Html.component({
 			const catalogSource = catalogWebhookSource(h.props.source)
 			const catalog = valueOf(h.queries.catalog) ?? undefined
 			const events = catalog?.events ?? inboundWebhookEvents[source]
-			const nameFor = ({ type, catalog_source }: typeof InboundEndpoint.Type) =>
-				catalog_source === undefined
-					? sources[type]
-					: catalog_source === catalogSource
-						? (catalog?.name ?? catalog_source)
-						: catalog_source
+			const nameFor = ({ type, catalog_source, verification_kind }: typeof InboundEndpoint.Type) =>
+				verification_kind === "hmac_header"
+					? "Custom HMAC webhook"
+					: catalog_source === undefined
+						? sources[type]
+						: catalog_source === catalogSource
+							? (catalog?.name ?? catalog_source)
+							: catalog_source
 			const destinationPage = valueOf(h.queries.destination)
 			const revealedEndpoint =
 				reveal === null ? undefined : page?.items.find(({ id }) => id === reveal.id)
@@ -417,6 +434,25 @@ export const Integrations = Html.component({
 												? null
 												: h.p.attrs(sx(ui.hint)).children(catalog.requires),
 										],
+								source === "webhook" && catalogSource === undefined
+									? [
+											Field(h, { id: "incoming-verification", label: "Verification" }, (attrs) => [
+												Select(h)
+													.attrs({ ...attrs, name: "verification_kind" })
+													.value(customHmac ? "hmac_header" : "standard_webhooks")
+													.on("change", ({ value }) =>
+														Message.SelectedVerification({ customHmac: value === "hmac_header" }),
+													)
+													.children(
+														h.option
+															.attr("value", "standard_webhooks")
+															.children("Standard Webhooks"),
+														h.option.attr("value", "hmac_header").children("Custom HMAC header"),
+													),
+											]),
+											customHmac ? CustomWebhookFields(h, { props: {} }) : null,
+										]
+									: null,
 								source === "discord"
 									? h.p
 											.attrs(sx(ui.hint))
@@ -550,7 +586,11 @@ export const Integrations = Html.component({
 									createRecovery.id === null
 										? null
 										: h.p.children(`The reply identified endpoint ${createRecovery.id}.`),
-									revealsSigningSecret(source, catalogSource)
+									revealsSigningSecret(
+										source,
+										catalogSource,
+										customHmac ? "hmac_header" : undefined,
+									)
 										? h.p.children(
 												"Signing secrets are shown once. Create a replacement if you need a fresh secret.",
 											)
@@ -586,6 +626,9 @@ export const Integrations = Html.component({
 										...(reveal.catalog_source === undefined
 											? {}
 											: { catalogSource: reveal.catalog_source }),
+										...(reveal.verification_kind === undefined
+											? {}
+											: { verification: reveal.verification_kind }),
 									},
 								}),
 								displayUrl(reveal, "created-endpoint-url"),
@@ -608,7 +651,8 @@ export const Integrations = Html.component({
 											},
 										}),
 
-								reveal.catalog_source === undefined || revealedEndpoint?.subscription !== undefined
+								(reveal.catalog_source === undefined && reveal.verification_kind === undefined) ||
+									revealedEndpoint?.subscription !== undefined
 									? null
 									: Setup(h, {
 											key: reveal.id,
@@ -616,6 +660,9 @@ export const Integrations = Html.component({
 												id: reveal.id,
 												provider: "webhook",
 												catalogName: nameFor(reveal),
+												...(reveal.verification_kind === undefined
+													? {}
+													: { verification: reveal.verification_kind }),
 												needsSecret: revealedEndpoint?.needs_signing_secret !== false,
 											},
 										}),
@@ -731,16 +778,22 @@ export const Integrations = Html.component({
 										}),
 								provider !== undefined &&
 									binding.subscription === undefined &&
-									(binding.catalog_source === undefined || reveal?.id !== binding.id)
+									((binding.catalog_source === undefined &&
+										binding.verification_kind === undefined) ||
+										reveal?.id !== binding.id)
 									? Setup(h, {
 											key: binding.id,
 											props: {
 												id: binding.id,
 												provider,
-												...(binding.catalog_source === undefined
+												...(binding.catalog_source === undefined &&
+												binding.verification_kind === undefined
 													? {}
 													: { catalogName: nameFor(binding) }),
 												needsSecret: binding.needs_signing_secret === true,
+												...(binding.verification_kind === undefined
+													? {}
+													: { verification: binding.verification_kind }),
 											},
 										})
 									: null,

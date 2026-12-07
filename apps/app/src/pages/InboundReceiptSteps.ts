@@ -11,11 +11,17 @@ const finishSetup = (
 	source: typeof InboundSource.Type,
 	url: string,
 	catalogSource?: string,
+	verification?: "hmac_header",
 ): ReadonlyArray<string> => {
 	if (catalogSource !== undefined) {
 		return setupSteps(catalogSource, { url })
 	}
 	if (source === "webhook") {
+		if (verification === "hmac_header") {
+			return [
+				"Set the sender’s callback URL to this endpoint. Add its signing secret, then send a test event using the configured HMAC header.",
+			]
+		}
 		return [
 			"Configure the sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
 		]
@@ -34,6 +40,7 @@ export const InboundReceiptSteps = Html.component({
 		source: InboundSource,
 		url: Schema.String,
 		catalogSource: Schema.optionalKey(Schema.String),
+		verification: Schema.optionalKey(Schema.Literal("hmac_header")),
 	}),
 	model: Schema.Void,
 	message: Schema.Never,
@@ -45,8 +52,8 @@ export const InboundReceiptSteps = Html.component({
 		h.div
 			.attrs(sx(styles.contents))
 			.children(
-				finishSetup(h.props.source, h.props.url, h.props.catalogSource).map((step) =>
-					h.p.key(step).attrs(sx(ui.hint)).children(step),
+				finishSetup(h.props.source, h.props.url, h.props.catalogSource, h.props.verification).map(
+					(step) => h.p.key(step).attrs(sx(ui.hint)).children(step),
 				),
 			),
 })
