@@ -3510,12 +3510,47 @@ describe("@checkfu/sdk", () => {
 					sequences.push(event.seq)
 				}
 				expect(sequences).toEqual([1, 2])
-				expect(onOpen).toHaveBeenCalledExactlyOnceWith(200)
+				expect(onOpen).toHaveBeenCalledExactlyOnceWith(200, expect.anything())
 				expect(pull).toHaveBeenCalledTimes(1)
 				expect(cancel).not.toHaveBeenCalled()
 				expect(cancelBody).not.toHaveBeenCalled()
 				expect(firstBody.locked).toBe(false)
 				expect(fetches).toBe(2)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("sends stream params as query params and exposes the opening response", async () => {
+			const urls: Array<string> = []
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				const url = new URL(toWebRequest(input, init).url)
+				urls.push(url.pathname + url.search)
+				return new Response(sseFrame(sampleArchivedEvent(4)), {
+					headers: { "content-type": "text/event-stream", "request-id": "req_stream_1" },
+				})
+			}
+			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+			try {
+				const { data, response, request_id, status } = await client.sessions.events
+					.stream("sess_1", { after: 3, event_deltas: ["agent.message"] })
+					.withResponse()
+				expect(request_id).toBe("req_stream_1")
+				expect(status).toBe(200)
+				expect(response.headers.get("content-type")).toBe("text/event-stream")
+				const sequences: Array<number> = []
+				for await (const event of data) {
+					if ("seq" in event) {
+						sequences.push(event.seq)
+					}
+				}
+				expect(sequences).toEqual([4])
+				const opened = await client.sessions.events.stream("sess_2").asResponse()
+				expect(opened.headers.get("request-id")).toBe("req_stream_1")
+				expect(urls).toEqual([
+					"/v1/sessions/sess_1/events/stream?event_deltas%5B%5D=agent.message&after=3",
+					"/v1/sessions/sess_2/events/stream",
+				])
 			} finally {
 				await client.close()
 			}
@@ -3598,7 +3633,13 @@ describe("@checkfu/sdk", () => {
 					Stream.unwrap(
 						Effect.gen(function* () {
 							if (opts.onOpen !== undefined) {
-								yield* opts.onOpen(200)
+								yield* opts.onOpen(
+									200,
+									HttpClientResponse.fromWeb(
+										HttpClientRequest.get("http://localhost:1337"),
+										new Response(null),
+									),
+								)
 							}
 							return Stream.concat(
 								Stream.make(sampleUserMessageEvent(1)),
@@ -4727,7 +4768,7 @@ describe("@checkfu/sdk", () => {
 					const headers = Object.fromEntries([["x-trace", "original"]])
 					const listing = client.agents.list(undefined, { headers })
 					const stream = client.sessions.events.stream("sess_1", undefined, { headers })
-					const direct = streamSessionEvents(client.raw, "sess_2", { headers })
+					const direct = streamSessionEvents(client.raw, "sess_2", undefined, { headers })
 					headers["Idempotency-Key"] = "added-after-creation"
 					headers["x-trace"] = "changed"
 					yield* listing
@@ -4740,7 +4781,7 @@ describe("@checkfu/sdk", () => {
 						[null, "original"],
 						[null, "original"],
 					])
-					const attempt = streamSessionEvents(client.raw, "sess_3", { headers })
+					const attempt = streamSessionEvents(client.raw, "sess_3", undefined, { headers })
 					expect(yield* Effect.flip(Stream.runCollect(attempt))).toMatchObject({
 						_tag: "CheckfuConfigError",
 						message: expect.stringContaining("takes no idempotency key"),
@@ -4766,13 +4807,15 @@ describe("@checkfu/sdk", () => {
 						return true
 					}
 				}
+				class StreamParams {
+					get after(): number {
+						return 3
+					}
+				}
 				class StreamOptions {
 					readonly source: string
 					constructor(source: string) {
 						this.source = source
-					}
-					get after(): number {
-						return 3
 					}
 					get onOpen() {
 						return () => Effect.sync(() => void opened.push(this.source))
@@ -4783,10 +4826,19 @@ describe("@checkfu/sdk", () => {
 					const response = yield* client.agents.list(undefined, new ListingOptions())
 					expect(response.status).toBe(200)
 					yield* Stream.runCollect(
-						client.sessions.events.stream("sess_1", undefined, new StreamOptions("generated")),
+						client.sessions.events.stream(
+							"sess_1",
+							new StreamParams(),
+							new StreamOptions("generated"),
+						),
 					)
 					yield* Stream.runCollect(
-						streamSessionEvents(client.raw, "sess_2", new StreamOptions("direct")),
+						streamSessionEvents(
+							client.raw,
+							"sess_2",
+							new StreamParams(),
+							new StreamOptions("direct"),
+						),
 					)
 					expect(paths).toEqual([
 						"/v1/agents",
@@ -4817,10 +4869,12 @@ describe("@checkfu/sdk", () => {
 						return { "Idempotency-Key": "from-prototype" }
 					}
 				}
-				class AllowedStreamOptions {
+				class AllowedStreamParams {
 					get after(): number {
 						return 3
 					}
+				}
+				class AllowedStreamOptions {
 					get onOpen() {
 						return (status: number) => Effect.sync(() => void opened.push(status))
 					}
@@ -4838,7 +4892,11 @@ describe("@checkfu/sdk", () => {
 						expect(stream).rejects.toMatchObject(blocked),
 					])
 					expect(paths).toEqual([])
-					await client.sessions.events.stream("sess_3", undefined, new AllowedStreamOptions())
+					await client.sessions.events.stream(
+						"sess_3",
+						new AllowedStreamParams(),
+						new AllowedStreamOptions(),
+					)
 					expect(paths).toEqual(["/v1/sessions/sess_3/events/stream?after=3"])
 					expect(opened).toEqual([204])
 				} finally {

@@ -60,13 +60,18 @@ export interface StreamSseOptions {
 	readonly openTimeoutMs?: number | undefined
 	readonly idleTimeoutMs?: number | undefined
 	readonly headers?: HeaderMap | undefined
-	readonly onOpen?: ((status: 200 | 204) => Effect.Effect<void>) | undefined
+	readonly onOpen?:
+		| ((status: 200 | 204, response: HttpClientResponse.HttpClientResponse) => Effect.Effect<void>)
+		| undefined
+}
+
+export type StreamSessionEventsParams = {
+	readonly after?: number | undefined
+	readonly event_deltas?: ReadonlyArray<SessionPreviewType> | undefined
 }
 
 export interface StreamSessionEventsOptions extends StreamSseOptions {
 	readonly idempotencyKey?: undefined
-	readonly after?: number | undefined
-	readonly event_deltas?: ReadonlyArray<SessionPreviewType> | undefined
 	readonly allowUnknownEventTypes?: false | undefined
 }
 
@@ -86,25 +91,22 @@ export interface UnknownSessionEvent {
 
 export const snapshotSessionStreamOptions = (
 	options: AnySessionEventsStreamOptions | undefined,
-	after = options?.after,
 ): AnySessionEventsStreamOptions | undefined =>
-	options === undefined && after === undefined
+	options === undefined
 		? undefined
 		: {
-				after,
-				idempotencyKey: options?.idempotencyKey,
-				event_deltas: options?.event_deltas?.slice(),
-				...(options?.allowUnknownEventTypes === true
+				idempotencyKey: options.idempotencyKey,
+				...(options.allowUnknownEventTypes === true
 					? { allowUnknownEventTypes: true as const }
 					: {}),
-				maxReconnectAttempts: options?.maxReconnectAttempts,
-				baseReconnectDelayMs: options?.baseReconnectDelayMs,
-				errorBodyTimeoutMs: options?.errorBodyTimeoutMs,
-				healthyIdleDurationMs: options?.healthyIdleDurationMs,
-				openTimeoutMs: options?.openTimeoutMs,
-				idleTimeoutMs: options?.idleTimeoutMs,
-				headers: snapshotHeaders(options?.headers),
-				onOpen: options?.onOpen,
+				maxReconnectAttempts: options.maxReconnectAttempts,
+				baseReconnectDelayMs: options.baseReconnectDelayMs,
+				errorBodyTimeoutMs: options.errorBodyTimeoutMs,
+				healthyIdleDurationMs: options.healthyIdleDurationMs,
+				openTimeoutMs: options.openTimeoutMs,
+				idleTimeoutMs: options.idleTimeoutMs,
+				headers: snapshotHeaders(options.headers),
+				onOpen: options.onOpen,
 			}
 
 export interface ApiSseStreamConfig<Event, E extends ApiSseError = ApiSseError> {
@@ -468,7 +470,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 					if (!loopState.notifiedOpen) {
 						loopState.notifiedOpen = true
 						if (options?.onOpen !== undefined) {
-							yield* options.onOpen(204)
+							yield* options.onOpen(204, response)
 						}
 					}
 					loopState.done = true
@@ -504,7 +506,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 				if (!loopState.notifiedOpen) {
 					loopState.notifiedOpen = true
 					if (options?.onOpen !== undefined) {
-						yield* options.onOpen(200)
+						yield* options.onOpen(200, response)
 					}
 				}
 
@@ -759,27 +761,33 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 export function streamSessionEvents(
 	api: CheckfuHttpApiClient,
 	sessionId: string,
-	options?: StreamSessionEventsOptions & { readonly event_deltas?: undefined },
+	params?: StreamSessionEventsParams & { readonly event_deltas?: undefined },
+	options?: StreamSessionEventsOptions,
 	defaultHeaders?: HeaderMap,
 ): Stream.Stream<SessionEvent, CheckfuSdkError>
 export function streamSessionEvents(
 	api: CheckfuHttpApiClient,
 	sessionId: string,
+	params?: StreamSessionEventsParams,
 	options?: StreamSessionEventsOptions,
 	defaultHeaders?: HeaderMap,
 ): Stream.Stream<SessionStreamEvent, CheckfuSdkError>
 export function streamSessionEvents(
 	api: CheckfuHttpApiClient,
 	sessionId: string,
+	params?: StreamSessionEventsParams,
 	options?: AnySessionEventsStreamOptions,
 	defaultHeaders?: HeaderMap,
 ): Stream.Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError>
 export function streamSessionEvents(
 	api: CheckfuHttpApiClient,
 	sessionId: string,
+	params?: StreamSessionEventsParams,
 	options?: AnySessionEventsStreamOptions,
 	defaultHeaders?: HeaderMap,
 ): Stream.Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError> {
+	const after = params?.after
+	const eventDeltas = params?.event_deltas?.slice()
 	options = snapshotSessionStreamOptions(options)
 	const baseHeaders = snapshotHeaders(defaultHeaders)
 	return Stream.unwrap(
@@ -795,7 +803,7 @@ export function streamSessionEvents(
 						}),
 				),
 			)
-			if (options?.after !== undefined && (!Number.isInteger(options.after) || options.after < 0)) {
+			if (after !== undefined && (!Number.isInteger(after) || after < 0)) {
 				return yield* new BadRequestError({
 					status: 400,
 					errorType: "invalid_request_error",
@@ -813,7 +821,7 @@ export function streamSessionEvents(
 				const parsedHeader = decodeCursorOption(headerLastEventId)
 				effectiveCursor = Option.isSome(parsedHeader) ? parsedHeader.value : undefined
 			} else {
-				effectiveCursor = options?.after
+				effectiveCursor = after
 			}
 			const sendQueryAfterOnInitialOpen = headerLastEventId === undefined
 			let lastEmittedSeq: number | undefined = effectiveCursor
@@ -825,9 +833,7 @@ export function streamSessionEvents(
 							...(sendQueryAfterOnInitialOpen && !reconnect && cursor !== undefined
 								? { after: cursor }
 								: {}),
-							...(options?.event_deltas === undefined
-								? {}
-								: { "event_deltas[]": options.event_deltas }),
+							...(eventDeltas === undefined ? {} : { "event_deltas[]": eventDeltas }),
 						},
 						responseMode: "response-only",
 					}),
@@ -851,7 +857,7 @@ export function streamSessionEvents(
 			}).pipe(
 				Stream.filter((event) => {
 					if (!("seq" in event)) {
-						return (options?.event_deltas?.length ?? 0) > 0
+						return (eventDeltas?.length ?? 0) > 0
 					}
 					if (lastEmittedSeq !== undefined && event.seq <= lastEmittedSeq) {
 						return false

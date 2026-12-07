@@ -57,6 +57,7 @@ import type {
 	RequestBody,
 	RequestOptions,
 	SessionEventsStreamOptions,
+	SessionEventsStreamParams,
 	WithResponse,
 	WithResponseRequestOptions,
 } from "../Runtime.ts"
@@ -984,9 +985,7 @@ export interface CheckfuOperations {
 	>
 	readonly "sessions.events.stream": OperationShape<
 		EndpointParams<"sessions", "streamEvents">,
-		Omit<EndpointQuery<"sessions", "streamEvents">, "after"> & {
-			readonly after?: number | undefined
-		},
+		SessionEventsStreamParams,
 		never,
 		EndpointSseEvent<"sessions", "streamEvents">
 	>
@@ -6606,23 +6605,23 @@ export class EffectSessionsEventsResource {
 
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
-		options?: SessionEventsStreamOptions & { readonly event_deltas?: undefined },
+		params?: SessionEventsStreamParams & { readonly event_deltas?: undefined },
+		options?: SessionEventsStreamOptions,
 	): Stream<SessionEvent, CheckfuSdkError>
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
+		params?: SessionEventsStreamParams,
 		options?: SessionEventsStreamOptions,
 	): Stream<SessionStreamEvent, CheckfuSdkError>
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
+		params?: SessionEventsStreamParams,
 		options?: AnySessionEventsStreamOptions,
 	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError>
 	/** Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
+		params?: SessionEventsStreamParams,
 		options?: AnySessionEventsStreamOptions,
 	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError> {
 		return executeEndpointSseEffect(
@@ -11077,23 +11076,23 @@ export class SessionsEventsResource {
 
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
-		options?: PromiseStreamOptions & { readonly event_deltas?: undefined },
+		params?: SessionEventsStreamParams & { readonly event_deltas?: undefined },
+		options?: PromiseStreamOptions,
 	): EventStreamPromise<IsoDateTimes<SessionEvent>>
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
+		params?: SessionEventsStreamParams,
 		options?: PromiseStreamOptions,
 	): EventStreamPromise<IsoDateTimes<SessionStreamEvent>>
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
+		params?: SessionEventsStreamParams,
 		options?: AnyPromiseStreamOptions,
 	): EventStreamPromise<IsoDateTimes<EndpointSseEvent<"sessions", "streamEvents">>>
 	/** Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
-		params?: { readonly after?: number | undefined },
+		params?: SessionEventsStreamParams,
 		options?: AnyPromiseStreamOptions,
 	): EventStreamPromise<IsoDateTimes<EndpointSseEvent<"sessions", "streamEvents">>> {
 		return executeSseStreamPromise(this.#runtime, options, (effectRuntime, effectStreamOpts) =>
