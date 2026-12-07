@@ -321,11 +321,11 @@ const Sessions = Html.component({
 			agent_version: agent?.archived === false ? agent.version : undefined,
 		})
 		const allSessions =
-			agentPath === undefined
-				? null
-				: routeLink(h, "/sessions", link("/sessions"))
-						.attrs(sx(ui.link, embedded === true && styles.allSessions))
+			embedded === true && agentPath !== undefined
+				? routeLink(h, "/sessions", link("/sessions"))
+						.attrs(sx(ui.link, styles.allSessions))
 						.children("View all sessions")
+				: null
 		const start = () =>
 			actionLink(h, startPath, link(startPath), "default").children(Plus(h), "New session")
 		const listPath = sessionListHref(h.props)
@@ -490,7 +490,12 @@ const Sessions = Html.component({
 									.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
 									.on("click", SessionsMessage.ToggleAgentFilter())
 									.children("Filter by agent"),
-						embedded === true ? allSessions : null,
+						embedded === true || props.agent === undefined
+							? null
+							: Button(h, { variant: "ghost" })
+									.on("click", SessionsMessage.ChangedAgent({ id: "" }))
+									.children("Clear agent filter"),
+						allSessions,
 						archiveFilter,
 					),
 			model.agentFilterOpen
@@ -508,7 +513,6 @@ const Sessions = Html.component({
 						}),
 					)
 				: null,
-			embedded === true ? null : allSessions,
 			error === undefined
 				? null
 				: Callout(h, "error", [

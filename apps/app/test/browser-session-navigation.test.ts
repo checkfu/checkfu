@@ -699,7 +699,7 @@ it.skipIf(!required && !chrome)(
 								await owner.agents.create({ name: `Library helper ${index}`, model })
 							}
 							await owner.agents.archive(agent.id)
-							await navigate("/sessions?status=idle")
+							await navigate("/sessions?status=idle&include_archived=true")
 							await row("Other helper session")
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
@@ -760,12 +760,55 @@ it.skipIf(!required && !chrome)(
 							expect(
 								await evaluate<string>("document.querySelector('tbody').innerText"),
 							).not.toContain("Other helper session")
-							await click("main button", "Filter by agent")
-							await chooseAgent("")
-							await row("Other helper session")
-							expect(await evaluate<string>("location.pathname + location.search")).toBe(
-								"/sessions?status=idle",
+							await search("other helper")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('main')?.innerText.includes('No sessions match this title.')`,
+									),
+								"the empty title search for the selected Agent",
 							)
+							const beforeClear = apiRequests.length
+							await click("main button", "Clear agent filter")
+							await row("Other helper session")
+							const cleared = new URL(await evaluate<string>("location.href"))
+							expect(cleared.pathname).toBe("/sessions")
+							expect(Object.fromEntries(cleared.searchParams)).toEqual({
+								status: "idle",
+								title: "other helper",
+								include_archived: "true",
+							})
+							const clearedRequest = apiRequests.slice(beforeClear).find(({ url }) => {
+								const { pathname, searchParams } = new URL(url)
+								return (
+									pathname === "/v1/sessions" &&
+									searchParams.get("title") === "other helper" &&
+									!searchParams.has("agent_id")
+								)
+							})
+							assert.ok(clearedRequest)
+							expect(Object.fromEntries(new URL(clearedRequest.url).searchParams)).toEqual({
+								limit: "25",
+								order: "desc",
+								statuses: "idle",
+								requires_action: "false",
+								title: "other helper",
+								include_archived: "true",
+							})
+							expect(
+								apiRequests
+									.slice(beforeClear)
+									.some(({ url }) => new URL(url).pathname === "/v1/agents"),
+							).toBe(false)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.activeElement?.textContent.trim() === 'Filter by agent'`,
+									),
+								"keyboard focus on the Agent filter after clearing it",
+							)
+							await click("main form[role='search'] button", "Clear")
+							await row("Other helper session")
 
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
@@ -826,9 +869,12 @@ it.skipIf(!required && !chrome)(
 							)
 							await click("main form[role='search'] button", "Clear")
 							await row("Other helper session")
-							expect(await evaluate<string>("location.pathname + location.search")).toBe(
-								"/sessions?status=idle",
-							)
+							expect(
+								Object.fromEntries(new URL(await evaluate<string>("location.href")).searchParams),
+							).toEqual({
+								status: "idle",
+								include_archived: "true",
+							})
 							expect(await evaluate<string>("document.activeElement.id")).toBe("session-list-title")
 						}),
 					)
