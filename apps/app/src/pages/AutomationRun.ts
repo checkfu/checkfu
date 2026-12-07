@@ -4,7 +4,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Head, Mount, Router, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -19,6 +19,7 @@ import {
 	readAutomationRunNumber,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
+import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import {
@@ -29,7 +30,7 @@ import {
 	runSessionActivityOf,
 	runSessionStopIssue,
 } from "../effect-ui/AutomationRunSessionReads.ts"
-import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey } from "../effect-ui/SessionCache.ts"
@@ -78,7 +79,23 @@ const RunPath = Component.lazy("AutomationRunPathDetails", () =>
 )
 const RunKey = { id: Schema.String, run: Schema.Finite }
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: RunSessionActivity })
-const Model = Schema.Struct({ taskOpen: Schema.Boolean, live: Schema.NullOr(SessionUpdate) })
+const ApprovalAnswer = Schema.Struct({
+	runId: Schema.String,
+	node: Schema.String,
+	visit: Schema.optionalKey(Schema.Int),
+	resolution: Schema.Literals(["approved", "declined"]),
+})
+const ApprovalResponse = Schema.Struct({ error: Schema.NullOr(CollectionError) })
+const Model = Schema.Struct({
+	taskOpen: Schema.Boolean,
+	live: Schema.NullOr(SessionUpdate),
+	approval: Schema.NullOr(
+		Schema.Struct({
+			answer: ApprovalAnswer,
+			response: Schema.NullOr(ApprovalResponse),
+		}),
+	),
+})
 const StepLink = { href: Schema.String, anchor: Schema.String }
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
@@ -87,6 +104,8 @@ const Message = UiSchema.TaggedEnum({
 	PollRun: {},
 	RefreshStatus: {},
 	RetryToolOutcome: {},
+	AnswerApproval: ApprovalAnswer.fields,
+	ApprovalFinished: { runId: Schema.String, ...ApprovalResponse.fields },
 	ToggleTask: { open: Schema.Boolean },
 	SessionUpdated: { update: SessionUpdate },
 })
@@ -106,6 +125,29 @@ const firstTurnNeedsUpdate = (run: Pick<AutomationRunRow, "status" | "first_turn
 
 const runNeedsRefresh = (run: AutomationRunRow | undefined) =>
 	run?.status === "queued" || run?.status === "running" || run?.status === "waiting"
+
+const approvalWait = (run: AutomationRunRow | undefined) =>
+	run?.status === "waiting" && run.wait?.kind === "approval" ? run.wait : undefined
+
+const sameVisit = (answer: typeof ApprovalAnswer.Type, wait: ReturnType<typeof approvalWait>) =>
+	wait !== undefined && answer.node === wait.node && (answer.visit ?? 1) === (wait.visit ?? 1)
+
+const FocusApprovalReceipt = Mount.make(
+	"AutomationRun.FocusApprovalReceipt",
+	{},
+	(receipt: HTMLParagraphElement) =>
+		Effect.sync(() => {
+			const document = receipt.ownerDocument
+			document.defaultView?.requestAnimationFrame(() => {
+				const active = document.activeElement
+				const panel = receipt.parentElement
+				if (receipt.isConnected && (active === document.body || panel?.contains(active))) {
+					receipt.focus()
+				}
+			})
+			return Component.noop
+		}),
+)
 
 const recoveryNotes = new Map([
 	["agent_unavailable", "Review the selected Agent before running again."],
@@ -176,6 +218,27 @@ class ReloadRun extends Command.Service<ReloadRun>()("dashboard/ReloadRun", {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+class AnswerRunApproval extends Command.Service<AnswerRunApproval>()(
+	"dashboard/AnswerRunApproval",
+	{
+		args: ApprovalAnswer,
+		success: Message,
+		invalidates: () => [AutomationRunsChanged],
+	},
+) {
+	static readonly layer = this.toLayer(({ runId, node, visit, resolution }) =>
+		Effect.promise(async () => {
+			try {
+				const { workflowApi } = await import("../workflow-api.ts")
+				await workflowApi.resolveApproval(runId, node, resolution, visit)
+				return Message.ApprovalFinished({ runId, error: null })
+			} catch (error) {
+				return Message.ApprovalFinished({ runId, error: collectionError(error) })
+			}
+		}),
+	)
+}
+
 export const AutomationRun = Html.component({
 	name: "AutomationRun",
 	props: Schema.Struct({
@@ -227,7 +290,7 @@ export const AutomationRun = Html.component({
 				? []
 				: [Head.title(`${automation.name} · Run #${run.run} · Checkfu`)]
 		},
-		init: () => ({ taskOpen: false, live: null }),
+		init: () => ({ taskOpen: false, live: null, approval: null }),
 		subscriptions: ({ queries }) => {
 			const run = valueOf(queries.run)
 			const sessionId = run?.session_id ?? undefined
@@ -287,6 +350,29 @@ export const AutomationRun = Html.component({
 					? $.model
 					: $.run(ReloadRunToolOutcome.make(outcome))
 			},
+			AnswerApproval: ($, { runId, node, visit, resolution }) => {
+				const answer = { runId, node, resolution, ...(visit === undefined ? {} : { visit }) }
+				const run = valueOf($.queries.run)
+				const prior = $.model.approval
+				if (
+					run?.id !== runId ||
+					run.automation_id !== $.props.id ||
+					run.run !== readAutomationRunNumber($.props.run) ||
+					!sameVisit(answer, approvalWait(run)) ||
+					(prior?.answer.runId === runId &&
+						(prior.response === null ||
+							(prior.response.error === null && sameVisit(prior.answer, approvalWait(run)))))
+				) {
+					return $.model
+				}
+				return $.evolve({ approval: { answer, response: null } }).run(
+					AnswerRunApproval.make(answer),
+				)
+			},
+			ApprovalFinished: ($, { runId, error }) =>
+				$.model.approval?.answer.runId === runId
+					? $.evolve({ approval: { ...$.model.approval, response: { error } } })
+					: $.model,
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			OpenStep: ($, { href, anchor }) => $.run(OpenRunStep.make({ href, anchor })),
 			Retry: ($) => {
@@ -303,7 +389,7 @@ export const AutomationRun = Html.component({
 					: $.run(ReloadRun.make({ id: run.automation_id, run: run.run }))
 			},
 		},
-		view: (h, { taskOpen, live }) => {
+		view: (h, { taskOpen, live, approval }) => {
 			const { id, runs, page } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
@@ -363,6 +449,77 @@ export const AutomationRun = Html.component({
 						})
 					: undefined
 			const time = (at: string) => h.time.attr("datetime", at).children(firingLabel(at, zone))
+			const waiting = approvalWait(run)
+			const answer = approval !== null && approval.answer.runId === run?.id ? approval : null
+			const approvalPanel = () => {
+				if (run === undefined || (waiting === undefined && answer === null)) {
+					return null
+				}
+				const recorded = answer?.response?.error === null
+				const submitting = answer !== null && answer.response === null
+				const error = answer?.response?.error
+				const controls = waiting !== undefined && !(recorded && sameVisit(answer.answer, waiting))
+				const decide = (
+					wait: NonNullable<typeof waiting>,
+					resolution: typeof ApprovalAnswer.Type.resolution,
+				) =>
+					Button(h, { size: "sm", variant: resolution === "approved" ? "default" : "outline" })
+						.disabled(submitting || problem !== undefined)
+						.on(
+							"click",
+							Message.AnswerApproval({
+								runId: run.id,
+								node: wait.node,
+								...(wait.visit === undefined ? {} : { visit: wait.visit }),
+								resolution,
+							}),
+						)
+						.children(resolution === "approved" ? "Approve" : "Decline")
+				return h.section
+					.attrs({ "aria-label": "Workflow approval", ...sx(styles.resultPanel) })
+					.children(
+						h.h2.attrs(sx(ui.medium)).children("Workflow approval"),
+						recorded
+							? h.p
+									.attrs({ role: "status", tabindex: "-1" })
+									.onMount(FocusApprovalReceipt({}))
+									.children(
+										answer.answer.resolution === "approved"
+											? "Approval recorded."
+											: "Approval declined.",
+									)
+							: null,
+						error === null || error === undefined
+							? null
+							: Callout(h, "error", [
+									error.message,
+									error.signedOut
+										? link(
+												hrefWith(
+													"/sign-in",
+													signInSearch(automationRunPath(id, run.run, filter, page)),
+												),
+												"Sign in",
+											)
+										: null,
+								]),
+						controls
+							? [
+									waiting.message === null ? null : h.p.children(waiting.message),
+									h.p
+										.attrs(sx(ui.controlHint))
+										.children(
+											`Step ${waiting.node}${waiting.visit === undefined ? "" : ` · Visit ${waiting.visit}`} · Expires `,
+											time(waiting.expires_at),
+										),
+									h.div
+										.attrs(sx(styles.status))
+										.children(decide(waiting, "approved"), decide(waiting, "declined")),
+									submitting ? h.p.attr("role", "status").children("Recording decision…") : null,
+								]
+							: null,
+					)
+			}
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
 					title: args === undefined ? "Automation run" : `Run #${args.run}`,
@@ -426,6 +583,7 @@ export const AutomationRun = Html.component({
 													.children("Try again"),
 								])
 						: h.section.attrs({ "aria-label": "Run details", ...sx(styles.stack) }).children(
+								approvalPanel(),
 								run.error === null
 									? null
 									: Callout(h, "error", [
@@ -582,7 +740,7 @@ export const AutomationRun = Html.component({
 															.children(link(issueTurn, `Turn ${issue.turn}`), ` · ${issue.reason}`)
 													: null,
 											])),
-									...(run.wait === undefined
+									...(run.wait === undefined || waiting !== undefined
 										? []
 										: Description(h, "Waiting step", [
 												`${run.wait.node} (${run.wait.kind})`,
@@ -642,6 +800,7 @@ export const AutomationRun = Html.component({
 			GetAutomation.layer,
 			GetAutomationRun.layer,
 			GetAgent.layer,
+			AnswerRunApproval.layer,
 			ReloadRun.layer,
 			ReadRunSessionStatus.layer,
 			ReadRunToolOutcome.layer,
