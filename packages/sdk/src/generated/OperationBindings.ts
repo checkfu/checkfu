@@ -2505,7 +2505,7 @@ export const SDK_OPERATION_BINDINGS = [
 		apiEndpoint: "resetState",
 		member: SDK_FETCH_BINDINGS[47].operationId,
 		cliCommand: "automations reset-state",
-		retrySafety: "idempotent",
+		retrySafety: "pre-commit-only",
 	},
 	{
 		...SDK_FETCH_BINDINGS[48],

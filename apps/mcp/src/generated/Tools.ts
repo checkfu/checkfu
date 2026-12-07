@@ -6241,7 +6241,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "DELETE",
 		path: "/v1/automations/{automation_id}/state",
 		readOnly: false,
-		idempotent: true,
+		idempotent: false,
 		destructive: true,
 		inputSchema: {
 			type: "object",

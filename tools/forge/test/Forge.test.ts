@@ -272,9 +272,21 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automations",
+				name: "reset-state",
+				httpMethod: "DELETE",
+				path: "/v1/automations/{automation_id}/state",
+			},
+			{
+				group: "automations",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/automations/{automation_id}",
+			},
+			{
+				group: "automations",
+				name: "retrieve-state",
+				httpMethod: "GET",
+				path: "/v1/automations/{automation_id}/state",
 			},
 			{
 				group: "automations",
