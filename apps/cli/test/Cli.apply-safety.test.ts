@@ -51,7 +51,7 @@ interface Row {
 
 const rows = (result: CliRunResult) => {
 	expect(result.stderr).toBe("")
-	expect(result.exitCode).toBe(0)
+	expect(result.exitCode, result.stderr).toBe(0)
 	return JSON.parse(result.stdout) as ReadonlyArray<Row>
 }
 
@@ -182,7 +182,7 @@ it(
 					expect(writes).toEqual([])
 					const applied = rows(yield* apply([report]))
 					const result = yield* run(["automations", "retrieve", "--automation-id", id])
-					expect(result.exitCode).toBe(0)
+					expect(result.exitCode, result.stderr).toBe(0)
 					expect(JSON.parse(result.stdout)).toMatchObject({
 						vault_ids: [idOf(applied, vaults[0]), vault, idOf(applied, vaults[1])],
 						resources: [
@@ -303,7 +303,7 @@ it.each([
 							return next(request)
 						},
 					})
-					expect(result.exitCode).toBe(exitCode)
+					expect(result.exitCode, result.stderr).toBe(exitCode)
 					expect(result.stderr).toContain(message)
 					expect(writes).toEqual([])
 					expect(yield* fs.exists(file("checkfu-lock.json"))).toBe(false)
@@ -490,7 +490,7 @@ it("rejects the reserved apply lock directory name without creating it", () =>
 				yield* write(reporter, agentSource("Agent"))
 				const lock = file(".checkfu-apply-locks")
 				const result = yield* run(["apply", "--lock-file", lock, "--yes", file(reporter)])
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.stderr).toContain("reserved for project apply locks")
 				expect(yield* fs.exists(lock)).toBe(false)
 			}),
@@ -629,7 +629,7 @@ it.each([
 								return next(request)
 							},
 						})
-						expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 						expect(result.stderr).toContain("invalid lockfile")
 						expect(result.stderr).toContain(path)
 						expect(requests).toEqual([])
@@ -674,7 +674,7 @@ it("rejects repeated JSON members before planning or pruning project ownership",
 								return next(request)
 							},
 						})
-						expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 						expect(result.stderr).toContain(lockfile)
 						expect(result.stderr).toMatch(/Duplicate object member at line 4, column \d+\./u)
 						expect(requests).toEqual([])
@@ -806,7 +806,7 @@ it("validates all settled lock owner kinds before planning, including prune and 
 									return next(request)
 								},
 							})
-							expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+							expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 							expect(result.stderr).toContain("invalid lockfile")
 							expect(result.stderr).toContain(key)
 							expect(result.stderr).toContain(id)
@@ -1657,7 +1657,7 @@ it("keeps the active owner when its path also has a pending create", () =>
 						rows(yield* apply([report], ["--dry-run", ...force], { interceptFetch })),
 					).toContainEqual(expect.objectContaining({ file: key, action: "blocked", id }))
 					const result = yield* apply([report], ["--yes", ...force], { interceptFetch })
-					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 					expect(result.stderr).toContain(`${key}: The active resource ${id}`)
 					expect(result.stderr).toContain("Inspect the lock file history")
 					expect(yield* fs.readFileString(lockPath)).toBe(ambiguous)
@@ -1802,7 +1802,7 @@ it.each([
 							return archived
 						},
 					})
-					expect(result.exitCode).toBe(CONFLICT_EXIT_CODE)
+					expect(result.exitCode, result.stderr).toBe(CONFLICT_EXIT_CODE)
 					expect(yield* readLock).toMatchObject({ resources: { [`./${source}`]: { id } } })
 				}),
 			),
@@ -2331,7 +2331,7 @@ it("rechecks an unchanged dependency immediately before using it", () =>
 					},
 				})
 				expect(reads).toBe(2)
-				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 				expect(result.stderr).toContain(`./${cloud}: the resource changed after planning`)
 				expect(yield* readLock).not.toHaveProperty("pending_creates")
 			}),

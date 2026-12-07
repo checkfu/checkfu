@@ -28,7 +28,7 @@ const makeProjectTestServer = (pendingProjectWrites = false) =>
 
 const plan = (result: CliRunResult) => {
 	expect(result.stderr).toBe("")
-	expect(result.exitCode).toBe(0)
+	expect(result.exitCode, result.stderr).toBe(0)
 	return JSON.parse(result.stdout) as ReadonlyArray<{ file: string; action: string; id?: string }>
 }
 
@@ -1095,7 +1095,7 @@ describe("YAML projects", () => {
 								return next(request)
 							},
 						})
-						expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 						expect(result.stderr).toContain(
 							`agent ${entry.id} is owned by both ${active} and ${missing}.`,
 						)

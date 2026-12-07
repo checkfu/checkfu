@@ -455,7 +455,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					const result = yield* cli.run(["sessions", "connect", sessionId], {
 						stdin: "first prompt\nsecond prompt\n",
 					})
-					expect(result.exitCode).toBe(0)
+					expect(result.exitCode, result.stderr).toBe(0)
 					expect(result.stderr).toContain(`Connected to ${sessionId}`)
 					expect(result.stderr).toContain(String.raw`[tool] read\x1b[2J`)
 					expect(result.stderr.indexOf("[tool] read")).toBeLessThan(
@@ -599,7 +599,7 @@ describe("CLI sessions:events and sessions connect", () => {
 							expect(sigintController.handleSigint()).toBe(true)
 						}
 						const result = yield* Fiber.join(run)
-						expect(result.exitCode).toBe(0)
+						expect(result.exitCode, result.stderr).toBe(0)
 						expect(result.stderr).toContain("Interrupt requested.")
 						expect(attempts).toHaveLength(
 							disposition === "refused" ? 2 : disposition === "unconfirmed" ? 4 : 5,
@@ -672,7 +672,7 @@ describe("CLI sessions:events and sessions connect", () => {
 						],
 					})
 
-					expect(result.exitCode).toBe(0)
+					expect(result.exitCode, result.stderr).toBe(0)
 					expect(firstSigintConsumed).toBe(true)
 					expect(secondSigintConsumed).toBe(false)
 					expect(result.stderr).toContain("Interrupt requested.")
@@ -5952,7 +5952,7 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 							},
 						)
 
-						expect(result.exitCode).toBe(0)
+						expect(result.exitCode, result.stderr).toBe(0)
 						expect(turn1FirstCtrlC).toBe(true)
 						expect(turn2FirstCtrlC).toBe(true)
 						expect(turn2SecondCtrlC).toBe(false)
@@ -6066,7 +6066,7 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 					})
 					yield* Fiber.await(archiver)
 
-					expect(res.exitCode).toBe(FAILURE_EXIT_CODE)
+					expect(res.exitCode, res.stderr).toBe(FAILURE_EXIT_CODE)
 					expect(res.stdout).toContain("Reply-1:first turn")
 					expect(res.stderr).toContain("ended before buffered input was submitted")
 				}),
