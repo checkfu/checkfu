@@ -1,0 +1,33 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":{\"code\":-32600,\"message\":\"Session ID required\"},\"id\":\"authorization-discovery\",\"jsonrpc\":\"2.0\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "POST",
+			"status": 400,
+			"url": "https://huggingface.co/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://huggingface.co\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://huggingface.co/mcp\",\"scopes_supported\":[\"openid\",\"profile\",\"read-mcp\",\"read-repos\",\"contribute-repos\",\"write-repos\",\"jobs\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://huggingface.co/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://huggingface.co/oauth/authorize\",\"client_id_metadata_document_supported\":true,\"code_challenge_methods_supported\":[\"S256\"],\"device_authorization_endpoint\":\"https://huggingface.co/oauth/device\",\"grant_types_supported\":[\"urn:ietf:params:oauth:grant-type:token-exchange\",\"urn:ietf:params:oauth:grant-type:device_code\",\"authorization_code\",\"refresh_token\"],\"id_token_signing_alg_values_supported\":[\"RS256\"],\"issuer\":\"https://huggingface.co\",\"jwks_uri\":\"https://huggingface.co/oauth/jwks\",\"registration_endpoint\":\"https://huggingface.co/oauth/register\",\"response_modes_supported\":[\"query\"],\"response_types_supported\":[\"code\"],\"subject_types_supported\":[\"public\"],\"token_endpoint\":\"https://huggingface.co/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\"],\"userinfo_endpoint\":\"https://huggingface.co/oauth/userinfo\"}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://huggingface.co/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "hugging-face",
+	"url": "https://huggingface.co/mcp"
+}

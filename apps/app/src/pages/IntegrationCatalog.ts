@@ -16,6 +16,10 @@ import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-credentials.ts"
 
+const CatalogMcpSetup = Component.lazy("CatalogMcpSetup", () =>
+	import("./CatalogMcpSetup.ts").then(({ CatalogMcpSetup }) => CatalogMcpSetup),
+)
+
 const IndexedMcpCatalog =
 	import.meta.env.VITE_CHECKFU_INDEXED_MCP === "true"
 		? Component.lazy("IndexedMcpCatalog", () =>
@@ -97,7 +101,12 @@ const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 })
 
-function setupAction(id: string, name: string, surface: CatalogSurface) {
+function setupAction(
+	id: string,
+	name: string,
+	surface: CatalogSurface,
+	filters: typeof IntegrationCatalogFilters.Type,
+) {
 	if (surface === "inference" && isProvider(id)) {
 		return {
 			href: hrefWith("/vaults", { provider: id }) + "#provider-credentials",
@@ -110,6 +119,19 @@ function setupAction(id: string, name: string, surface: CatalogSurface) {
 			href: hrefWith("/vaults", { connector: id }),
 			label: "Choose vault",
 			accessibleName: `Choose a vault for ${name} MCP`,
+		}
+	}
+	if (surface === "mcp") {
+		return {
+			href: hrefWith("/integrations", {
+				view: "catalog",
+				category: filters.category,
+				q: filters.q,
+				setup: filters.setup,
+				source: id,
+			}),
+			label: "Set up MCP",
+			accessibleName: `Set up ${name} MCP`,
 		}
 	}
 	if (
@@ -145,7 +167,10 @@ const patchFilters = (
 
 export const IntegrationCatalog = Html.component({
 	name: "IntegrationCatalog",
-	props: IntegrationCatalogFilters,
+	props: Schema.Struct({
+		...IntegrationCatalogFilters.fields,
+		source: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Null,
 	message: Message,
 	restore: false,
@@ -161,7 +186,22 @@ export const IntegrationCatalog = Html.component({
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h) => {
-			const { category, q: query = "", setup } = h.props
+			const { category, q: query = "", setup, source: mcp } = h.props
+			if (mcp !== undefined) {
+				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
+				return h.div.attrs(sx(styles.root)).children(
+					CatalogMcpSetup(h, {
+						key: mcp,
+						props: { id: mcp, back },
+						fallback: (result) =>
+							h.p
+								.attr("role", result._tag === "Failure" ? "alert" : "status")
+								.children(
+									result._tag === "Failure" ? "Could not load MCP setup." : "Loading MCP setup…",
+								),
+					}),
+				)
+			}
 			const kind = isFilter(category) ? category : "all"
 			const availableOnly = setup === "true"
 			const entries = kind === "all" ? catalog : catalogByKind[kind]
@@ -174,7 +214,7 @@ export const IntegrationCatalog = Html.component({
 						.filter((capability) => kind === "all" || capability.kind === kind)
 						.map(({ surface, supported }) => ({
 							surface,
-							action: supported ? setupAction(entry.id, entry.name, surface) : undefined,
+							action: supported ? setupAction(entry.id, entry.name, surface, h.props) : undefined,
 						}))
 					return { ...entry, rows, hasSetup: rows.some(({ action }) => action !== undefined) }
 				})

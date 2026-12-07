@@ -76,7 +76,7 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 	})
 	const view = await mountRoute("/integrations")
 	try {
-		await view.findByRole("heading", { name: "Add an incoming endpoint" })
+		await view.findByRole("heading", { name: "Add an incoming endpoint" }, { timeout: 5000 })
 		const form = view.container.querySelector("form")
 		if (form === null) {
 			throw new Error("Expected an endpoint setup form.")
@@ -105,7 +105,7 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 		await click(button(view.container, "Done"))
 		expect(values()).not.toContain(signingSecret)
 
-		await click(button(view.container, "Check Notion setup"))
+		await click(await view.findByRole("button", { name: "Check Notion setup" }, { timeout: 5000 }))
 		expect(values()).toContain(token)
 		await click(button(view.container, "Confirm verified in Notion"))
 		expect(values()).not.toContain(token)

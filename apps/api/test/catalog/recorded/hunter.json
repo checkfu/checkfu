@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "Unauthorized: a Hunter API key is required",
+			"headers": {
+				"content-type": "text/plain;charset=UTF-8",
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.hunter.io/.well-known/oauth-protected-resource/mcp\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.hunter.io/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://hunter.io\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.hunter.io/mcp\",\"scopes_supported\":[\"read\",\"write\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.hunter.io/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://hunter.io/oauth/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"client_credentials\",\"refresh_token\"],\"issuer\":\"https://hunter.io\",\"registration_endpoint\":\"https://hunter.io/oauth/register\",\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"read\",\"write\"],\"token_endpoint\":\"https://hunter.io/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"client_secret_post\",\"none\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://hunter.io/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "hunter",
+	"url": "https://mcp.hunter.io/mcp"
+}

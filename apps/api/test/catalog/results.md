@@ -34,16 +34,20 @@
 | google-docs | needs a pre-registered client |
 | google-drive | needs a pre-registered client |
 | google-sheets | needs a pre-registered client |
+| google-slides | needs a pre-registered client |
 | google-tasks | needs a pre-registered client |
 | helpscout | dynamic registration |
 | highlevel | dynamic registration |
 | hubspot | needs a pre-registered client |
+| hugging-face | client-ID document (none) |
+| hunter | dynamic registration |
 | incidentio | client-ID document (none) |
 | intercom | skipped: address has a placeholder |
 | jira | client-ID document (none) |
 | jotform | dynamic registration |
 | klaviyo | client-ID document (none) |
 | launchdarkly | client-ID document (none) |
+| lemlist | dynamic registration |
 | linear | client-ID document (none) |
 | mattermost | skipped: address has a placeholder |
 | miro | dynamic registration |
@@ -70,6 +74,7 @@
 | tally | dynamic registration |
 | todoist | client-ID document (none) |
 | typeform | client-ID document (none) |
+| uptimerobot | dynamic registration |
 | vercel | client-ID document (none) |
 | webflow | dynamic registration |
 | wordpress | dynamic registration |

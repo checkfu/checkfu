@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":{\"code\":-32602,\"message\":\"X-API-Key header or Authorization: Bearer token is required\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+			"headers": {
+				"content-type": "application/json",
+				"www-authenticate": "Bearer resource_metadata=\"https://app.lemlist.com/.well-known/oauth-protected-resource/mcp\", scope=\"full_access\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://app.lemlist.com/mcp"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://app.lemlist.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://app.lemlist.com/mcp\",\"scopes_supported\":[\"full_access\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://app.lemlist.com/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://app.lemlist.com/oauth/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://app.lemlist.com\",\"jwks_uri\":\"https://app.lemlist.com/.well-known/jwks.json\",\"registration_endpoint\":\"https://app.lemlist.com/oauth/register\",\"resource_indicators_supported\":false,\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://app.lemlist.com/oauth/revoke\",\"scopes_supported\":[\"full_access\",\"openid\",\"email\"],\"service_documentation\":\"https://developer.lemlist.com\",\"token_endpoint\":\"https://app.lemlist.com/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"none\",\"client_secret_post\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://app.lemlist.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "lemlist",
+	"url": "https://app.lemlist.com/mcp"
+}
