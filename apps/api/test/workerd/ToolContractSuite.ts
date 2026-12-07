@@ -1,6 +1,7 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import type * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { addJourneys, productModels } from "./HarnessProductJourney.ts"
@@ -28,6 +29,10 @@ import {
 import type { CaseName } from "./ToolContract.ts"
 import { gapOf } from "./ToolContractGaps.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+
+const declaredTools = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ tools: Schema.optionalKey(Schema.Array(Schema.Unknown)) })),
+)
 
 const contractTest = (
 	harness: AgentHarness,
@@ -394,7 +399,12 @@ export const contractSuite = (shard: "core" | "native") => {
 		},
 		"large-no-codemode": async (harness) => {
 			const { events, calls } = await runTurn(harness, "large-no-codemode")
-			expect(finalReply(events), story(events)).toBe(replyOf("large-no-codemode"))
+			const offered = modelRequests(harness, promptOf("large-no-codemode", harness)).map(
+				({ text }) => Option.getOrUndefined(declaredTools(text))?.tools?.length,
+			)
+			expect(finalReply(events), `${story(events)} offered ${offered.join()}`).toBe(
+				replyOf("large-no-codemode"),
+			)
 			expect(calls("large")).toEqual([{ name: largeTargets.free, arguments: { text: "plain" } }])
 		},
 		"long-script": async (harness) => {

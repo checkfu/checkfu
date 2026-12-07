@@ -1,3 +1,4 @@
+import { nativeToolAliases } from "@checkfu/harnesses/native-protocol"
 import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
@@ -44,8 +45,15 @@ export const isToolResult = Schema.is(
 
 export const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec(name)?.[1]
 
+const aliases = (declared: string, canonical: string) => {
+	const [native] = nativeToolAliases([{ name: canonical, description: "", parameters: {} }])
+	return native !== undefined && aliasOf(declared) === aliasOf(native.alias)
+}
+
 export const modelToolName = (body: string, canonical: string, native: boolean) =>
-	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
+	declaredTools(body).tools?.find(({ name }) =>
+		native ? aliases(name, canonical) : name === canonical,
+	)?.name
 
 const missingHandoffContext = (
 	instructions: string,
@@ -278,7 +286,7 @@ export const productOpenAIAnswer = (
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 	}
 	const actualName = (name: string) =>
-		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
+		request.toolNames.find((tool) => (codex ? aliases(tool, name) : tool === name))
 	const step = productJourneyStep(
 		(_id, index) => {
 			const text = outputs[index]
