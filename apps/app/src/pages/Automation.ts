@@ -95,6 +95,12 @@ const styles = stylex.create({
 	runCardHeader: { justifyContent: "space-between" },
 	runTime: { whiteSpace: "nowrap" },
 	runDetails: { whiteSpace: "normal", overflowWrap: "anywhere" },
+	runResultPreview: {
+		maxWidth: "min(100%, 32ch)",
+		whiteSpace: "nowrap",
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+	},
 	actions: {
 		display: "flex",
 		flexWrap: "wrap",
@@ -967,7 +973,9 @@ export const Automation = Html.component({
 						session_id === null
 							? detail === undefined
 								? null
-								: h.span.attrs(sx(ui.muted)).children(detail)
+								: h.span
+										.attrs(sx(ui.muted, result === undefined ? null : styles.runResultPreview))
+										.children(detail)
 							: link(
 									automationRunSessionPath(session_id, automation.id, run, filter, pageForRun(run)),
 									"Open session",
