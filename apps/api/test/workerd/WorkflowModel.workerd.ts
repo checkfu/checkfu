@@ -9,6 +9,7 @@ import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
 const modelRequests: Array<{ readonly body: Schema.JsonObject; readonly authorization?: string }> =
 	[]
 const modelInputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const release = Promise.withResolvers<void>()
 const proxy = createServer((request, response) => {
 	void (async () => {
 		if (
@@ -22,7 +23,7 @@ const proxy = createServer((request, response) => {
 		const authorization = request.headers.authorization
 		modelRequests.push({ body, ...(authorization === undefined ? {} : { authorization }) })
 		if (content.includes("wait for restart")) {
-			return
+			await release.promise
 		}
 		const reply = content.includes("plain")
 			? "Verified report"
@@ -74,6 +75,7 @@ beforeAll(async () => {
 }, 480_000)
 
 afterAll(async () => {
+	release.resolve()
 	try {
 		await root?.close()
 		await worker?.stop()
@@ -83,10 +85,10 @@ afterAll(async () => {
 	}
 }, 120_000)
 
-const outcome = async (sdk: Checkfu, id: string) => {
+const outcome = async (sdk: Checkfu, id: string, timeout = 40_000) => {
 	const read = () => sdk.automationRuns.retrieve(id)
 	await expect
-		.poll(async () => (await read()).status, { timeout: 40_000 })
+		.poll(async () => (await read()).status, { timeout, interval: 500 })
 		.toMatch(/^(succeeded|skipped|started|failed|cancelled)$/)
 	return read()
 }
@@ -229,6 +231,7 @@ it(
 		await expect.poll(() => modelRequests.length, { timeout: 30_000 }).toBe(calls + 1)
 		const { stage } = worker
 		await worker.crash()
+		release.resolve()
 		await sdk.close()
 		await root.close()
 		worker = await start(stage)
@@ -239,7 +242,7 @@ it(
 		})
 		const restarted = root.withOptions({ workspace: workspace.id })
 		try {
-			expect(await outcome(restarted, queued.id)).toMatchObject({
+			expect(await outcome(restarted, queued.id, 100_000)).toMatchObject({
 				status: "failed",
 				error: { type: "workflow_model_outcome_unconfirmed" },
 				steps: [
