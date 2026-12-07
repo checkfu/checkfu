@@ -67,6 +67,35 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it("validates named servers used by tool nodes and script tools", () => {
+		const url = "connection:tracker"
+		const credential = { vault_id: "vlt_tracker", credential_id: "vcrd_tracker" }
+		const target = { type: "mcp", url, name: "list_issues" } as const
+		const nodes = {
+			check: {
+				type: "tool",
+				target,
+				...credential,
+				arguments: {},
+				then: { out: "script", error: null },
+			},
+			script: {
+				type: "code",
+				script: "return await tools.list({})",
+				tools: { list: { target, ...credential } },
+				then: { out: "done", error: null },
+			},
+			done: { type: "end" },
+		} as const
+		const graph = { start: "check", nodes }
+		expect(graphProblems(graph)).toEqual([
+			'check: declare the connection "tracker".',
+			'script.list: declare the connection "tracker".',
+		])
+		const connected = { ...graph, connections: { tracker: "https://tools.example.com/mcp" } }
+		expect(graphProblems(connected)).toEqual([])
+		expect(Option.getOrUndefined(decodeGraph(encodeGraph(connected)))).toEqual(connected)
+	})
 	it("accepts Memory, File, Artifact, Session listing and message steps with explicit exits", () => {
 		const graph = {
 			start: "memory",

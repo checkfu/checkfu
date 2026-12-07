@@ -107,6 +107,7 @@ const repointSimpleStep = (node: Node, previous: string, next: string): Node => 
 const insertBeforeAgent = (graph: Graph, agent: string, id: string, node: Node) => ({
 	selected: id,
 	graph: {
+		...graph,
 		start: graph.start === agent ? id : graph.start,
 		nodes: {
 			...Object.fromEntries(
@@ -412,6 +413,6 @@ export function insertStep(
 	}
 	return {
 		selected: id,
-		graph: { start: placement.kind === "entry" ? id : graph.start, nodes },
+		graph: { ...graph, start: placement.kind === "entry" ? id : graph.start, nodes },
 	}
 }

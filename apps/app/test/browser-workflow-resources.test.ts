@@ -42,6 +42,13 @@ it.skipIf(!required && !chrome)(
 				}),
 				sdk.agents.create({ name: "Support", model: "gpt-4o-mini" }),
 			])
+			const run = await sdk.automations.run(automation.id)
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 20_000 })
+				.toMatchObject({ status: "succeeded" })
+			await expect
+				.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
+				.toMatchObject({ workflow_usage: { metered_runs: 1, steps: 1, tool_calls: 0 } })
 			const proxy: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
@@ -56,7 +63,18 @@ it.skipIf(!required && !chrome)(
 						await send("Page.navigate", { url: `${dashboard}/automations/${automation.id}` })
 						await enterDashboardKey(browser, TEST_API_KEY)
 						await click("Sign in")
+						await until(
+							() =>
+								evaluate<boolean>(
+									'document.body.textContent.includes("Metered runs 1 · Steps 1 · Tool calls 0")',
+								),
+							"the model-free workflow usage summary",
+						)
 						await click("Edit workflow")
+						await click("Named connections", "summary")
+						await fill("#workflow-connection-name", "tracker")
+						await fill("#workflow-connection-url", "https://tools.example.com/mcp")
+						await click("Add connection")
 						await click("Add step", "summary")
 
 						const add = async (kind: string, id: string, fields: Record<string, string>) => {
@@ -104,6 +122,7 @@ it.skipIf(!required && !chrome)(
 							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
 							.toMatchObject({
 								revision: automation.revision + 1,
+								connections: { tracker: "https://tools.example.com/mcp" },
 								start: "memory_3",
 								nodes: {
 									memory_3: {

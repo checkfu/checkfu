@@ -6,7 +6,7 @@ import {
 	AutomationActionAttempt,
 	AutomationScriptCall,
 	AutomationScriptCallLimit,
-	AutomationScriptTools,
+	ResolvedAutomationScriptTools,
 	ErrorMessage,
 	ErrorType,
 	MAX_AUTOMATION_CODE_LENGTH,
@@ -26,7 +26,7 @@ export const WorkflowCodeRequest = Schema.Struct({
 	input: Schema.JsonObject,
 	large_outputs: Schema.optionalKey(Schema.Literal(true)),
 	state: Schema.optionalKey(Schema.JsonObject),
-	tools: Schema.optionalKey(AutomationScriptTools),
+	tools: Schema.optionalKey(ResolvedAutomationScriptTools),
 	max_calls: Schema.optionalKey(AutomationScriptCallLimit),
 })
 export type WorkflowCodeRequest = typeof WorkflowCodeRequest.Type

@@ -93,6 +93,7 @@ import {
 	FileName,
 	MAX_FILE_BYTES,
 	AutomationId,
+	AutomationConnections,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -1336,6 +1337,7 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 )
 
 const automationGraphFields = {
+	connections: Schema.optionalKey(AutomationConnections),
 	start: AutomationNodeId.annotate({
 		description: "Name of the first workflow node. Supply start and nodes together.",
 	}),
@@ -1392,6 +1394,7 @@ export const CreateAutomationBody = Schema.Struct({
 	),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
+	connections: automationGraphFields.connections,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -1467,6 +1470,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
+	connections: automationGraphFields.connections,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -1905,6 +1909,7 @@ export const AutomationResource = Schema.Struct({
 	nodes: automationGraphFields.nodes.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
+	connections: automationGraphFields.connections,
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 	polling: Schema.optionalKey(AutomationPolling),
 	triggers: Schema.optionalKey(

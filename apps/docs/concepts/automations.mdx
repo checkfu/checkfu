@@ -103,12 +103,14 @@ Use a `code` node to transform data in a JavaScript sandbox. Its `script` can re
 
 ```yaml
 start: check
+connections:
+  status: https://status.example.com/mcp
 nodes:
   check:
     type: code
     tools:
       lookup:
-        target: { type: mcp, url: https://status.example.com/mcp, name: get_status }
+        target: { type: mcp, url: "connection:status", name: get_status }
         vault_id: vlt_example
         credential_id: vcrd_example
         idempotent: true
@@ -144,6 +146,10 @@ An `if` or `decide` can repeat an earlier section. Wire an exit back to a node t
 An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
+
+### Reuse named connections
+
+A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. Send `connections: {}` to clear the map once its references have been removed.
 
 ### Run one tool call without a model
 

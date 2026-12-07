@@ -228,6 +228,7 @@ export const configurationFields = (
 			? {
 					...automationSessionDefaults,
 					...DEFAULT_AUTOMATION_GRAPH,
+					connections: {},
 					platform_triggers: [],
 					polling: null,
 					metadata: {},

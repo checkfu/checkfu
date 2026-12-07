@@ -512,19 +512,23 @@ const graphOfSnapshot = (text: string | undefined): AutomationGraph =>
 	)
 
 const graphOf = (
-	payload: Pick<UpdateAutomationBody, "start" | "nodes">,
+	payload: Pick<UpdateAutomationBody, "start" | "nodes" | "connections">,
 	current: AutomationGraph,
 ) =>
 	Effect.gen(function* () {
-		if (payload.start === undefined && payload.nodes === undefined) {
-			return current
-		}
-		if (payload.start === undefined || payload.nodes === undefined) {
+		if ((payload.start === undefined) !== (payload.nodes === undefined)) {
 			return yield* reject(400, "Send start and nodes together.", {
 				code: ERROR_CODES.automationGraphUnusable,
 			})
 		}
-		return { start: payload.start, nodes: payload.nodes }
+		const connections = payload.connections ?? current.connections
+		return {
+			start: payload.start ?? current.start,
+			nodes: payload.nodes ?? current.nodes,
+			...(connections === undefined || Object.keys(connections).length === 0
+				? {}
+				: { connections }),
+		}
 	})
 
 const validateGraph = (
@@ -703,13 +707,13 @@ const rejectUnusableGraph = () =>
 	})
 
 const testAutomation = Effect.fnUntraced(function* (
-	{ start, nodes, text, trigger }: TestAutomationBody,
+	{ start, nodes, connections, text, trigger }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
 	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
-	const graph = { start, nodes }
+	const graph = { start, nodes, ...(connections === undefined ? {} : { connections }) }
 	yield* validateGraph(graph, text)
 	yield* storedGraph(graph)
 	yield* checkWorkflowCredentials(graph, workspaceId)

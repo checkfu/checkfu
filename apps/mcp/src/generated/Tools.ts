@@ -4202,6 +4202,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
+						},
 						platform_triggers: {
 							type: "array",
 							items: {
@@ -5832,6 +5835,20 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
 				AutomationCriteria: {
 					type: "object",
 					properties: {
@@ -6103,8 +6120,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -6123,8 +6150,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -7079,6 +7116,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
+						},
 						start: {
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
@@ -7137,6 +7177,20 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			required: ["body"],
 			additionalProperties: false,
 			$defs: {
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
 				AutomationNode: {
 					anyOf: [
 						{
@@ -8938,8 +8992,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -8958,8 +9022,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -9520,6 +9594,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
+						},
 						start: {
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
@@ -9547,6 +9624,20 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			required: ["body"],
 			additionalProperties: false,
 			$defs: {
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
 				AutomationNode: {
 					anyOf: [
 						{
@@ -11348,8 +11439,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -11368,8 +11469,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -12477,6 +12588,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							description:
 								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
 						},
 						platform_triggers: {
 							type: "array",
@@ -14099,6 +14213,20 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
 				AutomationCriteria: {
 					type: "object",
 					properties: {
@@ -14370,8 +14498,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -14390,8 +14528,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",

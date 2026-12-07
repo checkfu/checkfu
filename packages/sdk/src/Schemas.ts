@@ -1545,6 +1545,7 @@ export const MAX_AUTOMATION_CODE_LENGTH = 16_384
 export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
 export const MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS = 300
 export const MAX_AUTOMATION_SCRIPT_TOOLS = 16
+export const MAX_AUTOMATION_CONNECTIONS = 16
 export const MAX_AUTOMATION_SCRIPT_CALLS = 16
 export const DEFAULT_AUTOMATION_SCRIPT_CALLS = 8
 export const MAX_AUTOMATION_EACH_SCRIPT_CALLS = 400
@@ -1700,17 +1701,31 @@ export const AutomationHttpNode = Schema.Struct({
 }).annotate({ identifier: "AutomationHttpNode" })
 export type AutomationHttpNode = typeof AutomationHttpNode.Type
 
+const McpWorkflowTarget = Schema.Struct({
+	type: Schema.Literal("mcp"),
+	url: OpenApiBaseUrl,
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+})
+const OpenApiWorkflowTarget = Schema.Struct({
+	type: Schema.Literal("openapi"),
+	url: OpenApiBaseUrl,
+	operation: OpenApiOperation,
+})
+
+export const ResolvedAutomationToolTarget = Schema.Union([
+	McpWorkflowTarget,
+	OpenApiWorkflowTarget,
+]).annotate({ identifier: "AutomationToolTarget" })
+export const WorkflowToolUrl = Schema.Union([
+	OpenApiBaseUrl,
+	Schema.String.check(Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u)).annotate({
+		description:
+			"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+	}),
+])
 export const AutomationToolTarget = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("mcp"),
-		url: OpenApiBaseUrl,
-		name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("openapi"),
-		url: OpenApiBaseUrl,
-		operation: OpenApiOperation,
-	}),
+	Schema.Struct({ ...McpWorkflowTarget.fields, url: WorkflowToolUrl }),
+	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: WorkflowToolUrl }),
 ]).annotate({ identifier: "AutomationToolTarget" })
 
 export const AutomationToolNode = Schema.Struct({
@@ -1742,6 +1757,11 @@ export const AutomationScriptTools = Schema.Record(
 	AutomationScriptToolName,
 	AutomationScriptTool,
 ).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
+export const ResolvedAutomationScriptTools = Schema.Record(
+	AutomationScriptToolName,
+	AutomationScriptTool.mapFields((fields) => ({ ...fields, target: ResolvedAutomationToolTarget })),
+).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
+
 export const AutomationScriptCallLimit = PositiveInt.check(
 	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_CALLS),
 )
@@ -2725,9 +2745,17 @@ export type AutomationNode = typeof AutomationNode.Type
 export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
 export type AutomationNodes = typeof AutomationNodes.Type
 
+export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBaseUrl)
+	.check(Schema.isMaxProperties(MAX_AUTOMATION_CONNECTIONS))
+	.annotate({
+		identifier: "AutomationConnections",
+		description: "Named public HTTPS servers used by workflow tools.",
+	})
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,
+	connections: Schema.optionalKey(AutomationConnections),
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 

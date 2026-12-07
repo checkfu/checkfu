@@ -612,6 +612,51 @@ export const isWorkflowListReference = (template: string): boolean => {
 	return parts?.length === 1 && parts[0]?.kind === "reference"
 }
 
+const connectionPrefix = "connection:"
+
+export const resolveWorkflowToolUrl = (
+	url: string,
+	connections: AutomationGraph["connections"],
+) => {
+	if (!url.startsWith(connectionPrefix)) {
+		return url
+	}
+	const name = url.slice(connectionPrefix.length)
+	return connections !== undefined && Object.hasOwn(connections, name)
+		? connections[name]
+		: undefined
+}
+
+const connectionProblems = (
+	id: string,
+	node: AutomationNode,
+	connections: AutomationGraph["connections"],
+) => {
+	const action = node.type === "each" ? node.do : node
+	const problem = (label: string, url: string) =>
+		resolveWorkflowToolUrl(url, connections) === undefined
+			? [`${label}: declare the connection "${url.slice(connectionPrefix.length)}".`]
+			: []
+	if (action.type === "tool") {
+		return problem(id, action.target.url)
+	}
+	return action.type === "code"
+		? Object.entries(action.tools ?? {}).flatMap(([name, { target }]) =>
+				problem(`${id}.${name}`, target.url),
+			)
+		: []
+}
+
+export const firstWorkflowConnectionProblem = ({ nodes, connections }: AutomationGraph) => {
+	for (const [id, node] of Object.entries(nodes)) {
+		const issue = connectionProblems(id, node, connections)[0]
+		if (issue !== undefined) {
+			return issue
+		}
+	}
+	return undefined
+}
+
 const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
 	if (node.type !== "each") {
 		return []
@@ -814,6 +859,7 @@ export const graphProblems = (
 			...decideProblems(id, node),
 			...httpProblems(id, node),
 			...eachProblems(id, node),
+			...connectionProblems(id, node, graph.connections),
 			...scriptProblems(id, node),
 			...retryProblems(id, node),
 			...guardProblems(id, node),
@@ -1246,12 +1292,20 @@ export type WorkflowCodePreview<R> = (
 	request: WorkflowCodeRequest,
 ) => Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 
+const missingConnection = (reference: string) =>
+	Effect.fail({
+		error_type: "workflow_connection_missing",
+		message: `The workflow could not resolve ${reference}.`,
+		unrecoverable: false,
+	})
+
 const renderAction = <R>(
 	id: string,
 	node: ActionNode | Extract<AutomationNode, { type: "http" | "tool" | "code" }>,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
+	connections: AutomationGraph["connections"],
 	previewCode?: WorkflowCodePreview<R>,
 ): RenderedAutomationAction<R> => {
 	if (node.type === "http") {
@@ -1276,7 +1330,11 @@ const renderAction = <R>(
 	}
 	if (node.type === "tool") {
 		const args = mapArguments(node.arguments, (text) => resolveTemplate(text, context, steps))
-		const target = node.target
+		const url = resolveWorkflowToolUrl(node.target.url, connections)
+		if (url === undefined) {
+			return { summary: {}, execute: missingConnection(node.target.url) }
+		}
+		const target = { ...node.target, url }
 		return {
 			summary: {
 				url: target.url,
@@ -1293,10 +1351,18 @@ const renderAction = <R>(
 			}),
 		}
 	}
+	const tools: Record<string, NonNullable<WorkflowCodeRequest["tools"]>[string]> = {}
+	for (const [name, tool] of Object.entries(node.tools ?? {})) {
+		const url = resolveWorkflowToolUrl(tool.target.url, connections)
+		if (url === undefined) {
+			return { summary: {}, execute: missingConnection(tool.target.url) }
+		}
+		tools[name] = { ...tool, target: { ...tool.target, url } }
+	}
 	const request: WorkflowCodeRequest = {
 		script: node.script,
 		timeout: node.timeout ?? 5,
-		...(node.tools === undefined ? {} : { tools: node.tools }),
+		...(node.tools === undefined ? {} : { tools }),
 		...(node.max_calls === undefined ? {} : { max_calls: node.max_calls }),
 		input: {
 			trigger: { ...context },
@@ -1325,6 +1391,7 @@ const runEach = <R>(
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R>,
+	connections: AutomationGraph["connections"],
 ) =>
 	Effect.gen(function* () {
 		const results = yield* Effect.forEach(
@@ -1336,6 +1403,7 @@ const runEach = <R>(
 					{ ...context, item, index },
 					steps,
 					effects,
+					connections,
 				)
 				return Effect.result(
 					action.execute ??
@@ -1717,7 +1785,7 @@ export const walkGraph = <R>(
 					const output = yield* Effect.result(
 						effects === undefined
 							? Effect.succeed<WorkflowCodeOutput>({ output: [] })
-							: runEach(activity, node, items, context(), inputs, effects),
+							: runEach(activity, node, items, context(), inputs, effects, graph.connections),
 					)
 					if (Result.isSuccess(output)) {
 						yield* appendOutput(
@@ -1794,7 +1862,15 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {
-				const action = renderAction<R>(activity, node, context(), inputs, effects, previewCode)
+				const action = renderAction<R>(
+					activity,
+					node,
+					context(),
+					inputs,
+					effects,
+					graph.connections,
+					previewCode,
+				)
 				const guarded = yield* Effect.result(
 					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)

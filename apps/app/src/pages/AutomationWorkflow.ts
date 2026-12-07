@@ -1,3 +1,4 @@
+import { firstWorkflowConnectionProblem } from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
 import { MAX_AUTOMATION_NODE_ID_LENGTH } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -158,6 +159,7 @@ import {
 	workflowResourceFields,
 } from "./WorkflowResourceEditor.ts"
 import { ScriptSourceInput, workflowScriptSource } from "./WorkflowScriptSource.ts"
+import { WorkflowConnectionsEditor } from "./WorkflowConnectionsEditor.ts"
 import { WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
 const styles = stylex.create({
@@ -303,6 +305,7 @@ const Message = UiSchema.TaggedEnum({
 	SelectNode: { node: Schema.String },
 	FocusMapCard: { node: Schema.String },
 	Yaml: { text: Schema.String },
+	Connection: { name: Schema.String, url: Schema.NullOr(Schema.String) },
 	Sample: { text: Schema.String },
 	Prompt: { text: Schema.String },
 	ChooseStepKind: { kind: WorkflowStepKind },
@@ -433,6 +436,7 @@ const workflowRevisionOf = (automation: JsonAutomation): typeof WorkflowRevision
 	workflow: describeWorkflow({
 		start: automation.start ?? DEFAULT_AUTOMATION_GRAPH.start,
 		nodes: automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+		...(automation.connections === undefined ? {} : { connections: automation.connections }),
 	}),
 })
 
@@ -478,7 +482,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						return Message.ToolsChecked({ result })
 					}
 					const changes = {
-						...(canonicalJson(config) === savedGraph ? {} : config),
+						...(canonicalJson(config) === savedGraph
+							? {}
+							: { ...config, connections: config.connections ?? {} }),
 						...(prompt === savedPrompt
 							? {}
 							: {
@@ -518,6 +524,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 									(changes.start === undefined || latest.start === changes.start) &&
 									(changes.nodes === undefined ||
 										canonicalJson(latest.nodes) === canonicalJson(changes.nodes)) &&
+									(changes.connections === undefined ||
+										canonicalJson(latest.connections ?? {}) ===
+											canonicalJson(changes.connections)) &&
 									(changes.initial_events === undefined || messageOf(latest) === prompt)
 								) {
 									return { saved: workflowRevisionOf(latest) }
@@ -529,6 +538,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 										yaml: automationGraphYaml({
 											start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
 											nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+											...(latest.connections === undefined
+												? {}
+												: { connections: latest.connections }),
 										}),
 										prompt: messageOf(latest),
 									},
@@ -1635,6 +1647,21 @@ const AutomationWorkflow = Html.component({
 				blockDraftNavigation(props.id, (attempt) => Message.Leave({ attempt })),
 		],
 		update: {
+			Connection: ($, { name, url }) => {
+				const { connections, ...graph } = $.model.graph
+				const entries = { ...connections }
+				if (url === null) {
+					delete entries[name]
+				} else {
+					entries[name] = url
+				}
+				return $.evolve({
+					graph: {
+						...graph,
+						...(Object.keys(entries).length === 0 ? {} : { connections: entries }),
+					},
+				})
+			},
 			Recipe: ($, { id }) => {
 				const recipe = workflowRecipes[id]
 				return $.evolve({
@@ -2327,7 +2354,10 @@ const AutomationWorkflow = Html.component({
 					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
-				return step.type === "tool" && step.target.type === "mcp"
+				return step.type === "tool"
+					? step.target.type === "mcp"
+					: step.type === "code" &&
+							Object.values(step.tools ?? {}).some(({ target }) => target.type === "mcp")
 			})
 			const order = simpleChain(graph)
 			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
@@ -2340,6 +2370,8 @@ const AutomationWorkflow = Html.component({
 			const invalidTimeout = Object.keys(model.invalidTimeouts)[0]
 			const invalidWaitSignal = Object.keys(model.invalidWaitSignals)[0]
 			const invalidScript = Object.keys(model.invalidScripts)[0]
+			const missingConnection =
+				model.source === null ? firstWorkflowConnectionProblem(graph) : undefined
 			const invalidHttp =
 				model.source === null ? invalidHttpStep(graph, model.httpDrafts) : undefined
 			const incompleteStep =
@@ -2777,6 +2809,7 @@ const AutomationWorkflow = Html.component({
 							])
 						: null,
 					model.error === null ? null : Callout(h, "error", [model.error]),
+					missingConnection === undefined ? null : Callout(h, "error", [missingConnection]),
 					invalidTimeout === undefined || invalidTimeout === selected
 						? null
 						: Callout(h, "error", [
@@ -3018,6 +3051,12 @@ const AutomationWorkflow = Html.component({
 										)
 									: null,
 							),
+						model.source === null
+							? WorkflowConnectionsEditor(h, {
+									props: { connections: graph.connections ?? {}, busy: model.busy },
+									onEmit: { Changed: ({ name, url }) => Message.Connection({ name, url }) },
+								})
+							: null,
 						text(
 							"workflow-prompt",
 							"Starting message",
@@ -3067,13 +3106,24 @@ const AutomationWorkflow = Html.component({
 							true,
 						),
 						h.div.attrs(sx(styles.row)).children(
-							button("Test workflow", Message.Submit({ action: "test" }), submitDisabled),
+							button(
+								"Test workflow",
+								Message.Submit({ action: "test" }),
+								submitDisabled || missingConnection !== undefined,
+							),
 							model.source !== null || hasMcp
-								? button("Check MCP tools", Message.Submit({ action: "testTools" }), submitDisabled)
+								? button(
+										"Check MCP tools",
+										Message.Submit({ action: "testTools" }),
+										submitDisabled || missingConnection !== undefined,
+									)
 								: null,
 							Button(h, { size: "sm" })
 								.disabled(
-									submitDisabled || h.props.archived || model.saveRecovery === "scope-changed",
+									submitDisabled ||
+										missingConnection !== undefined ||
+										h.props.archived ||
+										model.saveRecovery === "scope-changed",
 								)
 								.on("click", Message.Submit({ action: "save" }))
 								.children(
