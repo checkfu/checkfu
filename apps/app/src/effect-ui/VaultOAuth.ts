@@ -15,7 +15,7 @@ import {
 	oauthStatusLabels,
 	startOAuthConnection,
 } from "../mcp-connection-api.ts"
-import { defaultMcpOAuthScopes, mcpConnectors } from "../mcp-connectors.ts"
+import { defaultMcpOAuthScopes, hasMcpOAuth, mcpConnectors } from "../mcp-connectors.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
 
 const styles = stylex.create({
@@ -33,7 +33,7 @@ const styles = stylex.create({
 	oauthFields: { marginTop: space.lg, display: "flex", flexDirection: "column", rowGap: space.lg },
 })
 
-const connectors = mcpConnectors.filter(([, entry]) => entry.mcp.auth.includes("oauth"))
+const connectors = mcpConnectors.filter(([, entry]) => hasMcpOAuth(entry))
 const Values = Schema.Struct({
 	server: Schema.String,
 	name: Schema.String,

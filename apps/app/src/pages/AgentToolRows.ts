@@ -1,4 +1,3 @@
-import { connectors } from "@checkfu/integrations/connectors"
 import { Button, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -16,6 +15,7 @@ import {
 	ServerDraft as ServerDraftSchema,
 } from "../effect-ui/AgentData.ts"
 import { AgentMcpPreview } from "./AgentMcpPreview.ts"
+import { mcpConnector, mcpConnectors } from "../mcp-connectors.ts"
 
 const POLICY_LABELS: Record<Policy | "", string> = {
 	"": "Ask first (default)",
@@ -69,7 +69,7 @@ const remove = <M>(h: Html.H<M>, label: string, message: M) =>
 		.children(h.span.attr("aria-hidden", "true").children("×"))
 
 const connectorFor = (url: string) =>
-	Object.entries(connectors).find(([, entry]) => entry.mcp.url === url)?.[0] ?? ""
+	mcpConnectors.find(([, entry]) => entry.mcp.url === url)?.[0] ?? ""
 
 function ServerFields<M>(
 	h: Html.H<M>,
@@ -98,12 +98,12 @@ function ServerFields<M>(
 							.attrs(attrs)
 							.value(selected)
 							.on("change", ({ value }) => {
-								const entry = Object.entries(connectors).find(([key]) => key === value)?.[1]
+								const entry = mcpConnector(value)
 								return changeUrl(entry?.mcp.url ?? "", value)
 							})
 							.children(
 								h.option.attr("value", "").children("Custom MCP server"),
-								Object.entries(connectors).map(([key, entry]) =>
+								mcpConnectors.map(([key, entry]) =>
 									h.option.key(key).attr("value", key).children(entry.name),
 								),
 							),

@@ -1,19 +1,7 @@
+import { deadGrantErrors } from "@checkfu/integrations/connectors"
 import * as Schema from "effect/Schema"
 
-const DEAD_GRANT = [
-	"invalid_grant",
-	"refresh_token_already_used",
-	"refresh_token_not_found",
-	"session_expired",
-	"session_not_found",
-	"bad_refresh_token",
-	"invalid_refresh_token",
-	"token_revoked",
-	"TOKEN_EXPIRED",
-	"USER_CREDENTIALS_CHANGED",
-	"login_required",
-	"grant_changed",
-] as const
+const DEAD_GRANT = [...deadGrantErrors.map(({ code }) => code), "grant_changed"] as const
 type DeadGrant = (typeof DEAD_GRANT)[number]
 export const DEAD_GRANT_ERRORS: ReadonlySet<string> = new Set(DEAD_GRANT)
 const isDeadGrant = (error: string): error is DeadGrant => DEAD_GRANT_ERRORS.has(error)
