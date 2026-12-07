@@ -76,10 +76,13 @@ const operations = {
 }
 if (operation === "stream") {
 	try {
-		const events = await client.sessions.events.stream(input.id, undefined, {
-			event_deltas: ["agent.message"],
-			maxReconnectAttempts: 0,
-		})
+		const events = await client.sessions.events.stream(
+			input.id,
+			{ event_deltas: ["agent.message"] },
+			{
+				maxReconnectAttempts: 0,
+			},
+		)
 		for await (const event of events) {
 			process.stdout.write(JSON.stringify(event) + "\n")
 		}

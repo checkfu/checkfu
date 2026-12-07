@@ -193,7 +193,7 @@ describe("normalizeApiUrl", () => {
 				const retryEvents = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_retry", {
+						client.streamSessionEvents("sess_retry", undefined, {
 							maxReconnectAttempts: 2,
 							baseReconnectDelayMs: 5,
 						}),
@@ -236,7 +236,7 @@ describe("normalizeApiUrl", () => {
 				const retryDropEvents = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_retry_drop", {
+						client.streamSessionEvents("sess_retry_drop", undefined, {
 							maxReconnectAttempts: 2,
 							baseReconnectDelayMs: 5000,
 						}),
@@ -283,7 +283,7 @@ describe("normalizeApiUrl", () => {
 				const splitEvents = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_split", {
+						client.streamSessionEvents("sess_split", undefined, {
 							maxReconnectAttempts: 2,
 							baseReconnectDelayMs: 1,
 						}),
@@ -304,7 +304,7 @@ describe("normalizeApiUrl", () => {
 				const rotEvents = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_rot", {
+						client.streamSessionEvents("sess_rot", undefined, {
 							maxReconnectAttempts: 2,
 							baseReconnectDelayMs: 1,
 						}),
@@ -366,7 +366,7 @@ describe("normalizeApiUrl", () => {
 						const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 						return yield* Effect.flip(
 							Stream.runDrain(
-								client.streamSessionEvents("sess_err", {
+								client.streamSessionEvents("sess_err", undefined, {
 									maxReconnectAttempts: 0,
 									baseReconnectDelayMs: 1,
 								}),
@@ -411,7 +411,7 @@ describe("normalizeApiUrl", () => {
 				const timeout408Events = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_408", {
+						client.streamSessionEvents("sess_408", undefined, {
 							maxReconnectAttempts: 2,
 							baseReconnectDelayMs: 2,
 						}),
@@ -444,7 +444,7 @@ describe("normalizeApiUrl", () => {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Effect.flip(
 						Stream.runDrain(
-							client.streamSessionEvents("sess_zero_body", {
+							client.streamSessionEvents("sess_zero_body", undefined, {
 								maxReconnectAttempts: 0,
 								baseReconnectDelayMs: 1,
 							}),
@@ -479,7 +479,7 @@ describe("normalizeApiUrl", () => {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Effect.flip(
 						Stream.runDrain(
-							client.streamSessionEvents("sess_bounded_after", {
+							client.streamSessionEvents("sess_bounded_after", undefined, {
 								maxReconnectAttempts: 2,
 								baseReconnectDelayMs: 1,
 							}),
@@ -512,7 +512,7 @@ describe("normalizeApiUrl", () => {
 				const archivedImmediate = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_open_archive", {
+						client.streamSessionEvents("sess_open_archive", undefined, {
 							maxReconnectAttempts: 0,
 							baseReconnectDelayMs: 1,
 						}),
@@ -569,7 +569,7 @@ describe("normalizeApiUrl", () => {
 				const idleBackoffEvents = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_idle_backoff", { maxReconnectAttempts: 7 }),
+						client.streamSessionEvents("sess_idle_backoff", undefined, { maxReconnectAttempts: 7 }),
 					)
 				}).pipe(
 					Effect.provide(makeLayer(idleBackoffFetch)),
@@ -634,7 +634,7 @@ describe("normalizeApiUrl", () => {
 						const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 						return yield* Effect.flip(
 							Stream.runDrain(
-								client.streamSessionEvents("sess_malformed_event", {
+								client.streamSessionEvents("sess_malformed_event", undefined, {
 									maxReconnectAttempts: 2,
 									baseReconnectDelayMs: 1,
 								}),
@@ -663,7 +663,7 @@ describe("normalizeApiUrl", () => {
 				const idOnlySessionEvents = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_id_only_ignored", {
+						client.streamSessionEvents("sess_id_only_ignored", undefined, {
 							maxReconnectAttempts: 1,
 							baseReconnectDelayMs: 1,
 						}),
@@ -769,7 +769,7 @@ describe("normalizeApiUrl", () => {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Effect.flip(
 						Stream.runDrain(
-							client.streamSessionEvents("sess_truncated", {
+							client.streamSessionEvents("sess_truncated", undefined, {
 								maxReconnectAttempts: 2,
 								baseReconnectDelayMs: 1,
 							}),
@@ -791,7 +791,7 @@ describe("normalizeApiUrl", () => {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Effect.flip(
 						Stream.runDrain(
-							client.streamSessionEvents("sess_zero_truncated", {
+							client.streamSessionEvents("sess_zero_truncated", undefined, {
 								maxReconnectAttempts: 0,
 								baseReconnectDelayMs: 1,
 							}),
@@ -868,7 +868,7 @@ describe("normalizeApiUrl", () => {
 				const stalled503Events = yield* Effect.gen(function* () {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Stream.runCollect(
-						client.streamSessionEvents("sess_stalled_503", {
+						client.streamSessionEvents("sess_stalled_503", undefined, {
 							maxReconnectAttempts: 1,
 							baseReconnectDelayMs: 2,
 						}),
@@ -897,7 +897,7 @@ describe("normalizeApiUrl", () => {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Effect.flip(
 						Stream.runDrain(
-							client.streamSessionEvents("sess_huge_err", {
+							client.streamSessionEvents("sess_huge_err", undefined, {
 								maxReconnectAttempts: 0,
 								baseReconnectDelayMs: 1,
 							}),
@@ -931,7 +931,7 @@ describe("normalizeApiUrl", () => {
 						const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 						return yield* Effect.flip(
 							Stream.runDrain(
-								client.streamSessionEvents("sess_stalled_400", {
+								client.streamSessionEvents("sess_stalled_400", undefined, {
 									maxReconnectAttempts: 0,
 									baseReconnectDelayMs: 1,
 									errorBodyTimeoutMs: 40,
@@ -958,7 +958,7 @@ describe("normalizeApiUrl", () => {
 					const client = yield* makeCheckfuClient(Option.some("http://localhost:1337"))
 					return yield* Effect.flip(
 						Stream.runDrain(
-							client.streamSessionEvents("sess_gw_403", {
+							client.streamSessionEvents("sess_gw_403", undefined, {
 								maxReconnectAttempts: 0,
 								baseReconnectDelayMs: 1,
 							}),

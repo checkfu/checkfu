@@ -248,7 +248,7 @@ import Checkfu, { accumulateSessionEvent, type SessionMessagePreview } from "@ch
 
 const client = new Checkfu()
 let preview: SessionMessagePreview | undefined
-for await (const event of await client.sessions.events.stream(process.argv[2]!, undefined, {
+for await (const event of await client.sessions.events.stream(process.argv[2]!, {
 	event_deltas: ["agent.message"],
 })) {
 	preview = accumulateSessionEvent(preview, event)

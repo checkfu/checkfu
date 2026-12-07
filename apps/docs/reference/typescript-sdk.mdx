@@ -183,7 +183,13 @@ await client.close()
 console.log(page.data.length, response.headers.get("request-id"))
 ```
 
-`sessions.events.stream` takes stream-specific options instead: `headers`, `event_deltas`, `openTimeoutMs` (default 60 seconds), `idleTimeoutMs`, `maxReconnectAttempts`, `baseReconnectDelayMs`, `onOpen`, and (in the Promise client) `signal`.
+`sessions.events.stream` takes its query parameters, `after` and `event_deltas`, in the params argument, and stream-specific options instead: `headers`, `openTimeoutMs` (default 60 seconds), `idleTimeoutMs`, `maxReconnectAttempts`, `baseReconnectDelayMs`, `onOpen`, and (in the Promise client) `signal`. Its `withResponse()` resolves to the open stream with the status, headers and request ID of the response that opened it; the stream reads that response's body, so `response` carries no body.
+
+```ts
+const { data: events, request_id } = await client.sessions.events
+	.stream(sessionId, { after: 5, event_deltas: ["agent.message"] })
+	.withResponse()
+```
 
 ## Retries
 

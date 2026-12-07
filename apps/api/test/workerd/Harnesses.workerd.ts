@@ -1350,11 +1350,14 @@ it.for(AGENT_HARNESSES)(
 		previewRelease = providerGate.promise
 		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		try {
-			const stream = await client.sessions.events.stream(session.id, undefined, {
-				event_deltas: ["agent.message"],
-				maxReconnectAttempts: 0,
-				idleTimeoutMs: 35_000,
-			})
+			const stream = await client.sessions.events.stream(
+				session.id,
+				{ event_deltas: ["agent.message"] },
+				{
+					maxReconnectAttempts: 0,
+					idleTimeoutMs: 35_000,
+				},
+			)
 			await client.sessions.events.send(session.id, {
 				events: [{ type: "user.message", content: [{ type: "text", text: previewPrompt }] }],
 			})
@@ -1467,11 +1470,14 @@ it(
 		previewRelease = approvalPreview.promise
 		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		try {
-			const stream = await client.sessions.events.stream(session.id, undefined, {
-				event_deltas: ["agent.message"],
-				idleTimeoutMs: 35_000,
-				maxReconnectAttempts: 0,
-			})
+			const stream = await client.sessions.events.stream(
+				session.id,
+				{ event_deltas: ["agent.message"] },
+				{
+					idleTimeoutMs: 35_000,
+					maxReconnectAttempts: 0,
+				},
+			)
 			await client.sessions.events.send(session.id, {
 				events: [{ type: "user.message", content: [{ type: "text", text: previewPausePrompt }] }],
 			})
@@ -3178,11 +3184,14 @@ it(
 		usageInterruptRelease = release.promise
 		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
 		try {
-			const stream = await client.sessions.events.stream(session.id, undefined, {
-				event_deltas: ["agent.message"],
-				maxReconnectAttempts: 0,
-				idleTimeoutMs: 30_000,
-			})
+			const stream = await client.sessions.events.stream(
+				session.id,
+				{ event_deltas: ["agent.message"] },
+				{
+					maxReconnectAttempts: 0,
+					idleTimeoutMs: 30_000,
+				},
+			)
 			expect(
 				(
 					await post({

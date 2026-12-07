@@ -455,13 +455,16 @@ export const invokeGeneratedStream = (
 			const afterRaw = parts.query["after"]
 			const after = afterRaw === undefined ? undefined : Number(afterRaw)
 			yield* client
-				.streamSessionEvents(sessionId, {
-					...(after === undefined ? {} : { after }),
-					...(deltaTypes === undefined
-						? {}
-						: { event_deltas: deltaTypes as ReadonlyArray<"agent.message" | "agent.thinking"> }),
-					...(Object.keys(parts.headers).length > 0 ? { headers: parts.headers } : {}),
-				})
+				.streamSessionEvents(
+					sessionId,
+					{
+						...(after === undefined ? {} : { after }),
+						...(deltaTypes === undefined
+							? {}
+							: { event_deltas: deltaTypes as ReadonlyArray<"agent.message" | "agent.thinking"> }),
+					},
+					Object.keys(parts.headers).length > 0 ? { headers: parts.headers } : undefined,
+				)
 				.pipe(Stream.runForEach((event) => renderOutput(event, { streaming: true })))
 			return
 		}

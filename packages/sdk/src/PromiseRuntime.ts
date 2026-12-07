@@ -77,6 +77,10 @@ interface StreamOpening {
 	cancel: (() => Promise<void>) | undefined
 }
 const openingStreams = new WeakMap<Promise<unknown>, StreamOpening>()
+const streamResponses = new WeakMap<
+	EventStream<unknown>,
+	Omit<PromiseWithResponse<never>, "data">
+>()
 const awaitedStreamOwner = Symbol()
 
 export const makePromiseSdkRuntime = <R>(
@@ -560,6 +564,24 @@ export class EventStreamPromise<T> implements Promise<EventStream<T>>, AsyncIter
 		this.#promise = promise
 	}
 
+	/** The open stream with the response that opened it. The stream reads that response's body, so `response` carries only its status and headers. */
+	withResponse(): Promise<PromiseWithResponse<EventStream<T>>> {
+		return this.then((stream) => {
+			const opened = streamResponses.get(stream)
+			if (opened === undefined) {
+				throw new APIConnectionError({
+					message: "The event stream has no opening response.",
+					transient: false,
+				})
+			}
+			return { data: stream, ...opened }
+		})
+	}
+
+	asResponse(): Promise<Response> {
+		return this.withResponse().then((res) => res.response)
+	}
+
 	then<TResult1 = EventStream<T>, TResult2 = never>(
 		onfulfilled?: ((value: EventStream<T>) => TResult1 | PromiseLike<TResult1>) | null,
 		onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
@@ -820,6 +842,25 @@ export const executePaginatedPromise = <Item, Key extends string = never>(
 	return new PagePromise(firstPagePromise)
 }
 
+const openingResponse = (
+	opened: HttpClientResponse.HttpClientResponse,
+): Omit<PromiseWithResponse<never>, "data"> => {
+	const headers = toHeaders(opened.headers)
+	const web = HttpClientResponse.toWeb(opened)
+	const requestId = opened.headers["request-id"] ?? opened.headers["x-request-id"]
+	return {
+		response: new Response(null, {
+			status: opened.status,
+			statusText: Option.isSome(web) ? web.value.statusText : "",
+			headers,
+		}),
+		status: opened.status,
+		headers,
+		request_id: requestId ?? null,
+		requestId,
+	}
+}
+
 export const executeSseStreamPromise = <Event>(
 	runtime: PromiseSdkRuntime,
 	streamOptions: AnyPromiseStreamOptions | undefined,
@@ -853,6 +894,7 @@ export const executeSseStreamPromise = <Event>(
 
 		const queue = await runtime.runPromise(Queue.bounded<Event, CheckfuSdkError | Cause.Done>(64))
 		const opened = await runtime.runPromise(Deferred.make<void, CheckfuSdkError>())
+		let openedBy: HttpClientResponse.HttpClientResponse | undefined
 		let closedByConsumer = false
 		let interrupted = false
 
@@ -877,10 +919,11 @@ export const executeSseStreamPromise = <Event>(
 		const fiber = runtime.runFork((effectRuntime) => {
 			return buildStream(effectRuntime, {
 				...effectStreamOpts,
-				onOpen: (status) =>
+				onOpen: (status, response) =>
 					Effect.gen(function* () {
+						openedBy = response
 						if (effectStreamOpts?.onOpen !== undefined) {
-							yield* effectStreamOpts.onOpen(status)
+							yield* effectStreamOpts.onOpen(status, response)
 						}
 						yield* Deferred.succeed(opened, undefined)
 					}),
@@ -1015,7 +1058,11 @@ export const executeSseStreamPromise = <Event>(
 			throw new APIConnectionError({ message: String(squashed), cause: squashed })
 		}
 
-		return new EventStream(controller, nextItem, closeStream)
+		const stream = new EventStream(controller, nextItem, closeStream)
+		if (openedBy !== undefined) {
+			streamResponses.set(stream, openingResponse(openedBy))
+		}
+		return stream
 	})().finally(() => {
 		opening.cancel = undefined
 	})

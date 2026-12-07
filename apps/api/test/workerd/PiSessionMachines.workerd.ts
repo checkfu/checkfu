@@ -1647,7 +1647,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const session = await createSession()
 		const client = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY })
 		try {
-			const stream = await client.sessions.events.stream(session.id, undefined, {
+			const stream = await client.sessions.events.stream(session.id, {
 				event_deltas: ["agent.message"],
 			})
 			await client.sessions.events.send(session.id, {

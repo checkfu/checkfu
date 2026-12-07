@@ -117,6 +117,7 @@ export type {
 	ApiSseError,
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
+	StreamSessionEventsParams,
 	StreamSseOptions,
 	UnknownSessionEvent,
 } from "./Sse.ts"

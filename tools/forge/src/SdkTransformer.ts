@@ -233,6 +233,7 @@ const generateResourcesFile = (
 	const RelaxOptionalProps = runtimeMod.ident("RelaxOptionalProps").ty()
 	const RequestOptions = runtimeMod.ident("RequestOptions").ty()
 	const SessionEventsStreamOptions = runtimeMod.ident("SessionEventsStreamOptions").ty()
+	const SessionEventsStreamParams = runtimeMod.ident("SessionEventsStreamParams").ty()
 	const WithResponse = runtimeMod.ident("WithResponse").ty()
 	const WithResponseRequestOptions = runtimeMod.ident("WithResponseRequestOptions").ty()
 
@@ -299,7 +300,9 @@ const generateResourcesFile = (
 			out.indent(() => {
 				out(EndpointParams, "<", g, ", ", e, ">,")
 				if (op.kind === "sse") {
-					if (op.sse?.cursorParam !== undefined) {
+					if (op.operationId === "sessions.events.stream") {
+						out(SessionEventsStreamParams, ",")
+					} else if (op.sse?.cursorParam !== undefined) {
 						out(
 							"Omit<",
 							EndpointQuery,
@@ -398,11 +401,15 @@ const generateResourcesFile = (
 					out(op.methodName, "(")
 					out.indent(() => {
 						out("sessionId: ", PathParam, "<", g, ", ", e, ', "session_id">,')
-						out("params?: { readonly after?: number | undefined },")
+						out(
+							"params?: ",
+							SessionEventsStreamParams,
+							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
+						)
 						out(
 							"options?: ",
 							kind === "unknown" ? AnySessionEventsStreamOptions : SessionEventsStreamOptions,
-							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
+							",",
 						)
 					})
 					out(
@@ -428,7 +435,9 @@ const generateResourcesFile = (
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
 				if (op.queryParams.length > 0 || op.sse?.cursorParam !== undefined) {
-					if (op.sse?.cursorParam !== undefined) {
+					if (op.operationId === "sessions.events.stream") {
+						out("params?: ", SessionEventsStreamParams, ",")
+					} else if (op.sse?.cursorParam !== undefined) {
 						out(
 							"params?: { readonly ",
 							JSON.stringify(op.sse.cursorParam),
@@ -860,11 +869,15 @@ const generateResourcesFile = (
 					out(op.methodName, "(")
 					out.indent(() => {
 						out("sessionId: ", PathParam, "<", g, ", ", e, ', "session_id">,')
-						out("params?: { readonly after?: number | undefined },")
+						out(
+							"params?: ",
+							SessionEventsStreamParams,
+							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
+						)
 						out(
 							"options?: ",
 							kind === "unknown" ? AnyPromiseStreamOptions : PromiseStreamOptions,
-							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
+							",",
 						)
 					})
 					out(
@@ -890,7 +903,9 @@ const generateResourcesFile = (
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
 				if (op.queryParams.length > 0 || op.sse?.cursorParam !== undefined) {
-					if (op.sse?.cursorParam !== undefined) {
+					if (op.operationId === "sessions.events.stream") {
+						out("params?: ", SessionEventsStreamParams, ",")
+					} else if (op.sse?.cursorParam !== undefined) {
 						out(
 							"params?: { readonly ",
 							JSON.stringify(op.sse.cursorParam),

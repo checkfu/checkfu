@@ -43,7 +43,11 @@ import {
 import type { CheckfuSdkError } from "./Errors.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { snapshotSessionStreamOptions, streamApiSse, streamSessionEvents } from "./Sse.ts"
-import type { AnySessionEventsStreamOptions, StreamSessionEventsOptions } from "./Sse.ts"
+import type {
+	AnySessionEventsStreamOptions,
+	StreamSessionEventsOptions,
+	StreamSessionEventsParams,
+} from "./Sse.ts"
 import {
 	CurrentRequestTransportMeta,
 	forbidIdempotencyKey,
@@ -252,6 +256,7 @@ export interface WithResponse<A> {
 }
 
 export type SessionEventsStreamOptions = StreamSessionEventsOptions
+export type SessionEventsStreamParams = StreamSessionEventsParams
 export type { AnySessionEventsStreamOptions } from "./Sse.ts"
 
 export interface EffectSdkRuntime {
@@ -616,18 +621,18 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 	group: G,
 	endpoint: E,
 	rawParams: Readonly<Record<string, string>>,
-	rawQuery: Readonly<Record<string, string | number | boolean | undefined>> | undefined,
+	rawQuery:
+		| Readonly<Record<string, string | number | boolean | ReadonlyArray<string> | undefined>>
+		| undefined,
 	options?: AnySessionEventsStreamOptions,
 ): Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError> => {
 	if (group === "sessions" && endpoint === "streamEvents") {
-		const sessionId = rawParams["session_id"] ?? ""
-		const rawAfter = rawQuery?.["after"]
-		const after = typeof rawAfter === "number" ? rawAfter : undefined
 		return asEndpointSseStream<G, E>(
 			streamSessionEvents(
 				runtime.raw,
-				sessionId,
-				snapshotSessionStreamOptions(options, after),
+				rawParams["session_id"] ?? "",
+				rawQuery,
+				options,
 				runtime.defaultHeaders,
 			),
 		)
