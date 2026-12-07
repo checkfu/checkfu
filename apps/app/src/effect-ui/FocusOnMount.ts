@@ -8,16 +8,21 @@ export const FocusOnMount = Mount.make(
 			enabled: Schema.Boolean,
 			preserveFormFocus: Schema.optionalKey(Schema.Boolean),
 			onlyWhenUnfocused: Schema.optionalKey(Schema.Boolean),
+			fromId: Schema.optionalKey(Schema.String),
 		},
 	},
-	(element: HTMLElement, { enabled, preserveFormFocus, onlyWhenUnfocused }) =>
+	(element: HTMLElement, { enabled, preserveFormFocus, onlyWhenUnfocused, fromId }) =>
 		Effect.sync(() => {
 			if (enabled) {
 				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
 					const document = element.ownerDocument
 					const focused = document.activeElement
 					const formHasFocus = preserveFormFocus && element.closest("form")?.contains(focused)
-					const canFocus = !onlyWhenUnfocused || focused === null || focused === document.body
+					const canFocus =
+						!onlyWhenUnfocused ||
+						focused === null ||
+						focused === document.body ||
+						(fromId !== undefined && focused.id === fromId)
 					if (element.isConnected && canFocus && !formHasFocus) {
 						element.focus()
 					}

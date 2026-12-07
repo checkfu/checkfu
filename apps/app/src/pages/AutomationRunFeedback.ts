@@ -84,7 +84,13 @@ export const RequestedAutomationRun = Html.component({
 					tabindex: "-1",
 					...sx(styles.row),
 				})
-				.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+				.onMount(
+					FocusOnMount({
+						enabled: true,
+						onlyWhenUnfocused: true,
+						fromId: "automation-run-trigger",
+					}),
+				)
 				.children(
 					h.span
 						.attr("role", failed ? undefined : "status")
