@@ -1,7 +1,9 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
+import { AgentId } from "../Agent/Agent.id.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
+import { EnvironmentId } from "../Environment/Environment.id.ts"
 import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
@@ -23,14 +25,18 @@ import {
 	UpdateAutomation,
 } from "./UpdateAutomation.command.ts"
 
+// These reserved lookup keys have no generated resource ID and only keep the decision's reads fixed.
+const unsetAgent = AgentId.make("automation-default-unset")
+const unsetEnvironment = EnvironmentId.make("automation-default-unset")
+
 export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, {
 	reads: { agent: Agent, environment: Environment, automation: Automation },
 	keyOf: (cmd) => ({
-		agent: cmd.agent_id === null ? [] : [cmd.agent_id],
-		environment: cmd.environment_id === null ? [] : [cmd.environment_id],
+		agent: cmd.agent_id ?? unsetAgent,
+		environment: cmd.environment_id ?? unsetEnvironment,
 		automation: cmd.automation_id,
 	}),
-	decide: ({ agent: [agent], environment: [environment], automation }, cmd) => {
+	decide: ({ agent, environment, automation }, cmd) => {
 		const current = automation.state
 		if (current.status === "") {
 			return new AutomationNotFound({ automation_id: automation.id })
@@ -45,10 +51,10 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				current_revision: current.revision,
 			})
 		}
-		const agentVersion = agent === undefined ? 0 : (cmd.agent_version ?? agent.state.version)
+		const agentVersion = cmd.agent_version ?? agent.state.version
 		const agentChanged = Boolean.some([
 			(cmd.agent_id ?? "") !== current.agent_id,
-			agentVersion !== current.agent_version,
+			(cmd.agent_id === null ? 0 : agentVersion) !== current.agent_version,
 		])
 		const environmentChanged = (cmd.environment_id ?? "") !== current.environment_id
 		const scheduleChanged = changesSchedule(cmd.schedule, current)
@@ -62,35 +68,47 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				timezone: fields.schedule_timezone,
 			})
 		}
-		if (!isUsableGraphText(cmd.graph, cmd.text ?? undefined, cmd)) {
+		if (
+			!isUsableGraphText(cmd.graph, cmd.text, {
+				agent_id: cmd.agent_id,
+				environment_id: cmd.environment_id,
+			})
+		) {
 			return new AutomationGraphUnusable()
 		}
-		if (agentChanged && agent !== undefined) {
-			if (
-				Boolean.some([agent.state.status === "", agent.state.workspace_id !== current.workspace_id])
-			) {
-				return new AgentNotFound({ agent_id: agent.id })
-			}
-			if (agent.state.status !== "active") {
-				return new AgentArchivedError({ agent_id: agent.id })
-			}
-			if (agentVersion > agent.state.version) {
-				return new AgentVersionNotFound({ agent_id: agent.id, version: agentVersion })
-			}
+		const checkAgent = Boolean.every([agentChanged, cmd.agent_id !== null])
+		if (
+			Boolean.every([
+				checkAgent,
+				Boolean.some([
+					agent.state.status === "",
+					agent.state.workspace_id !== current.workspace_id,
+				]),
+			])
+		) {
+			return new AgentNotFound({ agent_id: agent.id })
 		}
-		if (environmentChanged && environment !== undefined) {
-			if (
+		if (Boolean.every([checkAgent, agent.state.status !== "active"])) {
+			return new AgentArchivedError({ agent_id: agent.id })
+		}
+		if (Boolean.every([checkAgent, agentVersion > agent.state.version])) {
+			return new AgentVersionNotFound({ agent_id: agent.id, version: agentVersion })
+		}
+		const checkEnvironment = Boolean.every([environmentChanged, cmd.environment_id !== null])
+		if (
+			Boolean.every([
+				checkEnvironment,
 				Boolean.some([
 					environment.state.status === "",
 					environment.state.status === "deleted",
 					environment.state.workspace_id !== current.workspace_id,
-				])
-			) {
-				return new EnvironmentNotFound({ environment_id: environment.id })
-			}
-			if (environment.state.status !== "active") {
-				return new EnvironmentArchivedError({ environment_id: environment.id })
-			}
+				]),
+			])
+		) {
+			return new EnvironmentNotFound({ environment_id: environment.id })
+		}
+		if (Boolean.every([checkEnvironment, environment.state.status !== "active"])) {
+			return new EnvironmentArchivedError({ environment_id: environment.id })
 		}
 		const rescheduled = Boolean.every([current.status === "active", scheduleChanged])
 		const {
@@ -105,7 +123,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 				new AutomationUpdated({
 					...configuration,
 					agent_id: cmd.agent_id,
-					agent_version: agent === undefined ? null : agentVersion,
+					agent_version: cmd.agent_id === null ? null : agentVersion,
 					environment_id: cmd.environment_id,
 					revision: current.revision + 1,
 					activation: rescheduled ? current.activation + 1 : current.activation,
@@ -117,25 +135,29 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 	reply: (states) => ({ revision: states.automation.revision }),
 	transitions: {
 		AChangedAgentIsActiveAndHasThePinnedVersion: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision ||
-			before.agent.every((agent) => {
-				const version = command.agent_version ?? agent.version
-				return (
-					(command.agent_id === before.automation.agent_id &&
-						version === before.automation.agent_version) ||
-					(agent.status === "active" &&
-						agent.workspace_id === before.automation.workspace_id &&
-						version <= agent.version)
-				)
-			}),
+			Boolean.some([
+				after.automation.revision === before.automation.revision,
+				command.agent_id === null,
+				Boolean.every([
+					command.agent_id === before.automation.agent_id,
+					(command.agent_version ?? before.agent.version) === before.automation.agent_version,
+				]),
+				Boolean.every([
+					before.agent.status === "active",
+					before.agent.workspace_id === before.automation.workspace_id,
+					(command.agent_version ?? before.agent.version) <= before.agent.version,
+				]),
+			]),
 		AChangedEnvironmentIsActive: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision ||
-			command.environment_id === before.automation.environment_id ||
-			before.environment.every(
-				(environment) =>
-					environment.status === "active" &&
-					environment.workspace_id === before.automation.workspace_id,
-			),
+			Boolean.some([
+				after.automation.revision === before.automation.revision,
+				command.environment_id === null,
+				command.environment_id === before.automation.environment_id,
+				Boolean.every([
+					before.environment.status === "active",
+					before.environment.workspace_id === before.automation.workspace_id,
+				]),
+			]),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 			Boolean.some([
 				after.automation.revision === before.automation.revision,
@@ -144,7 +166,10 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 			Boolean.some([
 				after.automation.revision === before.automation.revision,
-				isUsableGraphText(command.graph, command.text ?? undefined, command),
+				isUsableGraphText(command.graph, command.text, {
+					agent_id: command.agent_id,
+					environment_id: command.environment_id,
+				}),
 			]),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			Boolean.some([

@@ -49,7 +49,12 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 				timezone: fields.schedule_timezone,
 			})
 		}
-		if (!isUsableGraphText(cmd.graph, cmd.text ?? undefined, cmd)) {
+		if (
+			!isUsableGraphText(cmd.graph, cmd.text, {
+				agent_id: cmd.agent_id,
+				environment_id: cmd.environment_id,
+			})
+		) {
 			return new AutomationGraphUnusable()
 		}
 		if (agent !== undefined) {
@@ -103,7 +108,10 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
 			isUsableAutomationSchedule(command.schedule),
 		AnAdmittedAutomationHasAUsableGraph: ({ command }) =>
-			isUsableGraphText(command.graph, command.text ?? undefined, command),
+			isUsableGraphText(command.graph, command.text, {
+				agent_id: command.agent_id,
+				environment_id: command.environment_id,
+			}),
 		AutomationDefaultsAreActiveAndBelongToItsWorkspace: ({ before, after, command }) =>
 			[
 				before.agent.every(

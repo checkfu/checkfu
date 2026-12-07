@@ -460,7 +460,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text ?? undefined, command)"
+				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text, {\n\t\t\t\tagent_id: command.agent_id,\n\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t})"
 			},
 			"AdmitAutomation.PinnedVersionWithinAgentHead": {
 				"kind": "transition",

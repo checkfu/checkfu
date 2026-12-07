@@ -779,12 +779,12 @@ export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 
 export const isUsableGraphText = (
 	text: string | undefined,
-	startingMessage?: string,
+	startingMessage?: string | null,
 	defaults?: DefaultResources,
 ): boolean =>
 	Option.match(decodeGraph(text), {
 		onNone: () => false,
-		onSome: (graph) => graphProblems(graph, startingMessage, defaults).length === 0,
+		onSome: (graph) => graphProblems(graph, startingMessage ?? undefined, defaults).length === 0,
 	})
 
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>

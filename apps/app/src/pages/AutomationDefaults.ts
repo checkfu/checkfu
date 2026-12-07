@@ -22,6 +22,7 @@ export const AutomationDefaults = Html.component({
 	name: "AutomationDefaults",
 	props: Schema.Struct({
 		agent: Automation.fields.agent,
+		agentName: Schema.NullOr(Schema.String),
 		environment_id: Automation.fields.environment_id,
 		archived: Schema.Boolean,
 		busy: Schema.Boolean,
@@ -31,7 +32,6 @@ export const AutomationDefaults = Html.component({
 	events: Event,
 	restore: false,
 	queries: {
-		pinned: { query: GetAgent, args: ({ props }) => props.agent ?? undefined, dropPrevious: true },
 		head: {
 			query: GetAgent,
 			args: ({ props }) =>
@@ -50,8 +50,7 @@ export const AutomationDefaults = Html.component({
 		init: () => null,
 		update: ($, event) => $.emit(event),
 		view: (h) => {
-			const { agent, environment_id, busy } = h.props
-			const pinned = valueOf(h.queries.pinned)
+			const { agent, agentName, environment_id, busy } = h.props
 			const head = valueOf(h.queries.head)
 			const environment = valueOf(h.queries.environment)
 			const link = (href: string, name: string) =>
@@ -62,7 +61,7 @@ export const AutomationDefaults = Html.component({
 					: Description(h, "Default Agent", [
 							link(
 								hrefWith(`/agents/${encodeURIComponent(agent.id)}`, { version: agent.version }),
-								pinned?.name ?? shortId(agent.id),
+								agentName ?? shortId(agent.id),
 							),
 							" ",
 							h.span.attrs(sx(ui.muted)).children(`pinned to v${agent.version}`),

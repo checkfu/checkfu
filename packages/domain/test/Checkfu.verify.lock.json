@@ -960,7 +960,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text ?? undefined, command)"
+				"source": "({ command }) =>\n\t\t\tisUsableGraphText(command.graph, command.text, {\n\t\t\t\tagent_id: command.agent_id,\n\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t})"
 			},
 			"AdmitAutomation.PinnedVersionWithinAgentHead": {
 				"kind": "transition",
@@ -1040,11 +1040,11 @@
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tbefore.agent.every((agent) => {\n\t\t\t\tconst version = command.agent_version ?? agent.version\n\t\t\t\treturn (\n\t\t\t\t\t(command.agent_id === before.automation.agent_id &&\n\t\t\t\t\t\tversion === before.automation.agent_version) ||\n\t\t\t\t\t(agent.status === \"active\" &&\n\t\t\t\t\t\tagent.workspace_id === before.automation.workspace_id &&\n\t\t\t\t\t\tversion <= agent.version)\n\t\t\t\t)\n\t\t\t})"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.agent_id === null,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tcommand.agent_id === before.automation.agent_id,\n\t\t\t\t\t(command.agent_version ?? before.agent.version) === before.automation.agent_version,\n\t\t\t\t]),\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.agent.status === \"active\",\n\t\t\t\t\tbefore.agent.workspace_id === before.automation.workspace_id,\n\t\t\t\t\t(command.agent_version ?? before.agent.version) <= before.agent.version,\n\t\t\t\t]),\n\t\t\t])"
 			},
 			"UpdateAutomation.AChangedEnvironmentIsActive": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tcommand.environment_id === before.automation.environment_id ||\n\t\t\tbefore.environment.every(\n\t\t\t\t(environment) =>\n\t\t\t\t\tenvironment.status === \"active\" &&\n\t\t\t\t\tenvironment.workspace_id === before.automation.workspace_id,\n\t\t\t)"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tcommand.environment_id === null,\n\t\t\t\tcommand.environment_id === before.automation.environment_id,\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.environment.status === \"active\",\n\t\t\t\t\tbefore.environment.workspace_id === before.automation.workspace_id,\n\t\t\t\t]),\n\t\t\t])"
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
@@ -1052,7 +1052,7 @@
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableGraphText(command.graph, command.text ?? undefined, command),\n\t\t\t])"
+				"source": "({ before, after, command }) =>\n\t\t\tBoolean.some([\n\t\t\t\tafter.automation.revision === before.automation.revision,\n\t\t\t\tisUsableGraphText(command.graph, command.text, {\n\t\t\t\t\tagent_id: command.agent_id,\n\t\t\t\t\tenvironment_id: command.environment_id,\n\t\t\t\t}),\n\t\t\t])"
 			},
 			"UpdateAutomation.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": {
 				"kind": "transition",
