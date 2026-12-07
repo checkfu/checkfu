@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
+import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
@@ -285,5 +286,140 @@ describe("durable owner authorization claims", { tags: ["acceptance"] }, () => {
 		f.claim("second")
 		expect(f.attempts.complete("first", credential, old, tokens)).toBe(false)
 		expect(f.attempts.complete("second", credential, next, tokens)).toBe(true)
+	})
+
+	describe("reconnecting a working connection", () => {
+		const connected = () => {
+			const f = fixture()
+			const epoch = f.grants.beginAuthorization(credential, profile)
+			if (epoch === null || !f.grants.commitAuthorization(credential, epoch, tokens)) {
+				throw new Error("Fixture authorization failed")
+			}
+			const sent: Array<Request> = []
+			const credentials = makeOAuthCredentials(f.custody, f.grants, {
+				fetch: async (input, init) => {
+					sent.push(new Request(input, init))
+					return Response.json({ access_token: "refreshed", token_type: "Bearer" })
+				},
+				now: () => 2000,
+				live: async () => true,
+				retain: () => {},
+			})
+			const token = async () => {
+				const lease = await credentials.resolve(credential, server)
+				return "refused" in lease ? lease.refused : lease.held.token
+			}
+			return { ...f, epoch, credentials, token, sent }
+		}
+		const replacement = { ...tokens, access_token: "opaque-reconnected-access" }
+
+		it.each(["abandoned", "expired", "denied"] as const)(
+			"keeps the working grant when a reconnect is %s",
+			async (ending) => {
+				const f = connected()
+				const authorization = f.credentials.authorization(credential)
+				f.begin()
+				expect(await f.token()).toBe(tokens.access_token)
+				if (ending === "abandoned") {
+					f.attempts.fail("attempt")
+				} else if (ending === "expired") {
+					f.advance(300_001)
+					f.attempts.expire()
+				} else {
+					expect(
+						await f.attempts.deny(
+							"attempt",
+							options.nonce,
+							options.state,
+							profile.issuer,
+							options.redirect,
+						),
+					).toBe(true)
+				}
+				expect(await f.token()).toBe(tokens.access_token)
+				expect(f.grants.read(credential)).toMatchObject({
+					grant: { lifecycle: { phase: "ready", epoch: f.epoch } },
+				})
+				expect(f.credentials.authorization(credential)).toBe(authorization)
+				expect(f.sent).toEqual([])
+			},
+		)
+
+		it("swaps tokens, profile and approval identity only when the reconnect completes", async () => {
+			const f = connected()
+			const authorization = f.credentials.authorization(credential)
+			const epoch = f.begin()
+			await f.stage()
+			expect(f.claim()).toMatchObject({ type: "exchange", prepared: { profile } })
+			expect(await f.token()).toBe(tokens.access_token)
+			expect(f.credentials.authorization(credential)).toBe(authorization)
+			expect(f.attempts.complete("attempt", credential, epoch, replacement)).toBe(true)
+			expect(await f.token()).toBe(replacement.access_token)
+			expect(f.grants.read(credential)).toMatchObject({
+				grant: { lifecycle: { phase: "ready", epoch: f.epoch + 1 } },
+			})
+			expect(f.credentials.authorization(credential)).not.toBe(authorization)
+			expect(f.attempts.complete("attempt", credential, epoch, tokens)).toBe(false)
+		})
+
+		it("fences a refresh in flight when the reconnect completes", async () => {
+			const f = connected()
+			const epoch = f.begin()
+			await f.stage()
+			f.claim()
+			const refreshing = f.grants.beginRefresh(credential, f.epoch, 2000)
+			if (refreshing === null) {
+				throw new Error("Expected a refresh")
+			}
+			expect(f.attempts.complete("attempt", credential, epoch, replacement)).toBe(true)
+			expect(
+				f.grants.commitRefresh(credential, refreshing.lifecycle.epoch, {
+					...tokens,
+					access_token: "opaque-late-refresh",
+				}),
+			).toBe(false)
+			expect(f.grants.lose(credential, refreshing.lifecycle.epoch)).toBe(false)
+			expect(await f.token()).toBe(replacement.access_token)
+		})
+
+		it("completes a reconnect for a grant that ended while the person was signing in", async () => {
+			const f = connected()
+			const epoch = f.begin()
+			await f.stage()
+			f.claim()
+			expect(f.grants.lose(credential, f.epoch)).toBe(true)
+			expect(f.attempts.complete("attempt", credential, epoch, replacement)).toBe(true)
+			expect(await f.token()).toBe(replacement.access_token)
+		})
+
+		it("lets only the newest reconnect complete", async () => {
+			const f = connected()
+			const first = f.begin("first")
+			await f.stage("first")
+			f.claim("first")
+			const second = f.begin("second")
+			await f.stage("second")
+			f.claim("second")
+			expect(f.attempts.complete("first", credential, first, replacement)).toBe(false)
+			expect(await f.token()).toBe(tokens.access_token)
+			expect(f.attempts.complete("second", credential, second, replacement)).toBe(true)
+			expect(await f.token()).toBe(replacement.access_token)
+		})
+
+		it.each(["replacement", "credential"] as const)(
+			"refuses a staged reconnect after a %s",
+			async (kind) => {
+				const f = connected()
+				const epoch = f.begin()
+				await f.stage()
+				f.claim()
+				if (kind === "replacement") {
+					f.custody.put(credential, exactToken("new-static", server), "replace")
+				} else {
+					f.custody.erase(credential)
+				}
+				expect(f.attempts.complete("attempt", credential, epoch, replacement)).toBe(false)
+			},
+		)
 	})
 })

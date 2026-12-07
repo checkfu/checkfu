@@ -23,6 +23,12 @@ export const oauthAuthorizationStarted = (state: OAuthLifecycle): OAuthLifecycle
 export const oauthAuthorizationCommitted = (state: OAuthLifecycle, epoch: number): OAuthLifecycle =>
 	state.phase === "authorizing" && state.epoch === epoch ? { ...state, phase: "ready" } : state
 
+export const oauthReconnected = (state: OAuthLifecycle): OAuthLifecycle =>
+	(state.phase === "ready" || state.phase === "refreshing" || state.phase === "reauthorize") &&
+	state.epoch < MAX_OAUTH_EPOCH
+		? { phase: "ready", epoch: state.epoch + 1 }
+		: state
+
 export const oauthRefreshStarted = (state: OAuthLifecycle, epoch: number): OAuthLifecycle =>
 	state.phase !== "ready" || state.epoch !== epoch || state.epoch === MAX_OAUTH_EPOCH
 		? state

@@ -9,7 +9,7 @@ import {
 } from "./OAuthAuthorization.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
 import type { OAuthConnectionStartResult, OAuthOwnerResult } from "./OAuthCalls.ts"
-import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
+import { liveGrant, makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
@@ -40,6 +40,13 @@ export const makeOAuthOwner = (
 	>()
 	const stamp = (credential: string) =>
 		JSON.stringify({ held: custody.read(credential), grant: grants.read(credential) })
+	const abortExchanges = (credential?: string): void => {
+		for (const flight of flights.values()) {
+			if (credential === undefined || credential === flight.credential) {
+				flight.abort.abort()
+			}
+		}
+	}
 	type Refusal = Extract<OAuthOwnerResult, { readonly type: "refused" }>
 	const refused = (reason: Refusal["reason"]): Refusal => ({ type: "refused", reason })
 	return {
@@ -123,7 +130,11 @@ export const makeOAuthOwner = (
 				if (!reserved) {
 					return refused("changed")
 				}
-				options.changed(request.credential)
+				if (liveGrant(grants.read(request.credential))) {
+					abortExchanges(request.credential)
+				} else {
+					options.changed(request.credential)
+				}
 				return { type: "redirect", url: start.authorizationUrl.href }
 			} catch (error) {
 				// Provider and codec errors can contain credentials or authorization codes.
@@ -222,12 +233,6 @@ export const makeOAuthOwner = (
 				return refused("failed")
 			}
 		},
-		changed: (credential?: string): void => {
-			for (const flight of flights.values()) {
-				if (credential === undefined || credential === flight.credential) {
-					flight.abort.abort()
-				}
-			}
-		},
+		changed: abortExchanges,
 	}
 }

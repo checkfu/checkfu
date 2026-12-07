@@ -16,6 +16,7 @@ const rules = [
 	"EraseAlwaysEndsTheGrant",
 	"SettlingARefreshKeepsTheGrant",
 	"OnlyARefusalEndsARefresh",
+	"ReconnectAdvancesTheFence",
 ]
 
 it(

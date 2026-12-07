@@ -9,6 +9,7 @@ export class ChangeGrant extends Domain.Command("ChangeOAuthGrant", {
 		operation: Schema.Literals([
 			"authorize",
 			"code",
+			"reconnect",
 			"refresh",
 			"refreshed",
 			"lose",

@@ -8,6 +8,7 @@ import type {
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
 import type { PreparedOAuthAuthorization } from "./OAuthAuthorization.ts"
+import { liveGrant, OAuthProfile } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, OAuthTokenPair } from "./OAuthGrantStore.ts"
 import type { CustodySql } from "./SecretCustody.ts"
 
@@ -27,6 +28,7 @@ export const OAuthAuthorizationAttempt = Schema.Struct({
 	code: Schema.NullOr(Text),
 	issuer: Schema.NullOr(Text),
 	phase: Schema.Literals(["pending", "received", "claimed", "complete", "failed"]),
+	reconnect: Schema.optionalKey(OAuthProfile),
 })
 type Attempt = typeof OAuthAuthorizationAttempt.Type
 const json = Schema.fromJsonString(OAuthAuthorizationAttempt)
@@ -77,6 +79,12 @@ export const makeOAuthAuthorizations = (
 	}
 	const pending = (attempt: Attempt) => {
 		const current = grants.read(attempt.credential)
+		if (attempt.reconnect !== undefined) {
+			return current.type === "held" &&
+				(liveGrant(current) || current.grant.lifecycle.phase === "reauthorize")
+				? attempt.reconnect
+				: null
+		}
 		return current.type === "held" &&
 			current.grant.lifecycle.phase === "authorizing" &&
 			current.grant.lifecycle.epoch === attempt.epoch &&
@@ -91,7 +99,9 @@ export const makeOAuthAuthorizations = (
 		(browser === undefined || attempt.browser === browser)
 	const failed = (id: string, attempt: Attempt) => {
 		write(id, { ...attempt, code: null, verifier: null, issuer: null, phase: "failed" })
-		grants.lose(attempt.credential, attempt.epoch)
+		if (attempt.reconnect === undefined) {
+			grants.lose(attempt.credential, attempt.epoch)
+		}
 	}
 	return {
 		nextExpiry: (): number | null => {
@@ -115,10 +125,11 @@ export const makeOAuthAuthorizations = (
 				readonly verifier: string
 				readonly admitted: () => boolean
 			},
-		): number | null =>
-			grants.beginAuthorization(credential, prepared.profile, {
+		): number | null => {
+			const reconnect = liveGrant(grants.read(credential))
+			const hooks = {
 				admitted: options.admitted,
-				committed: (epoch) => {
+				committed: (epoch: number) => {
 					if (
 						Array.from(sql.exec("SELECT id FROM oauth_authorizations_v1 WHERE id = ?", id))
 							.length !== 0
@@ -146,9 +157,14 @@ export const makeOAuthAuthorizations = (
 						code: null,
 						issuer: null,
 						phase: "pending",
+						...(reconnect ? { reconnect: prepared.profile } : {}),
 					})
 				},
-			}),
+			}
+			return reconnect
+				? grants.stageAuthorization(credential, prepared.profile, hooks)
+				: grants.beginAuthorization(credential, prepared.profile, hooks)
+		},
 		stage: async (
 			id: string,
 			nonce: string,
@@ -275,8 +291,8 @@ export const makeOAuthAuthorizations = (
 				pending(attempt) !== null
 			)
 		},
-		complete: (id: string, credential: string, epoch: number, tokens: OAuthTokenPair): boolean =>
-			grants.commitAuthorization(credential, epoch, tokens, {
+		complete: (id: string, credential: string, epoch: number, tokens: OAuthTokenPair): boolean => {
+			const hooks = {
 				admitted: () => {
 					const attempt = read(id)
 					return (
@@ -294,7 +310,12 @@ export const makeOAuthAuthorizations = (
 					}
 					write(id, { ...attempt, phase: "complete", code: null, verifier: null, issuer: null })
 				},
-			}),
+			}
+			const reconnect = read(id)?.reconnect
+			return reconnect === undefined
+				? grants.commitAuthorization(credential, epoch, tokens, hooks)
+				: grants.commitStagedAuthorization(credential, reconnect, tokens, hooks)
+		},
 		fail: (id: string): void => {
 			const attempt = read(id)
 			if (attempt !== null && attempt.phase !== "complete") {

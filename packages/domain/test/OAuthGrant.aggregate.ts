@@ -9,6 +9,7 @@ import {
 	oauthGrantErased,
 	oauthGrantLost,
 	oauthGrantReplaced,
+	oauthReconnected,
 	oauthRefreshCommitted,
 	oauthRefreshStarted,
 } from "../src/Vault/OAuthLifecycle.ts"
@@ -71,6 +72,14 @@ export class OAuthGrant extends Domain.Aggregate("OAuthGrant", {
 			command.operation === "lose" ||
 			command.operation === "replace" ||
 			command.operation === "erase",
+		ReconnectAdvancesTheFence: ({ before, after, command }) =>
+			command.operation !== "reconnect" ||
+			((before.phase === "ready" ||
+				before.phase === "refreshing" ||
+				before.phase === "reauthorize") &&
+			before.epoch < MAX_OAUTH_EPOCH
+				? after.phase === "ready" && after.epoch === before.epoch + 1
+				: after.phase === before.phase && after.epoch === before.epoch),
 	},
 	decide: {
 		ChangeOAuthGrant: (state, command) => {
@@ -79,15 +88,17 @@ export class OAuthGrant extends Domain.Aggregate("OAuthGrant", {
 					? oauthAuthorizationStarted(state)
 					: command.operation === "code"
 						? oauthAuthorizationCommitted(state, command.epoch)
-						: command.operation === "refresh"
-							? oauthRefreshStarted(state, command.epoch)
-							: command.operation === "refreshed"
-								? oauthRefreshCommitted(state, command.epoch)
-								: command.operation === "lose"
-									? oauthGrantLost(state, command.epoch)
-									: command.operation === "replace"
-										? oauthGrantReplaced(state)
-										: oauthGrantErased(state)
+						: command.operation === "reconnect"
+							? oauthReconnected(state)
+							: command.operation === "refresh"
+								? oauthRefreshStarted(state, command.epoch)
+								: command.operation === "refreshed"
+									? oauthRefreshCommitted(state, command.epoch)
+									: command.operation === "lose"
+										? oauthGrantLost(state, command.epoch)
+										: command.operation === "replace"
+											? oauthGrantReplaced(state)
+											: oauthGrantErased(state)
 			return [new GrantChanged(next)]
 		},
 	},
