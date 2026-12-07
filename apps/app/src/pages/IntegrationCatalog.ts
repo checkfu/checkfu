@@ -62,13 +62,14 @@ const filterNames = {
 type CatalogSurface = CatalogCapability["surface"] | "schedule"
 type CatalogRow = Omit<CatalogEntry, "capabilities"> & {
 	readonly capabilities: ReadonlyArray<
-		CatalogCapability | { readonly kind: "trigger"; readonly surface: "schedule" }
+		| CatalogCapability
+		| { readonly kind: "trigger"; readonly surface: "schedule"; readonly supported: true }
 	>
 }
 const schedule: CatalogRow = {
 	id: "schedule",
 	name: "Schedule",
-	capabilities: [{ kind: "trigger", surface: "schedule" }],
+	capabilities: [{ kind: "trigger", surface: "schedule", supported: true }],
 }
 
 const surfaceNames = {
@@ -163,7 +164,10 @@ export const IntegrationCatalog = Html.component({
 				.map((entry) => {
 					const rows = entry.capabilities
 						.filter((capability) => kind === "all" || capability.kind === kind)
-						.map(({ surface }) => ({ surface, action: setupAction(entry.id, entry.name, surface) }))
+						.map(({ surface, supported }) => ({
+							surface,
+							action: supported ? setupAction(entry.id, entry.name, surface) : undefined,
+						}))
 					return { ...entry, rows, hasSetup: rows.some(({ action }) => action !== undefined) }
 				})
 				.filter(({ rows }) => rows.length > 0)

@@ -1,9 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { catalogByKind } from "@checkfu/integrations/catalog"
 import { fileURLToPath } from "node:url"
 import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
-import { parse } from "yaml"
+import * as Schema from "effect/Schema"
 import { prepareOAuthAuthorization } from "../../src/Connection/OAuthAuthorization.ts"
 
 export const recordedDirectory = fileURLToPath(new URL("recorded", import.meta.url))
@@ -14,22 +13,28 @@ export interface Address {
 	readonly templated: boolean
 }
 
-export const catalogAddresses = (): ReadonlyArray<Address> => {
-	const services = join(
-		dirname(fileURLToPath(import.meta.resolve("@checkfu/integrations/catalog"))),
-		"../catalog/services",
-	)
-	return readdirSync(services)
-		.filter((file) => file.endsWith(".yaml"))
+const readMcpModule = Schema.decodeUnknownSync(
+	Schema.Struct({
+		default: Schema.Struct({
+			reference: Schema.Struct({
+				surfaces: Schema.Struct({ mcp: Schema.Struct({ url: Schema.String }) }),
+			}),
+		}),
+	}),
+)
+
+export const catalogAddresses = async (): Promise<ReadonlyArray<Address>> => {
+	const ids = catalogByKind.connector
+		.filter((entry) => entry.capabilities.some(({ surface }) => surface === "mcp"))
+		.map(({ id }) => id)
 		.toSorted()
-		.flatMap((file) => {
-			const service = parse(readFileSync(join(services, file), "utf8")) as {
-				readonly id: string
-				readonly reference?: { readonly surfaces?: { readonly mcp?: { readonly url?: string } } }
-			}
-			const url = service.reference?.surfaces?.mcp?.url
-			return url === undefined ? [] : [{ id: service.id, url, templated: url.includes("{") }]
-		})
+	return Promise.all(
+		ids.map(async (id) => {
+			const module: unknown = await import(`@checkfu/integrations/services/${id}`)
+			const { url } = readMcpModule(module).default.reference.surfaces.mcp
+			return { id, url, templated: url.includes("{") }
+		}),
+	)
 }
 
 export type Exchange = {
