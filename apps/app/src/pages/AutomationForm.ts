@@ -172,6 +172,7 @@ const Props = Schema.Struct({
 	initialTrigger: Schema.optionalKey(TriggerMode),
 	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
+	workflow: Schema.optionalKey(Schema.Boolean),
 	source: Schema.optionalKey(Schema.String),
 })
 const Model = Schema.Struct({
@@ -207,7 +208,8 @@ const singleActiveId = (query: WorkspaceListing) => {
 	const active = page.items.filter(({ archived }) => !archived)
 	return active.length === 1 ? active[0]?.id : undefined
 }
-const selectedWorkspaceId = (id: string, listing: WorkspaceListing) => id || singleActiveId(listing)
+const selectedWorkspaceId = (id: string, listing: WorkspaceListing, workflow?: boolean) =>
+	id || (workflow === true ? undefined : singleActiveId(listing))
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const workspaceOf = (draft: AutomationDraft): Workspace => ({
@@ -298,7 +300,7 @@ export const AutomationForm = Html.component({
 		environment: {
 			query: GetWorkspaceEnvironment,
 			args: ({ model: { draft }, queries }) => {
-				const id = selectedWorkspaceId(draft.environmentId, queries.environments)
+				const id = selectedWorkspaceId(draft.environmentId, queries.environments, draft.workflow)
 				return id === undefined ? undefined : { id }
 			},
 			dropPrevious: true,
@@ -306,13 +308,13 @@ export const AutomationForm = Html.component({
 		agent: {
 			query: GetAgent,
 			args: ({ model: { draft, base }, props, queries }) => {
-				const id = selectedWorkspaceId(draft.agentId, queries.agents)
+				const id = selectedWorkspaceId(draft.agentId, queries.agents, draft.workflow)
 				const pin = draft.agentPin
 				return id === undefined || id === ""
 					? undefined
 					: {
 							id,
-							...(pin?.id === id && (props.seed !== null || base?.agent.id === id)
+							...(pin?.id === id && (props.seed !== null || base?.agent?.id === id)
 								? { version: pin.version }
 								: {}),
 						}
@@ -366,7 +368,7 @@ export const AutomationForm = Html.component({
 		init: ({ props }) => {
 			const draft =
 				props.initial !== null
-					? draftOf(props.initial)
+					? { ...draftOf(props.initial), ...(props.workflow === true ? { workflow: true } : {}) }
 					: (props.seed?.draft ?? {
 							...emptyDraft(localTimezone()),
 							environmentId: props.environmentId ?? "",
@@ -446,6 +448,7 @@ export const AutomationForm = Html.component({
 							: draft,
 				})
 			},
+			SetWorkflow: ($, { workflow }) => $.evolve({ draft: { ...$.model.draft, workflow } }),
 			ChangeChoice: ($, { kind, id }) =>
 				$.evolve({ draft: chooseWorkspace($.model.draft, kind, id) }),
 			OpenSetup: ($, { kind }) => $.evolve({ setup: kind }),
@@ -556,7 +559,11 @@ export const AutomationForm = Html.component({
 					ReloadWorkspaceItems.make({ kind: "environments" }),
 				),
 			RetryAgent: ($) => {
-				const id = selectedWorkspaceId($.model.draft.agentId, $.queries.agents)
+				const id = selectedWorkspaceId(
+					$.model.draft.agentId,
+					$.queries.agents,
+					$.model.draft.workflow,
+				)
 				const pin = $.model.draft.agentPin
 				return id === undefined
 					? $.model
@@ -566,7 +573,11 @@ export const AutomationForm = Html.component({
 						)
 			},
 			RetryEnvironment: ($) => {
-				const id = selectedWorkspaceId($.model.draft.environmentId, $.queries.environments)
+				const id = selectedWorkspaceId(
+					$.model.draft.environmentId,
+					$.queries.environments,
+					$.model.draft.workflow,
+				)
 				return id === undefined ? $.model : $.run(reloadEnvironment(id))
 			},
 			RetryMounts: ($) => $.run(ReloadMountChecks.make(mountArgs($.model.draft.context.resources))),
@@ -842,6 +853,11 @@ export const AutomationForm = Html.component({
 						.disabled(model.uploadBlocked)
 						.on("click", Message.OpenSetup({ kind }))
 						.children(`New ${kind}`),
+					draft.workflow === true && value !== ""
+						? Button(h, { type: "button", variant: "ghost", size: "sm" })
+								.on("click", Message.ChangeChoice({ kind, id: "" }))
+								.children(`Clear ${kind}`)
+						: null,
 				]
 			}
 			const recovery =
@@ -886,17 +902,33 @@ export const AutomationForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
-							h.section
-								.attrs(sx(styles.section))
-								.children(
-									h.h2.attrs(sx(styles.sectionTitle)).children("Details"),
-									h.div
-										.attrs(sx(styles.sectionContent))
-										.children(
-											text("name", "Name", { required: true }),
-											text("description", "Description"),
-										),
+							h.section.attrs(sx(styles.section)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Details"),
+								h.div.attrs(sx(styles.sectionContent)).children(
+									creating && h.props.seed === null
+										? h.div
+												.attrs({ role: "group", "aria-label": "Start with", ...sx(styles.trigger) })
+												.children(
+													Button(h, {
+														type: "button",
+														variant: draft.workflow === true ? "outline" : "default",
+													})
+														.attr("aria-pressed", draft.workflow === true ? "false" : "true")
+														.on("click", Message.SetWorkflow({ workflow: false }))
+														.children("Run an Agent"),
+													Button(h, {
+														type: "button",
+														variant: draft.workflow === true ? "default" : "outline",
+													})
+														.attr("aria-pressed", draft.workflow === true ? "true" : "false")
+														.on("click", Message.SetWorkflow({ workflow: true }))
+														.children("Build a workflow"),
+												)
+										: null,
+									text("name", "Name", { required: true }),
+									text("description", "Description"),
 								),
+							),
 							h.section.attrs(sx(styles.section)).children(
 								h.h2.attrs(sx(styles.sectionTitle)).children("Task"),
 								h.div.attrs(sx(styles.sectionContent)).children(
@@ -904,11 +936,11 @@ export const AutomationForm = Html.component({
 										h,
 										{
 											id: "automation-message",
-											label: "Message",
+											label: draft.workflow === true ? "Default prompt" : "Message",
 										},
 										(attrs) => [
 											Textarea(h)
-												.attrs({ ...attrs, required: "" })
+												.attrs({ ...attrs, required: draft.workflow === true ? undefined : "" })
 												.value(draft.message)
 												.on("input", ({ value }) =>
 													Message.ChangeText({ field: "message", value }),
@@ -1175,10 +1207,12 @@ function formState(
 	const draft = {
 		...authored,
 		agentId:
-			retry?.submitted.agentId ?? selectedWorkspaceId(model.draft.agentId, queries.agents) ?? "",
+			retry?.submitted.agentId ??
+			selectedWorkspaceId(model.draft.agentId, queries.agents, model.draft.workflow) ??
+			"",
 		environmentId:
 			retry?.submitted.environmentId ??
-			selectedWorkspaceId(model.draft.environmentId, queries.environments) ??
+			selectedWorkspaceId(model.draft.environmentId, queries.environments, model.draft.workflow) ??
 			"",
 	}
 	const workspace = workspaceOf(draft)
@@ -1226,7 +1260,11 @@ function formState(
 		model.recovery === null &&
 		!model.uploadBlocked &&
 		(model.trigger !== "once" || onceTime(draft.onceAt?.trim() ?? "") > 0) &&
-		(retry !== null || !needsContext || (ready && agentActive && environmentActive))
+		(retry !== null ||
+			!needsContext ||
+			(ready &&
+				(agentActive || (draft.workflow === true && draft.agentId === "")) &&
+				(environmentActive || (draft.workflow === true && draft.environmentId === ""))))
 	return {
 		draft,
 		intent,

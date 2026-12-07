@@ -65,8 +65,12 @@ import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.i
 import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
-import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
-import { isUsableGraphText } from "../src/Automation/Graph.ts"
+import {
+	differsFromScheduleFields,
+	isUsableAutomationSchedule,
+	upcomingOccurrences,
+} from "../src/Automation/Schedule.ts"
+import { isUsableGraphText, isUsableGraphWithDefaults } from "../src/Automation/Graph.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -356,7 +360,7 @@ const STANDING = {
 	"Automation.ArchivedAutomationStaysArchived": "proved",
 	"Automation.ArchivedAutomationNeverFires": "proved",
 	"Automation.OnlyUnpauseResumesAPausedAutomation": "proved",
-	"Automation.PinsAnAgentVersionOnceCreated": "proved",
+	"Automation.ADefaultAgentIsAlwaysPinnedToAVersion": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
@@ -421,7 +425,7 @@ const STANDING = {
 	"AdmitSession.PinnedVersionWithinAgentHead": "proved",
 	"AdmitSession.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",
 	"AdmitSession.AdmissionKeepsTheCredentialsItWasGiven": "proved",
-	"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": "proved",
+	"AdmitAutomation.AutomationDefaultsAreActiveAndBelongToItsWorkspace": "proved",
 	"AdmitAutomation.PinnedVersionWithinAgentHead": "proved",
 	"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": "proved",
 	"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": "proved",
@@ -439,6 +443,21 @@ const STANDING = {
 	"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": "proved",
 	"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": "proved",
 	"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
+	"UpdateAutomationWithAgent.AChangedAgentIsActiveAndHasThePinnedVersion": "proved",
+	"UpdateAutomationWithAgent.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": "proved",
+	"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableSchedule": "proved",
+	"UpdateAutomationWithAgent.AnUpdateStoresOnlyAUsableGraph": "proved",
+	"UpdateAutomationWithAgent.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
+	"UpdateAutomationWithEnvironment.AChangedEnvironmentIsActive": "proved",
+	"UpdateAutomationWithEnvironment.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": "proved",
+	"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableSchedule": "proved",
+	"UpdateAutomationWithEnvironment.AnUpdateStoresOnlyAUsableGraph": "proved",
+	"UpdateAutomationWithEnvironment.AnEnvironmentUpdateOnlyRetainsOrClearsTheAgent": "proved",
+	"UpdateAutomationWithEnvironment.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
+	"UpdateAutomationWithoutDefaults.AnUpdateNeedsTheCurrentRevisionOfALiveAutomation": "proved",
+	"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableSchedule": "proved",
+	"UpdateAutomationWithoutDefaults.AnUpdateStoresOnlyAUsableGraph": "proved",
+	"UpdateAutomationWithoutDefaults.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
 	"WriteMemory.APresentPreconditionFindsTheMemory": "proved",
 	"WriteMemory.AHashPreconditionMatchesTheStoredContent": "proved",
 	"WriteMemory.OnlyAnActiveStoreIsWritten": "proved",
@@ -756,7 +775,9 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				opaque: [
 					sessionIdOfNextRun,
 					isUsableAutomationSchedule,
+					differsFromScheduleFields,
 					isUsableGraphText,
+					isUsableGraphWithDefaults,
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,

@@ -248,20 +248,22 @@ const referencesFor = (source: Source) =>
 		if (source.kind !== "automation") {
 			return references
 		}
-		const agent = yield* decode(
-			projectSchemas.automation.fields.agent,
-			source.body.agent,
-			`${source.key} agent`,
-		)
 		const { environment_id } = source.body
-		const agentPath = typeof agent === "string" ? agent : "path" in agent ? agent.path : agent.id
-		if ((typeof agent !== "string" && "path" in agent) || looksLikePath(agentPath)) {
-			references.push({
-				field: "agent",
-				kind: "agent",
-				target: agentPath,
-				object: typeof agent === "string" ? undefined : agent,
-			})
+		if (source.body.agent !== undefined) {
+			const agent = yield* decode(
+				projectSchemas.automation.fields.agent.schema,
+				source.body.agent,
+				`${source.key} agent`,
+			)
+			const agentPath = typeof agent === "string" ? agent : "path" in agent ? agent.path : agent.id
+			if ((typeof agent !== "string" && "path" in agent) || looksLikePath(agentPath)) {
+				references.push({
+					field: "agent",
+					kind: "agent",
+					target: agentPath,
+					object: typeof agent === "string" ? undefined : agent,
+				})
+			}
 		}
 		if (typeof environment_id === "string" && looksLikePath(environment_id)) {
 			references.push({
@@ -379,7 +381,7 @@ export const withReferenceIds = (
 						: mount,
 				) ?? []
 		} else {
-			const explicitVersion = typeof body.agent === "string" ? undefined : body.agent.version
+			const explicitVersion = typeof body.agent === "string" ? undefined : body.agent?.version
 			const version = explicitVersion ?? matched.version
 			body.agent = version === undefined ? matched.id : { type: "agent", id: matched.id, version }
 		}

@@ -232,6 +232,9 @@ export const configurationFields = (
 					polling: null,
 					metadata: {},
 					...body,
+					agent: "agent" in body ? (body.agent ?? null) : null,
+					environment_id: "environment_id" in body ? (body.environment_id ?? null) : null,
+					initial_events: "initial_events" in body ? (body.initial_events ?? null) : null,
 				}
 			: { metadata: {}, ...body }
 
@@ -296,15 +299,19 @@ const mountedMemoryStores = (
 	)
 
 export const automationDependencyIds = (body: {
-	readonly agent: string | { readonly id: string }
-	readonly environment_id: string
+	readonly agent?: string | { readonly id: string } | null
+	readonly environment_id?: string | null
 	readonly resources?: ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
 	readonly vault_ids?: ReadonlyArray<string>
 	readonly nodes?: AutomationNodes
 	readonly polling?: { readonly credential?: { readonly vault_id: string } } | null
 }) => [
-	typeof body.agent === "string" ? body.agent : body.agent.id,
-	body.environment_id,
+	...(body.agent === undefined || body.agent === null
+		? []
+		: [typeof body.agent === "string" ? body.agent : body.agent.id]),
+	...(body.environment_id === undefined || body.environment_id === null
+		? []
+		: [body.environment_id]),
 	...(body.vault_ids ?? []),
 	...mountedMemoryStores(body.resources),
 	...(body.polling?.credential === undefined ? [] : [body.polling.credential.vault_id]),

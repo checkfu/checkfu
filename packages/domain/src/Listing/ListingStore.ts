@@ -149,7 +149,12 @@ export const mergeListingChange = (row: ListingChange, change: ListingChange): L
 		created_at:
 			change.resource_created_at ??
 			(change.session_agent_version === undefined ? row.created_at : change.created_at),
-		agent_id: change.agent_id ?? row.agent_id,
+		agent_id:
+			change.kind === "automation" && change.resource_name !== undefined
+				? change.resource_name.version > (row.resource_name?.version ?? 0)
+					? change.agent_id
+					: row.agent_id
+				: (change.agent_id ?? row.agent_id),
 		status: change.status > row.status ? change.status : row.status,
 		...(row.run_status !== undefined &&
 		isPendingRun(change.run_status) &&

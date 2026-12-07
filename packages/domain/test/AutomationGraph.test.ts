@@ -440,8 +440,45 @@ describe("automation graph", () => {
 				},
 				"only",
 			),
-		).toEqual(["An automation needs a node that runs its agent or ends with a result."])
+		).toEqual([])
 		expect(isUsableGraphText('{"start":"agent","nodes":{}}')).toBe(false)
 		expect(isUsableGraphText("not json")).toBe(false)
 	})
+})
+
+it("names the Agent node that cannot resolve its defaults", () => {
+	const noDefaults = { agent_id: null, environment_id: null }
+	const missing = { start: "delegate", nodes: { delegate: { type: "agent" } } } as const
+	const problems = graphProblems(missing, undefined, noDefaults)
+	const cleared = { agent_id: "", environment_id: "" }
+	expect(graphProblems(missing, "", cleared)).toEqual(problems)
+	expect(isUsableGraphText(undefined, "", cleared)).toBe(false)
+	expect(
+		graphProblems(
+			{ start: "delegate", nodes: { delegate: { type: "agent" } } },
+			undefined,
+			noDefaults,
+		),
+	).toEqual([
+		"delegate: choose an Agent for this node or set a default Agent.",
+		"delegate: choose an Environment for this node or set a default Environment.",
+		"delegate: write a prompt for this node or set a default prompt.",
+	])
+	expect(
+		graphProblems(
+			{
+				start: "delegate",
+				nodes: {
+					delegate: {
+						type: "agent",
+						agent: { type: "agent", id: "agent_fixture", version: 1 },
+						environment_id: "env_fixture",
+						prompt: "Review the delivery.",
+					},
+				},
+			},
+			undefined,
+			noDefaults,
+		),
+	).toEqual([])
 })

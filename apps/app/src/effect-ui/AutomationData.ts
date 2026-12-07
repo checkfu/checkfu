@@ -33,8 +33,8 @@ export const Automation = Schema.Struct({
 	type: Schema.Literal("automation"),
 	name: Schema.String,
 	description: Schema.NullOr(Schema.String),
-	agent: PinnedAgent,
-	environment_id: Schema.String,
+	agent: Schema.NullOr(PinnedAgent),
+	environment_id: Schema.NullOr(Schema.String),
 	schedule: Schema.NullOr(Schedule),
 	status: AutomationStatus,
 	pause_reason: Schema.NullOr(Schema.String),
@@ -44,7 +44,7 @@ export const Automation = Schema.Struct({
 	created_at: Schema.String,
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),
-	initial_events: StartEvents,
+	initial_events: Schema.NullOr(StartEvents),
 	resources: Schema.Array(
 		Schema.Union([
 			...AutomationMounts,
@@ -77,6 +77,7 @@ export const Draft = Schema.Struct({
 	timezone: Schema.String,
 	onceAt: Schema.optional(Schema.String),
 	agentPin: Schema.optional(PinnedAgent),
+	workflow: Schema.optionalKey(Schema.Boolean),
 	context: Schema.Struct({
 		resources: Workspace.fields.resources,
 		vaultIds: Workspace.fields.vaultIds,

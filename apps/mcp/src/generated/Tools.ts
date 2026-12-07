@@ -3750,13 +3750,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+								'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
 						},
 						environment_id: {
 							type: "string",
 							minLength: 1,
 							maxLength: 256,
-							description: "Environment ID each run's session uses",
+							description: "Default Environment for agent nodes",
 						},
 						initial_events: {
 							type: "array",
@@ -3793,7 +3793,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minItems: 1,
 							maxItems: 1,
 							description:
-								"Initial events sent when each run creates a session. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines.",
+								"Default prompt for agent nodes. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines.",
 						},
 						schedule: {
 							anyOf: [
@@ -4251,7 +4251,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
 						},
 					},
-					required: ["name", "agent", "environment_id", "initial_events"],
+					required: ["name"],
 					additionalProperties: false,
 				},
 				idempotency_key: {
@@ -9627,76 +9627,98 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						agent: {
 							anyOf: [
 								{
+									anyOf: [
+										{
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										{
+											type: "object",
+											properties: {
+												type: {
+													type: "string",
+													enum: ["agent"],
+												},
+												id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												version: {
+													type: "integer",
+													minimum: 1,
+													maximum: 9007199254740991,
+												},
+											},
+											required: ["type", "id"],
+											additionalProperties: false,
+										},
+									],
+									description:
+										'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+								},
+								{
+									type: "null",
+								},
+							],
+						},
+						environment_id: {
+							anyOf: [
+								{
 									type: "string",
 									minLength: 1,
 									maxLength: 256,
 								},
 								{
-									type: "object",
-									properties: {
-										type: {
-											type: "string",
-											enum: ["agent"],
+									type: "null",
+								},
+							],
+							description: "Default Environment. Send null to clear it.",
+						},
+						initial_events: {
+							anyOf: [
+								{
+									type: "array",
+									items: {
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["user.message"],
+											},
+											content: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["text"],
+														},
+														text: {
+															type: "string",
+															minLength: 1,
+														},
+													},
+													required: ["type", "text"],
+													additionalProperties: false,
+												},
+												minItems: 1,
+											},
 										},
-										id: {
-											type: "string",
-											minLength: 1,
-											maxLength: 256,
-										},
-										version: {
-											type: "integer",
-											minimum: 1,
-											maximum: 9007199254740991,
-										},
+										required: ["type", "content"],
+										additionalProperties: false,
 									},
-									required: ["type", "id"],
-									additionalProperties: false,
+									minItems: 1,
+									maxItems: 1,
+								},
+								{
+									type: "null",
 								},
 							],
 							description:
-								'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
-						},
-						environment_id: {
-							type: "string",
-							minLength: 1,
-							maxLength: 256,
-							description: "Environment ID later runs' sessions use",
-						},
-						initial_events: {
-							type: "array",
-							items: {
-								type: "object",
-								properties: {
-									type: {
-										type: "string",
-										enum: ["user.message"],
-									},
-									content: {
-										type: "array",
-										items: {
-											type: "object",
-											properties: {
-												type: {
-													type: "string",
-													enum: ["text"],
-												},
-												text: {
-													type: "string",
-													minLength: 1,
-												},
-											},
-											required: ["type", "text"],
-											additionalProperties: false,
-										},
-										minItems: 1,
-									},
-								},
-								required: ["type", "content"],
-								additionalProperties: false,
-							},
-							minItems: 1,
-							maxItems: 1,
-							description: "Initial events for future runs. Supply one text user.message event.",
+								"Default prompt. Supply one text user.message event or send null to clear it.",
 						},
 						schedule: {
 							anyOf: [

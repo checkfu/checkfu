@@ -7,7 +7,7 @@ import type { AutomationDraft } from "./automation-form-draft.ts"
 import { sessionResourceInput } from "./session-resources.ts"
 import { hasSessionToolOverrides, sessionModelId, sessionTitle } from "./session-summary.ts"
 
-type StartingEvents = CreateAutomationBody["initial_events"]
+type StartingEvents = NonNullable<CreateAutomationBody["initial_events"]>
 type ScheduleRuntime = {
 	readonly harness: string
 	readonly model: string

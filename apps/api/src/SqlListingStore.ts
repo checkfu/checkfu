@@ -146,7 +146,13 @@ export const makeSqlListingStore = Effect.gen(function* () {
 							ELSE listing.created_at
 						END,
 						status = CASE WHEN excluded.status > listing.status THEN excluded.status ELSE listing.status END,
-						agent_id = COALESCE(excluded.agent_id, listing.agent_id),
+						agent_id = CASE
+							WHEN excluded.kind = 'automation' AND excluded.resource_name_version IS NOT NULL THEN CASE
+								WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0) THEN excluded.agent_id
+								ELSE listing.agent_id
+							END
+							ELSE COALESCE(excluded.agent_id, listing.agent_id)
+						END,
 						resource_created_at = COALESCE(excluded.resource_created_at, listing.resource_created_at),
 						resource_name_search = CASE
 							WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0)

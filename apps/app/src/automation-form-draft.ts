@@ -12,7 +12,8 @@ export interface AutomationDraft {
 	readonly expression: string
 	readonly timezone: string
 	readonly onceAt?: string | undefined
-	readonly agentPin?: Automation["agent"] | undefined
+	readonly agentPin?: NonNullable<Automation["agent"]> | undefined
+	readonly workflow?: boolean
 	readonly context: AutomationContext
 }
 
@@ -43,12 +44,12 @@ export const emptyDraft = (timezone: string): AutomationDraft => ({
 export const draftOf = (automation: Automation): AutomationDraft => ({
 	name: automation.name,
 	description: automation.description ?? "",
-	agentId: automation.agent.id,
-	environmentId: automation.environment_id,
+	agentId: automation.agent?.id ?? "",
+	environmentId: automation.environment_id ?? "",
 	message: messageOf(automation),
 	expression: automation.schedule?.type === "cron" ? automation.schedule.expression : "",
 	timezone: automation.schedule?.type === "cron" ? automation.schedule.timezone : "",
 	...(automation.schedule?.type === "once" ? { onceAt: automation.schedule.at } : {}),
-	agentPin: automation.agent,
+	agentPin: automation.agent ?? undefined,
 	context: contextOf(automation),
 })

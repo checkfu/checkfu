@@ -130,7 +130,7 @@ Set `VITE_CHECKFU_INDEXED_MCP=true` when building the Dashboard to show servers 
 | **File** | `/v1/files` | Immutable uploads or saved `/mnt/session/outputs`, downloaded from `GET /v1/files/{id}/content`. |
 | **Artifact** | `/v1/artifacts` | Versioned file sets with document collections. Mount in a session, share by signed link, or publish as a sandboxed site. |
 | **Vault** | `/v1/vaults` | Scoped secrets and OAuth connectors for MCP servers, OpenAPI toolsets, and workspace requests, isolated in a `Connection` Durable Object. Model provider keys live at `/v1/provider_credentials`. |
-| **Automation** | `/v1/automations` | Cron, manual, or [incoming integration](apps/docs/guides/incoming-integrations.mdx) runs from GitHub, Linear, Notion, Discord, and signed webhooks. |
+| **Automation** | `/v1/automations` | Run workflows on demand, on a schedule, or from [incoming events](apps/docs/guides/incoming-integrations.mdx). Reach an Agent when a step needs one. |
 | **Webhook** | `/v1/webhooks` | Standard Webhooks HMAC-signed event subscriptions with Durable Object fan-out, retries, and delivery history. |
 
 ## Agent harnesses
