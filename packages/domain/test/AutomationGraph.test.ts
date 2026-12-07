@@ -448,6 +448,11 @@ describe("automation graph", () => {
 
 it("names the Agent node that cannot resolve its defaults", () => {
 	const noDefaults = { agent_id: null, environment_id: null }
+	const missing = { start: "delegate", nodes: { delegate: { type: "agent" } } } as const
+	const problems = graphProblems(missing, undefined, noDefaults)
+	const cleared = { agent_id: "", environment_id: "" }
+	expect(graphProblems(missing, "", cleared)).toEqual(problems)
+	expect(isUsableGraphText(undefined, "", cleared)).toBe(false)
 	expect(
 		graphProblems(
 			{ start: "delegate", nodes: { delegate: { type: "agent" } } },

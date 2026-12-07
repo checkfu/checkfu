@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { AgentArchivedError } from "../Agent/AgentArchived.rejection.ts"
@@ -10,7 +11,6 @@ import {
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../Session/AdmitSession.command.ts"
-import { MessageText } from "../Session/SessionTypes.ts"
 import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
@@ -28,10 +28,12 @@ import { AutomationGraphSetting } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 import { AutomationPollingSetting } from "./Polling.ts"
 
+const DefaultAutomationMessage = Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))
+
 const AutomationConfiguration = {
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
-	text: Schema.NullOr(MessageText),
+	text: Schema.NullOr(DefaultAutomationMessage),
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: AutomationSessionInputsText.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed("")),
@@ -68,10 +70,24 @@ export class AutomationRevisionConflict extends Domain.Rejection(
 	},
 ) {}
 
+export class AutomationDefaultReferencesUnavailable extends Domain.Rejection(
+	"AutomationDefaultReferencesUnavailable",
+	{
+		agent_id: BoundedAgentId,
+		agent_version: PositiveInt,
+		environment_id: BoundedEnvironmentId,
+		agent_found: Schema.Boolean,
+		agent_active: Schema.Boolean,
+		agent_version_found: Schema.Boolean,
+		environment_found: Schema.Boolean,
+	},
+) {}
+
 const updateFields = {
 	automation_id: AutomationId,
 	expected_revision: PositiveInt,
 	...AutomationConfiguration,
+	text: DefaultAutomationMessage,
 	content_changed: Schema.Boolean,
 }
 const updateAgentFields = { agent_id: BoundedAgentId, agent_version: PositiveInt }
@@ -95,7 +111,7 @@ const environmentRejects = [EnvironmentNotFound, EnvironmentArchivedError] as co
 export class UpdateAutomation extends Domain.Command("UpdateAutomation", {
 	...changes,
 	input: { ...updateFields, ...updateAgentFields, ...updateEnvironmentFields },
-	rejects: [...updateRejects, ...agentRejects, ...environmentRejects],
+	rejects: [...updateRejects, AutomationDefaultReferencesUnavailable],
 }) {}
 
 export class UpdateAutomationWithAgent extends Domain.Command("UpdateAutomationWithAgent", {

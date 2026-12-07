@@ -2053,7 +2053,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					expected_revision: current.revision,
 					name: next.name,
 					description: next.description,
-					text: next.text,
+					text: next.text ?? "",
 					schedule: next.schedule,
 					...stored,
 					...(metadata === current.metadata ? {} : { metadata }),
@@ -2133,6 +2133,30 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				Effect.catchTags({
 					AutomationScheduleUnusable: rejectUnusableSchedule,
 					AutomationGraphUnusable: rejectUnusableGraph,
+					AutomationDefaultReferencesUnavailable: ({
+						agent_id,
+						agent_version,
+						environment_id,
+						agent_found,
+						agent_active,
+						agent_version_found,
+						environment_found,
+					}) => {
+						if (!agent_found) {
+							return Effect.fail(new AgentNotFound({ agent_id }))
+						}
+						if (!agent_active) {
+							return Effect.fail(new AgentArchivedError({ agent_id }))
+						}
+						if (!agent_version_found) {
+							return Effect.fail(new AgentVersionNotFound({ agent_id, version: agent_version }))
+						}
+						return Effect.fail(
+							environment_found
+								? new EnvironmentArchivedError({ environment_id })
+								: new EnvironmentNotFound({ environment_id }),
+						)
+					},
 				}),
 			)
 			const result = yield* after(id, committed.commit, committed.content)

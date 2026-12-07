@@ -24,6 +24,7 @@ import {
 	changesSchedule,
 } from "./Schedule.ts"
 import {
+	AutomationDefaultReferencesUnavailable,
 	AutomationRevisionConflict,
 	AutomationUpdated,
 	UpdateAutomation,
@@ -241,14 +242,39 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (updated._tag !== "Apply") {
 			return updated
 		}
-		return (
-			validateAgent(automation.state, agent_id, agent_version, agent.state) ??
-			validateEnvironment(automation.state, environment_id, environment.state) ?? [
-				automation.record(
-					automationUpdated(automation.state, command, defaults, updated.scheduleChanged),
-				),
-			]
-		)
+		const agent_found = Boolean.every([
+			agent.state.status !== "",
+			agent.state.workspace_id === automation.state.workspace_id,
+		])
+		const agent_active = agent.state.status === "active"
+		const agent_version_found = agent_version <= agent.state.version
+		const environment_found = Boolean.every([
+			environment.state.status !== "",
+			environment.state.status !== "deleted",
+			environment.state.workspace_id === automation.state.workspace_id,
+		])
+		if (
+			!Boolean.every([
+				agent_found,
+				agent_active,
+				agent_version_found,
+				environment_found,
+				environment.state.status === "active",
+			])
+		) {
+			return new AutomationDefaultReferencesUnavailable({
+				...defaults,
+				agent_found,
+				agent_active,
+				agent_version_found,
+				environment_found,
+			})
+		}
+		return [
+			automation.record(
+				automationUpdated(automation.state, command, defaults, updated.scheduleChanged),
+			),
+		]
 	},
 	reply: (states) => ({ revision: states.automation.revision }),
 	transitions: {

@@ -660,13 +660,14 @@ const agentDefaultProblems = (
 	node.type !== "agent"
 		? []
 		: [
-				...(node.agent === undefined && defaults.agent_id === null
+				...(node.agent === undefined && (defaults.agent_id === null || defaults.agent_id === "")
 					? [`${id}: choose an Agent for this node or set a default Agent.`]
 					: []),
-				...(node.environment_id === undefined && defaults.environment_id === null
+				...(node.environment_id === undefined &&
+				(defaults.environment_id === null || defaults.environment_id === "")
 					? [`${id}: choose an Environment for this node or set a default Environment.`]
 					: []),
-				...(node.prompt === undefined && startingMessage === undefined
+				...(node.prompt === undefined && (startingMessage === undefined || startingMessage === "")
 					? [`${id}: write a prompt for this node or set a default prompt.`]
 					: []),
 			]

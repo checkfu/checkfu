@@ -153,7 +153,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						agent_id: e.agent_id === "" ? null : e.agent_id,
 						agent_version: e.agent_version === 0 ? null : e.agent_version,
 						environment_id: e.environment_id === "" ? null : e.environment_id,
-						text: e.text,
+						text: e.text === "" ? null : e.text,
 						schedule: e.schedule,
 						metadata: e.metadata === "" ? state.metadata : e.metadata,
 						activation: e.activation,
