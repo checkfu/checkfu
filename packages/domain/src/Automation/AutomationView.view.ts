@@ -1,5 +1,8 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationSnapshot as PublicAutomationSnapshot } from "@checkfu/sdk/Schemas"
+import {
+	AutomationSnapshot as PublicAutomationSnapshot,
+	AutomationWorkflowUsage,
+} from "@checkfu/sdk/Schemas"
 import {
 	AutomationSchedule,
 	AutomationSessionInputsText,
@@ -20,7 +23,13 @@ import { AutomationPollingText } from "./Polling.ts"
 import { AutomationScheduleFiringOmitted } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
-import { AutomationRunSkipped } from "./RouteAutomationRun.command.ts"
+import {
+	AutomationRunCancelled,
+	AutomationRunCompleted,
+	AutomationRunSkipped,
+} from "./RouteAutomationRun.command.ts"
+import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
+import { addRunUsage } from "./AutomationWorkflowUsage.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
@@ -46,6 +55,7 @@ export const AutomationViewState = Schema.Struct({
 	),
 	started_count: NonNegativeInt,
 	skipped_count: NonNegativeInt,
+	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
@@ -60,8 +70,18 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 	return upcomingOccurrences(schedule.expression, schedule.timezone, after, UPCOMING_FIRINGS)
 }
 
+const withRunUsage = (
+	state: AutomationSnapshot | null,
+	event: {
+		readonly workflow_usage?: Pick<AutomationWorkflowUsage, "steps" | "tool_calls">
+	},
+) =>
+	state === null || event.workflow_usage === undefined
+		? state
+		: { ...state, workflow_usage: addRunUsage(state.workflow_usage, event.workflow_usage) }
+
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 21,
+	version: 22,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -75,6 +95,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 		AutomationPollSettled,
 		AutomationRunStarted,
 		AutomationRunSkipped,
+		AutomationRunCompleted,
+		AutomationRunCancelled,
+		AutomationRunFailed,
 		AutomationPaused,
 		AutomationArchived,
 	],
@@ -211,14 +234,18 @@ export class AutomationView extends Domain.View("AutomationView", {
 									: [e.retry_at]
 								: upcomingAfter(state.schedule, ctx.at),
 					},
-		"automation.run_skipped": (state) =>
-			state === null ? null : { ...state, skipped_count: state.skipped_count + 1 },
+		"automation.run_skipped": (state, event) =>
+			state === null
+				? null
+				: withRunUsage({ ...state, skipped_count: state.skipped_count + 1 }, event),
 		"automation.poll_settled": (state, e, ctx) =>
 			state === null ? null : { ...state, last_poll: { at: ctx.at, problem: e.problem } },
-		"automation.run_started": (state) =>
-			state === null ? null : { ...state, started_count: state.started_count + 1 },
-		"automation.run_failed": (state) => state,
-		"automation.run_completed": (state) => state,
-		"automation.run_cancelled": (state) => state,
+		"automation.run_started": (state, event) =>
+			state === null
+				? null
+				: withRunUsage({ ...state, started_count: state.started_count + 1 }, event),
+		"automation.run_failed": withRunUsage,
+		"automation.run_completed": withRunUsage,
+		"automation.run_cancelled": withRunUsage,
 	},
 }) {}

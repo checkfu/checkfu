@@ -356,6 +356,7 @@ it(
 				steps: [
 					{
 						node: "summarize",
+						tool_calls: 3,
 						output: { fetch: "undefined", require: "undefined", scrubbed: true },
 						script_calls: [
 							{ tool: "first", call: 1 },
@@ -472,8 +473,13 @@ it(
 				result: "Ready",
 				steps: [
 					{ node: "http", exit: "out", attempts: attempted },
-					{ node: "tool", exit: "out", attempts: attempted },
-					{ node: "script", exit: "out", script_calls: [{ tool: "read", attempts: attempted }] },
+					{ node: "tool", exit: "out", attempts: attempted, tool_calls: 1 },
+					{
+						node: "script",
+						exit: "out",
+						tool_calls: 1,
+						script_calls: [{ tool: "read", attempts: attempted }],
+					},
 					{ node: "end" },
 				],
 			})

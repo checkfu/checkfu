@@ -1783,6 +1783,17 @@ const AutomationEachNode = Schema.Struct({
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationEachNode" })
 
+export const AutomationWorkflowUsage = Schema.Struct({
+	metered_runs: NonNegativeInt,
+	steps: NonNegativeInt,
+	tool_calls: NonNegativeInt,
+}).annotate({
+	identifier: "AutomationWorkflowUsage",
+	description:
+		"Recorded steps and workflow tool invocations across settled runs since workflow metering started.",
+})
+export type AutomationWorkflowUsage = typeof AutomationWorkflowUsage.Type
+
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,
 	type: Schema.Literal("automation"),

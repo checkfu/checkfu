@@ -103,6 +103,7 @@ import {
 	AutomationRunOutcome,
 	AutomationRunStatus,
 	AutomationRunStep,
+	AutomationWorkflowUsage,
 	DEFAULT_AUTOMATION_GRAPH,
 	AutomationSchedule,
 	CronExpression,
@@ -1926,6 +1927,7 @@ export const AutomationResource = Schema.Struct({
 	run_count: Schema.Int,
 	started_count: Schema.optionalKey(NonNegativeInt),
 	skipped_count: Schema.optionalKey(NonNegativeInt),
+	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })
 export type Automation = typeof AutomationResource.Type

@@ -1099,6 +1099,7 @@ export interface AutomationEffects<R> {
 		step: string,
 		node: AutomationResourceNode,
 	) => Effect.Effect<ResourceResult, JudgmentFailure, R>
+	readonly recordToolCalls?: boolean
 	readonly storeOutput?: (
 		id: string,
 		output: Json,
@@ -1469,7 +1470,15 @@ export const walkGraph = <R>(
 		const repeats = new Map<string, number>()
 		const append = (step: AutomationRunStep, hydrated?: Json) =>
 			Effect.gen(function* () {
-				const traced = visit === 1 ? step : { ...step, visit }
+				const calls =
+					effects?.recordToolCalls === true
+						? (step.tool_calls ?? 0) + (step.script_calls?.length ?? 0)
+						: 0
+				const traced = {
+					...step,
+					...(visit === 1 ? {} : { visit }),
+					...(calls === 0 ? {} : { tool_calls: calls }),
+				}
 				const recorded =
 					effects === undefined
 						? traced
@@ -1683,6 +1692,7 @@ export const walkGraph = <R>(
 
 			if (node.type === "each") {
 				const items = resolveTemplate(node.items, context(), inputs)
+				let toolCalls = 0
 				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS
 				let failure: WorkflowActionFailure | undefined
 				if (!isList(items) || items.length > maxItems) {
@@ -1702,13 +1712,23 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				} else {
 					spent += items.length
+					toolCalls =
+						node.do.type === "tool" && effects?.recordToolCalls === true ? items.length : 0
 					const output = yield* Effect.result(
 						effects === undefined
 							? Effect.succeed<WorkflowCodeOutput>({ output: [] })
 							: runEach(activity, node, items, context(), inputs, effects),
 					)
 					if (Result.isSuccess(output)) {
-						yield* appendOutput({ node: id, type: "each", exit: "out" }, output.success)
+						yield* appendOutput(
+							{
+								node: id,
+								type: "each",
+								exit: "out",
+								...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
+							},
+							output.success,
+						)
 						at = node.then.out
 						continue
 					}
@@ -1718,6 +1738,7 @@ export const walkGraph = <R>(
 					node: id,
 					type: "each",
 					exit: "error",
+					...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
 					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
 					...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
 					error: { type: failure.error_type, message: failure.message },
@@ -1779,6 +1800,7 @@ export const walkGraph = <R>(
 				)
 				let result: Result.Result<WorkflowActionResult, WorkflowActionFailure>
 				let guard: AutomationRunStep["guard"]
+				let callsTool = false
 				if (Result.isFailure(guarded)) {
 					result = Result.fail(guarded.failure)
 				} else {
@@ -1806,9 +1828,15 @@ export const walkGraph = <R>(
 						})
 						return { kind: "waiting", steps } satisfies GraphOutcome
 					}
+					callsTool = node.type === "tool" && effects?.recordToolCalls === true
 					result = yield* Effect.result(action.execute)
 				}
-				const trace = { node: id, type: node.type, ...(guard === undefined ? {} : { guard }) }
+				const trace = {
+					node: id,
+					type: node.type,
+					...(guard === undefined ? {} : { guard }),
+					...(callsTool ? { tool_calls: 1 } : {}),
+				}
 				if (Result.isFailure(result)) {
 					const failure = result.failure
 					yield* append({

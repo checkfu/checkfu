@@ -1680,6 +1680,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			| "last_poll"
 			| "started_count"
 			| "skipped_count"
+			| "workflow_usage"
 			| "revision"
 		>
 
@@ -2240,6 +2241,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						last_run_at: current.last_run_at,
 						started_count: current.started_count,
 						skipped_count: current.skipped_count,
+						...(current.workflow_usage === undefined
+							? {}
+							: { workflow_usage: current.workflow_usage }),
 						...(polling === current.polling && current.last_poll !== undefined
 							? { last_poll: current.last_poll }
 							: {}),

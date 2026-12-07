@@ -559,6 +559,7 @@ it(
 						run_count: 4,
 						started_count: 2,
 						skipped_count: 1,
+						workflow_usage: { metered_runs: 4, steps: 6, tool_calls: 0 },
 						status: "paused",
 						pause_reason: "judgment_credential_rejected",
 					})

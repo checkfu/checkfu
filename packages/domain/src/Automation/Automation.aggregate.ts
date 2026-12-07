@@ -177,6 +177,7 @@ const fired = (
 		scheduled_at: scheduledAt,
 		stateful_scripts: true,
 		stored_outputs: true,
+		workflow_metering: true,
 	})
 
 export const manualAutomationFired = (

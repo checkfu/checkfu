@@ -85,6 +85,10 @@ export const AutomationRunStep = Schema.Struct({
 	stored_output: Schema.optionalKey(AutomationStoredOutput),
 	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
 	attempts: Schema.optionalKey(Schema.Array(AutomationActionAttempt)),
+	tool_calls: Schema.optionalKey(PositiveInt).annotate({
+		description:
+			"Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation.",
+	}),
 	session_id: Schema.optionalKey(ResourceId),
 	agent: Schema.optionalKey(
 		Schema.Struct({ id: ResourceId, version: PositiveInt }).annotate({

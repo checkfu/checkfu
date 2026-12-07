@@ -557,6 +557,8 @@ it.skipIf(!required && !chrome)(
 							await until(() => manualRunKeys.length === 2, "the retried Workflow run request")
 							expect(manualRunKeys).toEqual([expect.any(String), manualRunKeys[0]])
 							await see("Skipped")
+							await click("Refresh runs")
+							await see("Metered runs 1 · Steps 1 · Tool calls 0")
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {

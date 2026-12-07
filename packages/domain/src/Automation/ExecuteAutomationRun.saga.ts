@@ -1165,6 +1165,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							return { exit, ...hydrated }
 						}),
 
+					recordToolCalls: firing.workflow_metering === true,
 					startStep: (position) => startRunStep(position, executionStatus(key)),
 					finishStep: (position, startedAt, step) =>
 						finishRunStep(

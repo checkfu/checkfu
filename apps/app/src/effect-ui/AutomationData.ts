@@ -63,6 +63,13 @@ export const Automation = Schema.Struct({
 	run_count: Schema.Finite,
 	started_count: Schema.optionalKey(Schema.Finite),
 	skipped_count: Schema.optionalKey(Schema.Finite),
+	workflow_usage: Schema.optionalKey(
+		Schema.Struct({
+			metered_runs: Schema.Finite,
+			steps: Schema.Finite,
+			tool_calls: Schema.Finite,
+		}),
+	),
 	upcoming_runs_at: Schema.Array(Schema.String),
 })
 export type Automation = typeof Automation.Type

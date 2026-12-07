@@ -212,6 +212,10 @@ The workflow can read the event ID at `trigger.body.id`, its event name at `trig
 
 Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
 
+### Workflow usage
+
+The Dashboard lists metered runs, recorded steps and workflow tool calls under **Runs**. The Automation resource exposes the same totals in `workflow_usage`. The totals include settled runs from when metering started, including skipped, failed and cancelled runs. A workflow tool invocation counts once, including one call per tool action in an `each` step and one call per script invocation of a declared tool. Retries count as part of the original invocation.
+
 ### Step outputs
 
 Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.

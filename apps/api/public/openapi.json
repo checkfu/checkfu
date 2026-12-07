@@ -64513,6 +64513,9 @@
 											"minimum": 0,
 											"maximum": 9007199254740991
 										},
+										"workflow_usage": {
+											"$ref": "#/components/schemas/AutomationWorkflowUsage"
+										},
 										"upcoming_runs_at": {
 											"type": "array",
 											"items": {
@@ -66403,6 +66406,9 @@
 														"minimum": 0,
 														"maximum": 9007199254740991
 													},
+													"workflow_usage": {
+														"$ref": "#/components/schemas/AutomationWorkflowUsage"
+													},
 													"upcoming_runs_at": {
 														"type": "array",
 														"items": {
@@ -67615,6 +67621,9 @@
 											"minimum": 0,
 											"maximum": 9007199254740991
 										},
+										"workflow_usage": {
+											"$ref": "#/components/schemas/AutomationWorkflowUsage"
+										},
 										"upcoming_runs_at": {
 											"type": "array",
 											"items": {
@@ -68799,6 +68808,9 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 9007199254740991
+										},
+										"workflow_usage": {
+											"$ref": "#/components/schemas/AutomationWorkflowUsage"
 										},
 										"upcoming_runs_at": {
 											"type": "array",
@@ -71555,6 +71567,9 @@
 											"minimum": 0,
 											"maximum": 9007199254740991
 										},
+										"workflow_usage": {
+											"$ref": "#/components/schemas/AutomationWorkflowUsage"
+										},
 										"upcoming_runs_at": {
 											"type": "array",
 											"items": {
@@ -72741,6 +72756,9 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 9007199254740991
+										},
+										"workflow_usage": {
+											"$ref": "#/components/schemas/AutomationWorkflowUsage"
 										},
 										"upcoming_runs_at": {
 											"type": "array",
@@ -73938,6 +73956,9 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 9007199254740991
+										},
+										"workflow_usage": {
+											"$ref": "#/components/schemas/AutomationWorkflowUsage"
 										},
 										"upcoming_runs_at": {
 											"type": "array",
@@ -120671,6 +120692,12 @@
 							"additionalProperties": false
 						}
 					},
+					"tool_calls": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation."
+					},
 					"session_id": {
 						"type": "string",
 						"minLength": 1,
@@ -120877,6 +120904,29 @@
 				},
 				"required": ["source", "event", "body"],
 				"additionalProperties": false
+			},
+			"AutomationWorkflowUsage": {
+				"type": "object",
+				"properties": {
+					"metered_runs": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"steps": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"tool_calls": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": ["metered_runs", "steps", "tool_calls"],
+				"additionalProperties": false,
+				"description": "Recorded steps and workflow tool invocations across settled runs since workflow metering started."
 			},
 			"AutomationNode_1": {
 				"anyOf": [
@@ -125720,6 +125770,12 @@
 							"required": ["attempt"],
 							"additionalProperties": false
 						}
+					},
+					"tool_calls": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation."
 					},
 					"session_id": {
 						"type": "string",
