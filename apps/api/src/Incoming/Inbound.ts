@@ -68,7 +68,7 @@ interface InboundService {
 		id: string,
 		token: string,
 		workspaceId?: WorkspaceId,
-	) => Effect.Effect<InboundBindingRecord | null | "invalid">
+	) => Effect.Effect<InboundBindingRecord | null | "invalid" | "managed">
 	readonly registerSubscription: (
 		id: string,
 		input: RegisterInboundSubscriptionBody,
