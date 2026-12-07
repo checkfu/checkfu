@@ -248,6 +248,7 @@ const scheduled = (run: number, iso: string) =>
 	new AutomationFired({
 		stateful_scripts: true,
 		stored_outputs: true,
+		workflow_metering: true,
 		run,
 		session_id: sessionOf(run).id,
 		trigger: "schedule",
@@ -258,6 +259,7 @@ const manual = (run: number) =>
 	new AutomationFired({
 		stateful_scripts: true,
 		stored_outputs: true,
+		workflow_metering: true,
 		run,
 		session_id: sessionOf(run).id,
 		trigger: "manual",
@@ -266,6 +268,7 @@ const manual = (run: number) =>
 
 const startedOn = (run: number, iso: string | null, agent_version = 1) =>
 	new AutomationRunStarted({
+		workflow_usage: { steps: 1, tool_calls: 0 },
 		run,
 		session_id: sessionOf(run).id,
 		trigger: iso === null ? "manual" : "schedule",
@@ -276,6 +279,7 @@ const startedOn = (run: number, iso: string | null, agent_version = 1) =>
 
 const failedOn = (run: number, iso: string | null, type: string, message: string) =>
 	new AutomationRunFailed({
+		workflow_usage: { steps: 1, tool_calls: 0 },
 		run,
 		trigger: iso === null ? "manual" : "schedule",
 		scheduled_at: iso === null ? null : ms(iso),
@@ -398,6 +402,7 @@ describe("Checkfu automations", () => {
 						new AutomationFired({
 							stateful_scripts: true,
 							stored_outputs: true,
+							workflow_metering: true,
 							run: 1,
 							session_id: sessionOf(1).id,
 							trigger: "manual",

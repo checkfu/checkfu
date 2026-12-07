@@ -87,6 +87,7 @@ const scheduled = (run: number, iso: string) =>
 	new AutomationFired({
 		stateful_scripts: true,
 		stored_outputs: true,
+		workflow_metering: true,
 		run,
 		session_id: SessionId.make(`sess_auto_001_${run}`),
 		trigger: "schedule",
@@ -98,6 +99,7 @@ const manual = (run: number, input: Pick<AutomationFired, "delivery" | "replay">
 		...input,
 		stateful_scripts: true,
 		stored_outputs: true,
+		workflow_metering: true,
 		run,
 		session_id: SessionId.make(`sess_auto_001_${run}`),
 		trigger: "manual",
