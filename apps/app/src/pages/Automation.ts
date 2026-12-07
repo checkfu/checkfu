@@ -886,6 +886,7 @@ export const Automation = Html.component({
 				Button(h, { size: "sm" })
 					.ref(RunTrigger)
 					.disabled(controlsBlocked || model.runRecovery === "changed-scope")
+					.attr("id", "automation-run-trigger")
 					.attr("aria-busy", submittingRun ? "true" : undefined)
 					.on("click", Message.Run({}))
 					.children(
@@ -1215,10 +1216,14 @@ export const Automation = Html.component({
 			const queued = model.runReceipt?.run
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const showRequestedRun = queued !== undefined && model.edit === null
-			const requestedResult = requested?.status === "started" ? runResult(requested) : null
+			// The history list and numbered read can expose the accepted run in either order.
+			const runFeedback =
+				requested ??
+				(requestProblem === undefined ? runs?.items.find(({ run }) => run === queued) : undefined)
+			const requestedResult = runFeedback?.status === "started" ? runResult(runFeedback) : null
 			const sessionPath =
-				requested !== undefined && requested.session_id !== null
-					? automationRunSessionPath(requested.session_id, automation.id, requested.run, filter)
+				runFeedback !== undefined && runFeedback.session_id !== null
+					? automationRunSessionPath(runFeedback.session_id, automation.id, runFeedback.run, filter)
 					: null
 			return h.div.children(
 				PageHeader(h, {
@@ -1278,15 +1283,15 @@ export const Automation = Html.component({
 								key: String(queued),
 								props: {
 									run: queued,
-									status: requested?.status ?? null,
-									error: requested?.error ?? null,
-									waitMessage: requested?.wait?.message ?? null,
+									status: runFeedback?.status ?? null,
+									error: runFeedback?.error ?? null,
+									waitMessage: runFeedback?.wait?.message ?? null,
 									result: requestedResult,
 									sessionHref: sessionPath,
 									runHref:
-										requested === undefined
+										runFeedback === undefined
 											? null
-											: automationRunPath(automation.id, requested.run, filter),
+											: automationRunPath(automation.id, runFeedback.run, filter),
 									problem: requestProblem?.unavailable === true ? null : (requestProblem ?? null),
 								},
 								onEmit: { Link: Message.Link },

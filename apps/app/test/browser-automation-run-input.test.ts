@@ -26,6 +26,7 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					const laterResponse = Promise.withResolvers<void>()
+					const firstRunDetails = Promise.withResolvers<void>()
 					try {
 						const agent = await client.agents.create({
 							name: "Order assistant",
@@ -49,9 +50,14 @@ it.skipIf(!required && !chrome)(
 						const requests: Array<{ key: string | null; text: string }> = []
 						const acknowledgements: Array<string> = []
 						const path = `/v1/automations/${automation.id}`
+						let requestedRunDetails = false
 						const proxy: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (request.method === "GET" && url.pathname === path + "/runs/1") {
+								requestedRunDetails = true
+								await firstRunDetails.promise
+							}
 							if (request.method === "POST" && url.pathname === path + "/run") {
 								assert.fail("The input form called the endpoint for runs without input")
 							}
@@ -180,6 +186,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Retry run")
 								await until(() => acknowledgements.length === 2, "the retried run receipt")
+								await until(() => requestedRunDetails, "the held numbered run read")
 								await text("Queued Handwritten notes")
 								expect(requests).toHaveLength(3)
 								const first = requests[0]
@@ -209,6 +216,12 @@ it.skipIf(!required && !chrome)(
 								expect(await evaluate<string>("document.activeElement?.getAttribute('href')")).toBe(
 									`/automations/${automation.id}/runs/${receipt.run}`,
 								)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Latest requested run"] [role="status"]')?.textContent`,
+									),
+								).toBe(`Run #${receipt.run} completed.`)
+								firstRunDetails.resolve()
 
 								await click("Run with input")
 								await fill("#automation-run-json", JSON.stringify({ label: "Printed maps" }))
@@ -251,6 +264,7 @@ it.skipIf(!required && !chrome)(
 							}),
 						)
 					} finally {
+						firstRunDetails.resolve()
 						laterResponse.resolve()
 						await client.close()
 					}
