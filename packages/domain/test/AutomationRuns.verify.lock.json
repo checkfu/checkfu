@@ -432,7 +432,7 @@
 			},
 			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined ||\n\t\t\t(before.delegation === after.delegation && before.parallel === after.parallel)"
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
 			},
 			"CreateAgent.NewAgentStartsAtVersionOne": {
 				"kind": "transition",
@@ -573,10 +573,6 @@
 			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every((event) =>\n\t\t\t\tevent._tag !== \"automation_run.child_released\" || canReleaseChild(before, event.child_run_id),\n\t\t\t)"
-			},
-			"AutomationRunControl.ParallelAndSerialDelegationsDoNotOverlap": {
-				"kind": "invariant",
-				"source": "(state) =>\n\t\t\tstate.delegation === undefined || state.parallel === undefined"
 			}
 		}
 	}

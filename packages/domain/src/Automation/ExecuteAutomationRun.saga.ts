@@ -1443,9 +1443,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (stop !== "finished") {
 				yield* stopWorkflowDelegation(
 					Effect.gen(function* () {
-						const { delegation, parallel } = yield* controls.get(key)
+						const { delegation } = yield* controls.get(key)
 						yield* Effect.forEach(
-							parallelWorkflowChildren(parallel),
+							parallelWorkflowChildren(delegation),
 							({ child_run_id }) => cancelChild(child_run_id),
 							{
 								discard: true,

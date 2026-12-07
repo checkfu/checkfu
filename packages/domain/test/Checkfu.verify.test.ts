@@ -390,7 +390,6 @@ const STANDING = {
 	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
 	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
-	"AutomationRunControl.ParallelAndSerialDelegationsDoNotOverlap": "proved",
 	"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": "proved",
 	"AutomationState.StateStaysWithinItsKeyAndByteBudget": "proved",
 	"AutomationState.SealedStateIsEmpty": "proved",

@@ -318,10 +318,10 @@ it.effect("claims each parallel branch once within its owner's workspace and bra
 		).toBe("None")
 		expect((yield* branches.send(start(3), { commandId: "old-branch" })).events).toEqual([])
 		const control = yield* controls.get(run_id)
-		expect(parallelWorkflowChildren(control.parallel)).toHaveLength(
+		expect(parallelWorkflowChildren(control.delegation)).toHaveLength(
 			MAX_AUTOMATION_PARALLEL_BRANCHES,
 		)
-		expect(control.delegation).toBeUndefined()
+		expect(control.delegation?.type).toBe("parallel")
 		expect((yield* automations.get(child)).runs).toBe(MAX_AUTOMATION_PARALLEL_BRANCHES)
 	}).pipe(
 		Effect.provide(WorkflowChildAdmission.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
