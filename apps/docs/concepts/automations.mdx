@@ -214,7 +214,7 @@ Platform events run active automations only. A workflow cannot fire itself or an
 
 ### Step outputs
 
-Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat.
+Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.
 
 Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 
