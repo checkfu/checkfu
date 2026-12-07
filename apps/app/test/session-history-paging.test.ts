@@ -261,6 +261,7 @@ it.each(["live answer", "termination", "navigation"] as const)(
 			if (stop === "navigation") {
 				await page.unmount()
 			} else {
+				await waitFor(() => expect(source).toBeDefined())
 				await flush(async () => {
 					if (stop === "termination") {
 						const type = "session.status_terminated"
@@ -363,6 +364,7 @@ it.each([
 		const page = await open()
 		await page.findByText("Previously committed")
 		try {
+			await waitFor(() => expect(live).toBeDefined())
 			await flush(async () => {
 				for (const frame of previewEvents("evt_draft", "Unfinished reply")) {
 					emit(frame)

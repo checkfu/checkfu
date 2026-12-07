@@ -5,7 +5,6 @@ import { sessionDetails } from "../session-details-api.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"
 import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
-import { watchSessionActivity } from "../session-live.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { SessionKey, SessionsChanged } from "./SessionCache.ts"
 
@@ -175,6 +174,7 @@ type SessionActivity = typeof SessionActivity.Type
 export const followSession = (sessionId: string, after: number) =>
 	Stream.unwrap(
 		Effect.gen(function* () {
+			const { watchSessionActivity } = yield* Effect.promise(() => import("../session-live.ts"))
 			const queue = yield* Queue.unbounded<SessionActivity>()
 			const emit = (message: SessionActivity) => Queue.offerUnsafe(queue, message)
 			yield* Effect.acquireRelease(

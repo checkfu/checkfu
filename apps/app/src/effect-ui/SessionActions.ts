@@ -1,10 +1,9 @@
 import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
-import { sessionDetails } from "../session-details-api.ts"
-import { answerFailure, sendFailure } from "../session-errors.ts"
+import { newIdempotencyKey } from "../api.ts"
 import { allowEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
 import { ReadSession, SessionKey } from "./SessionData.ts"
+import { SessionImageDraft } from "./SessionImages.ts"
 import { SessionsChanged } from "./SessionCache.ts"
 
 export const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
@@ -29,7 +28,7 @@ export const answerEvent = (id: string, kind: AnswerKind, value: string, failed:
 }
 
 export const SessionWrite = UiSchema.TaggedEnum({
-	Send: { text: Schema.String, key: Schema.String },
+	Send: { text: Schema.String, images: Schema.Array(SessionImageDraft), key: Schema.String },
 	Interrupt: { key: Schema.String },
 	Archive: {},
 	Rename: { title: Schema.NullOr(Schema.String) },
@@ -41,45 +40,13 @@ export const SessionWrite = UiSchema.TaggedEnum({
 		key: Schema.String,
 	},
 })
-type SessionWrite = typeof SessionWrite.Type
+export type SessionWrite = typeof SessionWrite.Type
 
-const WriteOutcome = UiSchema.TaggedEnum({
+export const WriteOutcome = UiSchema.TaggedEnum({
 	Saved: {},
 	Refused: { error: Schema.String, signedOut: Schema.Boolean, settled: Schema.Boolean },
 })
 export const WriteReceipt = Schema.Struct({ action: SessionWrite, outcome: WriteOutcome })
-
-const applyWrite = async (sessionId: string, action: SessionWrite): Promise<void> => {
-	switch (action._tag) {
-		case "Send":
-			await sessionDetails.send(
-				sessionId,
-				{
-					events: [{ type: "user.message", content: [{ type: "text", text: action.text }] }],
-				},
-				action.key,
-			)
-			break
-		case "Interrupt":
-			await sessionDetails.send(sessionId, { events: [{ type: "user.interrupt" }] }, action.key)
-			break
-		case "Answer":
-			await sessionDetails.send(
-				sessionId,
-				{
-					events: [answerEvent(action.id, action.kind, action.value, action.failed)],
-				},
-				action.key,
-			)
-			break
-		case "Rename":
-			await sessionDetails.rename(sessionId, action.title)
-			break
-		case "Archive":
-			await sessionDetails.archive(sessionId)
-			break
-	}
-}
 
 export class WriteSession extends Command.Service<WriteSession>()("dashboard/WriteSession", {
 	args: { ...SessionKey, action: SessionWrite },
@@ -88,26 +55,17 @@ export class WriteSession extends Command.Service<WriteSession>()("dashboard/Wri
 	invalidates: ({ sessionId }) => [ReadSession.entry({ sessionId }), SessionsChanged],
 }) {
 	static readonly layer = this.toLayer(({ sessionId, action }) =>
-		Effect.promise(async () => {
-			try {
-				await applyWrite(sessionId, action)
-				return { action, outcome: WriteOutcome.Saved() }
-			} catch (error) {
-				const problem =
-					action._tag === "Answer"
-						? answerFailure(error)
-						: action._tag === "Send"
-							? sendFailure(error)
-							: error
-				return {
-					action,
-					outcome: WriteOutcome.Refused({
-						error: errorMessage(problem),
-						signedOut: isSignedOut(error),
-						settled: action._tag === "Answer" && error instanceof ApiError && error.status === 409,
-					}),
-				}
-			}
+		Effect.gen(function* () {
+			const actions = yield* Effect.promise(() => import("./SessionWrite.ts").catch(() => null))
+			const outcome =
+				actions === null
+					? WriteOutcome.Refused({
+							error: "Could not load Session actions. Retry the request.",
+							signedOut: false,
+							settled: false,
+						})
+					: yield* Effect.promise(() => actions.writeSession(sessionId, action))
+			return { action, outcome }
 		}),
 	)
 }

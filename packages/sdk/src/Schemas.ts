@@ -837,10 +837,9 @@ export const TextBlocks = Schema.Array(TextBlock).check(Schema.isMinLength(1))
 export type TextBlocks = typeof TextBlocks.Type
 export const SystemMessageContent = TextBlocks.check(Schema.isMaxLength(1000))
 
-export const IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const
+export { IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "./Limits.ts"
 export const ImageMediaType = Schema.Literals(IMAGE_MEDIA_TYPES)
 export type ImageMediaType = typeof ImageMediaType.Type
-export const MAX_MESSAGE_IMAGES = 8
 export const MAX_IMAGE_INPUT_BYTES = 1_500_000
 const ImageFileId = Schema.String.check(
 	Schema.isMinLength(1),
@@ -1808,6 +1807,7 @@ import {
 	MAX_ARTIFACT_PATH_LENGTH,
 	MAX_FILE_NAME_LENGTH,
 	MAX_INLINE_TOTAL_BYTES,
+	IMAGE_MEDIA_TYPES,
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_VAULTS,
 	MAX_MACHINE_CREDENTIALS,
