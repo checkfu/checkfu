@@ -63,17 +63,15 @@ The HTTP example saves the completed download after curl succeeds. A failed tran
 
 ```ts
 import Checkfu from "@checkfu/sdk"
-import { createWriteStream } from "node:fs"
-import { readFile } from "node:fs/promises"
+import { createReadStream, createWriteStream } from "node:fs"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 
 const client = new Checkfu()
 try {
 	const file = await client.files.upload({
-		filename: "report.pdf",
 		content_type: "application/pdf",
-		body: await readFile("report.pdf"),
+		body: createReadStream("report.pdf"),
 	})
 	const response = await client.files.download(file.id)
 	await pipeline(
@@ -84,6 +82,8 @@ try {
 	await client.close()
 }
 ```
+
+`body` takes a `File`, `Blob`, fetch `Response`, `ReadableStream`, Node read stream or other async iterable of bytes, `Uint8Array` or `ArrayBuffer`. When you omit `filename`, the SDK takes it from a `File` name, a read stream's path or a `Response` URL, and fails if it finds none. When you omit `content_type`, a `File` or `Blob` type is used. The SDK reads the body into memory and refuses it past the size limit. `toFile(value, name?, { type })` from `@checkfu/sdk` turns any of these into a `File`.
 
 The download endpoint sends an ETag based on the content digest. A matching `If-None-Match` returns HTTP 304 with an empty body. Use `Range` for partial downloads and `If-Range` to receive the full file when the validator is stale. The SDK returns the HTTP `Response` without reading its body, so the file streams. `client.files.bytes(id)` returns the whole file as a `Uint8Array` instead.
 
@@ -99,8 +99,7 @@ checkfu files upload ./report.pdf --expires-in-seconds 86400
 
 ```ts
 const file = await client.files.upload({
-	filename: "report.pdf",
-	body: await readFile("report.pdf"),
+	body: createReadStream("report.pdf"),
 	expires_in_seconds: 86400,
 })
 ```

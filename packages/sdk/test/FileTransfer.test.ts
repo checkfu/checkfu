@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
 import { BadRequestError } from "../src/Errors.ts"
+import { toFile } from "../src/FileTransfer.ts"
 import type { UploadFileParams } from "../src/FileTransfer.ts"
 import { MAX_FILE_BYTES } from "../src/Limits.ts"
 
@@ -342,6 +343,159 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 				message: "Could not read the file upload body.",
 			})
 			expect(blobReads).toBe(1)
+		})
+	})
+})
+
+describe("Uploadable bodies and toFile", () => {
+	const recording = () => {
+		const seen: Array<{ query: string; bytes: Array<number> }> = []
+		const client = new Checkfu({
+			apiKey: "ck_test_key",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				seen.push({
+					query: new URL(request.url).search,
+					bytes: Array.from(new Uint8Array(await request.arrayBuffer())),
+				})
+				return Response.json(file, { status: 201 })
+			},
+		})
+		return { client, seen }
+	}
+
+	const chunks = (...parts: ReadonlyArray<ReadonlyArray<number>>) =>
+		parts.map((part) => Uint8Array.from(part))
+
+	const readStreamLike = (path: string, parts: ReadonlyArray<Uint8Array>) => ({
+		path,
+		async *[Symbol.asyncIterator]() {
+			yield* parts
+		},
+	})
+
+	const withUrl = (response: Response, url: string): Response =>
+		Object.defineProperty(response, "url", { value: url })
+
+	it("infers the filename and type from each kind of body", async () => {
+		const { client, seen } = recording()
+		try {
+			await client.files.upload({
+				body: new File([Uint8Array.from([1, 2])], "report.pdf", { type: "application/pdf" }),
+			})
+			await client.files.upload({
+				body: withUrl(new Response(Uint8Array.from([3])), "https://example.test/a/q%201.csv?x=1"),
+			})
+			await client.files.upload({ body: readStreamLike("/tmp/out/notes.txt", chunks([4], [5, 6])) })
+			await client.files.upload({
+				body: new ReadableStream({
+					start(controller) {
+						controller.enqueue(Uint8Array.from([7]))
+						controller.enqueue(Uint8Array.from([8]))
+						controller.close()
+					},
+				}),
+				filename: "stream.bin",
+			})
+			await client.files.upload({ body: Uint8Array.from([9]), filename: "bytes.bin" })
+			await client.files.upload({ body: Uint8Array.from([10]).buffer, filename: "buffer.bin" })
+			await client.files.upload({
+				body: new File(["x"], "typed.txt", { type: "text/plain; charset=utf-8" }),
+			})
+		} finally {
+			await client.close()
+		}
+		expect(seen).toEqual([
+			{ query: "?filename=report.pdf&content_type=application%2Fpdf", bytes: [1, 2] },
+			{ query: "?filename=q+1.csv", bytes: [3] },
+			{ query: "?filename=notes.txt", bytes: [4, 5, 6] },
+			{ query: "?filename=stream.bin", bytes: [7, 8] },
+			{ query: "?filename=bytes.bin", bytes: [9] },
+			{ query: "?filename=buffer.bin", bytes: [10] },
+			{
+				query: "?filename=typed.txt&content_type=text%2Fplain%3B+charset%3Dutf-8",
+				bytes: [120],
+			},
+		])
+	})
+
+	it("asks for a filename it cannot infer before reading the body", async () => {
+		const { client, seen } = recording()
+		let reads = 0
+		const body = {
+			async *[Symbol.asyncIterator]() {
+				reads += 1
+				yield Uint8Array.from([1])
+			},
+		}
+		try {
+			for (const unnamed of [new Blob(["x"]), new Response("x"), body]) {
+				await expect(client.files.upload({ body: unnamed })).rejects.toMatchObject({
+					_tag: "CheckfuConfigError",
+					message: expect.stringContaining("Pass a filename"),
+				})
+			}
+		} finally {
+			await client.close()
+		}
+		expect([reads, seen.length]).toEqual([0, 0])
+	})
+
+	it("refuses streamed bodies past the size limit and releases the source", async () => {
+		const { client, seen } = recording()
+		let released = false
+		const body = {
+			async *[Symbol.asyncIterator]() {
+				try {
+					yield new Uint8Array(1)
+					yield new Uint8Array(MAX_FILE_BYTES)
+					yield new Uint8Array(1)
+				} finally {
+					released = true
+				}
+			},
+		}
+		const declared = new Response("x", {
+			headers: { "content-length": String(MAX_FILE_BYTES + 1) },
+		})
+		try {
+			for (const oversized of [body, declared]) {
+				await expect(
+					client.files.upload({ body: oversized, filename: "big.bin" }),
+				).rejects.toMatchObject({
+					_tag: "CheckfuConfigError",
+					message: `File uploads may be at most ${MAX_FILE_BYTES} bytes.`,
+				})
+			}
+		} finally {
+			await client.close()
+		}
+		expect([released, seen.length]).toEqual([true, 0])
+	})
+
+	it("turns any body into a File with toFile", async () => {
+		const fromStream = await toFile(
+			readStreamLike("/srv/data.json", chunks([123], [125])),
+			undefined,
+			{ type: "application/json" },
+		)
+		expect([fromStream.name, fromStream.type, fromStream.size]).toEqual([
+			"data.json",
+			"application/json",
+			2,
+		])
+		const renamed = await toFile(new File(["abc"], "old.txt", { type: "text/plain" }), "new.txt")
+		expect([renamed.name, renamed.type, await renamed.text()]).toEqual([
+			"new.txt",
+			"text/plain",
+			"abc",
+		])
+		const fromResponse = await toFile(withUrl(new Response("hi"), "https://example.test/hello.txt"))
+		expect([fromResponse.name, await fromResponse.text()]).toEqual(["hello.txt", "hi"])
+		await expect(toFile(Uint8Array.from([1]))).rejects.toMatchObject({
+			_tag: "CheckfuConfigError",
 		})
 	})
 })
