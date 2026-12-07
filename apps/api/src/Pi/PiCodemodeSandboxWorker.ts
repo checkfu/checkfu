@@ -1,12 +1,19 @@
 import { withScriptBounds } from "@checkfu/harnesses/pi"
-import { MAX_AUTOMATION_CODE_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_CODE_OUTPUT_BYTES,
+	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+} from "@checkfu/sdk/Schemas"
 import {
 	CodemodeSandboxDurableObject,
 	createInlineCodemodeSandbox,
 } from "@earendil-works/pi-codemode/cloudflare"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import type { SandboxWorkflowRequest, SandboxWorkflowResult } from "./PiCodemode.ts"
+import type {
+	SandboxWorkflowCall,
+	SandboxWorkflowRequest,
+	SandboxWorkflowResult,
+} from "./PiCodemode.ts"
 
 // Workerd freezes wall time during synchronous execution and can share an isolate
 // between objects. Give short workflow deadlines proportionally less VM fuel.
@@ -16,39 +23,60 @@ const utf8 = new TextEncoder()
 const json = Schema.decodeUnknownOption(Schema.Json)
 
 export class CodemodeSandbox extends CodemodeSandboxDurableObject {
-	async executeWorkflow({
-		script,
-		input,
-		timeout,
-	}: SandboxWorkflowRequest): Promise<SandboxWorkflowResult> {
+	async executeWorkflow(
+		{ script, input, timeout, tools }: SandboxWorkflowRequest,
+		call?: SandboxWorkflowCall,
+	): Promise<SandboxWorkflowResult> {
 		const sandbox = withScriptBounds(
 			createInlineCodemodeSandbox({
 				interruptBudget: Math.min(
 					this.maxInterruptBudget,
-					timeout * WORKFLOW_INTERRUPT_POLLS_PER_SECOND,
+					Math.min(timeout, MAX_AUTOMATION_CODE_TIMEOUT_SECONDS) *
+						WORKFLOW_INTERRUPT_POLLS_PER_SECOND,
 				),
 				memoryLimitBytes: this.maxMemoryLimitBytes,
 			}),
 		)
 		const source = `const { trigger, nodes } = JSON.parse(${JSON.stringify(input)});\n${script}`
-		// The bounds wrap start(). A workflow declares no host tools or globals.
-		const execution = await sandbox.start(source, {
+		let invoked = 0
+		let delivered = 0
+		const run = sandbox.start(source, {
 			startedAt: Date.now(),
 			seed: Math.floor(Math.random() * 2 ** 32),
 			timeoutMs: timeout * 1000,
-			onCall: () => undefined,
-		}).result
+			tools: call === undefined ? [] : (tools ?? []).map((name) => ({ name })),
+			onCall: ({ id, name, args }) => {
+				if (call === undefined) {
+					return
+				}
+				const ordinal = ++invoked
+				void Promise.resolve()
+					.then(() => call(name, args, ordinal))
+					.then(
+						(outcome) => run.deliver(++delivered, Date.now(), id, outcome),
+						() =>
+							run.deliver(++delivered, Date.now(), id, {
+								ok: false,
+								message: "The script tool is unavailable.",
+							}),
+					)
+			},
+		})
+		const execution = await run.result
 		if (!execution.ok) {
-			return { error: execution.error.kind === "timeout" ? "code_timeout" : "code_failed" }
+			return {
+				script_tools_supported: true,
+				error: execution.error.kind === "timeout" ? "code_timeout" : "code_failed",
+			}
 		}
 		const output = json(execution.value ?? null)
 		if (Option.isNone(output)) {
-			return { error: "code_result_invalid" }
+			return { script_tools_supported: true, error: "code_result_invalid" }
 		}
 		if (utf8.encode(JSON.stringify(output.value)).length > MAX_AUTOMATION_CODE_OUTPUT_BYTES) {
-			return { error: "code_result_too_large" }
+			return { script_tools_supported: true, error: "code_result_too_large" }
 		}
-		return { output: output.value }
+		return { script_tools_supported: true, output: output.value }
 	}
 }
 

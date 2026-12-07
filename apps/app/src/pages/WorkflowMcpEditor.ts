@@ -57,6 +57,7 @@ export function workflowMcpFields<M>(
 	draft: McpDraft,
 	busy: boolean,
 	update: (draft: McpDraft) => M,
+	showArguments = true,
 ) {
 	const endpoint = draft.url.trim()
 	const credential = draft.credential
@@ -125,21 +126,24 @@ export function workflowMcpFields<M>(
 				.disabled(busy)
 				.on("input", ({ value }) => update({ ...draft, name: value })),
 		]),
-		Field(
-			h,
-			{
-				id: `${field}-arguments`,
-				label: "Tool arguments",
-				description: "A JSON object. Use templates inside string values to pass data from the run.",
-				...(argsError ? { error: "Enter a JSON object for the tool arguments." } : {}),
-			},
-			(attrs) => [
-				Textarea(h, { invalid: argsError, style: styles.source })
-					.attrs({ ...attrs, rows: "4", spellcheck: "false", autocapitalize: "off" })
-					.value(draft.arguments)
-					.disabled(busy)
-					.on("input", ({ value }) => update({ ...draft, arguments: value })),
-			],
-		),
+		showArguments
+			? Field(
+					h,
+					{
+						id: `${field}-arguments`,
+						label: "Tool arguments",
+						description:
+							"A JSON object. Use templates inside string values to pass data from the run.",
+						...(argsError ? { error: "Enter a JSON object for the tool arguments." } : {}),
+					},
+					(attrs) => [
+						Textarea(h, { invalid: argsError, style: styles.source })
+							.attrs({ ...attrs, rows: "4", spellcheck: "false", autocapitalize: "off" })
+							.value(draft.arguments)
+							.disabled(busy)
+							.on("input", ({ value }) => update({ ...draft, arguments: value })),
+					],
+				)
+			: null,
 	]
 }

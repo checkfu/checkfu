@@ -1,10 +1,33 @@
-import { WorkflowCode, WorkflowCodeRefused } from "@checkfu/domain/Automation/WorkflowCode.external"
-import { MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	WorkflowCode,
+	WorkflowCodeRefused,
+	WorkflowScriptDispatch,
+} from "@checkfu/domain/Automation/WorkflowCode.external"
+import type { WorkflowCodeRequest } from "@checkfu/domain/Automation/WorkflowCode.external"
+import { workflowToolOutcomeUnconfirmed } from "@checkfu/domain/Automation/WorkflowTool.external"
+import {
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	DEFAULT_AUTOMATION_SCRIPT_CALLS,
+	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
+import type { AutomationScriptCall, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import { codemodeSandboxes } from "../Pi/PiCodemode.ts"
+import type { SandboxWorkflowCall } from "../Pi/PiCodemode.ts"
 import { placement, placedStub } from "../Placement.ts"
+import { makeAutomationTool } from "./AutomationTool.ts"
 
 const utf8 = new TextEncoder()
+const isArguments = Schema.is(Schema.JsonObject)
 
 const messages = {
 	code_input_too_large: "The script input exceeds 64 KiB.",
@@ -13,37 +36,148 @@ const messages = {
 	code_failed: "The workflow script could not complete.",
 	code_result_invalid: "The script must return a JSON value.",
 	code_result_too_large: "The script result exceeds 2 KiB.",
+	code_call_limit: "The script exceeded its tool call limit.",
+	code_tool_result_too_large: "The script tool result exceeds 256 KiB.",
+	code_tool_arguments_invalid: "A script tool takes a JSON object as its argument.",
+	code_tool_unavailable: "The script tool was not declared.",
+	tool_outcome_unconfirmed: workflowToolOutcomeUnconfirmed.message,
 } as const
 
-const refusal = (error_type: keyof typeof messages) =>
-	WorkflowCodeRefused.make({ error_type, message: messages[error_type], unrecoverable: false })
+type CodeError = keyof typeof messages
+
+const refusal = (error_type: CodeError, calls: ReadonlyArray<AutomationScriptCall> = []) =>
+	WorkflowCodeRefused.make({
+		error_type,
+		message: messages[error_type],
+		unrecoverable: false,
+		...(calls.length === 0 ? {} : { script_calls: calls }),
+	})
+
+const makeScriptCalls = Effect.fnUntraced(function* (
+	toolAdapter: ReturnType<typeof makeAutomationTool>,
+	call_id: string,
+	workspace_id: WorkspaceId,
+	request: WorkflowCodeRequest,
+	scope: Scope.Scope,
+) {
+	const tools = request.tools ?? {}
+	const maxCalls = request.max_calls ?? DEFAULT_AUTOMATION_SCRIPT_CALLS
+	const dispatch = yield* WorkflowScriptDispatch
+	if (dispatch === null) {
+		return yield* Effect.fail(refusal("code_unavailable"))
+	}
+	if (yield* dispatch.claimed) {
+		return yield* Effect.fail(refusal("tool_outcome_unconfirmed"))
+	}
+	const mayWrite = yield* Effect.cached(dispatch.claim)
+	const dispatched = new Set<number>()
+	const trace = new Map<number, AutomationScriptCall>()
+	let limit: CodeError | undefined
+
+	const callTool = Effect.fnUntraced(function* (name: string, args: unknown, call: number) {
+		const tool = Object.hasOwn(tools, name) ? tools[name] : undefined
+		if (tool === undefined) {
+			return yield* Effect.fail(refusal("code_tool_unavailable"))
+		}
+		if (!isArguments(args)) {
+			return yield* Effect.fail(refusal("code_tool_arguments_invalid"))
+		}
+		if (tool.idempotent !== true && !(yield* mayWrite)) {
+			return yield* Effect.fail(refusal("tool_outcome_unconfirmed"))
+		}
+		return yield* toolAdapter.call({
+			call_id: `${call_id}/${call}`,
+			workspace_id,
+			request: {
+				target: tool.target,
+				vault_id: tool.vault_id,
+				credential_id: tool.credential_id,
+				arguments: args,
+			},
+		})
+	})
+	const invoke = Effect.fnUntraced(function* (tool: string, args: unknown, call: number) {
+		if (!Number.isSafeInteger(call) || call < 1 || call > maxCalls || dispatched.has(call)) {
+			limit = "code_call_limit"
+			return { ok: false as const, message: messages[limit] }
+		}
+		dispatched.add(call)
+		const startedAt = yield* Clock.currentTimeMillis
+		trace.set(call, { tool, call, duration_ms: 0, error_type: "tool_outcome_unconfirmed" })
+		const result = yield* Effect.result(callTool(tool, args, call))
+		const duration_ms = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
+		if (Result.isSuccess(result)) {
+			trace.set(call, { tool, call, duration_ms })
+			return { ok: true as const, value: result.success.output }
+		}
+		const { error_type, message } = result.failure
+		if (error_type === "tool_result_too_large") {
+			limit ??= "code_tool_result_too_large"
+		}
+		trace.set(call, { tool, call, duration_ms, error_type })
+		return { ok: false as const, message }
+	})
+	const run = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
+	const call: SandboxWorkflowCall = (name, args, ordinal) =>
+		run(Effect.forkIn(invoke(name, args, ordinal), scope).pipe(Effect.flatMap(Fiber.join)))
+	return {
+		call,
+		trace: () => Array.from(trace.values()).toSorted((a, b) => a.call - b.call),
+		limit: () => limit,
+	}
+})
 
 export const AutomationCodeLive = WorkflowCode.toLayer(
 	Effect.gen(function* () {
 		const where = yield* Effect.orDie(placement)
 		const sandboxFor = placedStub(yield* codemodeSandboxes, where)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		const toolAdapter = makeAutomationTool(
+			harness,
+			yield* makeWorkspaceCredentialCheck,
+			MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
+		)
 		return {
-			run: Effect.fn(function* ({ call_id, request }) {
+			run: Effect.fn(function* ({ call_id, workspace_id, request }) {
 				const input = JSON.stringify(request.input)
 				if (utf8.encode(input).length > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
 					return yield* Effect.fail(refusal("code_input_too_large"))
 				}
-				const result = yield* sandboxFor(call_id)
-					.executeWorkflow({
-						input,
-						script: request.script,
-						timeout: request.timeout,
-					})
+				const tools = Object.keys(request.tools ?? {})
+				const scope = yield* Scope.Scope
+				const calls =
+					tools.length === 0
+						? undefined
+						: yield* makeScriptCalls(toolAdapter, call_id, workspace_id, request, scope)
+				const outcome = yield* sandboxFor(call_id)
+					.executeWorkflow(
+						{
+							input,
+							script: request.script,
+							timeout: request.timeout,
+							...(calls === undefined ? {} : { tools }),
+						},
+						calls?.call,
+					)
 					.pipe(
-						Effect.mapError(() => refusal("code_unavailable")),
-						// The caller's deadline can elapse while the isolated VM is computing.
+						Effect.mapError(() => refusal("code_unavailable", calls?.trace())),
 						Effect.timeoutOrElse({
 							duration: request.timeout * 1000,
-							orElse: () => Effect.fail(refusal("code_timeout")),
+							orElse: () => Effect.fail(refusal(calls?.limit() ?? "code_timeout", calls?.trace())),
 						}),
 					)
-				return "error" in result ? yield* Effect.fail(refusal(result.error)) : result
-			}),
+				const script_calls = calls?.trace() ?? []
+				const limit = calls?.limit()
+				if (limit !== undefined) {
+					return yield* Effect.fail(refusal(limit, script_calls))
+				}
+				if (calls !== undefined && outcome.script_tools_supported !== true) {
+					return yield* Effect.fail(refusal("code_unavailable", script_calls))
+				}
+				return "error" in outcome
+					? yield* Effect.fail(refusal(outcome.error, script_calls))
+					: { output: outcome.output, ...(script_calls.length === 0 ? {} : { script_calls }) }
+			}, Effect.scoped),
 		}
 	}),
 )

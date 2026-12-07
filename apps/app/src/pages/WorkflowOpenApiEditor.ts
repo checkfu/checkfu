@@ -225,6 +225,7 @@ export function workflowOpenApiFields<M>(
 	draft: OpenApiDraft,
 	busy: boolean,
 	edit: (draft: OpenApiDraft) => M,
+	showArguments = true,
 ) {
 	const { target, credential } = draft
 	const badArguments = readArguments(draft.arguments)._tag === "None"
@@ -264,21 +265,24 @@ export function workflowOpenApiFields<M>(
 						.attrs(sx(styles.schema))
 						.children(JSON.stringify(target.operation.input_schema, null, 2)),
 				),
-		Field(
-			h,
-			{
-				id: `${field}-arguments`,
-				label: "Operation arguments",
-				description: "A JSON object. Use templates inside string values to pass data from the run.",
-				...(badArguments ? { error: "Enter a JSON object for the operation arguments." } : {}),
-			},
-			(attrs) => [
-				Textarea(h, { invalid: badArguments, style: ui.code })
-					.attrs({ ...attrs, rows: "4", spellcheck: "false" })
-					.value(draft.arguments)
-					.disabled(busy)
-					.on("input", ({ value }) => edit({ ...draft, arguments: value })),
-			],
-		),
+		showArguments
+			? Field(
+					h,
+					{
+						id: `${field}-arguments`,
+						label: "Operation arguments",
+						description:
+							"A JSON object. Use templates inside string values to pass data from the run.",
+						...(badArguments ? { error: "Enter a JSON object for the operation arguments." } : {}),
+					},
+					(attrs) => [
+						Textarea(h, { invalid: badArguments, style: ui.code })
+							.attrs({ ...attrs, rows: "4", spellcheck: "false" })
+							.value(draft.arguments)
+							.disabled(busy)
+							.on("input", ({ value }) => edit({ ...draft, arguments: value })),
+					],
+				)
+			: null,
 	]
 }

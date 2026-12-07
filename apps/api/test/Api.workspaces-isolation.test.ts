@@ -475,7 +475,12 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 					arguments: {},
 				}
 				const each = { type: "each", items: "{{trigger.body.items}}", do: tool }
-				const graph = (action: typeof http | typeof tool | typeof each) => ({
+				const script = {
+					type: "code",
+					script: "return await tools.lookup({});",
+					tools: { lookup: { ...credential, target: tool.target } },
+				}
+				const graph = (action: typeof http | typeof tool | typeof each | typeof script) => ({
 					start: "lookup",
 					nodes: {
 						lookup: { ...action, then: { out: "done", error: null } },
@@ -491,14 +496,16 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 						},
 					},
 				})
-				for (const action of [http, tool, each]) {
+				for (const action of [http, tool, each, script]) {
 					const attempted = yield* call(
 						"POST",
 						"/v1/automations",
 						{ ...definitionB, ...graph(action) },
 						headersB,
 					)
-					expect(attempted).toMatchObject(credentialProblem("lookup"))
+					expect(attempted).toMatchObject(
+						credentialProblem(action === script ? "lookup.lookup" : "lookup"),
+					)
 				}
 				const polling = { url: "https://api.alpha.example/poll", every_seconds: 300, credential }
 				expect(

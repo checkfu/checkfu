@@ -13,6 +13,7 @@ import {
 	isDecisionCredentialProvider,
 	MAX_AUTOMATION_CODE_LENGTH,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+	MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_CONDITIONS,
 	MAX_AUTOMATION_IF_CASES,
 	MAX_AUTOMATION_NODES,
@@ -145,6 +146,7 @@ import {
 	workflowEachFields,
 } from "./WorkflowEachEditor.ts"
 import { ScriptSourceInput, workflowScriptSource } from "./WorkflowScriptSource.ts"
+import { WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -383,7 +385,9 @@ function stepTimeoutLimit(node: TimedStep) {
 		case "agent":
 			return MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS
 		case "code":
-			return MAX_AUTOMATION_CODE_TIMEOUT_SECONDS
+			return Object.keys(node.tools ?? {}).length === 0
+				? MAX_AUTOMATION_CODE_TIMEOUT_SECONDS
+				: MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS
 		default:
 			return MAX_AUTOMATION_WAIT_SECONDS
 	}
@@ -1166,6 +1170,21 @@ function scriptFields(
 			busy,
 			(value) => Message.ScriptSource({ id, value }),
 		),
+		WorkflowScriptTools(h, {
+			key: id,
+			props: {
+				field: `workflow-${id}-script-tool`,
+				busy,
+				...(node.tools === undefined ? {} : { tools: node.tools }),
+				...(node.max_calls === undefined ? {} : { max_calls: node.max_calls }),
+			},
+			onEmit: {
+				Changed: ({ _tag, ...settings }) => {
+					const { tools: _tools, max_calls: _limit, ...other } = node
+					return Message.Replace({ id, node: { ...other, ...settings } })
+				},
+			},
+		}),
 		stepTimeoutField(h, id, node, invalidTimeout, busy),
 		guardFields,
 		h.div.attrs({ role: "group", "aria-label": "Script outcomes", ...sx(styles.row) }).children(

@@ -9,7 +9,11 @@ import {
 	PositiveInt,
 	ResourceId,
 } from "./SchemaPrimitives.ts"
-import { MAX_AUTOMATION_CRITERIA_ATTEMPTS, AutomationNodeId } from "./AutomationRuns.ts"
+import {
+	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	AutomationNodeId,
+	AutomationScriptToolName,
+} from "./AutomationRuns.ts"
 import { AutomationCredential, InboundBindingId } from "./AutomationTriggers.ts"
 export {
 	MAX_IDENTIFIER_LENGTH,
@@ -26,6 +30,7 @@ export {
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	AutomationNodeId,
 	AutomationRunStep,
+	AutomationScriptCall,
 	AutomationRunFirstTurnStatus,
 	AutomationRunOutcome,
 	AutomationRunStatus,
@@ -1573,6 +1578,12 @@ export const MAX_AUTOMATION_WAIT_SECONDS = 30 * 24 * 60 * 60
 export const MAX_AUTOMATION_HTTP_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_CODE_LENGTH = 16_384
 export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
+export const MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS = 300
+export const MAX_AUTOMATION_SCRIPT_TOOLS = 16
+export const MAX_AUTOMATION_SCRIPT_CALLS = 16
+export const DEFAULT_AUTOMATION_SCRIPT_CALLS = 8
+export const MAX_AUTOMATION_EACH_SCRIPT_CALLS = 400
+export const MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES = 256 * 1024
 export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_EACH_ITEMS = 50
@@ -1740,6 +1751,25 @@ export const AutomationToolNode = Schema.Struct({
 }).annotate({ identifier: "AutomationToolNode" })
 export type AutomationToolNode = typeof AutomationToolNode.Type
 
+const AutomationScriptTool = Schema.Struct({
+	target: AutomationToolTarget,
+	vault_id: ResourceId,
+	credential_id: ResourceId,
+	idempotent: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Allow repeating the call only if the operation is safe to repeat.",
+		}),
+	),
+})
+
+export const AutomationScriptTools = Schema.Record(
+	AutomationScriptToolName,
+	AutomationScriptTool,
+).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
+export const AutomationScriptCallLimit = PositiveInt.check(
+	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_CALLS),
+)
+
 const AutomationCodeNode = Schema.Struct({
 	type: Schema.Literal("code"),
 	script: Schema.String.check(
@@ -1747,8 +1777,10 @@ const AutomationCodeNode = Schema.Struct({
 		Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
 	),
 	timeout: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)),
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS)),
 	),
+	tools: Schema.optionalKey(AutomationScriptTools),
+	max_calls: Schema.optionalKey(AutomationScriptCallLimit),
 	guard: Schema.optionalKey(AutomationGuard),
 	then: AutomationActionExits,
 })

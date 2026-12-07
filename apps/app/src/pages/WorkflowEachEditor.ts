@@ -3,6 +3,7 @@ import {
 	AutomationHttpNode,
 	MAX_AUTOMATION_CODE_LENGTH,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+	MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_EACH_CONCURRENCY,
 	MAX_AUTOMATION_EACH_ITEMS,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
@@ -36,6 +37,7 @@ import {
 	workflowOpenApiFields,
 } from "./WorkflowOpenApiEditor.ts"
 import { workflowScriptSource } from "./WorkflowScriptSource.ts"
+import { ScriptToolsFields, WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
 type EachNode = Extract<typeof AutomationNode.Encoded, { type: "each" }>
 type Action = EachNode["do"]
@@ -51,6 +53,7 @@ export const EachDraft = Schema.Struct({
 	action: Kind,
 	script: Schema.String,
 	timeout: Schema.String,
+	...ScriptToolsFields,
 	http: HttpAction,
 	headers: Schema.String,
 	mcp: McpDraft,
@@ -94,15 +97,26 @@ const inlineAction = <A extends { readonly then: unknown; readonly guard?: unkno
 	...action
 }: A) => action
 
+const scriptTimeoutLimit = (tools: EachDraft["tools"]) =>
+	Object.keys(tools ?? {}).length === 0
+		? MAX_AUTOMATION_CODE_TIMEOUT_SECONDS
+		: MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS
+
 function actionOf(draft: EachDraft): Action | undefined {
 	switch (draft.action) {
 		case "code": {
-			const timeout = wholeNumber(draft.timeout, MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)
+			const timeout = wholeNumber(draft.timeout, scriptTimeoutLimit(draft.tools))
 			return draft.script.trim() === "" ||
 				draft.script.length > MAX_AUTOMATION_CODE_LENGTH ||
 				timeout === undefined
 				? undefined
-				: { type: "code", script: draft.script, ...(timeout === null ? {} : { timeout }) }
+				: {
+						type: "code",
+						script: draft.script,
+						...(timeout === null ? {} : { timeout }),
+						...(draft.tools === undefined ? {} : { tools: draft.tools }),
+						...(draft.max_calls === undefined ? {} : { max_calls: draft.max_calls }),
+					}
 		}
 		case "http": {
 			const { headers } = parseHttpHeaders(draft.headers)
@@ -176,6 +190,8 @@ export function eachDraftOf(node: EachNode): EachDraft {
 			...draft,
 			script: action.script,
 			timeout: action.timeout === undefined ? "" : String(action.timeout),
+			...(action.tools === undefined ? {} : { tools: action.tools }),
+			...(action.max_calls === undefined ? {} : { max_calls: action.max_calls }),
 		}
 	}
 	const then = { out: null, error: null }
@@ -241,10 +257,25 @@ export function workflowEachFields<M>(
 						busy,
 						(script) => edit({ ...draft, script }),
 					),
+					WorkflowScriptTools(h, {
+						key: `${id}-action`,
+						props: {
+							field: `${field}-script-tool`,
+							busy,
+							...(draft.tools === undefined ? {} : { tools: draft.tools }),
+							...(draft.max_calls === undefined ? {} : { max_calls: draft.max_calls }),
+						},
+						onEmit: {
+							Changed: ({ _tag, ...settings }) => {
+								const { tools: _tools, max_calls: _limit, ...other } = draft
+								return edit({ ...other, ...settings })
+							},
+						},
+					}),
 					integer(
 						"timeout",
 						"Script timeout (seconds)",
-						MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+						scriptTimeoutLimit(draft.tools),
 						"Defaults to 5 seconds.",
 					),
 				]

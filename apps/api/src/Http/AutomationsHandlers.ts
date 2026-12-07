@@ -581,6 +581,11 @@ const workflowCredentialValidation = (hasCredential: WorkspaceCredentialCheck) =
 			if (action.type === "tool") {
 				yield* check(id, action)
 			}
+			if (action.type === "code") {
+				for (const [name, credential] of Object.entries(action.tools ?? {})) {
+					yield* check(`${id}.${name}`, credential)
+				}
+			}
 			if (action.type === "http" && action.credential !== undefined) {
 				yield* check(id, action.credential)
 			}
