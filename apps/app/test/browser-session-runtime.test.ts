@@ -28,6 +28,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeRuntimeSelectionTestServer
 				yield* Effect.promise(async () => {
 					const connection = {
+						dangerouslyAllowBrowser: true,
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,

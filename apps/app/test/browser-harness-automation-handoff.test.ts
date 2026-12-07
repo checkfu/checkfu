@@ -58,7 +58,11 @@ it.skipIf(!required && !chrome)(
 				deepSeekBaseUrl: started.baseUrl,
 				signal,
 			})
-			const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+			const client = new Checkfu({
+				dangerouslyAllowBrowser: true,
+				baseURL: worker.baseUrl,
+				apiKey: TEST_API_KEY,
+			})
 			const helpers = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
 				agentId: () => "",

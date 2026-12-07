@@ -47,6 +47,7 @@ it.skipIf(!required && !chrome)(
 				)
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,

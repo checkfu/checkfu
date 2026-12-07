@@ -36,6 +36,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
@@ -305,6 +306,7 @@ it.skipIf(!required && !chrome).for([
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,

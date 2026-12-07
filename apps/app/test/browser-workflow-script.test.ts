@@ -35,7 +35,11 @@ it.skipIf(!required && !chrome)(
 				},
 			})
 			const { baseUrl } = worker
-			const client = new Checkfu({ baseURL: baseUrl, apiKey: TEST_API_KEY })
+			const client = new Checkfu({
+				dangerouslyAllowBrowser: true,
+				baseURL: baseUrl,
+				apiKey: TEST_API_KEY,
+			})
 			const proxy: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)

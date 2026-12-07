@@ -17,6 +17,7 @@ import { EffectWebhooks } from "./Webhooks.ts"
 import type { CheckfuHttpApiClient } from "./Api.ts"
 import type { CheckfuConfigError } from "./Errors.ts"
 import { EffectResources } from "./generated/Resources.ts"
+import { platformHeaders } from "./Platform.ts"
 import type { Op } from "./generated/Resources.ts"
 import { normalizeMaxRetries, resolveTimeout } from "./Runtime.ts"
 import type {
@@ -203,7 +204,7 @@ const buildCheckfuClient = (params: {
 		)
 		const logger = yield* Effect.fromResult(resolveLogger(params.logLevel, params.logger))
 		const authedHttpClient = makeAuthorizedHttpClient(params.rawHttpClient, params.apiKey, {
-			defaultHeaders,
+			defaultHeaders: mergeHeaderMaps(platformHeaders(), defaultHeaders),
 			existingRequestInit: { ...params.existingRequestInit, ...params.fetchOptions },
 			logger,
 		})

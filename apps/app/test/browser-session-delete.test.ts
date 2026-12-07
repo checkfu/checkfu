@@ -16,7 +16,11 @@ it.skipIf(!required && !chrome)(
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)
-		const owner = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
+		const owner = new Checkfu({
+			dangerouslyAllowBrowser: true,
+			baseURL: fixture.baseUrl,
+			apiKey: TEST_API_KEY,
+		})
 		try {
 			const settings = { agent: fixture.agentId, environment_id: fixture.environmentId }
 			const title = "Finished reading list"

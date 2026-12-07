@@ -144,7 +144,11 @@ it.skipIf(!required && !chrome)(
 					signal,
 				})
 				fixture.attach(worker.baseUrl)
-				const sdk = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+				const sdk = new Checkfu({
+					dangerouslyAllowBrowser: true,
+					baseURL: worker.baseUrl,
+					apiKey: TEST_API_KEY,
+				})
 				const api = piSessionHelpers({
 					baseUrl: () => worker.baseUrl,
 					agentId: () => "",
@@ -402,7 +406,11 @@ it.skipIf(!required && !chrome)(
 						agentId: () => "",
 						environmentId: () => "",
 					})
-					const sdk = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+					const sdk = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: worker.baseUrl,
+						apiKey: TEST_API_KEY,
+					})
 					const environment = await api.createResource("/v1/environments", {
 						name: "Inventory workspace",
 					})

@@ -181,6 +181,7 @@ it.skipIf(!required && !chrome)(
 				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
@@ -407,7 +408,12 @@ it.skipIf(!required && !chrome)(
 				const owner = yield* Effect.acquireRelease(
 					Effect.sync(
 						() =>
-							new Checkfu({ baseURL: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch }),
+							new Checkfu({
+								dangerouslyAllowBrowser: true,
+								baseURL: "https://api.test",
+								apiKey: TEST_API_KEY,
+								fetch: apiFetch,
+							}),
 					),
 					(owner) => Effect.promise(() => owner.close()),
 				)

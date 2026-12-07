@@ -75,7 +75,11 @@ it.skipIf(!required && !chrome)(
 					agent: agent.id,
 					environment_id: environment.id,
 				})
-				const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+				const client = new Checkfu({
+					dangerouslyAllowBrowser: true,
+					baseURL: worker.baseUrl,
+					apiKey: TEST_API_KEY,
+				})
 				const forward: typeof fetch = (input, init) => {
 					const request = new Request(input, init)
 					const { pathname, search } = new URL(request.url)
