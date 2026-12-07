@@ -1,0 +1,508 @@
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { text } from "node:stream/consumers"
+import { Checkfu } from "@checkfu/sdk"
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import { CreateAutomationBody } from "@checkfu/sdk/Api"
+import { Redacted, Schema } from "effect"
+import { afterAll, beforeAll, expect, it } from "vitest"
+import { creationRecipes } from "../../../app/src/pages/AutomationWorkflowRecipes.ts"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
+import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
+import { productModels } from "./HarnessProductJourney.ts"
+import { startProductProviders } from "./HarnessProductProviders.ts"
+import { startAlchemyDev, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
+
+const originalDraft = "I will take a look."
+const revisedDraft = "Open Account Settings and select Reset Password."
+const lesson = "Check the export size before investigating a stalled download."
+const observation = "Record that large exports can appear to stall."
+const followup = "Review your last result and note any follow-up that still needs attention."
+const replyRules = [
+	["CI is failing on main", "Investigate the failing CI run."],
+	["Review Export stalls", "Inspect the size of the export."],
+	["Draft a short customer reply", originalDraft],
+	["Revise your previous reply", revisedDraft],
+	["Add durable new lessons", lesson],
+	[observation, "Recorded the observation."],
+	[followup, "Follow-up recorded."],
+] as const
+
+const recipeReply = (input: string) => {
+	let last = -1
+	let reply: string | undefined
+	for (const [prompt, answer] of replyRules) {
+		const index = input.lastIndexOf(prompt)
+		if (index > last) {
+			last = index
+			reply = answer
+		}
+	}
+	return reply
+}
+
+const readJudgment = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			state: Schema.String,
+			questions: Schema.JsonObject,
+		}),
+	),
+)
+const readDocument = Schema.decodeUnknownSync(CreateAutomationBody)
+const ci = {
+	id: 731,
+	conclusion: "success",
+	name: "Build CI",
+	html_url: "https://ci.example.com/runs/731",
+}
+const issued: Array<string> = []
+const token = "fixture-workflow-recipe-tools"
+const tracker = "https://tools.example.com/mcp"
+const judged: Array<string> = []
+
+const startConnectionFixture = async () => {
+	const mcp = await startFakeMcpServer([token], {
+		listWorkflowRuns: () => [ci],
+		createIssue: async (title) => issued.push(title),
+	})
+	const proxy = createServer((request, response) => {
+		void (async () => {
+			const target = request.headers["x-fixture-provider-url"]
+			if (typeof target !== "string") {
+				response.writeHead(400).end()
+				return
+			}
+			const url = new URL(target)
+			if (url.origin === "https://api.typesafe.ai") {
+				const { state, questions } = readJudgment(await text(request))
+				judged.push(state)
+				const probability =
+					state === originalDraft || state.includes("Unsupported idea") ? 0.02 : 0.98
+				response.writeHead(200, { "content-type": "application/json" }).end(
+					JSON.stringify({
+						answers: Object.fromEntries(
+							Object.keys(questions).map((key) => [key, { type: "noul", noul: probability }]),
+						),
+						usage: { input_tokens: 7 },
+					}),
+				)
+				return
+			}
+			if (url.href !== tracker) {
+				response.writeHead(404).end()
+				return
+			}
+			const headers = new Headers()
+			for (const name of [
+				"accept",
+				"authorization",
+				"content-type",
+				"mcp-session-id",
+				"mcp-protocol-version",
+			]) {
+				const value = request.headers[name]
+				if (typeof value === "string") {
+					headers.set(name, value)
+				}
+			}
+			const method = request.method ?? "GET"
+			const body = method === "POST" ? await text(request) : undefined
+			const result = await fetch(mcp.url, {
+				method,
+				headers,
+				...(body === undefined ? {} : { body }),
+			})
+			response.writeHead(result.status, Object.fromEntries(result.headers))
+			response.end(Buffer.from(await result.arrayBuffer()))
+		})().catch(() => {
+			if (response.headersSent) {
+				response.destroy()
+			} else {
+				response.writeHead(500).end()
+			}
+		})
+	})
+	proxy.listen(0, "127.0.0.1")
+	await once(proxy, "listening")
+	const address = proxy.address()
+	if (address === null || typeof address === "string") {
+		throw new Error("The recipe connection fixture did not open a port.")
+	}
+	return {
+		mcp,
+		url: `http://127.0.0.1:${address.port}`,
+		close: async () => {
+			proxy.closeAllConnections()
+			await Promise.all([
+				new Promise<void>((resolve, reject) => {
+					proxy.close((error) => (error ? reject(error) : resolve()))
+				}),
+				mcp.close(),
+			])
+		},
+	}
+}
+
+let providers: Awaited<ReturnType<typeof startProductProviders>>
+let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
+let connection: Awaited<ReturnType<typeof startConnectionFixture>>
+let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+let root: Checkfu
+
+beforeAll(async () => {
+	providers = await startProductProviders(recipeReply)
+	github = await startFakeGitHubServer([])
+	connection = await startConnectionFixture()
+	worker = await startAlchemyDev(providers.openAI.baseUrl, github.baseUrl, undefined, {
+		anthropicBaseUrl: providers.provider.baseUrl,
+		deepSeekBaseUrl: providers.provider.baseUrl,
+		openRouterBaseUrl: providers.provider.baseUrl,
+		customHarness: providers.custom.registration,
+		oauthProviderUrl: connection.url,
+		waitForApply: true,
+		fixture: {
+			config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
+			stack: "ProviderCredentialsFixture",
+			worker: "ApiWorker",
+			harness: true,
+		},
+	})
+	root = new Checkfu({
+		baseURL: worker.baseUrl,
+		apiKey: TEST_API_KEY,
+		dangerouslyAllowBrowser: true,
+	})
+}, 480_000)
+
+afterAll(async () => {
+	try {
+		await root?.close()
+		await worker?.stop()
+	} finally {
+		await Promise.all([
+			providers?.openAI.close(),
+			providers?.provider.close(),
+			providers?.custom.close(),
+			github?.close(),
+			connection?.close(),
+		])
+	}
+}, 120_000)
+
+type Run = Awaited<ReturnType<Checkfu["automationRuns"]["retrieve"]>>
+const terminal = (run: Run) => !["queued", "running", "waiting"].includes(run.status)
+const outcome = async (sdk: Checkfu, id: string) => {
+	const read = () => sdk.automationRuns.retrieve(id)
+	await expect.poll(async () => terminal(await read()), { timeout: 70_000 }).toBe(true)
+	return read()
+}
+const modelFree = (run: Run) => {
+	expect(run.session_id).toBeNull()
+	expect(run.steps?.every((step) => step.input_tokens === undefined)).toBe(true)
+}
+
+const scopedCredentials = async (sdk: Checkfu) => {
+	const vault = await sdk.vaults.create({ display_name: "Recipe tools" })
+	const credential = await sdk.vaults.credentials.create(vault.id, {
+		display_name: "Recipe fixture",
+		auth: {
+			type: "static_secret",
+			scope: { match: "exact", targets: [tracker] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			token: Redacted.make(token),
+		},
+	})
+	return { vlt_recipe: vault.id, vcrd_recipe: credential.id }
+}
+const documentOf = (id: keyof typeof creationRecipes, replace: Readonly<Record<string, string>>) =>
+	readDocument(
+		JSON.parse(
+			Object.entries(replace).reduce(
+				(document, [key, value]) => document.replaceAll(JSON.stringify(key), JSON.stringify(value)),
+				JSON.stringify(creationRecipes[id].document),
+			),
+		),
+	)
+
+it(
+	"syncs published changelog entries without starting a model or Session",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await root.workspaces.create({ name: "Model-free recipe" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const automation = await sdk.automations.create(
+				documentOf("sync", await scopedCredentials(sdk)),
+			)
+			const start = await sdk.automations.runWithInput(automation.id, {
+				input: {
+					items: [
+						{ title: "New CLI flags", summary: "Added more filters." },
+						{ title: "Upload fix", summary: "Faster writes." },
+					],
+				},
+			})
+			const run = await outcome(sdk, start.id)
+			modelFree(run)
+			expect(run).toMatchObject({
+				status: "succeeded",
+				steps: [{ node: "publish", exit: "out" }, { node: "done" }],
+			})
+			expect(issued.toSorted((left, right) => left.localeCompare(right))).toEqual([
+				"New CLI flags",
+				"Upload fix",
+			])
+		} finally {
+			await sdk.close()
+		}
+	},
+)
+
+const withJudgmentCredential = (
+	document: CreateAutomationBody,
+	credential: string,
+): CreateAutomationBody => {
+	const nodes = Object.fromEntries(
+		Object.entries(document.nodes ?? {}).map(([id, node]) => [
+			id,
+			node.type === "decide"
+				? { ...node, provider_credential_id: credential }
+				: node.type === "agent" && node.criteria !== undefined
+					? { ...node, criteria: { ...node.criteria, provider_credential_id: credential } }
+					: node,
+		]),
+	)
+	return readDocument({ ...document, nodes })
+}
+
+const modelTurnFinished = async (sdk: Checkfu, id: string, turn: number) => {
+	await expect
+		.poll(
+			async () => {
+				const session = await sdk.sessions.retrieve(id)
+				return { status: session.status, turn: session.turn }
+			},
+			{ timeout: 90_000 },
+		)
+		.toEqual({ status: "idle", turn })
+}
+
+const messages = async (sdk: Checkfu, id: string) =>
+	(await sdk.sessions.events.list(id, { limit: 100 })).data.flatMap((event) =>
+		event.type === "user.message" || event.type === "agent.message"
+			? [
+					{
+						type: event.type,
+						message: event.content
+							.flatMap((block) => (block.type === "text" ? [block.text] : []))
+							.join("\n"),
+					},
+				]
+			: [],
+	)
+
+it.for(AGENT_HARNESSES)(
+	"runs the Agent and Session recipes with %s",
+	{ timeout: 510_000, tags: ["acceptance"] },
+	async (harness) => {
+		const workspace = await root.workspaces.create({ name: `Workflow recipes for ${harness}` })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const [agent, environment, toolAccess, decisionKey, sourceAgent, memory] = await Promise.all([
+				sdk.agents.create({ name: "Recipe curator", harness, model: productModels[harness] }),
+				sdk.environments.create({ name: "Recipe fixture Environment" }),
+				scopedCredentials(sdk),
+				sdk.providerCredentials.create({
+					provider: "typesafe",
+					display_name: "Recipe judgment fixture",
+					key: Redacted.make("recipe-judgment-fixture"),
+				}),
+				sdk.agents.create({ name: "Observed Agent", harness, model: productModels[harness] }),
+				sdk.memoryStores.create({ name: "Lessons" }),
+			])
+			const known = {
+				...toolAccess,
+				agent_recipe: agent.id,
+				agent_sessions_recipe: sourceAgent.id,
+				env_recipe: environment.id,
+				mst_recipe: memory.id,
+			}
+			const createRecipe = (id: keyof typeof creationRecipes) => {
+				const document = withJudgmentCredential(documentOf(id, known), decisionKey.id)
+				// The timer is independent of the harness. Manual firing avoids a concurrent cron run.
+				return sdk.automations.create({ ...document, schedule: null })
+			}
+
+			const check = await createRecipe("check")
+			const checkCount = connection.mcp.calls.length
+			ci.conclusion = "success"
+			const green = await outcome(sdk, (await sdk.automations.run(check.id)).id)
+			modelFree(green)
+			expect(green).toMatchObject({
+				status: "skipped",
+				steps: [
+					{ node: "check", exit: "out" },
+					{ node: "broken", exit: "else" },
+				],
+			})
+			ci.conclusion = "failure"
+			const red = await outcome(sdk, (await sdk.automations.run(check.id)).id)
+			expect(red).toMatchObject({
+				status: "started",
+				steps: [
+					{ node: "check", exit: "out" },
+					{ node: "broken", exit: "case_1" },
+					{ node: "fix", type: "agent" },
+				],
+			})
+			if (red.session_id === null) {
+				throw new Error(`${harness} did not open the CI Session.`)
+			}
+			await modelTurnFinished(sdk, red.session_id, 1)
+			expect(await messages(sdk, red.session_id)).toContainEqual({
+				type: "agent.message",
+				message: "Investigate the failing CI run.",
+			})
+			const sameFailure = await outcome(sdk, (await sdk.automations.run(check.id)).id)
+			modelFree(sameFailure)
+			expect(sameFailure.status).toBe("skipped")
+			expect(connection.mcp.calls.slice(checkCount)).toHaveLength(3)
+			await sdk.automations.archive(check.id)
+
+			const screen = await createRecipe("screen")
+			const screenedOut = await outcome(
+				sdk,
+				(
+					await sdk.automations.runWithInput(screen.id, {
+						input: { title: "Unsupported idea", description: "An unrelated suggestion." },
+					})
+				).id,
+			)
+			expect(screenedOut).toMatchObject({
+				status: "skipped",
+				session_id: null,
+				steps: [{ node: "screen", exit: "no" }],
+			})
+			const screenedIn = await outcome(
+				sdk,
+				(
+					await sdk.automations.runWithInput(screen.id, {
+						input: {
+							title: "Export stalls",
+							description: "Observed when exporting a large report.",
+						},
+					})
+				).id,
+			)
+			expect(screenedIn).toMatchObject({
+				status: "started",
+				steps: [{ node: "screen", exit: "yes" }, { node: "reviewer" }],
+			})
+			if (screenedIn.session_id === null) {
+				throw new Error(`${harness} did not open the screened Session.`)
+			}
+			await modelTurnFinished(sdk, screenedIn.session_id, 1)
+			expect(await messages(sdk, screenedIn.session_id)).toContainEqual({
+				type: "agent.message",
+				message: "Inspect the size of the export.",
+			})
+
+			const draft = await createRecipe("draft")
+			const beforeDraft = judged.length
+			const drafted = await outcome(
+				sdk,
+				(
+					await sdk.automations.runWithInput(draft.id, {
+						input: { summary: "A customer needs to reset a password." },
+					})
+				).id,
+			)
+			expect(drafted).toMatchObject({
+				status: "succeeded",
+				result: revisedDraft,
+				steps: [
+					{ node: "draft", exit: "done", output: { text: revisedDraft } },
+					{ node: "complete" },
+				],
+			})
+			expect(judged.slice(beforeDraft)).toEqual([originalDraft, revisedDraft])
+			const revisedSession = drafted.steps?.[0]?.session_id
+			if (revisedSession === undefined) {
+				throw new Error("The criteria step did not record its Session.")
+			}
+			const revisionMessages = (await messages(sdk, revisedSession)).filter(
+				({ type }) => type === "user.message",
+			)
+			expect(revisionMessages).toHaveLength(2)
+			expect(revisionMessages[1]?.message).toContain("Revise your previous reply")
+
+			const observed = await sdk.sessions.create({
+				agent: sourceAgent.id,
+				environment_id: environment.id,
+				initial_events: [userMessage(observation)],
+			})
+			await modelTurnFinished(sdk, observed.id, 1)
+			const lessons = await createRecipe("lessons")
+			const learned = await outcome(sdk, (await sdk.automations.run(lessons.id)).id)
+			expect(learned).toMatchObject({
+				status: "succeeded",
+				result: "Lessons saved.",
+				steps: [
+					{ node: "recent", exit: "out", output: { count: 1 } },
+					{ node: "current", exit: "missing" },
+					{ node: "curate", exit: "done", output: { text: lesson } },
+					{ node: "review", exit: "yes" },
+					{ node: "path", exit: "else" },
+					{ node: "create", exit: "out" },
+					{ node: "done" },
+				],
+			})
+			const memoryEntries = (await sdk.memoryStores.memories.list(memory.id)).data
+			expect(memoryEntries).toHaveLength(1)
+			const entryId = memoryEntries[0]?.id
+			if (entryId === undefined) {
+				throw new Error("The Memory write did not create an entry.")
+			}
+			expect(
+				await sdk.memoryStores.memories.retrieve(entryId, { memory_store_id: memory.id }),
+			).toMatchObject({
+				path: "/lessons.md",
+				content: lesson,
+			})
+			const noMore = await outcome(sdk, (await sdk.automations.run(lessons.id)).id)
+			modelFree(noMore)
+			expect(noMore).toMatchObject({ status: "skipped", steps: [{ node: "recent", exit: "none" }] })
+			await sdk.automations.archive(lessons.id)
+
+			const follow = await createRecipe("followup")
+			const session = await sdk.sessions.create({
+				agent: sourceAgent.id,
+				environment_id: environment.id,
+				initial_events: [userMessage(observation)],
+			})
+			await modelTurnFinished(sdk, session.id, 2)
+			expect(await messages(sdk, session.id)).toEqual([
+				{ type: "user.message", message: observation },
+				{ type: "agent.message", message: "Recorded the observation." },
+				{ type: "user.message", message: followup },
+				{ type: "agent.message", message: "Follow-up recorded." },
+			])
+			const followRuns = (await sdk.automations.runs.list(follow.id)).data
+			expect(followRuns).toMatchObject([
+				{
+					status: "succeeded",
+					trigger: { type: "platform" },
+					steps: [
+						{ node: "read", exit: "out" },
+						{ node: "has_session", exit: "case_1" },
+						{ node: "follow_up", exit: "out" },
+						{ node: "done" },
+					],
+				},
+			])
+		} finally {
+			await sdk.close()
+		}
+	},
+)
