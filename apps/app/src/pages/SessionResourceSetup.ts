@@ -49,6 +49,14 @@ const styles = stylex.create({
 		border: `1px solid ${color.border}`,
 		borderRadius: radius.md,
 	},
+	starterModels: {
+		display: "flex",
+		flexWrap: "wrap",
+		gap: space.sm,
+		listStyle: "none",
+		margin: 0,
+		padding: 0,
+	},
 	modelOption: {
 		width: "100%",
 		height: "auto",
@@ -61,6 +69,7 @@ const styles = stylex.create({
 })
 
 const Kind = Schema.Literals(["agent", "environment"])
+const STARTER_MODEL_COUNT = 3
 const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
 const ModelId = Html.ref("SessionResourceSetup.model", "input")
@@ -173,6 +182,11 @@ const SetupModel = Schema.Struct({
 
 type SetupModel = typeof SetupModel.Type
 type Kind = typeof Kind.Type
+const showStarterModels = (
+	{ kind, optional }: { readonly kind: Kind; readonly optional: boolean },
+	{ finding, model }: Pick<SetupModel, "finding" | "model">,
+) => kind === "agent" && !optional && !finding && model.trim() === ""
+
 const draftState = (kind: Kind, model: SetupModel): typeof SetupDraft.Type => {
 	if (model.pending) {
 		return "saving"
@@ -218,8 +232,8 @@ export const SessionResourceSetup = Html.component({
 		models: {
 			query: ListModels,
 			args: ({ model, props }) =>
-				props.kind === "agent" && model.finding
-					? { search: model.modelSearch, harness: model.harness }
+				(props.kind === "agent" && model.finding) || showStarterModels(props, model)
+					? { search: model.finding ? model.modelSearch : "", harness: model.harness }
 					: undefined,
 			dropPrevious: true,
 			debounce: "150 millis",
@@ -374,44 +388,56 @@ export const SessionResourceSetup = Html.component({
 			const unresolved = submission?.outcomeUnknown === true && !blocked
 			const suggestions = valueOf(h.queries.models)
 			const modelsFailed = errorOf(h.queries.models) !== undefined
+			const starter = showStarterModels(h.props, { finding, model })
+			const emptyModels =
+				!starter && modelSearch !== ""
+					? "No matching models."
+					: harness === "custom"
+						? "No managed models to suggest. Enter a model ID from your harness."
+						: "No models to suggest. Add a provider key or choose another harness."
 			const retryModels = Button(h, { variant: "outline", size: "sm" })
 				.on("click", Message.RetryModels())
 				.children("Retry model suggestions")
-			const modelResults = !finding
-				? null
-				: modelsFailed
-					? Callout(h, "error", ["Could not load model suggestions. ", retryModels])
-					: suggestions === undefined
-						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading models…")
-						: suggestions.items.length === 0
-							? h.p
-									.attrs({ role: "status", ...sx(ui.hint) })
-									.children(
-										modelSearch === ""
-											? "No models are available for this harness. Add a provider key or enter a model ID."
-											: "No matching models.",
-									)
-							: [
-									h.ul
-										.attrs({ "aria-label": "Model suggestions", ...sx(styles.modelResults) })
-										.children(
-											suggestions.items.map(({ id }) =>
-												h.li.key(id).children(
-													Button(h, { variant: "ghost", size: "sm", style: styles.modelOption })
-														.on("click", Message.SelectedModel({ model: id }))
-														.children(id),
+			const modelResults =
+				!finding && !starter
+					? null
+					: modelsFailed
+						? Callout(h, "error", ["Could not load model suggestions. ", retryModels])
+						: suggestions === undefined
+							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading models…")
+							: suggestions.items.length === 0
+								? h.p.attrs({ role: "status", ...sx(ui.hint) }).children(emptyModels)
+								: [
+										h.ul
+											.attrs({
+												"aria-label": starter ? "Suggested models" : "Model suggestions",
+												...sx(starter ? styles.starterModels : styles.modelResults),
+											})
+											.children(
+												(starter
+													? suggestions.items.slice(0, STARTER_MODEL_COUNT)
+													: suggestions.items
+												).map(({ id }) =>
+													h.li.key(id).children(
+														Button(h, {
+															variant: starter ? "outline" : "ghost",
+															size: "sm",
+															style: styles.modelOption,
+														})
+															.on("click", Message.SelectedModel({ model: id }))
+															.children(id),
+													),
 												),
 											),
-										),
-									suggestions.more._tag === "End"
-										? null
-										: suggestions.more._tag === "Failed"
-											? retryModels
-											: Button(h, { variant: "ghost", size: "sm" })
-													.disabled(suggestions.more._tag === "Loading")
-													.on("click", Message.MoreModels())
-													.children("Load more models"),
-								]
+										starter || suggestions.more._tag === "End"
+											? null
+											: suggestions.more._tag === "Failed"
+												? retryModels
+												: Button(h, { variant: "ghost", size: "sm" })
+														.disabled(suggestions.more._tag === "Loading")
+														.on("click", Message.MoreModels())
+														.children("Load more models"),
+									]
 			return h.form
 				.attrs({ "aria-busy": pending ? "true" : undefined, ...sx(styles.form) })
 				.on("submit", Message.Create())
@@ -489,9 +515,21 @@ export const SessionResourceSetup = Html.component({
 									)
 								: null,
 							agent
-								? h.div
-										.attrs({ id: "session-setup-models", hidden: finding ? undefined : "" })
-										.children(modelResults)
+								? [
+										starter
+											? h.div
+													.key("starter-models")
+													.attrs(sx(styles.fields))
+													.children(
+														h.p.attrs(sx(ui.controlHint)).children("Suggested models"),
+														modelResults,
+													)
+											: null,
+										h.div
+											.key("model-catalog")
+											.attrs({ id: "session-setup-models", hidden: finding ? undefined : "" })
+											.children(finding ? modelResults : null),
+									]
 								: null,
 							agent
 								? ModelCredentialField(h, {
