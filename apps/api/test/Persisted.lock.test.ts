@@ -79,7 +79,7 @@ it("exports the shapes of the shared hosted runtime", () => {
 		.filter(({ kind }) => kind === "state")
 		.map(({ id }) => id.slice("state:".length).split(".")[0])
 	expect(new Set(modelNames)).toEqual(new Set(["Checkfu", "Vaults"]))
-	expect(hostedPersistedShapes).toEqual(expect.arrayContaining(harnessStorageManifest))
+	expect(hostedPersistedShapes).toEqual(expect.arrayContaining([...harnessStorageManifest]))
 	for (const kind of ["webhook-record", "webhook-callback", "api-call"]) {
 		expect(hostedPersistedShapes.some((shape) => shape.kind === kind)).toBe(false)
 	}
