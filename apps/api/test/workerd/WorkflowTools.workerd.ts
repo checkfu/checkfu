@@ -682,7 +682,7 @@ it.for(["tool", "script", "repeatable script"] as const)(
 
 it(
 	"checks CI five minutes apart and opens one Session for a newly failed run",
-	{ timeout: 780_000, tags: ["acceptance"] },
+	{ timeout: 1_500_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const token = `workflow-ci-${crypto.randomUUID()}`
 		const testRun = {
@@ -699,6 +699,8 @@ it(
 			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
 				oauthProviderUrl: upstream.url,
 				signal,
+				waitForApply: true,
+				startupTimeoutMs: 720_000,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
