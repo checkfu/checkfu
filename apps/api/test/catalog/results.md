@@ -53,6 +53,7 @@
 | launchdarkly | client-ID document (none) |
 | lemlist | dynamic registration |
 | linear | client-ID document (none) |
+| mailjet | refused: Issuer mismatch in authorization server metadata (RFC 8414 §3.3): expected "https://dev.mailjet.com", received "https://auth.cloud.redocly.com" |
 | mattermost | skipped: address has a placeholder |
 | miro | dynamic registration |
 | mixpanel | skipped: address has a placeholder |
@@ -63,6 +64,7 @@
 | paddle | client-ID document (none) |
 | pagerduty | skipped: address has a placeholder |
 | persona | client-ID document (none) |
+| phantombuster | client-ID document (none) |
 | pipedrive | client-ID document (none) |
 | polar | dynamic registration |
 | posthog | client-ID document (none) |
