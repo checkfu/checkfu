@@ -1,0 +1,173 @@
+import { existsSync, readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { catalogByKind } from "@checkfu/integrations/catalog"
+import { connectors } from "@checkfu/integrations/connectors"
+import type { ConnectorDefinition } from "@checkfu/integrations/connectors"
+import { providers } from "@checkfu/integrations/providers"
+import type { ProviderDefinition } from "@checkfu/integrations/providers"
+import * as Schema from "effect/Schema"
+import { allWebhookHeaders, webhookHeaders } from "@checkfu/integrations/webhooks"
+import { parseSync, Visitor } from "oxc-parser"
+import { listSourceFilesUnder, REPO_ROOT } from "./CheckDirectives.ts"
+
+const sourceTree = /^(?:apps|packages)\/[^/]+\/src\//u
+const standaloneHost = /^[\da-z-]+(?:\.[\da-z-]+)+$/iu
+
+const endpointHost = (value: string): string | undefined => {
+	const authority = /^https?:\/\/([^/?#]+)/iu.exec(value)?.[1]
+	return authority === undefined || authority.includes("{") ? undefined : URL.parse(value)?.hostname
+}
+
+const serviceEndpoints = Schema.decodeUnknownSync(
+	Schema.Struct({
+		default: Schema.Struct({
+			reference: Schema.Struct({
+				surfaces: Schema.Struct({
+					api: Schema.optionalKey(
+						Schema.Struct({
+							base_url: Schema.optionalKey(Schema.String),
+							document_base_url: Schema.optionalKey(Schema.String),
+						}),
+					),
+					mcp: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
+				}),
+			}),
+		}),
+	}),
+)
+
+async function executionHosts(): Promise<ReadonlySet<string>> {
+	const catalogUrls = await Promise.all(
+		catalogByKind.connector.map(async ({ id }) => {
+			const entry: unknown = await import("@checkfu/integrations/services/" + id)
+			const { api, mcp } = serviceEndpoints(entry).default.reference.surfaces
+			return [api?.base_url, api?.document_base_url, mcp?.url]
+		}),
+	)
+	const urls = [
+		...Object.values<ProviderDefinition>(providers).flatMap(({ routes }) =>
+			Object.values(routes).map((route) => route.base_url),
+		),
+		...Object.values<ConnectorDefinition>(connectors).map(({ mcp }) => mcp.url),
+		...catalogUrls.flat(),
+	]
+	const hosts = new Set<string>()
+	for (const url of urls) {
+		const host = url === undefined ? undefined : endpointHost(url)
+		if (host !== undefined) {
+			hosts.add(host)
+		}
+	}
+	return hosts
+}
+
+const webhookNames = new Set(allWebhookHeaders.map((header) => header.toLowerCase()))
+const standardHeaders = webhookHeaders("webhook")
+
+// Judgments uses its own model transport and the CLI reads Checkfu's own release metadata.
+const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
+	[
+		"apps/api/src/Judgment/CloudflareDecision.ts",
+		["https://api.cloudflare.com/client/v4/accounts/"],
+	],
+	["apps/api/src/Judgment/StoredJudgmentRequest.ts", ["https://openrouter.ai/api/alpha/decisions"]],
+	[
+		"apps/cli/src/Deployment/Distribution.ts",
+		[
+			"https://api.github.com/repos/checkfu/checkfu/releases/",
+			"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main?request=",
+		],
+	],
+])
+const firstPartyProtocolFiles = new Set([
+	"apps/api/src/Webhooks/WebhookSigning.ts",
+	"packages/sdk/src/WebhookVerification.ts",
+])
+const cliCommands = "apps/cli/src/generated/Commands.ts"
+
+export function integrationLiteralViolations(
+	file: string,
+	source: string,
+	hosts: ReadonlySet<string>,
+): ReadonlyArray<string> {
+	const parsed = parseSync(file, source)
+	const violations: Array<string> = []
+	const allowed = new Set(firstPartyUrls.get(file))
+	if (firstPartyProtocolFiles.has(file)) {
+		for (const name of standardHeaders) {
+			allowed.add(name)
+		}
+	}
+	const cliFlags = new Set<number>()
+	const record = (value: string, start: number) => {
+		const host = endpointHost(value) ?? (standaloneHost.test(value) ? value.toLowerCase() : "")
+		const forbidden = hosts.has(host) || webhookNames.has(value.toLowerCase())
+		if (forbidden && !cliFlags.has(start) && !allowed.delete(value)) {
+			const line = source.slice(0, start).split("\n").length
+			violations.push(
+				`${file}:${line}: import the integration fact from @checkfu/integrations (${host || value})`,
+			)
+		}
+	}
+	new Visitor({
+		Property(node) {
+			if (
+				file === cliCommands &&
+				node.key.type === "Identifier" &&
+				node.key.name === "flagName" &&
+				node.value.type === "Literal" &&
+				node.value.value === "webhook-id"
+			) {
+				cliFlags.add(node.value.start)
+			}
+		},
+		CallExpression(node) {
+			const flag = node.arguments[0]
+			if (
+				file === cliCommands &&
+				node.callee.type === "Identifier" &&
+				node.callee.name === "FlagString" &&
+				flag?.type === "Literal" &&
+				flag.value === "webhook-id"
+			) {
+				cliFlags.add(flag.start)
+			}
+		},
+		Literal(node) {
+			if (typeof node.value === "string") {
+				record(node.value, node.start)
+			}
+		},
+		TemplateLiteral(node) {
+			const text = node.quasis[0]?.value.cooked
+			// A static URL head has a known authority only when the path starts before interpolation.
+			if (
+				text !== null &&
+				text !== undefined &&
+				(node.expressions.length === 0 || /^https?:\/\/[^/?#]+[/?#]/iu.test(text))
+			) {
+				record(text, node.start)
+			}
+		},
+	}).visit(parsed.program)
+	return violations
+}
+
+export async function checkIntegrationBoundary(
+	repoRoot = REPO_ROOT,
+): Promise<ReadonlyArray<string>> {
+	const hosts = await executionHosts()
+	return listSourceFilesUnder(repoRoot)
+		.filter((file) => sourceTree.test(file) && existsSync(resolve(repoRoot, file)))
+		.flatMap((file) =>
+			integrationLiteralViolations(file, readFileSync(resolve(repoRoot, file), "utf8"), hosts),
+		)
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
+	const violations = await checkIntegrationBoundary()
+	if (violations.length > 0) {
+		process.stderr.write(violations.join("\n") + "\n")
+		process.exitCode = 1
+	}
+}

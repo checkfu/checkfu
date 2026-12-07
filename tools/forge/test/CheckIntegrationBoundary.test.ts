@@ -1,0 +1,45 @@
+import { expect, it } from "vitest"
+import {
+	checkIntegrationBoundary,
+	integrationLiteralViolations,
+} from "../src/CheckIntegrationBoundary.ts"
+
+it(
+	"keeps catalog endpoints and signature headers out of application and package source",
+	{ timeout: 60_000 },
+	async () => {
+		expect(await checkIntegrationBoundary()).toEqual([])
+	},
+)
+
+it("catches exact authorities, URL templates and header names while leaving ordinary HTTP and prose alone", () => {
+	const source = [
+		'const live = "https://api.cloudflare.com/client/v4";',
+		'const authority = "api.cloudflare.com";',
+		"const request = `https://api.cloudflare.com/client/v4/${id}`;",
+		'const signature = "Webhook-Signature";',
+		'const allowed = ["Content-Type", "See the api.cloudflare.com docs", "https://api.cloudflare.com.evil.example/path"];',
+	].join("\n")
+	expect(
+		integrationLiteralViolations(
+			"apps/api/src/Example.ts",
+			source,
+			new Set(["api.cloudflare.com"]),
+		),
+	).toHaveLength(4)
+})
+
+it("allows only the existing first-party endpoint occurrences", () => {
+	const source = [
+		'const first = "https://openrouter.ai/api/alpha/decisions";',
+		'const repeated = "https://openrouter.ai/api/alpha/decisions";',
+		'const connector = "https://openrouter.ai/api/v1/models";',
+	].join("\n")
+	expect(
+		integrationLiteralViolations(
+			"apps/api/src/Judgment/StoredJudgmentRequest.ts",
+			source,
+			new Set(["openrouter.ai"]),
+		),
+	).toHaveLength(2)
+})
