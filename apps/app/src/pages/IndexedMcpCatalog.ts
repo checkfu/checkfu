@@ -43,7 +43,7 @@ const labels = {
 	dynamic: "Dynamic OAuth registration",
 	preregistered: "Registered OAuth app",
 	key: "API key",
-	none: "No credential required",
+	none: "No credential advertised",
 } as const
 
 const activeServers = indexedConnectors

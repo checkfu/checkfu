@@ -18,7 +18,8 @@ it.skipIf(!required && !chrome)(
 		const apiKey = "ck_indexed_mcp_fixture"
 		const active = indexedConnectors.filter(({ status }) => status === "active")
 		const selected = active.find(
-			({ domain }) => active.filter((entry) => entry.domain === domain).length === 1,
+			({ domain, registration }) =>
+				registration === "none" && active.filter((entry) => entry.domain === domain).length === 1,
 		)
 		assert.ok(selected)
 		const writes: Array<string> = []
@@ -54,6 +55,7 @@ it.skipIf(!required && !chrome)(
 						() => browser.evaluate<boolean>(`Boolean(${find})`),
 						"the matching indexed server",
 					)
+					await page.text("No credential advertised")
 					await browser.evaluate(`${find}.click()`)
 					await page.text("New agent")
 					await until(
