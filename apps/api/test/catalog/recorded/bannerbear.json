@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"authorization\":{\"authorization_server\":\"https://app.bannerbear.com\",\"resource_metadata\":\"https://mcp.bannerbear.com/.well-known/oauth-protected-resource\"},\"connect\":{\"claude_code\":\"claude mcp add --transport http bannerbear https://mcp.bannerbear.com\",\"config\":{\"mcpServers\":{\"bannerbear\":{\"type\":\"http\",\"url\":\"https://mcp.bannerbear.com/\"}}}},\"detail\":\"This endpoint needs an OAuth 2.1 access token, or a Bannerbear API key, sent as `Authorization: Bearer <credential>`.\",\"docs\":{\"api\":\"https://developers.bannerbear.com/v5/\",\"dashboard\":\"https://app.bannerbear.com\"},\"endpoint\":{\"generative\":\"available\",\"groups\":[\"account\",\"templates\",\"generation\",\"publications\",\"animations\",\"workflows\"],\"path\":\"/\",\"tool_names\":[\"get_account\",\"get_layer_schema\",\"list_templates\",\"get_template\",\"upsert_image_template\",\"delete_template\",\"generate_image\",\"get_image\",\"list_images\",\"create_batch\",\"get_batch\",\"list_batches\",\"list_publications\",\"get_publication\",\"install_publication\",\"generate_animation\",\"get_animation\",\"list_animations\",\"list_animation_templates\",\"get_animation_template\",\"upsert_animation_template\",\"animate_template\",\"delete_animation_template\",\"list_workflows\",\"get_workflow\",\"run_workflow\",\"upsert_workflow\",\"delete_workflow\",\"get_workflow_run\",\"list_workflow_runs\"],\"tools\":30},\"error\":\"Unauthorized\",\"instructions\":\"Bannerbear renders images and video from templates you design once and then vary per render.\\n\\nPrefer workflows. A workflow is an ordered sequence — render an animation, burn subtitles, overlay the two — and run_workflow executes the whole thing from a couple of inputs, threading each step's output into the next as {{steps.<key>.<output>}}. Reaching for the individual steps instead means carrying intermediate URLs by hand, which is where these things go wrong. list_workflows shows what each accepts, and upsert_workflow can build one — a repeated request is usually better saved as a workflow than performed again.\\n\\nTo render from a template: list_templates to find it, get_template to learn its layer names, then generate_image targeting those layers. Layer attributes are pulled on demand with get_layer_schema rather than listed up front — call it before designing a layer type.\\n\\nNothing to work from? list_publications browses a public library of ready-made designs, filtered by kind, category or name — turn a vague ask into a filter rather than paging through everything. install_publication copies one in, and what it creates follows the publication: an image template, an animation template, or an entire workflow. Note it lists the public library only — a user's own unlisted publications are not enumerable, so those need a uid from their dashboard.\\n\\nAnimations render from their own template family and their duration comes from the template's keyframes, not from the render call. For ordinary entrances and exits use animate_template: it applies a named preset across layers, optionally staggered, costs nothing and is deterministic. Hand-written keyframes via upsert_animation_template replace the whole canvas, so read the template back first. Note both default to replacing the timeline — pass merge on animate_template to keep keyframes it does not touch.\\n\\nRendering more than a handful at once? create_batch takes 100 per request; the same work as a loop of generate_image calls costs one request against the rate limit instead of a hundred.\\n\\nLong jobs report progress and are polled to completion, so a call that takes minutes returns a finished file rather than a job id.\",\"name\":\"bannerbear\",\"other_paths\":{\"/\":{\"groups\":[\"account\",\"templates\",\"generation\",\"publications\",\"animations\",\"workflows\"],\"tools\":30},\"/all\":{\"groups\":[\"account\",\"webhooks\",\"instant_urls\",\"templates\",\"generation\",\"assets\",\"publications\",\"media\",\"animations\",\"workflows\"],\"tools\":65},\"/workflows\":{\"groups\":[\"account\",\"workflows\"],\"tools\":8}},\"protocol\":\"Model Context Protocol\",\"transport\":\"streamable-http\",\"what\":\"Bannerbear — generate images and video from templates, and run the workflows a user has composed in their Bannerbear dashboard.\"}",
+			"headers": {
+				"content-type": "application/json",
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.bannerbear.com/.well-known/oauth-protected-resource\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.bannerbear.com/"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://app.bannerbear.com\"],\"bearer_methods_supported\":[\"header\"],\"resource\":\"https://mcp.bannerbear.com\",\"resource_name\":\"Bannerbear\",\"scopes_supported\":[\"animation_templates:read\",\"animation_templates:write\",\"animations:read\",\"animations:write\",\"assets:read\",\"assets:write\",\"batches:read\",\"batches:write\",\"image_templates:read\",\"image_templates:write\",\"images:read\",\"images:write\",\"instant_urls:read\",\"instant_urls:write\",\"publications:read\",\"publications:write\",\"tools:read\",\"tools:write\",\"webhooks:read\",\"webhooks:write\",\"workflows:read\",\"workflows:write\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.bannerbear.com/.well-known/oauth-protected-resource"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://app.bannerbear.com/oauth/authorize\",\"code_challenge_methods_supported\":[\"S256\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://app.bannerbear.com\",\"registration_endpoint\":\"https://app.bannerbear.com/oauth/register\",\"response_types_supported\":[\"code\"],\"revocation_endpoint\":\"https://app.bannerbear.com/oauth/revoke\",\"scopes_supported\":[\"images:read\",\"images:write\",\"image_templates:read\",\"image_templates:write\",\"animations:read\",\"animations:write\",\"animation_templates:read\",\"animation_templates:write\",\"batches:read\",\"batches:write\",\"webhooks:read\",\"webhooks:write\",\"instant_urls:read\",\"instant_urls:write\",\"publications:read\",\"publications:write\",\"assets:read\",\"assets:write\",\"tools:read\",\"tools:write\",\"workflows:read\",\"workflows:write\",\"editor_sessions:read\",\"editor_sessions:write\"],\"token_endpoint\":\"https://app.bannerbear.com/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"none\"]}",
+			"headers": {
+				"content-type": "application/json; charset=utf-8"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://app.bannerbear.com/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "bannerbear",
+	"url": "https://mcp.bannerbear.com/"
+}

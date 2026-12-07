@@ -20,6 +20,7 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
+import { subscriptionEvent } from "@checkfu/integrations/subscriptions"
 import {
 	isWebhookEndpointSecret,
 	verifyWebhook,
@@ -870,6 +871,14 @@ const inboundObject = Effect.gen(function* () {
 							binding.type === "discord" ||
 							binding.pendingUntil !== null
 						) {
+							return { type: "result", result: "refused" } as const
+						}
+						const route = yield* loadRoute(id, binding)
+						if (route === undefined) {
+							return { type: "result", result: null } as const
+						}
+						const event = subscriptionEvent(binding.type, route.event)
+						if (event === null || input.events.length !== 1 || input.events[0] !== event) {
 							return { type: "result", result: "refused" } as const
 						}
 						if (binding.registration !== undefined) {

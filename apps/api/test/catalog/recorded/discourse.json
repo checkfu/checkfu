@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "discourse",
+	"skipped": "templated",
+	"url": "https://{host}/mcp"
+}

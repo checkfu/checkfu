@@ -1,4 +1,3 @@
-import { setupSteps } from "@checkfu/integrations/webhooks"
 import { PageHeader } from "@checkfu/ui/collection"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -37,6 +36,12 @@ import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 const Setup = Component.lazy("InboundSetup", () =>
 	import("./InboundSetup.ts").then(({ InboundSetup }) => InboundSetup),
 )
+const InboundReceiptSteps = Component.lazy("InboundReceiptSteps", () =>
+	import("./InboundReceiptSteps.ts").then(({ InboundReceiptSteps }) => InboundReceiptSteps),
+)
+const RegisterEndpoint = Component.lazy("RegisterEndpoint", () =>
+	import("./RegisterEndpoint.ts").then(({ RegisterEndpoint }) => RegisterEndpoint),
+)
 const styles = stylex.create({
 	root: { display: "flex", flexDirection: "column", gap: space.xl, maxWidth: "48rem" },
 	stack: { display: "flex", flexDirection: "column", gap: space.md, minWidth: 0 },
@@ -66,6 +71,7 @@ const styles = stylex.create({
 const EndpointInventory = Html.ref("Integrations.endpointInventory", "h2")
 const Reveal = Schema.Struct({
 	...InboundEndpoint.fields,
+	event: Schema.optionalKey(Schema.String),
 	secret: Schema.NullOr(Schema.Redacted(Schema.String)),
 })
 const Fields = Schema.Record(Schema.String, Schema.String)
@@ -83,7 +89,7 @@ const Message = UiSchema.TaggedEnum({
 	RequestedRevoke: { id: Schema.String },
 	CancelRevoke: {},
 	Revoke: {},
-	Revoked: { id: Schema.String },
+	Revoked: { id: Schema.String, cleanupUncertain: Schema.Boolean },
 	Failed: { message: Schema.String, action: Schema.Literals(["create", "revoke"]) },
 	Retry: {},
 	More: {},
@@ -95,19 +101,6 @@ const chooseAutomation = ({ value }: { readonly value: string }) =>
 	Message.SelectedAutomation({ id: value })
 const destinationKey = (selected: string | undefined) =>
 	selected === undefined ? {} : { selected }
-const finishSetup = (source: typeof InboundSource.Type, url: string): ReadonlyArray<string> => {
-	if (source === "webhook") {
-		return [
-			"Configure the sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
-		]
-	}
-	if (source === "discord") {
-		return [
-			"Set the application's Interactions Endpoint URL. Register the /checkfu command and test it in the selected channel.",
-		]
-	}
-	return setupSteps(source, { url })
-}
 const fieldConfigurations: Partial<
 	Record<typeof InboundSource.Type, ReadonlyArray<readonly [name: string, label: string]>>
 > = {
@@ -137,6 +130,7 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 						type: saved.type,
 						automation_id: saved.automation_id,
 						path: saved.path,
+						...(saved.event === undefined ? {} : { event: saved.event }),
 						secret: saved.signing_secret === undefined ? null : Redacted.make(saved.signing_secret),
 					},
 				})
@@ -157,8 +151,11 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeIncomingEndpoint
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await revokeBinding(id, signal)
-				return Message.Revoked({ id })
+				const revoked = await revokeBinding(id, signal)
+				return Message.Revoked({
+					id,
+					cleanupUncertain: revoked.subscription_cleanup === "uncertain",
+				})
 			} catch (error) {
 				return Message.Failed({ action: "revoke", message: errorMessage(error) })
 			}
@@ -168,6 +165,9 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeIncomingEndpoint
 
 const endpointHref = (endpoint: typeof InboundEndpoint.Type, origin: string | undefined) =>
 	origin === undefined ? endpoint.path : new URL(endpoint.path, origin).href
+const registrationEnabled = (source: (typeof InboundEndpoint.Type)["type"]) =>
+	source !== "webhook" && source !== "discord" && source !== "notion"
+
 const automationHref = ({ automation_id }: Pick<typeof InboundEndpoint.Type, "automation_id">) =>
 	`/automations/${encodeURIComponent(automation_id)}`
 
@@ -246,10 +246,13 @@ export const Integrations = Html.component({
 					: $.evolve({ revoking: true, revokeError: null }).run(
 							Revoke.make({ id: $.model.revokeTarget }),
 						),
-			Revoked: ($, { id }) =>
+			Revoked: ($, { id, cleanupUncertain }) =>
 				$.evolve({
 					revokeTarget: null,
 					revoking: false,
+					revokeError: cleanupUncertain
+						? "The endpoint is revoked. Check the vendor and remove the subscription if it is still active."
+						: null,
 					reveal: $.model.reveal?.id === id ? null : $.model.reveal,
 				}),
 			Failed: ($, { message, action }) =>
@@ -505,10 +508,22 @@ export const Integrations = Html.component({
 									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
 									.onMount(FocusOnMount({ enabled: true }))
 									.children(`${sources[reveal.type]} endpoint created`),
-								finishSetup(reveal.type, endpointHref(reveal, url)).map((step) =>
-									h.p.key(step).attrs(sx(ui.hint)).children(step),
-								),
+								InboundReceiptSteps(h, {
+									props: { source: reveal.type, url: endpointHref(reveal, url) },
+								}),
 								displayUrl(reveal, "created-endpoint-url"),
+								url === undefined || !registrationEnabled(reveal.type)
+									? null
+									: RegisterEndpoint(h, {
+											key: reveal.id,
+											props: {
+												id: reveal.id,
+												source: reveal.type,
+												receiver: endpointHref(reveal, url),
+												...(reveal.event === undefined ? {} : { event: reveal.event }),
+											},
+										}),
+
 								reveal.secret === null
 									? null
 									: copyField(
@@ -598,9 +613,24 @@ export const Integrations = Html.component({
 									: h.p
 											.attrs(sx(ui.codeSmall, ui.breakAnywhere, ui.muted))
 											.children(binding.source_account),
-								binding.type === "linear" ||
-									binding.type === "notion" ||
-									isEndpointWebhookSource(binding.type)
+								url === undefined || !registrationEnabled(binding.type) || reveal?.id === binding.id
+									? null
+									: RegisterEndpoint(h, {
+											key: binding.id,
+											props: {
+												id: binding.id,
+												source: binding.type,
+												receiver: endpointHref(binding, url),
+												...(binding.event === undefined ? {} : { event: binding.event }),
+												...(binding.subscription === undefined
+													? {}
+													: { subscription: binding.subscription }),
+											},
+										}),
+								binding.subscription === undefined &&
+									(binding.type === "linear" ||
+										binding.type === "notion" ||
+										isEndpointWebhookSource(binding.type))
 									? Setup(h, {
 											key: binding.id,
 											props: {

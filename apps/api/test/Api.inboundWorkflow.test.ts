@@ -315,6 +315,15 @@ it(
 						if (request.method === "DELETE") {
 							return { ok: true, status: 204, body: "", content_type: null, location: null }
 						}
+						if (request.body?.includes('"pull_request"') === true) {
+							return {
+								ok: true,
+								status: 201,
+								body: '{"id":999}',
+								content_type: null,
+								location: null,
+							}
+						}
 						const id = sent.length
 						yield* Deferred.succeed(id === 1 ? inFlight : startedBeforeRevoke, undefined)
 						yield* Deferred.await(id === 1 ? reply : releaseAfterRevoke)
@@ -410,6 +419,12 @@ it(
 						...registration.credential,
 						credential_id: "vcrd_222222222222222222222222",
 					},
+				}),
+			).toMatchObject({ status: 400 })
+			expect(
+				yield* request("POST", path + "/subscription", {
+					...registration,
+					events: ["pull_request"],
 				}),
 			).toMatchObject({ status: 400 })
 			expect(sent).toHaveLength(0)

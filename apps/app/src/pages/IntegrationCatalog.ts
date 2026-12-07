@@ -14,7 +14,7 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute, IntegrationCatalogFilters } from "../effect-ui/routes.ts"
 import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
-import { isProvider } from "../model-provider-credentials.ts"
+import { isProvider } from "../model-provider-names.ts"
 
 const CatalogMcpSetup = Component.lazy("CatalogMcpSetup", () =>
 	import("./CatalogMcpSetup.ts").then(({ CatalogMcpSetup }) => CatalogMcpSetup),

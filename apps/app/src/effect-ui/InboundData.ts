@@ -7,6 +7,7 @@ import { pageBindings } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
 export const InboundSource = InboundBindingType
+export const InboundSubscriptionStatus = Schema.Literals(["registering", "registered", "uncertain"])
 export const InboundEndpoint = Schema.Struct({
 	id: Schema.String,
 	type: InboundSource,
@@ -18,6 +19,7 @@ const Summary = Schema.Struct({
 	event: Schema.optional(Schema.String),
 	source_account: Schema.optional(Schema.String),
 	needs_signing_secret: Schema.optional(Schema.Boolean),
+	subscription: Schema.optionalKey(InboundSubscriptionStatus),
 })
 const IncomingPage = Schema.Struct({
 	data: Schema.Array(Summary),
