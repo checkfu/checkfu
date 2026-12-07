@@ -1,3 +1,5 @@
+import { CreateAutomationBody } from "@checkfu/sdk/Api"
+import { Schema } from "effect"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
@@ -21,10 +23,12 @@ const writeFailed = (error: unknown, scope: string | null) =>
 			(error.status === 404 || error.code === ERROR_CODES.automationMemoryStoreArchived),
 	})
 
+const decodeCreateAutomation = Schema.decodeUnknownSync(CreateAutomationBody)
+
 export const saveAutomation = async (
 	{
 		base,
-		attempt: { submitted, key, scope, seed, eventDriven },
+		attempt: { submitted, key, scope, seed, eventDriven, recipe },
 	}: {
 		readonly base: Automation | null
 		readonly attempt: {
@@ -33,6 +37,7 @@ export const saveAutomation = async (
 			readonly scope: string | null
 			readonly seed: typeof ScheduleSeed.Type | null
 			readonly eventDriven: boolean
+			readonly recipe?: Schema.JsonObject
 		}
 	},
 	signal: AbortSignal,
@@ -51,7 +56,13 @@ export const saveAutomation = async (
 							conflicts: review.conflicts,
 						})
 			}
-			const body = scheduledBody(submitted, seed ?? undefined)
+			const defaults = scheduledBody(submitted, seed ?? undefined)
+			const body =
+				recipe === undefined
+					? defaults
+					: decodeCreateAutomation(
+							Object.fromEntries([...Object.entries(defaults), ...Object.entries(recipe)]),
+						)
 			const saved = await client("automations.create", {
 				body: eventDriven ? { ...body, schedule: null } : body,
 				idempotencyKey: key,

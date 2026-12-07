@@ -87,6 +87,7 @@ export const DashboardRoute = Route.union({
 			from_session: optionalTextKey,
 			source: optionalTextKey,
 			environment: optionalTextKey,
+			mode: Schema.optionalKey(Schema.Literal("recipes")),
 			...automationMountSearch,
 		},
 	}),

@@ -84,7 +84,12 @@
 							"guides/incoming-integrations",
 							"guides/gate-incoming-automation",
 							"guides/wake-agent-on-ci-change",
-							"guides/automation-workflow-recipes"
+							"guides/automation-workflow-recipes",
+							"guides/sync-changelog-without-ai",
+							"guides/screen-incoming-issues",
+							"guides/draft-against-a-rubric",
+							"guides/write-nightly-lessons",
+							"guides/follow-up-on-an-idle-session"
 						]
 					},
 					{
