@@ -261,6 +261,6 @@ describe("first view", () => {
 	})
 
 	it("keeps the integration catalog within budget", () => {
-		expectWithinBudget("Integrations", "Integration catalog", ["src/pages/IntegrationCatalog.ts"])
+		expectWithinBudget("Integrations", "Integration catalog", [], "src/pages/IntegrationCatalog.ts")
 	})
 })

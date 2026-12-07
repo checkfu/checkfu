@@ -22,6 +22,7 @@ const input = { type: "webhook", automation_id: "aut_fixture" }
 const id = "inb_0123456789abcdef01234567"
 const notionId = "inb_111111111111111111111111"
 const linearId = "inb_222222222222222222222222"
+const githubId = "inb_444444444444444444444444"
 const token = "inb_000000000000000000000000"
 const collection = "/v1/inbound_bindings"
 const path = (binding_id) => ({ binding_id })
@@ -64,6 +65,24 @@ const decoded = (resource) => ({
 const setup = { status: "awaiting_confirmation", verification_token: verificationToken }
 const confirm = { verification_token: verificationToken }
 const setSecret = { signing_secret: signingSecret }
+const registration = {
+	credential: {
+		vault_id: "vlt_000000000000000000000001",
+		credential_id: "vcrd_000000000000000000000001",
+	},
+	events: ["issues"],
+	inputs: { owner: "fixture", repo: "event-routing" },
+	settings: {},
+}
+const registered = {
+	type: "github",
+	id: githubId,
+	path: `/v1/incoming/${githubId}`,
+	automation_id: "aut_fixture",
+	event: "issues.opened",
+	subscription: "registered",
+	...stamps,
+}
 const expected = [
 	[`GET ${collection}?page=${token}`, undefined, 200, wirePage],
 	[`POST ${collection}`, input, 201, receipt],
@@ -72,6 +91,7 @@ const expected = [
 	[`GET ${collection}/${notionId}/setup`, undefined, 200, setup],
 	[`POST ${collection}/${notionId}/confirm`, confirm, 200, notion],
 	[`PUT ${collection}/${linearId}/signing_secret`, setSecret, 200, linear],
+	[`POST ${collection}/${githubId}/subscription`, registration, 200, registered],
 	[`DELETE ${collection}/${id}`, undefined, 200, deleted],
 ]
 
@@ -87,6 +107,7 @@ for (const [url, method] of [
 	[`${collection}/{binding_id}/setup`, "get"],
 	[`${collection}/{binding_id}/confirm`, "post"],
 	[`${collection}/{binding_id}/signing_secret`, "put"],
+	[`${collection}/{binding_id}/subscription`, "post"],
 ]) {
 	assert.equal(openapi.paths[url][method]["x-checkfu-mcp"], false)
 }
@@ -122,6 +143,7 @@ try {
 		await bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
 		linear,
 	)
+	assert.deepEqual(await bindings.registerSubscription(githubId, registration), registered)
 	assert.deepEqual(await bindings.revoke(id), deleted)
 } finally {
 	await client.close()
@@ -146,6 +168,10 @@ await Effect.runPromise(
 			yield* bindings.setSigningSecret(linearId, { signing_secret: secret(signingSecret) }),
 			decoded(linear),
 		)
+		assert.deepEqual(
+			yield* bindings.registerSubscription(githubId, registration),
+			decoded(registered),
+		)
 		assert.deepEqual(yield* bindings.revoke(id), deleted)
 	}).pipe(
 		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
@@ -165,6 +191,13 @@ assert.deepEqual(
 assert.deepEqual(
 	await request("inboundBindings.setSigningSecret", { path: path(linearId), body: setSecret }),
 	linear,
+)
+assert.deepEqual(
+	await request("inboundBindings.registerSubscription", {
+		path: path(githubId),
+		body: registration,
+	}),
+	registered,
 )
 assert.deepEqual(await request("inboundBindings.revoke", { path: path(id) }), deleted)
 assert.equal(calls, expected.length * 3)
@@ -287,6 +320,10 @@ try {
 	assert.deepEqual(
 		JSON.parse(await run(["set-signing-secret", "--binding-id", linearId], setSecret)),
 		linear,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["register-subscription", "--binding-id", githubId], registration)),
+		registered,
 	)
 	assert.deepEqual(JSON.parse(await run(["revoke", "--binding-id", id])), deleted)
 	assert.equal(calls, expected.length * 4)

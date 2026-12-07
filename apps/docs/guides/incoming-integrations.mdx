@@ -116,6 +116,14 @@ A Discord binding uses the same delivery route and returns a Discord interaction
 
 Checkfu edits the deferred response when a workflow requests approval and again when the workflow or its first terminal agent turn finishes. Answer workflow requests in **Workflow approvals** in Checkfu. Continue any action requested by an agent in its session. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
+## Register a vendor webhook through a Vault
+
+After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.
+
+The API accepts `POST /v1/inbound_bindings/{binding_id}/subscription` with `credential.vault_id`, `credential.credential_id`, the one vendor event in `events`, and any required `inputs`. For a GitHub issues endpoint, set `events` to `["issues"]` and supply the repository owner and name as `inputs.owner` and `inputs.repo`. The CLI accepts the same body on standard input with `checkfu inbound-bindings register-subscription --binding-id <id>`.
+
+If the receipt reports `subscription: "uncertain"`, check the vendor’s webhook settings before trying again.
+
 ## List incoming endpoints
 
 Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
@@ -124,4 +132,4 @@ Read one endpoint with `GET /v1/inbound_bindings/{binding_id}`. Each endpoint ca
 
 ## Revoke a binding
 
-Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path and returns `{"id": "<binding_id>", "type": "inbound_binding_deleted"}`. Runs already started remain in Checkfu.
+Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path and returns `{"id": "<binding_id>", "type": "inbound_binding_deleted"}`. For a Vault-managed webhook, the response also reports whether the vendor subscription was removed or whether cleanup is uncertain. Check the vendor’s settings if cleanup is uncertain. Runs already started remain in Checkfu.
