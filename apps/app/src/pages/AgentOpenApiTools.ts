@@ -15,6 +15,7 @@ import {
 	PreviewOpenApi as Preview,
 } from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { catalogApiPreset } from "./CatalogApiPreset.ts"
 
 const Permission = Schema.Literals(["excluded", "always_ask", "always_allow"])
 const Selection = Schema.Struct({ name: Schema.String, policy: Permission })
@@ -76,7 +77,11 @@ function selectedToolset(
 
 export const AgentOpenApiTools = Html.component({
 	name: "AgentOpenApiTools",
-	props: Schema.Struct({ apis: Inputs, serverNames: Schema.Array(Schema.String) }),
+	props: Schema.Struct({
+		apis: Inputs,
+		serverNames: Schema.Array(Schema.String),
+		service: Schema.optional(Schema.String),
+	}),
 	model: Schema.Struct({
 		fields: SourceFields,
 		current: Schema.NullOr(Schema.String),
@@ -98,7 +103,10 @@ export const AgentOpenApiTools = Html.component({
 	},
 })
 	.make({
-		init: () => ({ ...idle, attempt: 0 }),
+		init: ({ props }) => {
+			const fields = props.service === undefined ? undefined : catalogApiPreset(props.service)
+			return { ...idle, attempt: 0, ...(fields === undefined ? {} : { fields, requested: true }) }
+		},
 		update: {
 			Edit: ($, { name }) => {
 				const tool = $.props.apis.find((api) => api.name === name)

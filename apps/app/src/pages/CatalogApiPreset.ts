@@ -1,0 +1,38 @@
+import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
+import type { OpenApiSourceFields } from "../effect-ui/OpenApiPreview.ts"
+
+export function catalogApiPreset(service: string): typeof OpenApiSourceFields.Type | undefined {
+	const setup = apiSetup(service)
+	if (setup === null) {
+		return undefined
+	}
+	const settings = Object.fromEntries(
+		setup.settings.flatMap(({ id, default: value }) => (value === undefined ? [] : [[id, value]])),
+	)
+	let readActions: ReturnType<typeof actionDocument>
+	try {
+		readActions = actionDocument(service, settings)
+	} catch {
+		readActions = null
+	}
+	const common = { name: service, operationIds: "" }
+	if (readActions !== null) {
+		return {
+			...common,
+			source: "json",
+			address: "",
+			json: JSON.stringify(readActions, null, 2),
+			base: "",
+		}
+	}
+	if (setup.documentUrl === null) {
+		return undefined
+	}
+	let base = ""
+	try {
+		base = openApi(service, settings)?.baseUrl ?? ""
+	} catch {
+		// An account-specific API base can be supplied in the editor.
+	}
+	return { ...common, source: "url", address: setup.documentUrl, json: "", base }
+}
