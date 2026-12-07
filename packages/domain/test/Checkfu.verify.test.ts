@@ -863,6 +863,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				"RunAutomationPoll",
 				"StartAutomationRun",
 				"EnsureAutomationRunStarted",
+				"SettleWorkflowSessionCursors",
 				"SignalAutomationRunWait",
 				"SignalAutomationParent",
 				"FreeAutomationSlot",
