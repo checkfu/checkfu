@@ -121,6 +121,7 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	finishStep: { name: "finish-step", success: AutomationRunStep },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
 	stopChild: { name: "stop-child", success: Schema.Void },
+	releaseChild: { name: "release-child", success: Schema.Void },
 	stopDelegation: { name: "stop-delegation", success: Schema.Void },
 	recordResult: { name: "record-run-result", success: Schema.Void },
 } as const
@@ -203,6 +204,13 @@ export const openWorkflowChild = <R>(
 
 export const stopWorkflowChild = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopChild, name: `stop-child/${node}`, execute })
+
+export const releaseWorkflowChild = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.releaseChild,
+		name: `release-child/${node}`,
+		execute,
+	})
 
 export const stopWorkflowDelegation = <R>(execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopDelegation, execute })

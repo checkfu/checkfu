@@ -145,6 +145,7 @@ const STANDING = {
 	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
 	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
+	"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",

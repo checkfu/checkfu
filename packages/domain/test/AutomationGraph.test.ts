@@ -67,6 +67,32 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it("accepts child runs in each and keeps their delegations sequential", () => {
+		const graph = (concurrency: number) =>
+			Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "delegate",
+						nodes: {
+							delegate: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								concurrency,
+								do: {
+									type: "run",
+									automation_id: "auto_child",
+									input: { item: "{{trigger.item}}" },
+								},
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					}),
+				),
+			)
+		expect(graphProblems(graph(1))).toEqual([])
+		expect(graphProblems(graph(2))).toContain("delegate: run each child with a concurrency of 1.")
+	})
 	it.effect("pauses Preview before calling a model step", () =>
 		Effect.gen(function* () {
 			const graph = {

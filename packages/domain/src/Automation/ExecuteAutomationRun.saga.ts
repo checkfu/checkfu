@@ -46,6 +46,7 @@ import {
 	openRunWait,
 	openRunExecution,
 	openWorkflowChild,
+	releaseWorkflowChild,
 	recordRunResult,
 	reviseWorkflowAgent,
 	sendWorkflowHttp,
@@ -81,6 +82,7 @@ import {
 	RecordAutomationRunStep,
 	RegisterWorkflowAgent,
 	RequestAutomationRunCancellation,
+	ReleaseWorkflowChild,
 	decodeRecordedStep,
 	encodeRecordedStep,
 } from "./AutomationRunLifecycle.command.ts"
@@ -649,6 +651,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			request: RenderedAutomationChild,
 			position: number,
 			platform_origin?: PlatformAutomationOrigin,
+			inline?: true,
 		) {
 			if (
 				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
@@ -704,6 +707,16 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			})
 			if (outcome === null) {
 				yield* stopWorkflowChild(id, cancelChild(child))
+			}
+			if (inline === true) {
+				yield* releaseWorkflowChild(
+					id,
+					controls
+						.send(new ReleaseWorkflowChild({ run_id: key, child_run_id: child }))
+						.pipe(Effect.asVoid),
+				)
+			}
+			if (outcome === null) {
 				return yield* childFailure(
 					"workflow_child_timeout",
 					`Child run ${child} did not finish before the deadline.`,
@@ -1252,7 +1265,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					agent: (id, node, steps, visit) => runAgent(key, trigger, id, node, steps, visit),
 					wait: (id, request, visit) =>
 						waitFor(key, automation_id, firing.trigger, id, request, visit),
-					child: (id, request, position) =>
+					child: (id, request, position, inline) =>
 						runChild(
 							key,
 							snapshot.workspace_id,
@@ -1261,6 +1274,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							request,
 							position,
 							firing.platform_origin,
+							inline,
 						),
 					tool: (id, request) => toolAction(key, id, snapshot.workspace_id, request, storage),
 					code: (id, request) =>

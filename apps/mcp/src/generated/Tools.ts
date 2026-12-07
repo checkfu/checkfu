@@ -6524,6 +6524,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									properties: {
 										type: {
 											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
 											enum: ["memory"],
 										},
 										memory_store_id: {
@@ -6865,7 +6893,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -9802,6 +9830,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									properties: {
 										type: {
 											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
 											enum: ["memory"],
 										},
 										memory_store_id: {
@@ -10143,7 +10199,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -12655,6 +12711,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									properties: {
 										type: {
 											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
 											enum: ["memory"],
 										},
 										memory_store_id: {
@@ -12996,7 +13080,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -16120,6 +16204,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									properties: {
 										type: {
 											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
 											enum: ["memory"],
 										},
 										memory_store_id: {
@@ -16461,7 +16573,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",

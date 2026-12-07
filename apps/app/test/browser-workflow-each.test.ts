@@ -288,7 +288,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"adds a Memory action inside For each and saves the resource selection",
+	"adds Memory actions and child runs inside For each",
 	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
@@ -307,12 +307,17 @@ it.skipIf(!required && !chrome)(
 			apiKey: TEST_API_KEY,
 		})
 		try {
-			const [store, automation] = await Promise.all([
+			const [store, automation, child] = await Promise.all([
 				sdk.memoryStores.create({ name: "Reference notes" }),
 				sdk.automations.create({
 					name: "Read the notes",
 					start: "done",
 					nodes: { done: { type: "end" } },
+				}),
+				sdk.automations.create({
+					name: "Read one report name",
+					start: "done",
+					nodes: { done: { type: "end", result: "{{trigger.body.name}}" } },
 				}),
 			])
 			const proxy: typeof fetch = (input, init) => {
@@ -338,12 +343,37 @@ it.skipIf(!required && !chrome)(
 						await fill("#workflow-each-add-resource-memory_store_id", store.id)
 						await fill("#workflow-each-add-resource-path", "{{trigger.item.path}}")
 						await click("Insert step")
+						await until(
+							() =>
+								browser.evaluate<boolean>(`(() => {
+							const summary = [...document.querySelectorAll('summary')].find((entry) => entry.textContent.trim() === 'Add step');
+							if (!summary) return false;
+							if (!summary.parentElement.open) summary.click();
+							return summary.parentElement.open;
+						})()`),
+							"opening the add step menu",
+						)
+						await choose("workflow-step-kind", "each")
+						await choose("workflow-step-position", "entry")
+						await choose("workflow-each-add-action", "run")
+						await choose("workflow-each-add-child-automation", child.id)
+						await fill("#workflow-each-add-child-input", '{"name":"{{trigger.item.name}}"}')
+						await click("Insert step")
 						await click("Save workflow")
 						await expect
 							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
 							.toMatchObject({
-								start: "each_1",
+								start: "each_2",
 								nodes: {
+									each_2: {
+										type: "each",
+										then: { out: "each_1", error: null },
+										do: {
+											type: "run",
+											automation_id: child.id,
+											input: { name: "{{trigger.item.name}}" },
+										},
+									},
 									each_1: {
 										type: "each",
 										then: { out: "done", error: null },

@@ -677,6 +677,9 @@ const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> =
 	if (node.do.type === "sessions" && (node.concurrency ?? 1) !== 1) {
 		return [`${id}: list Sessions with a concurrency of 1 to advance their cursor in order.`]
 	}
+	if (node.do.type === "run" && (node.concurrency ?? 1) !== 1) {
+		return [`${id}: run each child with a concurrency of 1.`]
+	}
 	return [...httpProblems(id, node.do), ...resourceProblems(id, node.do)]
 }
 
@@ -1213,6 +1216,7 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationChild,
 		position: number,
+		inline?: true,
 	) => Effect.Effect<Json, JudgmentFailure, R>
 }
 
@@ -1428,6 +1432,31 @@ const renderAction = <R>(
 	}
 }
 
+const childAction = <R>(
+	activity: string,
+	node: Extract<AutomationNode | ActionNode, { readonly type: "run" }>,
+	delivery: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R> | undefined,
+	position: number,
+	inline?: true,
+) => {
+	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
+	const body = JSON.stringify(input)
+	return utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+		? effects?.child(
+				activity,
+				{ automation_id: node.automation_id, body, timeout: node.timeout ?? 86_400 },
+				position,
+				inline,
+			)
+		: Effect.fail({
+				error_type: "workflow_child_input_too_large",
+				message: "The child automation input is too large.",
+				unrecoverable: false,
+			} satisfies JudgmentFailure)
+}
+
 const runEach = <R>(
 	nodeId: string,
 	id: string,
@@ -1437,6 +1466,7 @@ const runEach = <R>(
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R>,
 	connections: AutomationGraph["connections"],
+	position: number,
 ) =>
 	Effect.gen(function* () {
 		const results = yield* Effect.forEach(
@@ -1466,12 +1496,23 @@ const runEach = <R>(
 						),
 					)
 				}
+				if (node.do.type === "run") {
+					const child = childAction(activity, node.do, delivery, steps, effects, position, true)
+					return Effect.result(
+						(child ?? Effect.fail(unavailableAction)).pipe(
+							Effect.map((output): EachItemResult => ({ output })),
+						),
+					)
+				}
 				const action = renderAction(activity, node.do, delivery, steps, effects, connections)
 				return Effect.result(
 					action.execute ?? Effect.fail<WorkflowActionFailure>(unavailableAction),
 				)
 			},
-			{ concurrency: node.do.type === "sessions" ? 1 : (node.concurrency ?? 1) },
+			{
+				concurrency:
+					node.do.type === "sessions" || node.do.type === "run" ? 1 : (node.concurrency ?? 1),
+			},
 		)
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
@@ -1495,7 +1536,7 @@ const runEach = <R>(
 		const trace = {
 			...(calls.length === 0 ? {} : { script_calls: calls }),
 			...(attempts.length === 0 ? {} : { attempts }),
-			...(isWorkflowResource(node.do)
+			...(isWorkflowResource(node.do) || node.do.type === "run"
 				? {
 						item_exits: results.map((result) =>
 							Result.isFailure(result)
@@ -1888,7 +1929,17 @@ export const walkGraph = <R>(
 					const output = yield* Effect.result(
 						effects === undefined
 							? Effect.succeed<WorkflowActionResult>({ output: [] })
-							: runEach(id, activity, node, items, context(), inputs, effects, graph.connections),
+							: runEach(
+									id,
+									activity,
+									node,
+									items,
+									context(),
+									inputs,
+									effects,
+									graph.connections,
+									steps.length + 1,
+								),
 					)
 					if (Result.isSuccess(output)) {
 						yield* appendOutput(
@@ -1925,26 +1976,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "run") {
-				const input = mapArgument(node.input ?? null, (text) =>
-					resolveTemplate(text, context(), inputs),
-				)
-				const body = JSON.stringify(input)
-				const child =
-					utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-						? effects?.child(
-								activity,
-								{
-									automation_id: node.automation_id,
-									body,
-									timeout: node.timeout ?? 86_400,
-								},
-								steps.length + 1,
-							)
-						: Effect.fail({
-								error_type: "workflow_child_input_too_large",
-								message: "The child automation input is too large.",
-								unrecoverable: false,
-							} satisfies JudgmentFailure)
+				const child = childAction(activity, node, context(), inputs, effects, steps.length + 1)
 				if (child === undefined) {
 					yield* append({ node: id, type: "run", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome

@@ -89,7 +89,9 @@ export const AutomationRunStep = Schema.Struct({
 	attempts: Schema.optionalKey(Schema.Array(AutomationActionAttempt)),
 	item_exits: Schema.optionalKey(
 		Schema.Array(Schema.Literals(["out", "missing", "conflict", "none", "error"])),
-	).annotate({ description: "Resource exits in input order for a For each step." }),
+	).annotate({
+		description: "Resource and child workflow exits in input order for a For each step.",
+	}),
 	tool_calls: Schema.optionalKey(PositiveInt).annotate({
 		description:
 			"Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation.",

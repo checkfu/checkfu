@@ -34,6 +34,107 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"completes one child run per item and puts the results in order",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const child = await createWorkflow(
+				{
+					name: "Read the report name",
+					start: "done",
+					nodes: { done: { type: "end", result: "{{trigger.body.name}}" } },
+				},
+				signal,
+			)
+			const graph = {
+				start: "read",
+				nodes: {
+					read: {
+						type: "each",
+						items: "{{trigger.body.items}}",
+						do: { type: "run", automation_id: child, input: { name: "{{trigger.item.name}}" } },
+						then: { out: "done", error: null },
+					},
+					done: {
+						type: "end",
+						result: "{{nodes.read.output.0.result}} and {{nodes.read.output.1.result}}",
+					},
+				},
+			} as const
+			const owner = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Separate child workflow workspace" },
+				signal,
+			})
+			const foreign = await apiJson("/v1/automations", {
+				method: "POST",
+				body: { name: "Child outside workspace", ...graph },
+				signal,
+				headers: { [WORKSPACE_HEADER]: owner.body.id, "idempotency-key": crypto.randomUUID() },
+			})
+			expect(foreign).toMatchObject({
+				status: 400,
+				body: {
+					error: { message: "read: choose an available child Automation in this workspace." },
+				},
+			})
+			const items = [{ name: "First report" }, { name: "Second report" }]
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...graph, trigger: { body: { items } } },
+					signal,
+				}),
+			).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", steps: [{ node: "read", exit: null }] },
+			})
+			const parent = await createWorkflow({ name: "Read several report names", ...graph }, signal)
+			const fired = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${parent}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { items } },
+					signal,
+				},
+			)
+			expect(fired.status).toBe(201)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${fired.body.id}`, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: "First report and Second report",
+						session_id: null,
+						steps: [
+							{
+								node: "read",
+								exit: "out",
+								item_exits: ["out", "out"],
+								output: [
+									{ status: "succeeded", result: "First report" },
+									{ status: "succeeded", result: "Second report" },
+								],
+							},
+							{ node: "done" },
+						],
+					},
+				})
+			expect(await apiJson(`/v1/automations/${child}/runs`, { signal })).toMatchObject({
+				status: 200,
+				body: {
+					data: [
+						{ parent_run_id: fired.body.id, result: "Second report" },
+						{ parent_run_id: fired.body.id, result: "First report" },
+					],
+				},
+			})
+		},
+	)
+
+	it(
 		"iterates over Memory resources in order and refuses a foreign workspace item",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {

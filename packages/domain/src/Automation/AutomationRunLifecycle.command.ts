@@ -37,6 +37,16 @@ export class RegisterWorkflowAgent extends Domain.Command("RegisterWorkflowAgent
 	events: [AutomationRunDelegationStarted],
 }) {}
 
+export class AutomationRunChildReleased extends Domain.Event("automation_run.child_released", {
+	child_run_id: ResourceId,
+}) {}
+
+export class ReleaseWorkflowChild extends Domain.Command("ReleaseWorkflowChild", {
+	input: { run_id: ResourceId, child_run_id: ResourceId },
+	events: [AutomationRunChildReleased],
+	rejects: [],
+}) {}
+
 const runFields = { automation_id: AutomationId, trigger: AutomationTrigger } as const
 
 export const AutomationRunReport = Schema.Literals(["routed", "settled"])

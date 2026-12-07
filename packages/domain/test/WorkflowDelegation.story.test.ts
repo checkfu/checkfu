@@ -10,6 +10,7 @@ import { AutomationRunControl } from "../src/Automation/AutomationRunControl.agg
 import { RecordAutomationRunStartedDecision } from "../src/Automation/RecordAutomationRunStarted.decision.ts"
 import {
 	OpenAutomationRunExecution,
+	ReleaseWorkflowChild,
 	RequestAutomationRunCancellation,
 } from "../src/Automation/AutomationRunLifecycle.command.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
@@ -77,6 +78,9 @@ it.effect(
 			])
 			expect(repeated).toEqual(first)
 			yield* controls.send(new RequestAutomationRunCancellation({ run_id }))
+			expect(
+				(yield* controls.send(new ReleaseWorkflowChild({ run_id, child_run_id: childRun }))).events,
+			).toEqual([])
 			expect((yield* children.send(firing, { commandId: "after-cancel" })).events).toEqual([])
 			expect((yield* controls.get(run_id)).delegation).toEqual({ type: "child", run_id: childRun })
 			const cancelledBeforeAdmission = automationRunId(parent, 2)
@@ -170,4 +174,64 @@ it.effect(
 			Effect.provide(WorkflowChildAdmission.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
 		)
 	},
+)
+
+it.effect("a late child release keeps the next child at the same step", () =>
+	Effect.gen(function* () {
+		const automations = yield* Automation
+		const controls = yield* AutomationRunControl
+		const children = yield* StartWorkflowChildDecision
+		const child = AutomationId.make("auto_each_child")
+		const parent = AutomationId.make("auto_each_parent")
+		const run_id = automationRunId(parent, 1)
+		yield* automations.send(
+			new CreateAutomation({
+				automation_id: child,
+				name: "Child",
+				description: null,
+				agent_id: "agent_1",
+				agent_version: 1,
+				environment_id: "env_1",
+				text: "Process",
+				schedule: null,
+			}),
+		)
+		yield* controls.send(
+			new OpenAutomationRunExecution({
+				run_id,
+				automation_id: parent,
+				trigger: "manual",
+				deadline: 2000,
+			}),
+		)
+		const start = (index: number) =>
+			children.send(
+				new StartWorkflowChild({
+					automation_id: child,
+					position: 1,
+					parent: { run_id, activity: `each/${index}`, ancestors: [parent] },
+					delivery: { source: "manual", body: "null" },
+				}),
+			)
+		const first = automationRunId(child, 1)
+		const next = automationRunId(child, 2)
+		yield* start(0)
+		expect((yield* start(1)).events).toEqual([])
+		const release = new ReleaseWorkflowChild({ run_id, child_run_id: first })
+		expect((yield* controls.send(release)).events).toMatchObject([
+			{ _tag: "automation_run.child_released", child_run_id: first },
+		])
+		expect((yield* start(1)).events).toMatchObject([
+			{ _tag: "automation.fired", run: 2 },
+			{ _tag: "automation_run.delegation_started", delegation: { type: "child", run_id: next } },
+		])
+		expect((yield* controls.send(release)).events).toEqual([])
+		expect((yield* controls.get(run_id)).delegation).toMatchObject({ type: "child", run_id: next })
+	}).pipe(
+		Effect.provide(
+			WorkflowChildAdmission.layer(Layer.empty).pipe(
+				Layer.provide(InMemory.make({ now: () => 1000 }).layer),
+			),
+		),
+	),
 )

@@ -7,6 +7,7 @@ import {
 	AutomationDelegation,
 	AutomationExecutionStop,
 	AutomationRunCancellationRequested,
+	AutomationRunChildReleased,
 	AutomationRunDelegationStarted,
 	AutomationRunExecutionClosed,
 	AutomationRunExecutionOpened,
@@ -20,6 +21,7 @@ import {
 	QueueAutomationRunExecution,
 	RecordAutomationRunStep,
 	RegisterWorkflowAgent,
+	ReleaseWorkflowChild,
 	RequestAutomationRunCancellation,
 } from "./AutomationRunLifecycle.command.ts"
 import {
@@ -48,6 +50,12 @@ const AutomationRunControlState = Schema.Struct({
 	),
 })
 
+const canReleaseChild = (state: typeof AutomationRunControlState.Type, child: string) =>
+	state.stop === undefined &&
+	state.cancellation_requested !== true &&
+	state.delegation?.type === "child" &&
+	state.delegation.run_id === child
+
 export const executionDeadlineReached = (deadline: number | undefined, now: number): boolean =>
 	deadline !== undefined && now >= deadline
 
@@ -75,6 +83,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		CloseAutomationRunExecution,
 		RecordAutomationRunStep,
 		RegisterWorkflowAgent,
+		ReleaseWorkflowChild,
 	],
 	events: [AutomationRunReportRouted, AutomationRunReportSettled],
 	keyOf: (command) => command.run_id,
@@ -117,6 +126,12 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,
 		ClosedRunsKeepTheirDelegation: ({ before, after }) =>
 			before.stop === undefined || before.delegation === after.delegation,
+		AChildReleaseMatchesTheActiveDelegation: ({ before, events }) =>
+			events.every(
+				(event) =>
+					event._tag !== "automation_run.child_released" ||
+					canReleaseChild(before, event.child_run_id),
+			),
 	},
 	decide: {
 		QueueAutomationRunExecution: (state, command) =>
@@ -144,6 +159,10 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 							delegation: { type: "agent", session_id, turn: 1 },
 						}),
 					]
+				: [],
+		ReleaseWorkflowChild: (state, { child_run_id }) =>
+			canReleaseChild(state, child_run_id)
+				? [new AutomationRunChildReleased({ child_run_id })]
 				: [],
 		OpenAutomationRunExecution: (state, cmd) =>
 			state.execution_deadline !== undefined || state.stop !== undefined
@@ -259,6 +278,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			step_count: position,
 		}),
 		"automation_run.delegation_started": (state, { delegation }) => ({ ...state, delegation }),
+		"automation_run.child_released": (state) => Struct.omit(state, ["delegation"]),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),
 		"automation_run.wait_resolved": (state, { resolution }) => ({ ...state, resolution }),
 		"automation_run.report_routed": (state) => ({ ...state, report: "routed" as const }),

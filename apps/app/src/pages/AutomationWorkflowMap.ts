@@ -170,7 +170,7 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 	if (node.type === "message" || (node.type === "each" && node.do.type === "message")) {
 		return "Can start a Session model turn"
 	}
-	if (node.type === "run") {
+	if (node.type === "run" || (node.type === "each" && node.do.type === "run")) {
 		return "Depends on the child workflow"
 	}
 	if ("guard" in node && node.guard !== undefined) {

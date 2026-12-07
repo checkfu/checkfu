@@ -2672,6 +2672,16 @@ const InlineResource = AutomationResourceNode.mapMembers(
 )
 export type AutomationResourceAction = typeof InlineResource.Type
 
+const AutomationChildNode = Schema.Struct({
+	type: Schema.Literal("run"),
+	automation_id: AutomationId,
+	input: Schema.optionalKey(Schema.Json),
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
+	),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+})
+
 const AutomationEachNode = Schema.Struct({
 	type: Schema.Literal("each"),
 	items: AutomationTemplate,
@@ -2685,10 +2695,11 @@ const AutomationEachNode = Schema.Struct({
 		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
 		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
 		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationChildNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
 		...InlineResource.members,
 	]).annotate({
 		description:
-			"Run this HTTP, tool, script, or resource action for each item. Resource results include each item's exit and output.",
+			"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 	}),
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationEachNode" })
@@ -2701,15 +2712,7 @@ export const AutomationNode = Schema.Union([
 	AutomationCodeNode,
 	AutomationEachNode,
 	...AutomationResourceNode.members,
-	Schema.Struct({
-		type: Schema.Literal("run"),
-		automation_id: AutomationId,
-		input: Schema.optionalKey(Schema.Json),
-		timeout: Schema.optionalKey(
-			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
-		),
-		then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-	}),
+	AutomationChildNode,
 	Schema.Struct({
 		type: Schema.Literal("end"),
 		result: Schema.optionalKey(AutomationTemplate),

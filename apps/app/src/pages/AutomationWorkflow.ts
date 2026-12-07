@@ -302,7 +302,7 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 		case "run":
 			return childNodeOf(draft.value, parent)
 		case "each":
-			return eachNodeOf(draft.value)
+			return eachNodeOf(draft.value, parent)
 		case "resource":
 			return resourceNodeOf(draft.value)
 	}
@@ -2461,7 +2461,7 @@ const AutomationWorkflow = Html.component({
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "run", value } }),
 						)
 					case "each":
-						return workflowEachFields(h, fieldId, draft.value, model.busy, (value) =>
+						return workflowEachFields(h, fieldId, h.props.id, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
 						)
 					case "resource":

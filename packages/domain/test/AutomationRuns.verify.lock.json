@@ -569,6 +569,10 @@
 			"AdmitAutomation.AutomationDefaultsAreActiveAndBelongToItsWorkspace": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.every(\n\t\t\t\t\t(agent) => agent.status === \"active\" && agent.workspace_id === command.workspace_id,\n\t\t\t\t),\n\t\t\t\tbefore.environment.every(\n\t\t\t\t\t(environment) =>\n\t\t\t\t\t\tenvironment.status === \"active\" && environment.workspace_id === command.workspace_id,\n\t\t\t\t),\n\t\t\t\tbefore.automation.status === \"\",\n\t\t\t\tafter.automation.status === \"active\",\n\t\t\t\tafter.automation.workspace_id === command.workspace_id,\n\t\t\t].every((ok) => ok)"
+			},
+			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every((event) =>\n\t\t\t\tevent._tag !== \"automation_run.child_released\" || canReleaseChild(before, event.child_run_id),\n\t\t\t)"
 			}
 		}
 	}

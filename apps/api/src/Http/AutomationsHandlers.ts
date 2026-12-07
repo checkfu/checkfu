@@ -677,10 +677,29 @@ const storedGraph = (graph: AutomationGraph) => {
 		: Effect.succeed({ graph: text })
 }
 
-const workflowResourceValidation = (canUse: Effect.Success<typeof makeWorkflowResourceAccess>) =>
+const workflowResourceValidation = (
+	canUse: Effect.Success<typeof makeWorkflowResourceAccess>,
+	automations: Effect.Success<typeof Automation>,
+) =>
 	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
 		for (const [id, node] of Object.entries(graph.nodes)) {
 			const action = node.type === "each" ? node.do : node
+			if (node.type === "each" && action.type === "run") {
+				const child = yield* automations.get(action.automation_id)
+				if (
+					child.workspace_id !== workspace ||
+					child.status === "" ||
+					child.status === "archived"
+				) {
+					return yield* reject(
+						400,
+						`${id}: choose an available child Automation in this workspace.`,
+						{
+							code: ERROR_CODES.automationGraphUnusable,
+						},
+					)
+				}
+			}
 			if (!isWorkflowResource(action)) {
 				continue
 			}
@@ -912,7 +931,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const sessionInputs = yield* makeSessionInputs
-		const checkWorkflowResources = workflowResourceValidation(yield* makeWorkflowResourceAccess)
+		const checkWorkflowResources = workflowResourceValidation(
+			yield* makeWorkflowResourceAccess,
+			automations,
+		)
 		const checkWorkflowCredentials = workflowCredentialValidation(
 			yield* makeWorkspaceCredentialCheck,
 		)
