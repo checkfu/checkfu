@@ -7,7 +7,7 @@ import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component, Mount, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
@@ -157,6 +157,7 @@ function answerReceipt<M>(h: Html.H<M>, answer: ToolCall["answer"]): View.Conten
 }
 
 const Location = Schema.Struct({ id: Schema.String, href: Schema.String, selected: Schema.Boolean })
+const ToolSummary = Html.ref("SessionToolCall.summary", "summary")
 const RevealPendingTool = Mount.make(
 	"dashboard/RevealPendingTool",
 	{ args: { request: Schema.Int } },
@@ -180,6 +181,7 @@ function toolCard<M>(
 	focus: boolean,
 	location: typeof Location.Type | undefined,
 	reviewRequest: number | undefined,
+	submittedHere: boolean,
 ) {
 	const status =
 		call.outcome?.unconfirmed === true
@@ -216,10 +218,11 @@ function toolCard<M>(
 			: RevealPendingTool({ request: reviewRequest })
 	return h.details
 		.attr("id", location?.id)
-		.attr("open", waiting || selected ? "" : undefined)
+		.attr("open", waiting || selected || submittedHere ? "" : undefined)
 		.attrs(sx(styles.card, selected && styles.linked))
 		.children(
 			h.summary
+				.ref(ToolSummary)
 				.attrs({ "aria-current": selected ? "location" : undefined, ...sx(styles.summary) })
 				.onMount(focusSummary)
 				.children(
@@ -314,14 +317,24 @@ export const SessionToolCall = Html.component({
 		elapsed: Schema.NullOr(Schema.Finite),
 		answer: Schema.NullOr(Answer),
 	}),
-	model: Schema.Null,
+	model: Schema.Boolean,
 	message: Interaction,
 	events: Interaction,
 	restore: false,
 }).make({
-	init: () => null,
-	update: ($, message) => $.emit(message),
-	view: (h) =>
+	init: () => false,
+	update: ($, message) => {
+		if (message._tag !== "Requested") {
+			return $.emit(message)
+		}
+		if ($.props.answer === null || $.props.answer.disabled) {
+			return $.model
+		}
+		return $.set(true)
+			.emit(message)
+			.run(HtmlCommand.focus(ToolSummary, () => Component.noop))
+	},
+	view: (h, submittedHere) =>
 		toolCard(
 			h,
 			h.props.call,
@@ -337,5 +350,6 @@ export const SessionToolCall = Html.component({
 			h.props.focus === true,
 			h.props.location,
 			h.props.reviewRequest,
+			submittedHere,
 		),
 })

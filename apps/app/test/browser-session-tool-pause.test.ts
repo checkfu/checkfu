@@ -223,6 +223,22 @@ it.skipIf(!required && !chrome)(
 						expect(submissions).toHaveLength(1)
 						await click("Send result")
 						await see(reply)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const card = document.getElementById("session-tool-${pending.seq}")
+									return card?.open &&
+										card.innerText.toLowerCase().includes("your application answered") &&
+										[...card.querySelectorAll("pre")].some(pre =>
+											pre.getClientRects().length > 0 && pre.textContent === ${JSON.stringify(result)})
+								})()`),
+							"the saved response visible on its original request",
+						)
+						expect(
+							await evaluate<boolean>(
+								`document.activeElement === document.querySelector("#session-tool-${pending.seq} > summary")`,
+							),
+						).toBe(true)
 						expect(
 							await evaluate<boolean>(`[...document.querySelectorAll("button")].some(
 							button => button.textContent.trim() === "Review tool request"
