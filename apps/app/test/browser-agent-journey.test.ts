@@ -1889,10 +1889,39 @@ it.skipIf(!required && !chrome)(
 								)
 								await send("Page.navigate", { url: origin + path })
 								await view(path, "Fix the failing test.")
+								const draftReply = "Bring the result to the next reading group."
+								await fill('textarea[aria-label="Message"]', draftReply)
+								await click("button", "Recorded events")
+								await view(path, "recorded events on this page through sequence")
+								const eventsUrl = await evaluate<string>("location.href")
+								expect(new URL(eventsUrl).searchParams.get("details")).toBe("events")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label="Recorded events"] select')?.getClientRects().length > 0`,
+										),
+									"a visible event filter without opening a settings disclosure",
+								)
+								await click("button", "Back to conversation")
+								await until(
+									() =>
+										evaluate<string>(
+											`(() => { const composer = document.querySelector('textarea[aria-label="Message"]'); return composer?.getClientRects().length > 0 ? composer.value : ""; })()`,
+										).then((value) => value === draftReply),
+									"the unsent reply preserved after inspecting events",
+								)
+								await send("Page.navigate", { url: eventsUrl })
+								await view(path, "recorded events on this page through sequence")
+								await click("button", "Back to conversation")
 								await click("button", "Session details")
 								await view(path, "recorded events on this page through sequence")
-								const detailsUrl = await evaluate<string>("location.href")
-								expect(new URL(detailsUrl).searchParams.get("details")).toBe("true")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`new URLSearchParams(location.search).get("details") === "true"`,
+										),
+									"the link to the opened Session details",
+								)
 								const release = Promise.withResolvers<void>()
 								const loading = {
 									path: `/v1/sessions/${session.id}/events`,
@@ -1930,15 +1959,22 @@ it.skipIf(!required && !chrome)(
 									})()`)
 								await chooseEventType("user.message")
 								const eventLabel = `#${savedMessage.seq} user.message`
+								const message = savedMessage.content.find(({ type }) => type === "text")
+								assert.ok(message?.type === "text")
+								const messageText = message.text
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
 											const rows = ${eventPanel}.querySelectorAll("ol li");
-											return rows.length === 1 && rows[0].textContent.trim() === ${JSON.stringify(eventLabel)};
+											const button = rows[0]?.querySelector("button");
+										return rows.length === 1 && button?.getAttribute("aria-expanded") === "false" &&
+											button.textContent.includes(${JSON.stringify(eventLabel)}) &&
+											button.textContent.includes(${JSON.stringify(messageText)}) &&
+											rows[0].querySelector("pre") === null;
 										})()`),
-									"only the saved user message in the event filter",
+									"the saved message preview before opening JSON",
 								)
-								await click("button", eventLabel)
+								await evaluate(`${eventPanel}.querySelector("ol li button").click()`)
 								const inspected = await until(
 									() =>
 										evaluate<string | undefined>(`${eventPanel}.querySelector("pre")?.textContent`),
