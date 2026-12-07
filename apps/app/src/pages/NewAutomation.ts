@@ -12,6 +12,12 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { incomingSetupHref, isSource, sources } from "../incoming-setup-paths.ts"
 import { AutomationForm } from "./AutomationForm.ts"
 
+const RecipeGallery = Component.lazy("AutomationRecipeGallery", () =>
+	import("./AutomationRecipeGallery.ts").then(
+		({ AutomationRecipeGallery }) => AutomationRecipeGallery,
+	),
+)
+
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Retry: {},
@@ -30,6 +36,7 @@ export const NewAutomation = Html.component({
 		from_session: Schema.optionalKey(Schema.String),
 		source: Schema.optionalKey(Schema.String),
 		environment: Schema.optionalKey(Schema.String),
+		mode: Schema.optionalKey(Schema.Literal("recipes")),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -59,6 +66,26 @@ export const NewAutomation = Html.component({
 				!h.props.from_session && h.props.source === "schedule" ? "cron" : undefined
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
+			if (
+				h.props.mode === "recipes" &&
+				h.props.from_session === undefined &&
+				h.props.source === undefined
+			) {
+				return h.div.children(
+					PageHeader(h, {
+						title: "Workflow recipes",
+						breadcrumb: [
+							link("/automations", "Automations"),
+							link("/automations/new", "New automation"),
+						],
+					}),
+					RecipeGallery(h, {
+						key: h.props.environment ?? "recipes",
+						props: { environment: h.props.environment ?? "" },
+						fallback: () => h.p.attr("role", "status").children("Loading recipes…"),
+					}),
+				)
+			}
 			return h.div.children(
 				PageHeader(h, {
 					title: source === undefined ? "New automation" : "New on-demand automation",
@@ -102,6 +129,14 @@ export const NewAutomation = Html.component({
 								? h.p.children("Repository credentials are not copied. Use public repositories.")
 								: null,
 						]),
+				h.props.from_session === undefined && h.props.source === undefined
+					? link(
+							h.props.environment === undefined
+								? "/automations/new?mode=recipes"
+								: `/automations/new?mode=recipes&environment=${encodeURIComponent(h.props.environment)}`,
+							"Start with a recipe",
+						)
+					: null,
 				h.props.from_session && seed === undefined
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading session inputs…")

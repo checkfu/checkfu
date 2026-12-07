@@ -61,6 +61,7 @@ import {
 	scriptPaths,
 	toolPaths,
 	waitExitLabel,
+	workflowModelUse,
 } from "./AutomationWorkflowMap.ts"
 import {
 	agentPaths,
@@ -2427,6 +2428,7 @@ const AutomationWorkflow = Html.component({
 						.ref(StepHeading.at(id))
 						.attrs({ tabindex: "-1", ...sx(ui.label, ui.fill) })
 						.children(node.type === "agent" && order !== null ? "Start agent" : id),
+					h.span.attrs(sx(ui.hint)).children(workflowModelUse(node)),
 					Object.keys(graph.nodes).length < 2 || (node.type === "agent" && order !== null)
 						? null
 						: button("Remove", Message.ReviewRemoval({ id }))

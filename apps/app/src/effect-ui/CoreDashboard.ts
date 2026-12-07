@@ -289,7 +289,13 @@ export const renderCoreRoute = <M>(
 		case "NewSession":
 			return NewSession(h, { key: route.search.from_session, props: route.search, fallback })
 		case "NewAutomation": {
-			const { from_session, source, environment: _environment, ...mountSetup } = route.search
+			const {
+				from_session,
+				source,
+				environment: _environment,
+				mode: _mode,
+				...mountSetup
+			} = route.search
 			if (Object.keys(mountSetup).length > 0) {
 				return MountAutomationDraft(h, {
 					key: JSON.stringify(route.search),
