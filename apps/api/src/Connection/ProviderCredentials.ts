@@ -1,6 +1,6 @@
 import { providers } from "@checkfu/integrations/providers"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
-import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
+import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import {
 	DEFAULT_WORKSPACE_ID,
 	isDecisionCredentialProvider,
@@ -85,7 +85,6 @@ const decodeSecret = Schema.decodeUnknownOption(
 const decodeSecretIdRow = Schema.decodeUnknownOption(
 	Schema.Struct({ id: Schema.String, secret: Schema.String }),
 )
-const isResourceMetadata = Schema.is(ResourceMetadata)
 const decodeRow = (row: unknown) => Option.getOrNull(decodeMetadata(row))
 
 const metadataColumns =
@@ -124,22 +123,6 @@ export type ProviderCredentialUpdate =
 
 const pageCursor = (credential: ProviderCredential) =>
 	`${Date.parse(credential.created_at)}:${credential.id}`
-
-const patchMetadata = (
-	current: ProviderCredential["metadata"],
-	patch: Readonly<Record<string, string | null>> | null,
-) => {
-	const next = new Map(Object.entries(patch === null ? {} : current))
-	for (const [key, value] of Object.entries(patch ?? {})) {
-		if (value === null) {
-			next.delete(key)
-		} else {
-			next.set(key, value)
-		}
-	}
-	const metadata = Object.fromEntries(next)
-	return isResourceMetadata(metadata) ? encodeResourceMetadata(metadata) : null
-}
 
 export const makeProviderCredentials = (
 	sql: CustodySql,
@@ -323,11 +306,12 @@ export const makeProviderCredentials = (
 				if (current === null) {
 					return { status: "missing" }
 				}
+				const currentMetadata = encodeResourceMetadata(current.metadata)
 				const metadata =
 					change.metadata === undefined
-						? encodeResourceMetadata(current.metadata)
-						: patchMetadata(current.metadata, change.metadata)
-				if (metadata === null) {
+						? currentMetadata
+						: mergeResourceMetadata(currentMetadata, change.metadata)
+				if (metadata === undefined) {
 					return { status: "metadata_limit" }
 				}
 				if (change.secret !== undefined) {
