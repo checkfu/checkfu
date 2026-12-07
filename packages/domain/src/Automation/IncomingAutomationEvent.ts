@@ -1,19 +1,19 @@
-import { inboundWebhookEvents } from "@checkfu/sdk/Schemas"
+import { GitHubWebhookEvents, LinearWebhookEvents, NotionWebhookEvents } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MAX_MESSAGE_TEXT_LENGTH } from "../Session/SessionTypes.ts"
 import { messageContent, UserMessage } from "../Session/SendUserMessage.command.ts"
 
 export const LinearIssueId = Schema.String.check(Schema.isMaxLength(36))
 
-export const LinearIssueEvent = Schema.Literals(inboundWebhookEvents.linear)
+export const LinearIssueEvent = Schema.Literals(LinearWebhookEvents)
 
-export const GitHubTriggerEvent = Schema.Literals(inboundWebhookEvents.github)
+export const GitHubTriggerEvent = Schema.Literals(GitHubWebhookEvents)
 export const GitHubTriggerRepository = Schema.String.check(Schema.isMaxLength(140))
 export const GitHubTriggerNumber = Schema.Int.check(
 	Schema.isGreaterThanOrEqualTo(1),
 	Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 )
-export const NotionPageEvent = Schema.Literals(inboundWebhookEvents.notion)
+export const NotionPageEvent = Schema.Literals(NotionWebhookEvents)
 export const NotionPageId = Schema.String.check(Schema.isMaxLength(36))
 
 export const IncomingAutomationEvent = Schema.Union([

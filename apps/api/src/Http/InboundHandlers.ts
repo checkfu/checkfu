@@ -1,4 +1,5 @@
-import { inboundWebhookEvents, isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
+import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
