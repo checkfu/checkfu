@@ -16367,8 +16367,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -18509,8 +18507,6 @@
 													"description",
 													"mcp_servers",
 													"tools",
-													"skills",
-													"subagents",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -19646,8 +19642,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -20754,8 +20748,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -22886,8 +22878,6 @@
 													"description",
 													"mcp_servers",
 													"tools",
-													"skills",
-													"subagents",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -24025,8 +24015,6 @@
 										"description",
 										"mcp_servers",
 										"tools",
-										"skills",
-										"subagents",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -33049,7 +33037,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -33980,7 +33967,6 @@
 													"name",
 													"description",
 													"config",
-													"runner_key",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -34635,7 +34621,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -35263,7 +35248,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -36608,7 +36592,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -37754,7 +37737,6 @@
 										"name",
 										"description",
 										"config",
-										"runner_key",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -56270,8 +56252,7 @@
 													"size",
 													"sha256",
 													"origin",
-													"created_at",
-													"expires_at"
+													"created_at"
 												],
 												"additionalProperties": false
 											}
@@ -58266,8 +58247,7 @@
 																"size",
 																"sha256",
 																"origin",
-																"created_at",
-																"expires_at"
+																"created_at"
 															],
 															"additionalProperties": false
 														},
@@ -93825,8 +93805,7 @@
 										"size",
 										"sha256",
 										"origin",
-										"created_at",
-										"expires_at"
+										"created_at"
 									],
 									"additionalProperties": false
 								}
@@ -94523,8 +94502,7 @@
 													"size",
 													"sha256",
 													"origin",
-													"created_at",
-													"expires_at"
+													"created_at"
 												],
 												"additionalProperties": false
 											}
@@ -95087,8 +95065,7 @@
 										"size",
 										"sha256",
 										"origin",
-										"created_at",
-										"expires_at"
+										"created_at"
 									],
 									"additionalProperties": false
 								}
