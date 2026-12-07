@@ -24,6 +24,7 @@ import {
 } from "../src/Session/SessionTypes.ts"
 import type { ToolEvent } from "../src/Session/SessionTypes.ts"
 import { truncateText } from "@checkfu/sdk/Schemas"
+import { truncateText as harnessTruncateText } from "@checkfu/harnesses/session-protocol"
 import * as Effect from "effect/Effect"
 
 const use = (
@@ -409,6 +410,14 @@ describe("Cutting text", () => {
 			expect(hasLoneSurrogate(cut)).toBe(false)
 			expect(text.startsWith(cut)).toBe(true)
 			expect(cut.length).toBeGreaterThanOrEqual(Math.min(length, text.length) - 1)
+		}
+	})
+
+	it("cuts exactly where the harness package cuts", () => {
+		for (const text of ["", "plain", "ab😀cd", "😀😀😀", "\ud83d", "a\ud83d", "\ude00b"]) {
+			for (let length = -1; length <= text.length + 1; length++) {
+				expect(truncateText(text, length)).toBe(harnessTruncateText(text, length))
+			}
 		}
 	})
 
