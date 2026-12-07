@@ -234,6 +234,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"discardWorkspace",
 					"dispatchCloudflareDecision",
 					"dispatchJudgment",
+					"dispatchWorkflowModel",
 					"eraseConversation",
 					"eraseSecret",
 					"getProviderCredential",
