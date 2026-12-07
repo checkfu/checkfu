@@ -72,12 +72,9 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Agents: Route.make("/agents", { search: catalogSearch }),
-	NewAgent:
-		import.meta.env.VITE_CHECKFU_INDEXED_MCP === "true"
-			? Route.make("/agents/new", {
-					search: { connection: optionalTextKey, server: optionalTextKey },
-				})
-			: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
+	NewAgent: Route.make("/agents/new", {
+		search: { connection: optionalTextKey, server: optionalTextKey },
+	}),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
 		search: AgentDetailSearch.fields,

@@ -182,14 +182,15 @@ export const renderCoreRoute = <M>(
 		case "SwitchWorkspace":
 			return WorkspaceTransition(h, { props: {}, fallback })
 		case "Integrations": {
-			const { view, category, q, setup, ...destination } = route.search
-			return view === "catalog"
-				? IntegrationCatalog(h, { props: { category, q, setup }, fallback })
-				: Integrations(h, {
-						key: JSON.stringify([destination.source, destination.automation]),
-						props: destination,
-						fallback,
-					})
+			if (route.search.view === "catalog") {
+				return IntegrationCatalog(h, { props: route.search, fallback })
+			}
+			const { source, automation } = route.search
+			return Integrations(h, {
+				key: JSON.stringify([source, automation]),
+				props: route.search,
+				fallback,
+			})
 		}
 		case "ApiKeys":
 			return ApiKeys(h, { props: route.search, fallback })
