@@ -34,6 +34,39 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"honors an explicit approval timeout longer than the normal run deadline",
+		{ timeout: 45_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(workflow("Wait for the long review", reviewGraph), signal)
+			const began = Date.now()
+			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queued.status).toBe(201)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			const get = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			await expect
+				.poll(get, { timeout: 20_000 })
+				.toMatchObject({ status: 200, body: { status: "waiting" } })
+			const expires = Date.parse((await get()).body.wait?.expires_at ?? "")
+			const timeout = 2 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+			expect(expires).toBeGreaterThanOrEqual(began + timeout)
+			expect(expires).toBeLessThanOrEqual(Date.now() + timeout)
+			expect(
+				await apiJson(`${path}/approval`, {
+					method: "POST",
+					body: { node: "review", resolution: "approved" },
+					signal,
+				}),
+			).toMatchObject({ status: 200 })
+			await expect
+				.poll(get, { timeout: 20_000 })
+				.toMatchObject({ status: 200, body: { status: "succeeded" } })
+		},
+	)
+
+	it(
 		"loads committed script state across runs and discards failed and preview writes",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
@@ -864,7 +897,7 @@ describe("automation workflows through native Workers", () => {
 						})
 						const approval = await childRun()
 						const expiresAt = Date.parse(approval.body.wait?.expires_at ?? "")
-						const runDeadlineMs = DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+						const runDeadlineMs = reviewGraph.nodes.review.timeout * 1000
 						expect(expiresAt).toBeGreaterThanOrEqual(requestedAt + runDeadlineMs)
 						expect(expiresAt).toBeLessThanOrEqual(Date.now() + runDeadlineMs)
 						expect(

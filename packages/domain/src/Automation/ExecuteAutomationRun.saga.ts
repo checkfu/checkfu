@@ -72,7 +72,7 @@ import {
 } from "./ClaimAutomationSessionCursors.decision.ts"
 import type { StatefulCodeOutput } from "./AutomationRunActivities.ts"
 import { AutomationRunControl, executionDeadlineReached } from "./AutomationRunControl.aggregate.ts"
-import { AutomationRunDeadline } from "./AutomationRunDeadline.ts"
+import { AutomationRunDeadline, workflowRunDeadlineSeconds } from "./AutomationRunDeadline.ts"
 import { makeAutomationRunProgressReader } from "./AutomationRunProgress.view.ts"
 import {
 	CloseAutomationRunExecution,
@@ -294,7 +294,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const random = yield* SecureRandom.SecureRandom
 		const judgment = yield* resolveAutomationRunJudgment
 		const execution = yield* makeAutomationRunExecution(judgment)
-		const deadline = yield* AutomationRunDeadline
+		const normalDeadline = yield* AutomationRunDeadline
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
@@ -995,6 +995,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				yield* recordRunResult(execution.execute(trigger))
 				return
 			}
+			const deadline = workflowRunDeadlineSeconds(snapshot.graph, normalDeadline)
 			const mayRun = yield* openRunExecution(
 				Effect.gen(function* () {
 					const now = yield* Clock.currentTimeMillis

@@ -993,7 +993,7 @@ it.skipIf(!required && !chrome)(
 									),
 								"the approval deadline in run details",
 							)
-							const runDeadlineMs = DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+							const runDeadlineMs = timeout * 1000
 							expect(Date.parse(expiresAt)).toBeGreaterThanOrEqual(requestedAt + runDeadlineMs)
 							expect(Date.parse(expiresAt)).toBeLessThanOrEqual(Date.now() + runDeadlineMs)
 							await send("Page.navigate", { url: new URL("/automations/approvals", origin).href })
