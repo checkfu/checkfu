@@ -3,7 +3,7 @@ import { Button, Callout, Select } from "@checkfu/ui/controls"
 import { AutomationRunOutcome, automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
-import { shortId, timeAgo } from "@checkfu/ui/format"
+import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
@@ -24,7 +24,6 @@ import {
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
 import { automationRunHistoryAnchor } from "../automation-run-path.ts"
-import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
@@ -45,7 +44,6 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
-import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
@@ -118,6 +116,9 @@ const styles = stylex.create({
 })
 const Editor = Component.lazy("AutomationForm", () =>
 	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
+)
+const AutomationDefaults = Component.lazy("AutomationDefaults", () =>
+	import("./AutomationDefaults.ts").then(({ AutomationDefaults }) => AutomationDefaults),
 )
 const AutomationInputs = Component.lazy("AutomationInputs", () =>
 	import("./AutomationInputs.ts").then(({ AutomationInputs }) => AutomationInputs),
@@ -437,37 +438,6 @@ export const Automation = Html.component({
 					: undefined,
 			dropPrevious: true,
 			restore: false,
-		},
-		pinnedAgent: {
-			query: GetAgent,
-			args: ({ queries }) => {
-				const automation = valueOf(queries.automation)
-				return automation?.agent ?? undefined
-			},
-			dropPrevious: true,
-		},
-		environment: {
-			query: GetWorkspaceEnvironment,
-			args: ({ queries }) => {
-				const automation = valueOf(queries.automation)
-				return automation === undefined || automation.environment_id === null
-					? undefined
-					: { id: automation.environment_id }
-			},
-			dropPrevious: true,
-		},
-		agent: {
-			query: GetAgent,
-			args: ({ model, queries }) => {
-				const automation = valueOf(queries.automation)
-				return model.edit !== null ||
-					automation?.type !== "automation" ||
-					automation.status === "archived" ||
-					automation.agent === null
-					? undefined
-					: { id: automation.agent.id }
-			},
-			dropPrevious: true,
 		},
 	},
 })
@@ -1200,16 +1170,6 @@ export const Automation = Html.component({
 				)
 			}
 			const archived = automation.status === "archived"
-			const agent = valueOf(h.queries.agent)
-			const pinned = valueOf(h.queries.pinnedAgent)
-			const environment = valueOf(h.queries.environment)
-			const newer =
-				agent !== undefined &&
-				agent.archived_at === null &&
-				automation.agent !== null &&
-				agent.version > automation.agent.version
-					? agent.version
-					: undefined
 			const action = (
 				action: typeof ChangeAction.Type,
 				label: string,
@@ -1339,30 +1299,21 @@ export const Automation = Html.component({
 																}),
 															],
 												),
-												...(automation.agent === null
-													? []
-													: Description(h, "Default Agent", [
-															link(
-																hrefWith(`/agents/${encodeURIComponent(automation.agent.id)}`, {
-																	version: automation.agent.version,
-																}),
-																pinned?.name ?? shortId(automation.agent.id),
-															),
-															" ",
-															h.span
-																.attrs(sx(ui.muted))
-																.children(`pinned to v${automation.agent.version}`),
-															newer === undefined ? null : action("repin", `Use v${newer}`, newer),
-														])),
-												...(automation.environment_id === null
-													? []
-													: Description(h, "Default Environment", [
-															link(
-																`/environments/${encodeURIComponent(automation.environment_id)}`,
-																environment?.name ?? shortId(automation.environment_id),
-															),
-														])),
 											]),
+											automation.agent === null && automation.environment_id === null
+												? null
+												: AutomationDefaults(h, {
+														props: {
+															agent: automation.agent,
+															environment_id: automation.environment_id,
+															archived,
+															busy: controlsBlocked,
+														},
+														onEmit: {
+															Link: Message.Link,
+															Repin: ({ version }) => Message.Change({ action: "repin", version }),
+														},
+													}),
 											automation.upcoming_runs_at.length === 0
 												? null
 												: UpcomingRuns(h, { props: { times: automation.upcoming_runs_at, zone } }),
@@ -1531,8 +1482,6 @@ export const Automation = Html.component({
 			GetAutomationRun.layer,
 			ListAutomationRuns.layer,
 			ReloadAutomation.layer,
-			GetAgent.layer,
-			GetWorkspaceEnvironment.layer,
 			ReloadAutomationRuns.layer,
 			ReloadRequestedRun.layer,
 			RunAutomation.layer,
