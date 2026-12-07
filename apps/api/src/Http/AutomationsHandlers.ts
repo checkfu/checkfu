@@ -1,3 +1,4 @@
+import { AUTOMATION_DEFAULTS_HEADER } from "@checkfu/sdk/AutomationDefaults"
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -141,6 +142,7 @@ import * as Iterable from "effect/Iterable"
 import * as Stream from "effect/Stream"
 import { WaitTimeout } from "@alchemy.run/domain"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
@@ -783,6 +785,10 @@ const runEvent = {
 
 const present = (snapshot: AutomationSnapshot) =>
 	Effect.map(Clock.currentTimeMillis, (now) => automationResource(snapshot, now))
+
+const optionalAutomationDefaultsRequested = HttpServerRequest.HttpServerRequest.pipe(
+	Effect.map(({ headers }) => headers[AUTOMATION_DEFAULTS_HEADER] === "optional"),
+)
 
 const presentWithIncoming = Effect.fnUntraced(function* (snapshot: AutomationSnapshot) {
 	const inbound = yield* Inbound
@@ -2328,11 +2334,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				update(params.automation_id, payload).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
-					list("automation", { ...byResourceName(query), workspace_id: workspaceId }, (id) =>
-						Effect.flatMap(snapshotOf(AutomationId.make(id)), present),
-					),
-				).pipe(handled),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const optionalDefaults = yield* optionalAutomationDefaultsRequested
+					const { page } = yield* list.scan(
+						"automation",
+						{ ...byResourceName(query), workspace_id: workspaceId },
+						(id) => Effect.flatMap(snapshotOf(AutomationId.make(id)), present),
+						optionalDefaults
+							? undefined
+							: (automation) =>
+									automation.agent !== null &&
+									automation.environment_id !== null &&
+									automation.initial_events !== null,
+					)
+					return page
+				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
 				Effect.flatMap(currentOf(params.automation_id), presentWithIncoming).pipe(handled),
@@ -2350,6 +2367,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				Effect.gen(function* () {
 					const id = params.automation_id
 					const state = yield* committed(id)
+					const optionalDefaults = yield* optionalAutomationDefaultsRequested
+					const compatiblePage = (page: ReturnType<typeof listPage<AutomationRun>>) =>
+						optionalDefaults
+							? page
+							: { ...page, data: page.data.filter(({ agent }) => agent !== null) }
 					const after = query.page === undefined ? undefined : Number(query.page)
 					const order = query.order ?? "desc"
 					const limit = query.limit ?? 50
@@ -2366,7 +2388,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						status === "queued" ||
 						status === "running"
 					) {
-						return yield* runHistoryPage(id, state, after, order, limit, status, outcome)
+						return compatiblePage(
+							yield* runHistoryPage(id, state, after, order, limit, status, outcome),
+						)
 					}
 					if (status === "waiting") {
 						return listPage([], null)
@@ -2377,7 +2401,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						take: limit,
 						order,
 					})
-					return listPage(yield* recordedPage(id, page.entries), page.cursor)
+					return compatiblePage(listPage(yield* recordedPage(id, page.entries), page.cursor))
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
@@ -2447,6 +2471,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						}
 					}
 					const { automation_id, status, wait_kind, ...rest } = query
+					const optionalDefaults = yield* optionalAutomationDefaultsRequested
 					const runStatus = status ?? (wait_kind === undefined ? undefined : "waiting")
 					const limit = query.limit ?? 20
 					const owners = yield* Cache.make({ capacity: limit, lookup: automations.get })
@@ -2471,6 +2496,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						},
 						(id) => findRunById(id, readOwner),
 						(resource) =>
+							(optionalDefaults || resource.agent !== null) &&
 							(runStatus === undefined || resource.status === runStatus) &&
 							(wait_kind === undefined || resource.wait?.kind === wait_kind) &&
 							(query.has_error === undefined || (resource.error !== null) === query.has_error),

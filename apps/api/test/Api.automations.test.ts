@@ -1,4 +1,5 @@
 import { Checkfu } from "@checkfu/sdk"
+import { AUTOMATION_DEFAULTS_HEADER } from "@checkfu/sdk/AutomationDefaults"
 import {
 	AutomationCapacity,
 	MAX_LIVE_AUTOMATIONS,
@@ -315,6 +316,66 @@ it("runs a workflow without Automation defaults", () =>
 			})
 			expect(missing.status).toBe(400)
 			expect(missing.body.error.message).toContain("delegate:")
+		}),
+	))
+
+it("keeps existing Automations and runs readable by clients that require their defaults", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const workflow = {
+				start: "finish",
+				nodes: { finish: { type: "end", result: "Recorded" } },
+			}
+			const original = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...workflow,
+				name: "Reading review",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Review the archive."),
+			})
+			const modelFree = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...workflow,
+				name: "Archive entry",
+			})
+			const runs = yield* Effect.forEach([original.body.id, modelFree.body.id], (automation) =>
+				Effect.gen(function* () {
+					const opened = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${automation}/run`)
+					const settled = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${opened.body.id}`),
+					)
+					expect(settled.body.status).toBe("succeeded")
+					return settled.body.id
+				}),
+			)
+			const optional = { [AUTOMATION_DEFAULTS_HEADER]: "optional" }
+			const listIds = (path: string, headers?: Record<string, string>) =>
+				callWithHeaders<{ data: ReadonlyArray<{ id: string }>; next_page: string | null }>(
+					apiFetch,
+					"GET",
+					path,
+					undefined,
+					headers,
+				)
+			const ids = (page: { body: { data: ReadonlyArray<{ id: string }> } }) =>
+				page.body.data.map(({ id }) => id)
+			expect(ids(yield* listIds("/v1/automations"))).toEqual([original.body.id])
+			expect(ids(yield* listIds("/v1/automations", optional))).toEqual(
+				expect.arrayContaining([original.body.id, modelFree.body.id]),
+			)
+			const first = yield* listIds("/v1/automations?limit=1")
+			expect(first.body.next_page).not.toBeNull()
+			const second = yield* listIds(
+				"/v1/automations?limit=1&page=" + encodeURIComponent(first.body.next_page ?? ""),
+			)
+			expect([...ids(first), ...ids(second)]).toEqual([original.body.id])
+			expect(ids(yield* listIds("/v1/automation_runs"))).toEqual(runs.slice(0, 1))
+			expect(ids(yield* listIds("/v1/automation_runs", optional))).toEqual(
+				expect.arrayContaining(runs),
+			)
+			const history = `/v1/automations/${modelFree.body.id}/runs`
+			expect(ids(yield* listIds(history))).toEqual([])
+			expect(ids(yield* listIds(history, optional))).toEqual(runs.slice(1))
 		}),
 	))
 

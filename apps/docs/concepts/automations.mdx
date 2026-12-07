@@ -52,6 +52,12 @@ Cron expressions run in the supplied IANA time zone. This schedule fires at 09:0
 
 Passing an Agent ID pins its latest version. To move to a newer version, update the Automation's `agent`.
 
+## Listing workflows with optional defaults
+
+The Dashboard, MCP, CLI 0.0.4 and SDK 0.0.4 include workflows with optional defaults when listing Automations and runs. When calling the HTTP API directly, send `X-Checkfu-Automation-Defaults: optional` on list requests to include them.
+
+List requests without that header keep the earlier response contract. Automation lists contain entries with an Agent, Environment, and starting message. Run lists contain entries with a pinned Agent. Follow the returned page cursor even if a page is empty. Use CLI or SDK 0.0.4 to retrieve a workflow with missing defaults by ID.
+
 ## Session inputs
 
 `resources` mounts memory stores, files, artifacts, skills, and GitHub repositories in each new Session. An artifact or skill without a `version` uses the current one when the run starts. `vault_ids` and `mcp_server_credentials` choose the credentials for the Agent's MCP servers. The credentials are resolved when the run starts, so rotations apply to subsequent runs.
