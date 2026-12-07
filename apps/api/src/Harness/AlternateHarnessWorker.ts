@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { TURN_WORKER_PROPS } from "../Compatibility.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
 import { alternateCustomHarnessEnv } from "./CustomHarnessDeployment.ts"
@@ -17,7 +18,7 @@ export default AlternateHarnessWorker.make(
 			},
 			workersDev: false,
 			observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
-			env: { ...(yield* alternateCustomHarnessEnv), ...ai.env },
+			env: { ...(yield* alternateCustomHarnessEnv), ...ai.env, ...(yield* mcpLocalRuntimeEnv) },
 		}
 	}),
 	alternateHarnessRoutes.pipe(Effect.provide(DurableHarnessSessionLive)),

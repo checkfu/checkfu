@@ -12,12 +12,23 @@ import type { AgentTool, McpServer } from "@checkfu/domain/Mcp/McpServers"
 import * as Effect from "effect/Effect"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
+import {
+	allowLoopbackMcp,
+	mcpAddressAllowed,
+	MCP_ADDRESS_REQUIRED,
+} from "../Connection/McpDestination.ts"
 
 export const READ_ONLY_UNAVAILABLE =
 	"The allow_read_only permission policy is not available yet. Use always_allow or always_ask."
 
 export const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {
+		if (servers.length > 0) {
+			const allowLoopback = yield* allowLoopbackMcp
+			if (servers.some(({ url }) => !mcpAddressAllowed(url, allowLoopback))) {
+				return yield* reject(400, MCP_ADDRESS_REQUIRED)
+			}
+		}
 		const text = encodeMcpServers(servers)
 		if (text === undefined) {
 			return yield* reject(400, "The MCP servers are too long once their URLs are normalized.")

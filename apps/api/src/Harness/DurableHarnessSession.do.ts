@@ -9,6 +9,7 @@ import { makeNativeContainer } from "@checkfu/harnesses/native-container"
 import type { ModelUsageRecorder } from "@checkfu/harnesses/usage"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
+import { allowLoopbackMcp } from "../Connection/McpDestination.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { recordHarnessUsage } from "./HarnessUsage.ts"
@@ -62,6 +63,7 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 	const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
 	const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
 	const configuredProviders = yield* loadEnvProviderConfig
+	const allowLoopback = yield* allowLoopbackMcp
 	const providerConfig: AlternateSessionOptions["providerConfig"] = {
 		...configuredProviders,
 		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
@@ -88,6 +90,7 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 					host,
 					(vault, credential, signal) => run(api.credentialAccess(vault, credential), { signal }),
 					run,
+					allowLoopback,
 				),
 			})
 			return {
