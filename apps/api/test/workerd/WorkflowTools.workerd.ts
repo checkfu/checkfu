@@ -44,11 +44,6 @@ it(
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const agent = await api.createResource("/v1/agents", {
-				name: "Tool fixture",
-				model: "gpt-4o-mini",
-			})
-			const environment = await api.createResource("/v1/environments", { name: "Tool workspace" })
 			const vault = await api.createResource("/v1/vaults", { display_name: "Tool credentials" })
 			const toolUrl = `${origin}/mcp`
 			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
@@ -161,11 +156,6 @@ it(
 				body: {
 					...graph,
 					name: "MCP workflow",
-					agent: agent.id,
-					environment_id: environment.id,
-					initial_events: [
-						{ type: "user.message", content: [{ type: "text", text: "Run tools." }] },
-					],
 				},
 			})
 			expect(created.status, JSON.stringify(created.body)).toBe(201)
@@ -214,6 +204,7 @@ it(
 			)
 			expect(run).toMatchObject({
 				status: "succeeded",
+				agent: null,
 				result: "echo:hello",
 				session_id: null,
 			})

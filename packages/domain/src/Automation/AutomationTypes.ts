@@ -1,6 +1,7 @@
 import {
 	AutomationCronSchedule,
 	AutomationSessionInputs,
+	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -29,6 +30,11 @@ export {
 export const LAST_INSTANT = 8_640_000_000_000_000
 
 // Zero is a once time that does not name a real instant; decisions refuse it.
+// Stored defaults use the same empty ID and zero version as the Automation snapshot.
+export const StoredAutomationDefaultId = Schema.String.check(
+	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
+)
+
 export const OnceInstant = Schema.String.pipe(
 	Schema.decodeTo(
 		NonNegativeInt.check(Schema.isLessThanOrEqualTo(LAST_INSTANT)),

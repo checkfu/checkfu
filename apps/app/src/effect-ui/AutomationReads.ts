@@ -117,7 +117,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 		args: ScopedRun,
 		success: Schema.Struct({
 			...Run.fields,
-			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
+			agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
 		}),
 		tags: [AutomationRunsChanged],
 		error: CollectionError,

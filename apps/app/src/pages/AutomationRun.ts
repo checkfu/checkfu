@@ -274,7 +274,7 @@ export const AutomationRun = Html.component({
 		},
 		agent: {
 			query: GetAgent,
-			args: ({ queries }) => valueOf(queries.run)?.agent,
+			args: ({ queries }) => valueOf(queries.run)?.agent ?? undefined,
 			dropPrevious: true,
 		},
 	},
@@ -734,14 +734,16 @@ export const AutomationRun = Html.component({
 												...(run.wait.message === null ? [] : [h.p.children(run.wait.message)]),
 												h.p.children("Expires ", time(run.wait.expires_at)),
 											])),
-									...Description(h, "Agent", [
-										link(
-											hrefWith(`/agents/${encodeURIComponent(run.agent.id)}`, {
-												version: run.agent.version,
-											}),
-											`${agent?.name ?? run.agent.id} v${run.agent.version}`,
-										),
-									]),
+									...(run.agent === null
+										? []
+										: Description(h, "Agent", [
+												link(
+													hrefWith(`/agents/${encodeURIComponent(run.agent.id)}`, {
+														version: run.agent.version,
+													}),
+													`${agent?.name ?? run.agent.id} v${run.agent.version}`,
+												),
+											])),
 								]),
 								run.trigger.type === "schedule"
 									? null

@@ -2732,7 +2732,7 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			wireName: "initial_events",
 			location: "body",
 			kind: "repeat-structured",
-			required: true,
+			required: false,
 			min: 0,
 			max: 1,
 		},
@@ -2857,13 +2857,13 @@ const automationsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
+				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
 			),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID each run's session uses"),
+			FlagWithDescription("Default Environment for agent nodes"),
 			FlagOptional,
 		),
 		initialEvents: FlagString("initial-event").pipe(
@@ -3570,14 +3570,12 @@ const automationsUpdateCommand = CommandMake(
 		),
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
-			FlagWithDescription(
-				'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
-			),
+			FlagWithDescription("Body field agent (accepts value, JSON/YAML object, or @file)"),
 			FlagOptional,
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID later runs' sessions use"),
+			FlagWithDescription("Default Environment. Send null to clear it."),
 			FlagOptional,
 		),
 		initialEvents: FlagString("initial-event").pipe(

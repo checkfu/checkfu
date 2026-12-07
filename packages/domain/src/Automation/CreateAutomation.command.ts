@@ -10,7 +10,9 @@ import {
 	AutomationName,
 	AutomationSchedule,
 	AutomationSessionInputsText,
+	NonNegativeInt,
 	PositiveInt,
+	StoredAutomationDefaultId,
 } from "./AutomationTypes.ts"
 import { AutomationGraphSetting } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
@@ -31,10 +33,18 @@ export const AutomationCreationFields = {
 	polling: AutomationPollingSetting,
 }
 
+const storedDefaultFields = {
+	agent_id: StoredAutomationDefaultId,
+	agent_version: NonNegativeInt,
+	environment_id: StoredAutomationDefaultId,
+	text: Schema.NullOr(MessageText),
+}
+
 export class AutomationCreated extends Domain.Event("automation.created", {
 	workspace_id: StoredWorkspaceId,
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
 	...AutomationCreationFields,
+	...storedDefaultFields,
 	metadata: StoredResourceMetadata,
 }) {}
 

@@ -88,11 +88,15 @@ const PendingCreate = Schema.Union([
 		kind: Schema.Literal("automation"),
 		...pendingIdentity,
 		dependencies: Schema.Struct({
-			agent: Schema.Struct({
-				...PinnedAgentDependency.fields,
-				path: Schema.optionalKey(resourceKey),
-			}),
-			environment_id: Schema.Struct({ id: ResourceId, path: Schema.optionalKey(resourceKey) }),
+			agent: Schema.optionalKey(
+				Schema.Struct({
+					...PinnedAgentDependency.fields,
+					path: Schema.optionalKey(resourceKey),
+				}),
+			),
+			environment_id: Schema.optionalKey(
+				Schema.Struct({ id: ResourceId, path: Schema.optionalKey(resourceKey) }),
+			),
 			attachments: Schema.optionalKey(
 				Schema.Record(Schema.String, ResourceId).check(validDependencyPaths),
 			),

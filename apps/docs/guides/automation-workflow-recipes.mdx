@@ -5,7 +5,7 @@ description: "Route incoming issues, revise a draft, or hold an HTTP action for 
 
 On an automation that starts an agent directly, choose **Edit workflow** and open **Start with a recipe** to load a graph and sample. You can also paste a recipe into the YAML editor. Replace the example inputs and destinations with your own before saving. Decisions and criteria can use the deployment's [TypeSafe key](/self-hosting/configuration) or a saved TypeSafe or OpenRouter credential. For a decision routed through your deployment's Cloudflare AI Gateway, enter its qualified model ID such as `cloudflare-ai-gateway/@cf/cloudflare/clef-flash` and use the deployment credential.
 
-To use a recipe with `checkfu apply`, add its `start` and `nodes` to an Automation project file. See [Agents as code](/guides/agents-as-code) for the file format and apply commands.
+To use a recipe with `checkfu apply`, add its `start` and `nodes` to an Automation project file. If the recipe uses an Agent node, supply any Agent, Environment, or prompt the node inherits. See [Agents as code](/guides/agents-as-code) for the file format and apply commands.
 
 ## Screen an incoming issue before starting an agent
 
@@ -90,4 +90,25 @@ nodes:
   held:
     type: end
     result: Notification held.
+```
+
+## Route a manual delivery without an Agent
+
+Create an Automation with a name and this graph. Run it with `input: { ready: true }` to see the `Ready` result. Leave out the Agent, Environment, and starting message.
+
+```yaml
+start: check
+nodes:
+  check:
+    type: if
+    cases:
+      - when: { all: [{ value: "{{trigger.body.ready}}", op: equals, to: true }] }
+        then: ready
+    else: waiting
+  ready:
+    type: end
+    result: Ready
+  waiting:
+    type: end
+    result: Waiting
 ```

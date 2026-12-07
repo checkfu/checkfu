@@ -1,9 +1,11 @@
 ---
 title: "Automations"
-description: "Run an Agent on a schedule, on demand, or from incoming integrations and find the Session created by each run."
+description: "Build workflows that run on demand, on a schedule, or in response to incoming events."
 ---
 
-An Automation pins an Agent version, an Environment, and the inputs for each run. A successful run opens a fresh [Session](/concepts/sessions). Create an Automation without a schedule to run it on demand or from incoming integrations, or supply a cron expression for recurring work.
+An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
+
+Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. An Agent, Environment, and starting message are optional defaults for an explicit workflow. Each `agent` node needs all three and can supply its own. When you omit the graph, the Automation uses a single Agent step and requires the defaults. The following example creates that shortcut.
 
 Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-create-key`. Load the same file when retrying after a restart.
 
@@ -79,9 +81,9 @@ This example sets a limit of $0.25. A request already in flight can bring the to
 
 ## Conditions and decisions
 
-Add `start` and `nodes` to control whether a delivery opens a Session. An `if` node follows its first matching case, then falls back to `else`. A `decide` node sends its rendered `input` and typed question to TypeSafe System One. Set `provider_credential_id` on a decision or configure `TYPESAFE_API_KEY` for the deployment. Checkfu sends the fields named in `input`, the question, and any criteria you write.
+Use `start` to name the first node and `nodes` to set its steps and exits. An `if` node follows its first matching case, then falls back to `else`. A `decide` node sends its rendered `input` and typed question to TypeSafe System One. Set `provider_credential_id` on a decision or configure `TYPESAFE_API_KEY` for the deployment. Checkfu sends the fields named in `input`, the question, and any criteria you write.
 
-The `yes_no` exits are `yes`, `no`, and `unsure`. By default, a yes probability of at least 0.7 takes `yes`, a probability of at most 0.3 takes `no`, and the middle takes `unsure`. A `choose` question uses its named options and `unsure` with a default threshold of 0.67. A `score` question uses `pass`, `fail`, and `unsure` with a default threshold of 0.7 on the probability of meeting `pass_at`. Scores count levels from zero. Set `sure_at` to override a threshold. An optional `error` exit handles a model failure. Set an exit to `null` to end the run before the Session starts.
+The `yes_no` exits are `yes`, `no`, and `unsure`. By default, a yes probability of at least 0.7 takes `yes`, a probability of at most 0.3 takes `no`, and the middle takes `unsure`. A `choose` question uses its named options and `unsure` with a default threshold of 0.67. A `score` question uses `pass`, `fail`, and `unsure` with a default threshold of 0.7 on the probability of meeting `pass_at`. Scores count levels from zero. Set `sure_at` to override a threshold. An optional `error` exit handles a model failure. Set an exit to `null` to end that path.
 
 Ask one concrete question per decision. Use criteria to clarify examples near the boundary. Use exact conditions for tasks such as counting and comparing known values. [TypeSafe quick start](https://docs.typesafe.ai/introduction/quickstart)
 
@@ -89,7 +91,7 @@ Reference delivery fields with `{{trigger.body.path}}`, earlier decisions with `
 
 An `agent` node can supply its own `prompt`. With `then` exits, the workflow waits for the session's first turn. Use `done` for a normal reply, `needs_action` for a turn that asks for input, and `error` for a refusal, interruption, or timeout. Subsequent nodes can read the reply through `{{nodes.<id>.output.text}}`.
 
-On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, and `approvals`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default agent.
+On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, and `approvals`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default Agent. To clear the defaults, update `agent`, `environment_id`, or `initial_events` to `null`. Each remaining Agent node must still resolve its inputs. The Automation response returns `null` for each cleared field.
 
 Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt.
 
@@ -118,9 +120,6 @@ To call one tool with arguments you supply, and no model in between, make a grap
 ```ts
 const automation = await client.automations.create({
 	name: "Create an issue",
-	agent: process.env.AGENT_ID!,
-	environment_id: process.env.ENVIRONMENT_ID!,
-	initial_events: [{ type: "user.message", content: [{ type: "text", text: "Unused." }] }],
 	start: "review",
 	nodes: {
 		review: {

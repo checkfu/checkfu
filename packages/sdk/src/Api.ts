@@ -1231,7 +1231,7 @@ const SessionAgentReference = Schema.Union([
 
 const AutomationAgentReference = AgentReference.annotate({
 	description:
-		'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
 })
 
 const MessageInput = Schema.Array(InputBlock)
@@ -1365,11 +1365,15 @@ export const CreateAutomationBody = Schema.Struct({
 			description: "What the automation is for, up to 2048 characters",
 		}),
 	),
-	agent: AutomationAgentReference,
-	environment_id: ResourceId.annotate({ description: "Environment ID each run's session uses" }),
-	initial_events: AutomationInitialEvents.annotate({
-		description: `Initial events sent when each run creates a session. Supply one text user.message event of up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after its text blocks are joined with newlines.`,
-	}),
+	agent: Schema.optionalKey(AutomationAgentReference),
+	environment_id: Schema.optionalKey(
+		ResourceId.annotate({ description: "Default Environment for agent nodes" }),
+	),
+	initial_events: Schema.optionalKey(
+		AutomationInitialEvents.annotate({
+			description: `Default prompt for agent nodes. Supply one text user.message event of up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after its text blocks are joined with newlines.`,
+		}),
+	),
 	schedule: Schema.optionalKey(
 		Schema.NullOr(AutomationSchedule).annotate({
 			description:
@@ -1406,13 +1410,15 @@ export const UpdateAutomationBody = Schema.Struct({
 				"New description. To clear it, send null for description in a JSON or YAML body on stdin; the --description flag always sends text.",
 		}),
 	),
-	agent: Schema.optionalKey(AutomationAgentReference),
+	agent: Schema.optionalKey(Schema.NullOr(AutomationAgentReference)),
 	environment_id: Schema.optionalKey(
-		ResourceId.annotate({ description: "Environment ID later runs' sessions use" }),
+		Schema.NullOr(ResourceId).annotate({
+			description: "Default Environment. Send null to clear it.",
+		}),
 	),
 	initial_events: Schema.optionalKey(
-		AutomationInitialEvents.annotate({
-			description: "Initial events for future runs. Supply one text user.message event.",
+		Schema.NullOr(AutomationInitialEvents).annotate({
+			description: "Default prompt. Supply one text user.message event or send null to clear it.",
 		}),
 	),
 	schedule: Schema.optionalKey(
@@ -1888,8 +1894,8 @@ export const AutomationResource = Schema.Struct({
 		"activation",
 		"upcoming",
 	]),
-	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }),
-	initial_events: AutomationInitialEvents,
+	agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: PositiveInt })),
+	initial_events: Schema.NullOr(AutomationInitialEvents),
 	...AutomationSessionInputs.fields,
 	approvals: AutomationApprovals,
 	start: automationGraphFields.start.pipe(
@@ -1970,8 +1976,8 @@ export const AutomationRunResource = Schema.Struct({
 			description: "The source and event of the run's retained incoming delivery.",
 		}),
 	),
-	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }).annotate({
-		description: "The agent and version pinned for this run.",
+	agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: PositiveInt })).annotate({
+		description: "The Agent and version recorded for this run, if any.",
 	}),
 	session_id: Schema.NullOr(Schema.String),
 	rerun_of: Schema.optionalKey(ResourceId),
