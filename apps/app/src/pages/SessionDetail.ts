@@ -106,6 +106,7 @@ const styles = stylex.create({
 		},
 	},
 	panel: { minWidth: 0 },
+	hidden: { display: "none" },
 	renameForm: {
 		display: "flex",
 		flexDirection: "column",
@@ -115,7 +116,7 @@ const styles = stylex.create({
 		borderRadius: radius.lg,
 		backgroundColor: color.muted,
 	},
-	renameActions: { display: "flex", flexWrap: "wrap", gap: space.sm },
+	actionRow: { display: "flex", flexWrap: "wrap", gap: space.sm },
 	inspector: {
 		minWidth: 0,
 		overflowWrap: "anywhere",
@@ -172,7 +173,7 @@ const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
-	ToggleDetails: {},
+	ToggleDetails: { mode: Schema.optionalKey(Schema.Literals(["true", "events"])) },
 	SessionObserved: {},
 	HistoryObserved: {},
 	Authenticated: {},
@@ -254,7 +255,7 @@ export const SessionDetail = Html.component({
 	name: "SessionDetail",
 	props: Schema.Struct({
 		...SessionKey,
-		details: Schema.optionalKey(Schema.Boolean),
+		details: Schema.optionalKey(Schema.String),
 		from: Schema.optionalKey(Schema.String),
 		request: Schema.optionalKey(Schema.String),
 		review: Schema.optionalKey(Schema.String),
@@ -420,7 +421,7 @@ export const SessionDetail = Html.component({
 						Router.patchSearch(
 							DashboardRoute,
 							{ _tag: "SessionDetail", params: { sessionId }, search: {} },
-							{ details: details === true ? undefined : "true" },
+							{ details: message.mode },
 						).pipe(Command.asNoop),
 					)
 				case "SessionObserved":
@@ -869,7 +870,19 @@ export const SessionDetail = Html.component({
 				turn <= session.turn &&
 				!events.some((event) => event.type === "session.status_idle" && event.turn < turn) &&
 				(more?._tag === "Loading" || more?._tag === "Available")
-			const details = h.props.details === true
+			const details = h.props.details === "true"
+			const showingEvents = h.props.details === "events"
+			const diagnostics = () =>
+				SessionDiagnostics(h, {
+					key: session.id,
+					props: {
+						session,
+						returnHref: origin.href,
+						canChange: open && session.status === "idle" && waiting.size === 0 && !model.sending,
+						eventView: showingEvents,
+					},
+					fallback: () => h.p.attr("role", "status").children("Loading session details…"),
+				})
 			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
 				version: session.agent.version,
 			})
@@ -1009,7 +1022,7 @@ export const SessionDetail = Html.component({
 									],
 								),
 								rename.error === null ? null : Callout(h, "error", [rename.error]),
-								h.div.attrs(sx(styles.renameActions)).children(
+								h.div.attrs(sx(styles.actionRow)).children(
 									Button(h, { type: "submit", size: "sm" })
 										.disabled(
 											rename.pending || rename.title.trim() === title || titleError !== undefined,
@@ -1046,8 +1059,21 @@ export const SessionDetail = Html.component({
 				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
 					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
 				),
+				h.nav.attrs({ "aria-label": "Session view", ...sx(styles.actionRow) }).children(
+					Button(h, { size: "sm", variant: showingEvents ? "ghost" : "outline" })
+						.attr("aria-pressed", showingEvents ? "false" : "true")
+						.on("click", () => (showingEvents ? Message.ToggleDetails({}) : undefined))
+						.children("Conversation"),
+					Button(h, { size: "sm", variant: showingEvents ? "outline" : "ghost" })
+						.attr("aria-pressed", showingEvents ? "true" : "false")
+						.on("click", () =>
+							showingEvents ? undefined : Message.ToggleDetails({ mode: "events" }),
+						)
+						.children("Recorded events"),
+				),
 				h.div.attrs(sx(styles.layout)).children(
-					h.div.attrs(sx(styles.stack, styles.panel)).children(
+					showingEvents ? diagnostics() : null,
+					h.div.attrs(sx(styles.stack, styles.panel, showingEvents && styles.hidden)).children(
 						history === undefined
 							? historyError === undefined
 								? h.p.attr("role", "status").children("Loading session…")
@@ -1241,21 +1267,13 @@ export const SessionDetail = Html.component({
 							h.div.children(
 								Button(h, { size: "sm", variant: "outline" })
 									.attr("aria-expanded", details ? "true" : "false")
-									.on("click", Message.ToggleDetails())
+									.on(
+										"click",
+										details ? Message.ToggleDetails({}) : Message.ToggleDetails({ mode: "true" }),
+									)
 									.children(details ? "Hide details" : "Session details"),
 							),
-							details
-								? SessionDiagnostics(h, {
-										key: session.id,
-										props: {
-											session,
-											returnHref: sessionOrigin(h.props.from)?.href ?? "/sessions",
-											canChange:
-												open && session.status === "idle" && waiting.size === 0 && !model.sending,
-										},
-										fallback: () => h.p.attr("role", "status").children("Loading session details…"),
-									})
-								: null,
+							details ? diagnostics() : null,
 							SessionUsage(h, {
 								props: {
 									sessionId: session.id,

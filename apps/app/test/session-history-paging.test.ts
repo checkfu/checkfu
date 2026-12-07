@@ -162,7 +162,7 @@ it.each(returnPaths)("keeps the Session return path %s through reauthentication"
 	})
 	const startingPath = `/sessions/${id}?details=true&from=${encodeURIComponent(from)}`
 	const page = await mountView(startingPath, (container) =>
-		BrowserHost.mountEffect(SessionDetail, { sessionId: id, details: true, from }, container),
+		BrowserHost.mountEffect(SessionDetail, { sessionId: id, details: "true", from }, container),
 	)
 	try {
 		await waitFor(() => expect(sources).toHaveLength(1), { timeout: 5000 })
