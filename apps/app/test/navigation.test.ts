@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { automationRunPathOf } from "../src/automation-run-path.ts"
 import { returnTo } from "../src/return-to.ts"
 import { selection } from "../src/selection.ts"
+import { sessionOrigin } from "../src/session-navigation.ts"
 import { sessionTitle } from "../src/session-summary.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
@@ -18,6 +19,14 @@ it("links Session provenance to its own canonical Automation run", () => {
 	expect(
 		automationRunPathOf({ automation_id, run_id: "arun_auto_team_report_015" }),
 	).toBeUndefined()
+})
+
+it("keeps the exact Workflow step when a Session links back to a filtered run", () => {
+	const run = "/automations/auto_team_report/runs/15"
+	const href = `${run}?runs=completed&page=previous#run-step-3`
+	expect(sessionOrigin(href)).toEqual({ href, label: "Run #15" })
+	expect(sessionOrigin(`${run}#run-step-0`)).toBeUndefined()
+	expect(sessionOrigin(`${run}#unrelated`)).toBeUndefined()
 })
 
 describe("returning after sign-in", () => {

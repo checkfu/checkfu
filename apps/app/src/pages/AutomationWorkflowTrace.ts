@@ -7,6 +7,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { automationRunStepAnchor } from "../automation-run-path.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { withAnchor } from "../effect-ui/Navigation.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { sessionPath } from "../session-navigation.ts"
 
@@ -35,8 +36,12 @@ export function automationTrace<M>(
 	steps: ReadonlyArray<AutomationRunStep>,
 	navigation?: { readonly from: string; readonly open: (href: string) => M },
 ) {
-	const openSession = (id: string) => {
-		const href = sessionPath(id, { from: navigation?.from })
+	const openSession = (id: string, index: number) => {
+		const from =
+			navigation === undefined
+				? undefined
+				: withAnchor(navigation.from, automationRunStepAnchor(index))
+		const href = sessionPath(id, { from })
 		const link =
 			navigation === undefined ? h.a.attr("href", href) : routeLink(h, href, navigation.open(href))
 		return link.attrs(sx(ui.underlined)).children("Open session")
@@ -78,7 +83,7 @@ export function automationTrace<M>(
 								)
 								.attrs(sx(ui.underlined))
 								.children(`Agent version ${step.agent.version}`),
-					step.session_id === undefined ? null : openSession(step.session_id),
+					step.session_id === undefined ? null : openSession(step.session_id, index),
 					step.error === undefined ? null : h.span.children(step.error.message),
 					...(step.criteria ?? []).map(({ attempt, checks }) =>
 						h.div
