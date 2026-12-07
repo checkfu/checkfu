@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { connectors } from "@checkfu/integrations/connectors"
 import { expect, it } from "vitest"
+import { hasMcpBearer, hasMcpOAuth, mcpConnectors } from "../src/mcp-connectors.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
@@ -20,8 +21,11 @@ const presets = [
 
 it("covers every advertised MCP connector authorization mode", () => {
 	expect(presets.map(({ id, auth }) => `${id}/${auth}`).sort()).toEqual(
-		Object.entries(connectors)
-			.flatMap(([id, { mcp }]) => mcp.auth.map((auth) => `${id}/${auth}`))
+		mcpConnectors
+			.flatMap(([id, connector]) => [
+				...(hasMcpBearer(connector) ? [`${id}/bearer`] : []),
+				...(hasMcpOAuth(connector) ? [`${id}/oauth`] : []),
+			])
 			.sort(),
 	)
 })

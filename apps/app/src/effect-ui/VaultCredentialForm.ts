@@ -7,7 +7,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Option, Redacted, Schema } from "effect"
-import { mcpConnectors } from "../mcp-connectors.ts"
+import { hasMcpBearer, mcpConnectors } from "../mcp-connectors.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { SecretField, styles } from "./VaultControls.ts"
 import { CredentialDraft, draftTarget, Outcome, WriteVault } from "./VaultData.ts"
@@ -46,7 +46,7 @@ const targetsOf = (source: string) =>
 		.split("\n")
 		.map((line) => line.trim())
 		.filter((line) => line !== "")
-const bearerConnectors = mcpConnectors.filter(([, { mcp }]) => mcp.auth.includes("bearer"))
+const bearerConnectors = mcpConnectors.filter(([, entry]) => hasMcpBearer(entry))
 const validVariable = Schema.is(MachineCredentialEnv)
 const decodeHosts = Schema.decodeUnknownOption(CredentialHostsInput)
 
