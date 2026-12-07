@@ -571,20 +571,15 @@ const recipeTest = async (harness: AgentHarness) => {
 			environment_id: environment.id,
 			initial_events: [userMessage(observation)],
 		})
-		await modelTurnFinished(sdk, session.id, 2)
-		expect(await messages(sdk, session.id)).toEqual([
-			{ type: "user.message", message: observation },
-			{ type: "agent.message", message: "Recorded the observation." },
-			{ type: "user.message", message: followup },
-			{ type: "agent.message", message: "Follow-up recorded." },
-		])
 		const followRuns = () => sdk.automations.runs.list(follow.id).then(({ data }) => data)
-		await expect.poll(followRuns, { timeout: 20_000 }).toHaveLength(1)
+		await expect.poll(followRuns, { timeout: 150_000 }).toHaveLength(1)
 		const runId = (await followRuns())[0]?.id
 		if (runId === undefined) {
 			throw new Error("The Session did not receive a platform firing.")
 		}
-		expect(await outcome(sdk, runId)).toMatchObject({
+		const followRun = await outcome(sdk, runId)
+		modelFree(followRun)
+		expect(followRun).toMatchObject({
 			status: "succeeded",
 			trigger: { type: "platform" },
 			steps: [
@@ -594,6 +589,21 @@ const recipeTest = async (harness: AgentHarness) => {
 				{ node: "done" },
 			],
 		})
+		const delivered = (await messages(sdk, session.id)).filter(
+			({ type }) => type === "user.message",
+		)
+		expect(delivered).toEqual([
+			{ type: "user.message", message: observation },
+			{ type: "user.message", message: followup },
+		])
+		await modelTurnFinished(sdk, session.id, 2)
+		expect(await messages(sdk, session.id)).toEqual([
+			{ type: "user.message", message: observation },
+			{ type: "agent.message", message: "Recorded the observation." },
+			{ type: "user.message", message: followup },
+			{ type: "agent.message", message: "Follow-up recorded." },
+		])
+		expect(await followRuns()).toHaveLength(1)
 	} finally {
 		await Promise.all([recipes.close(), sdk.close()])
 	}
