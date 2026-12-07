@@ -76,7 +76,7 @@ export function AgentToolFields<M>(
 		toolSection(
 			h,
 			"MCP servers",
-			"Add the server here, then select its vault when starting a session or configuring an automation.",
+			"Choose a Vault for the server when setting up a Session or Automation.",
 			[
 				...draft.servers.map((server, index) => {
 					const problem = problems.servers.get(index)
@@ -104,46 +104,41 @@ export function AgentToolFields<M>(
 					.children("Manage connection credentials (new tab)"),
 			],
 		),
-		toolSection(
-			h,
-			"Custom tools",
-			"Tools your own application runs. The turn waits until your application posts the result.",
-			[
-				...draft.customTools.map((tool, index) => {
-					const problem = problems.customTools.get(index)
-					return AgentCustomToolRow(h, {
-						key: String(index),
-						props: { tool, index, problem },
-						fallback,
-						onEmit: {
-							Changed: ({ tool }) =>
-								change({
-									...draft,
-									customTools: draft.customTools.map((entry, at) => (at === index ? tool : entry)),
-								}),
-							Removed: () =>
-								change({
-									...draft,
-									customTools: draft.customTools.filter((_, at) => at !== index),
-								}),
-						},
-					})
-				}),
-				Button(h, { variant: "outline", size: "sm" })
-					.on(
-						"click",
-						change({
-							...draft,
-							customTools: [
-								...draft.customTools,
-								{ name: "", description: "", schema: EMPTY_SCHEMA },
-							],
-						}),
-					)
-					.children(Plus(h), "Add custom tool"),
-			],
-		),
-		toolSection(h, "OpenAPI toolsets", "Select operations from an OpenAPI document.", [
+		toolSection(h, "Custom tools", "Your app runs these tools. The turn waits for its result.", [
+			...draft.customTools.map((tool, index) => {
+				const problem = problems.customTools.get(index)
+				return AgentCustomToolRow(h, {
+					key: String(index),
+					props: { tool, index, problem },
+					fallback,
+					onEmit: {
+						Changed: ({ tool }) =>
+							change({
+								...draft,
+								customTools: draft.customTools.map((entry, at) => (at === index ? tool : entry)),
+							}),
+						Removed: () =>
+							change({
+								...draft,
+								customTools: draft.customTools.filter((_, at) => at !== index),
+							}),
+					},
+				})
+			}),
+			Button(h, { variant: "outline", size: "sm" })
+				.on(
+					"click",
+					change({
+						...draft,
+						customTools: [
+							...draft.customTools,
+							{ name: "", description: "", schema: EMPTY_SCHEMA },
+						],
+					}),
+				)
+				.children(Plus(h), "Add custom tool"),
+		]),
+		toolSection(h, "OpenAPI toolsets", "Choose which operations to expose.", [
 			Button(h, { type: "button", variant: "outline", size: "sm" })
 				.attr("aria-expanded", openApi.visible ? "true" : "false")
 				.on("click", openApi.toggle)

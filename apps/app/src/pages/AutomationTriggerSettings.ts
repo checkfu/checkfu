@@ -16,15 +16,18 @@ const Editor = Component.lazy("AutomationTriggerEditor", () =>
 		({ AutomationTriggerEditor }) => AutomationTriggerEditor,
 	),
 )
-const Message = UiSchema.TaggedEnum({ Edit: {}, Closed: {} })
+const TriggerState = Schema.Struct({
+	revision: Schema.Int,
+	triggers: AutomationPlatformTriggers,
+	polling: Schema.NullOr(AutomationPollingShape),
+})
+const Message = UiSchema.TaggedEnum({ Edit: {}, Closed: {}, Saved: { state: TriggerState } })
 
 export const AutomationTriggerSettings = Html.component({
 	name: "AutomationTriggerSettings",
 	props: Schema.Struct({
 		id: Schema.String,
-		revision: Schema.Int,
-		triggers: AutomationPlatformTriggers,
-		polling: Schema.NullOr(AutomationPollingShape),
+		...TriggerState.fields,
 		archived: Schema.Boolean,
 		startEditing: Schema.Boolean,
 		incoming: Schema.Array(AutomationIncomingTrigger),
@@ -33,18 +36,20 @@ export const AutomationTriggerSettings = Html.component({
 			Schema.Struct({ at: Schema.String, problem: Schema.NullOr(Schema.String) }),
 		),
 	}),
-	model: Schema.Struct({ editing: Schema.Boolean }),
+	model: Schema.Struct({ editing: Schema.Boolean, saved: Schema.NullOr(TriggerState) }),
 	message: Message,
 	restore: false,
 }).make({
-	init: ({ props }) => ({ editing: props.startEditing }),
+	init: ({ props }) => ({ editing: props.startEditing, saved: null }),
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
 		Closed: ($) => $.evolve({ editing: false }),
+		Saved: ($, { state }) => $.evolve({ editing: false, saved: state }),
 	},
 	view: (h, model) => {
-		const { id, revision, triggers, polling, archived, incoming, integrations_href, last_poll } =
-			h.props
+		const { id, archived, incoming, integrations_href, last_poll } = h.props
+		const { revision, triggers, polling } =
+			model.saved !== null && model.saved.revision > h.props.revision ? model.saved : h.props
 		return h.section.attr("aria-label", "Workflow triggers").children(
 			h.h2.attrs(sx(ui.label)).children("Workflow triggers"),
 			h.h3.attrs(sx(ui.label)).children("Incoming endpoints"),
@@ -59,7 +64,10 @@ export const AutomationTriggerSettings = Html.component({
 			model.editing && !archived
 				? Editor(h, {
 						props: { id, revision, triggers, polling },
-						onEmit: { Closed: () => Message.Closed() },
+						onEmit: {
+							Closed: () => Message.Closed(),
+							Saved: ({ state }) => Message.Saved({ state }),
+						},
 						fallback: () => h.p.attr("role", "status").children("Loading trigger settings…"),
 					})
 				: [
