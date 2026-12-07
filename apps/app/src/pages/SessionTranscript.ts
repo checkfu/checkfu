@@ -63,6 +63,10 @@ export interface AnswerView<M> {
 	readonly markedFailed: (checked: boolean) => M
 	readonly send: (kind: "allow" | "deny" | "result") => M
 }
+interface ToolReview {
+	readonly id: string
+	readonly request: number
+}
 
 const textOf = (
 	content: ReadonlyArray<{ readonly type: string; readonly text?: string }>,
@@ -172,6 +176,7 @@ function entry<M>(
 				readonly sessionId: string
 				readonly seq?: number | undefined
 				readonly review?: string | undefined
+				readonly toolReview?: ToolReview | null
 		  }
 		| undefined,
 	reviewRepositories: M | undefined,
@@ -279,6 +284,9 @@ function entry<M>(
 				props: {
 					call,
 					focus: edit !== undefined && toolLocation?.review === call.id,
+					...(edit !== undefined && !edit.disabled && toolLocation?.toolReview?.id === call.id
+						? { reviewRequest: toolLocation.toolReview.request }
+						: {}),
 					...(toolLocation === undefined
 						? {}
 						: {
@@ -345,6 +353,7 @@ export function SessionTranscript<M>(
 		readonly locatingRequest: boolean
 		readonly focusSelection: boolean
 		readonly focusTool?: string | undefined
+		readonly toolReview?: ToolReview | null
 		readonly tool?: number | undefined
 		readonly reviewRepositories?: M | undefined
 		readonly select: (turn: number) => M
@@ -390,7 +399,12 @@ export function SessionTranscript<M>(
 			match?.seq === event.seq ? match : undefined,
 			inspection === undefined
 				? undefined
-				: { sessionId: inspection.sessionId, seq: inspection.tool, review: inspection.focusTool },
+				: {
+						sessionId: inspection.sessionId,
+						seq: inspection.tool,
+						review: inspection.focusTool,
+						toolReview: inspection.toolReview ?? null,
+					},
 			event === latestRequestOrError &&
 				event.type === "session.error" &&
 				event.error.type === "repository_unavailable"

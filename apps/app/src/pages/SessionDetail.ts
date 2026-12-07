@@ -182,6 +182,7 @@ const Message = UiSchema.TaggedEnum({
 	ReviewRepositories: {},
 	ToggleResources: { open: Schema.Boolean },
 	JumpToLatest: {},
+	ReviewTool: { id: Schema.String },
 	ToggleFind: {},
 	ToggleSearchEarlier: {},
 	SearchTranscript: { text: Schema.String },
@@ -227,6 +228,7 @@ const Model = Schema.Struct({
 	draft: Schema.String,
 	signInRequired: Schema.Boolean,
 	restoredAnswer: Schema.NullOr(Schema.String),
+	toolReview: Schema.NullOr(Schema.Struct({ id: Schema.String, request: Schema.Int })),
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
 	archive: Schema.Literals(["idle", "review", "pending"]),
@@ -310,6 +312,7 @@ export const SessionDetail = Html.component({
 			draft: "",
 			signInRequired: false,
 			restoredAnswer: null,
+			toolReview: null,
 			sending: false,
 			interrupting: false,
 			archive: "idle" as const,
@@ -462,7 +465,7 @@ export const SessionDetail = Html.component({
 				}
 				case "Authenticated": {
 					const restoredAnswer = draftedAnswer(model.answers) ?? null
-					return $.evolve({ signInRequired: false, restoredAnswer }).run(
+					return $.evolve({ signInRequired: false, restoredAnswer, toolReview: null }).run(
 						...(model.rename !== null
 							? [HtmlCommand.focus(RenameInput, () => Component.noop)]
 							: restoredAnswer === null
@@ -533,6 +536,15 @@ export const SessionDetail = Html.component({
 							preventScroll: true,
 						}),
 					)
+				case "ReviewTool":
+					return open &&
+						waiting.has(message.id) &&
+						fold.calls.has(message.id) &&
+						answerOf(model.answers, message.id).state === "editing"
+						? $.evolve({
+								toolReview: { id: message.id, request: (model.toolReview?.request ?? 0) + 1 },
+							})
+						: model
 				case "ToggleFind": {
 					const next = $.evolve({
 						finding: !model.finding,
@@ -674,6 +686,7 @@ export const SessionDetail = Html.component({
 						JSON.stringify(answerEvent(id, kind, answer.draft, answer.failed)),
 					)
 					return $.evolve({
+						toolReview: model.toolReview?.id === id ? null : model.toolReview,
 						answers: {
 							...model.answers,
 							[id]: { ...answer, state: "pending", error: null, submission: intent },
@@ -904,6 +917,17 @@ export const SessionDetail = Html.component({
 				waiting.size === 0 &&
 				model.draft.trim() !== "" &&
 				draftError === undefined
+			const pendingTool = open
+				? [...waiting].find(
+						(id) => fold.calls.has(id) && answerOf(model.answers, id).state === "editing",
+					)
+				: undefined
+			const reviewTool =
+				pendingTool === undefined
+					? null
+					: Button(h, { type: "button", variant: "outline", size: "sm" })
+							.on("click", Message.ReviewTool({ id: pendingTool }))
+							.children(waiting.size === 1 ? "Review tool request" : "Review next tool request")
 			const answer = (id: string) => {
 				if (!open || !waiting.has(id)) {
 					return undefined
@@ -1085,7 +1109,8 @@ export const SessionDetail = Html.component({
 												.attrs(sx(styles.conversationHeader))
 												.children(
 													h.h2.attrs(sx(ui.medium)).children("Conversation"),
-													open ? null : jumpToLatest,
+													jumpToLatest,
+													reviewTool,
 													Button(h, { variant: "ghost", size: "sm" })
 														.ref(FindTrigger)
 														.on("click", Message.ToggleFind())
@@ -1118,6 +1143,7 @@ export const SessionDetail = Html.component({
 											locatingRequest,
 											focusSelection: model.inspectedTurn === undefined,
 											focusTool: model.restoredAnswer ?? review,
+											toolReview: model.toolReview,
 											tool,
 											reviewRepositories:
 												open && session.resources.some(({ type }) => type === "github_repository")
@@ -1136,7 +1162,10 @@ export const SessionDetail = Html.component({
 							: null,
 						open && waiting.size > 0 && unseen.length === 0
 							? Callout(h, "info", [
-									`The agent is waiting on you to answer ${waiting.size === 1 ? "a tool call" : `${waiting.size} tool calls`} above. It takes no new message until then; interrupt to end the turn without answering.`,
+									h.p.children(
+										`Answer ${waiting.size === 1 ? "the pending tool request" : `the ${waiting.size} pending tool requests`} before sending another message, or interrupt to end the turn.`,
+									),
+									reviewTool,
 								])
 							: null,
 						open

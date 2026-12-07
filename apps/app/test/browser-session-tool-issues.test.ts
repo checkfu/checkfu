@@ -3,6 +3,7 @@ import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { expect, it } from "vitest"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
+import { makeTranscriptFixture, rowLabel, transcriptSession } from "./transcript-fixture.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
@@ -88,6 +89,130 @@ for (const [index, title] of [
 				},
 	)
 }
+
+it.skipIf(!required && !chrome)(
+	"finds and reopens the pending tool in earlier Session history without discarding a draft",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const fixture = makeTranscriptFixture(100)
+		const path = `/sessions/${transcriptSession.id}`
+		const apiPath = "/v1" + path
+		const earlier: Array<number> = []
+		let writes = 0
+		await withDashboard(
+			async (input, init) => {
+				const request = new Request(input, init)
+				const url = new URL(request.url)
+				if (request.method !== "GET") {
+					writes++
+					return new Response(null, { status: 405 })
+				}
+				switch (url.pathname) {
+					case apiPath:
+						return Response.json(transcriptSession)
+					case apiPath + "/events": {
+						const cursor = url.searchParams.get("page")
+						const end = cursor === null ? undefined : Number(cursor)
+						if (end !== undefined) {
+							earlier.push(end)
+						}
+						return Response.json(fixture.page(end))
+					}
+					case apiPath + "/events/stream":
+						return new Response(
+							new ReadableStream({
+								start: (controller) =>
+									controller.enqueue(new TextEncoder().encode(": connected\n\n")),
+							}),
+							{ headers: { "content-type": "text/event-stream" } },
+						)
+					default:
+						return Response.json({ data: [], next_page: null })
+				}
+			},
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { send, evaluate } = browser
+					const control = (label: string, parent = "document") =>
+						`[...${parent}.querySelectorAll("button")].find(button => button.textContent.trim() === ${JSON.stringify(label)})`
+					const click = (label: string) =>
+						until(
+							() =>
+								evaluate<boolean>(`(() => {
+				const button = ${control(label)}
+				if (!button || button.disabled) return false
+				button.click()
+				return true
+			})()`),
+							label,
+						)
+					await send("Emulation.setDeviceMetricsOverride", {
+						width: 390,
+						height: 760,
+						deviceScaleFactor: 1,
+						mobile: false,
+					})
+					await send("Page.navigate", { url: origin + path })
+					await enterDashboardKey(browser, key)
+					await click("Sign in")
+					const card = `document.getElementById("session-tool-${fixture.waitingSeq}")`
+					const composer = `document.querySelector('textarea[aria-label="Message"]')`
+					const conversation = `document.querySelector('[aria-label="Conversation"]')`
+					const review = control("Review tool request", conversation)
+					const activateReview = async () => {
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+					const button = ${review}
+					if (!button || button.disabled) return false
+					button.focus()
+					return document.activeElement === button
+				})()`),
+							"the review button at the start of the conversation",
+						)
+						const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+						await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+						await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+					const card = ${card}
+					const summary = card?.querySelector("summary")
+					const bounds = summary?.getBoundingClientRect()
+					return card?.open && document.activeElement === summary &&
+						bounds?.top >= 0 && bounds.bottom <= innerHeight && !!card.querySelector("textarea")
+				})()`),
+							"the exact pending card, open and focused in the viewport",
+						)
+					}
+					await until(
+						() => evaluate<boolean>(`Boolean(${card}?.open)`),
+						"the pending call from the earlier page",
+					)
+					expect(earlier).toEqual([fixture.waitingSeq])
+					const documentStart = await evaluate<number>("performance.timeOrigin")
+					await evaluate(`(${composer}).focus()`)
+					const draft = "Group the next titles by topic."
+					await send("Input.insertText", { text: draft })
+					for (let attempt = 0; attempt < 2; attempt++) {
+						await evaluate(`(${card}).querySelector("summary").click()`)
+						expect(await evaluate<boolean>(`(${card}).open`)).toBe(false)
+						await activateReview()
+					}
+					expect(await evaluate<string>(`(${composer}).value`)).toBe(draft)
+					expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+					expect(await evaluate<string>("location.pathname + location.search")).toBe(path)
+					expect(writes).toBe(0)
+					await evaluate(`(${control("Jump to latest", conversation)}).click()`)
+					expect(await evaluate<string>("document.activeElement.innerText")).toContain(
+						rowLabel(fixture.newest - 1),
+					)
+				}),
+			key,
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"finds failed and denied tool calls across the saved Session history in Chrome",

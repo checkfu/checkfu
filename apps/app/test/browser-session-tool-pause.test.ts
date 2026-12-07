@@ -126,6 +126,7 @@ it.skipIf(!required && !chrome)(
 							"the provisional message to clear",
 						)
 						const pending = (await events()).find(({ type }) => type === "agent.custom_tool_use")
+						assert.ok(pending)
 						expect(pending).toMatchObject({ name: call.name, input: call.arguments })
 						await send("Page.navigate", { url: `${origin}/sessions` })
 						await until(() => rowShows(quiet.id, "Idle"), "the idle Session in history")
@@ -168,6 +169,15 @@ it.skipIf(!required && !chrome)(
 						await see("Waiting on you")
 						expect(await read()).not.toContain(preamble)
 						expect(await read()).not.toContain("Turn 1 ended")
+						await click("Review tool request")
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const card = document.getElementById("session-tool-${pending.seq}")
+								return card?.open && document.activeElement === card.querySelector("summary")
+							})()`),
+							"focus on the exact committed tool request",
+						)
 						await typeInto("Result", result)
 						const path = await evaluate<string>("location.pathname + location.search")
 						const documentStart = await evaluate<number>("performance.timeOrigin")
@@ -213,6 +223,11 @@ it.skipIf(!required && !chrome)(
 						expect(submissions).toHaveLength(1)
 						await click("Send result")
 						await see(reply)
+						expect(
+							await evaluate<boolean>(`[...document.querySelectorAll("button")].some(
+							button => button.textContent.trim() === "Review tool request"
+						)`),
+						).toBe(false)
 						expect(submissions.map(({ key, body }) => ({ key, body }))).toEqual([
 							{ key: submissions[0]?.key, body: submissions[0]?.body },
 							{ key: submissions[0]?.key, body: submissions[0]?.body },
