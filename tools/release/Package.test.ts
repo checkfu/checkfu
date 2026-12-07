@@ -839,10 +839,12 @@ const withTestApi = (
 	)
 
 it(
-	"reads Automations with default and wait approvals through the installed CLI and SDK",
+	"reads legacy and explicit Automation approvals through the installed CLI and SDK",
 	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
-		await withTestApi(async (url) => {
+		let legacyId: string | undefined
+		let legacyReads = 0
+		const readApprovals = async (url: string) => {
 			const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 			try {
 				const agent = await owner.agents.create({ name: "Report reviewer", model: "gpt-4o-mini" })
@@ -866,6 +868,7 @@ it(
 					name: "Review with approval",
 					approvals: "wait",
 				})
+				legacyId = refused.id
 				const sdkRead = `
 					import { Checkfu } from '@checkfu/sdk'
 					const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
@@ -891,7 +894,25 @@ it(
 			} finally {
 				await owner.close()
 			}
+		}
+		await withTestApi(readApprovals, async (request, apiFetch) => {
+			const response = await apiFetch(request)
+			if (
+				request.method !== "GET" ||
+				legacyId === undefined ||
+				new URL(request.url).pathname !== `/v1/automations/${legacyId}` ||
+				!response.ok
+			) {
+				return response
+			}
+			legacyReads++
+			const { approvals, ...legacy } = Schema.decodeUnknownSync(
+				Schema.Record(Schema.String, Schema.Unknown),
+			)(await response.json())
+			expect(approvals).toBe("refuse")
+			return Response.json(legacy, { status: response.status })
 		})
+		expect(legacyReads).toBe(2)
 	},
 )
 
