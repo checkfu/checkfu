@@ -1,4 +1,4 @@
-import { MAX_AUTOMATION_FIRINGS_PER_MINUTE } from "@checkfu/sdk/Schemas"
+import { MAX_AUTOMATION_FIRINGS_PER_MINUTE, MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
@@ -173,6 +173,39 @@ describe("automation event decoding", () => {
 			poll_settled_at: 16_000,
 		}
 		expect(decode(encode(state))).toEqual(state)
+	})
+
+	it("preserves retained resource IDs from a decoded snapshot in update events", () => {
+		const decode = Schema.decodeUnknownSync(AutomationStateSnapshot)
+		const encode = Schema.encodeSync(AutomationStateSnapshot)
+		const suffix = "x".repeat(MAX_IDENTIFIER_LENGTH)
+		const restored = decode(
+			encode({
+				...Automation.definition.initial,
+				status: "active",
+				revision: 1,
+				agent_id: `agent_${suffix}`,
+				agent_version: 1,
+				environment_id: `env_${suffix}`,
+			}),
+		)
+		const { _tag: _createdTag, ...saved } = createdBeforeDescriptions
+		const updated = new AutomationUpdated({
+			...saved,
+			description: null,
+			revision: 2,
+			activation: 0,
+			rescheduled: false,
+			agent_id: restored.agent_id,
+			agent_version: restored.agent_version,
+			environment_id: restored.environment_id,
+		})
+		const decodeUpdate = Schema.decodeUnknownSync(AutomationUpdated)
+		expect(decodeUpdate(Schema.encodeSync(AutomationUpdated)(updated))).toMatchObject({
+			agent_id: restored.agent_id,
+			agent_version: restored.agent_version,
+			environment_id: restored.environment_id,
+		})
 	})
 
 	it("reads older run outcomes and explicitly absent Agent pins", () => {
