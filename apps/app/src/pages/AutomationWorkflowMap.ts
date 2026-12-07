@@ -47,6 +47,11 @@ export const childPaths = [
 	["error", "On child run error", "Fail run"],
 ] as const
 
+export const parallelPaths = [
+	["out", "After all branches complete", "End workflow"],
+	["error", "On branch error", "Fail run"],
+] as const
+
 export const eachPaths = [
 	["out", "On completion", "End workflow"],
 	["error", "On item error", "Fail run"],
@@ -147,6 +152,7 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	code: "Script",
 	each: "For each",
 	run: "Run automation",
+	parallel: "Run in parallel",
 	memory: "Memory",
 	file: "File",
 	artifact: "Artifact or Skill",
@@ -169,6 +175,9 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 	}
 	if (node.type === "message" || (node.type === "each" && node.do.type === "message")) {
 		return "Can start a Session model turn"
+	}
+	if (node.type === "parallel") {
+		return "Depends on the child workflows"
 	}
 	if (node.type === "run" || (node.type === "each" && node.do.type === "run")) {
 		return "Depends on the child workflow"
@@ -651,6 +660,29 @@ function selectedStep<M>(
 				...Description(h, "Item limit", [String(node.max_items ?? MAX_AUTOMATION_EACH_ITEMS)]),
 				...Description(h, "Concurrent actions", [String(node.concurrency ?? 1)]),
 				...eachPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "parallel") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Object.entries(node.branches).flatMap(([name, branch]) =>
+					Description(h, name, [
+						h.a
+							.attrs({
+								href: `/automations/${encodeURIComponent(branch.automation_id)}`,
+								...sx(ui.link),
+							})
+							.children("Open child Automation"),
+					]),
+				),
+				...parallelPaths.flatMap(([exit, label, endLabel]) =>
 					Description(h, label, [
 						node.then[exit] === null ? endLabel : destination(node.then[exit]),
 					]),

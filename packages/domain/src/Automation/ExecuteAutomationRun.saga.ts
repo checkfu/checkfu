@@ -120,6 +120,8 @@ import { DEFAULT_DECIDE_MODEL, GraphOutcomeCheckpoint, WORKFLOW_DEADLINE } from 
 import { JudgmentRefused } from "./Judgment.external.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import {
+	StartParallelWorkflowChild,
+	StartParallelWorkflowChildDecision,
 	StartWorkflowChild,
 	StartWorkflowChildDecision,
 	StartWorkflowAgentRevision,
@@ -309,6 +311,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
 		const children = yield* StartWorkflowChildDecision
+		const parallelChildren = yield* StartParallelWorkflowChildDecision
 		const revisions = yield* StartWorkflowAgentRevisionDecision
 		const random = yield* SecureRandom.SecureRandom
 		const judgment = yield* resolveAutomationRunJudgment
@@ -664,7 +667,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			request: RenderedAutomationChild,
 			position: number,
 			platform_origin?: PlatformAutomationOrigin,
-			inline?: true,
+			mode?: "iterate" | "parallel",
 		) {
 			if (
 				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
@@ -676,28 +679,26 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					"The child automation would repeat an ancestor or exceed the nesting limit.",
 				)
 			}
+			const input = {
+				automation_id: request.automation_id,
+				workspace_id: workspaceId,
+				position,
+				delivery: { source: "manual", body: request.body },
+				parent: { run_id: key, activity: id, ancestors },
+				...(platform_origin === undefined ? {} : { platform_origin }),
+			}
+			const options = { commandId: `workflow-child/${key}/${id}` }
+			const start =
+				mode === "parallel"
+					? parallelChildren.send(new StartParallelWorkflowChild(input), options)
+					: children.send(new StartWorkflowChild(input), options)
 			const child = yield* openWorkflowChild(
 				id,
-				children
-					.send(
-						new StartWorkflowChild({
-							automation_id: request.automation_id,
-							workspace_id: workspaceId,
-							position,
-							delivery: { source: "manual", body: request.body },
-							parent: { run_id: key, activity: id, ancestors },
-							...(platform_origin === undefined ? {} : { platform_origin }),
-						}),
-						{ commandId: `workflow-child/${key}/${id}` },
-					)
-					.pipe(
-						Effect.map(({ events }) => {
-							const firing = events.find((event) => event._tag === "automation.fired")
-							return firing === undefined
-								? null
-								: automationRunId(request.automation_id, firing.run)
-						}),
-					),
+				Effect.gen(function* () {
+					const { events } = yield* start
+					const firing = events.find((event) => event._tag === "automation.fired")
+					return firing === undefined ? null : automationRunId(request.automation_id, firing.run)
+				}),
 			)
 			if (child === null) {
 				return yield* childFailure(
@@ -721,7 +722,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (outcome === null) {
 				yield* stopWorkflowChild(id, cancelChild(child))
 			}
-			if (inline === true) {
+			if (mode === "iterate") {
 				yield* releaseWorkflowChild(
 					id,
 					controls
@@ -1357,7 +1358,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					agent: (id, node, steps, visit) => runAgent(key, trigger, id, node, steps, visit),
 					wait: (id, request, visit) =>
 						waitFor(key, automation_id, firing.trigger, id, request, visit),
-					child: (id, request, position, inline) =>
+					child: (id, request, position, mode) =>
 						runChild(
 							key,
 							snapshot.workspace_id,
@@ -1366,7 +1367,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							request,
 							position,
 							firing.platform_origin,
-							inline,
+							mode,
 						),
 					tool: (id, request) => toolAction(key, id, snapshot.workspace_id, request, storage),
 					code: (id, request) =>
@@ -1414,7 +1415,14 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (stop !== "finished") {
 				yield* stopWorkflowDelegation(
 					Effect.gen(function* () {
-						const { delegation } = yield* controls.get(key)
+						const { delegation, parallel_children } = yield* controls.get(key)
+						yield* Effect.forEach(
+							parallel_children ?? [],
+							({ child_run_id }) => cancelChild(child_run_id),
+							{
+								discard: true,
+							},
+						)
 						if (delegation?.type === "child") {
 							yield* cancelChild(delegation.run_id)
 						}

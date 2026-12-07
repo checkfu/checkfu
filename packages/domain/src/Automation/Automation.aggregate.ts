@@ -329,6 +329,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				"FirePlatformAutomation",
 				"SettleAutomationPoll",
 				"StartWorkflowChild",
+				"StartParallelWorkflowChild",
 			].some((tag) => tag === command._tag),
 		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({
 			before,

@@ -43,6 +43,7 @@ import {
 import { WorkflowActionDispatch } from "./Automation/WorkflowActionDispatch.aggregate.ts"
 import {
 	StartWorkflowAgentRevisionDecision,
+	StartParallelWorkflowChildDecision,
 	StartWorkflowChildDecision,
 } from "./Automation/WorkflowDelegation.decisions.ts"
 import { AutomationRunProgress } from "./Automation/AutomationRunProgress.view.ts"
@@ -185,6 +186,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
 		RecordAutomationRunFailedDecision,
+		StartParallelWorkflowChildDecision,
 		StartWorkflowChildDecision,
 		StartWorkflowAgentRevisionDecision,
 		UpdateAutomationDecision,

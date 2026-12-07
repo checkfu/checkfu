@@ -32,6 +32,20 @@ export class AutomationRunDelegationStarted extends Domain.Event(
 	},
 ) {}
 
+export const ParallelWorkflowChild = Schema.Struct({
+	activity: ResourceId,
+	child_run_id: ResourceId,
+})
+export type ParallelWorkflowChild = typeof ParallelWorkflowChild.Type
+
+export class AutomationRunParallelChildStarted extends Domain.Event(
+	"automation_run.parallel_child_started",
+	{
+		position: AutomationStepPosition,
+		...ParallelWorkflowChild.fields,
+	},
+) {}
+
 export class RegisterWorkflowAgent extends Domain.Command("RegisterWorkflowAgent", {
 	input: { run_id: ResourceId, position: AutomationStepPosition, session_id: SessionId },
 	events: [AutomationRunDelegationStarted],

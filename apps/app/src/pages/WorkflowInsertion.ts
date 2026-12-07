@@ -11,6 +11,7 @@ import {
 	httpPaths,
 	toolPaths,
 	modelPaths,
+	parallelPaths,
 	scriptPaths,
 	waitExitLabel,
 	workflowNamedExits,
@@ -41,6 +42,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"openapi",
 	"each",
 	"run",
+	"parallel",
 	...ResourceStepKind.literals,
 	"agent",
 	"end",
@@ -52,6 +54,7 @@ type ConfiguredNode = Extract<
 		type:
 			| "tool"
 			| "run"
+			| "parallel"
 			| "each"
 			| "model"
 			| "memory"
@@ -77,6 +80,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	openapi: "OpenAPI operation",
 	each: "For each",
 	run: "Run automation",
+	parallel: "Run in parallel",
 	...resourceStepLabels,
 	agent: "Agent",
 	end: "End with a result",
@@ -169,6 +173,9 @@ function exitLabel(node: Node, exit: string) {
 	}
 	if (node.type === "tool") {
 		return toolPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
+	if (node.type === "parallel") {
+		return parallelPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
 	if (node.type === "run") {
 		return childPaths.find(([key]) => key === exit)?.[1] ?? exit
@@ -392,6 +399,7 @@ function stepForRoute(
 				? undefined
 				: { ...configured, then: { out: target, error: null } }
 		case "model":
+		case "parallel":
 		case "run":
 		case "each":
 			return configured?.type !== kind

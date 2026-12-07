@@ -52,6 +52,7 @@ import {
 import {
 	approvalPaths,
 	childPaths,
+	parallelPaths,
 	eachPaths,
 	automationWorkflowMap,
 	focusWorkflowCard,
@@ -146,6 +147,13 @@ import {
 	ArtifactCriteriaDraft,
 	workflowArtifactCriteriaFields,
 } from "./WorkflowArtifactCriteriaEditor.ts"
+import {
+	ParallelDraft,
+	emptyParallelDraft,
+	parallelDraftOf,
+	parallelNodeOf,
+	workflowParallelFields,
+} from "./WorkflowParallelEditor.ts"
 import {
 	EachDraft,
 	eachDraftOf,
@@ -271,13 +279,14 @@ const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("mcp"), value: McpDraft }),
 	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
 	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
+	Schema.Struct({ kind: Schema.Literal("parallel"), value: ParallelDraft }),
 	Schema.Struct({ kind: Schema.Literal("each"), value: EachDraft }),
 	Schema.Struct({ kind: Schema.Literal("model"), value: ModelDraft }),
 	Schema.Struct({ kind: Schema.Literal("resource"), value: ResourceDraft }),
 ])
 type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
 function initialStepDraft(
-	kind: "mcp" | "openapi" | "run" | "each" | "model" | typeof ResourceDraft.Type.kind,
+	kind: "mcp" | "openapi" | "run" | "parallel" | "each" | "model" | typeof ResourceDraft.Type.kind,
 ): ConfiguredStepDraft {
 	if (isResourceStepKind(kind)) {
 		return { kind: "resource", value: emptyResourceDraft(kind) }
@@ -291,6 +300,8 @@ function initialStepDraft(
 			return { kind, value: emptyOpenApiDraft }
 		case "run":
 			return { kind, value: emptyChildDraft }
+		case "parallel":
+			return { kind, value: emptyParallelDraft }
 		case "each":
 			return { kind, value: emptyEachDraft }
 	}
@@ -305,6 +316,8 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 			return openApiNodeOf(draft.value)
 		case "run":
 			return childNodeOf(draft.value, parent)
+		case "parallel":
+			return parallelNodeOf(draft.value, parent)
 		case "each":
 			return eachNodeOf(draft.value, parent)
 		case "resource":
@@ -2457,6 +2470,7 @@ const AutomationWorkflow = Html.component({
 				model.stepInsertKind === "model" ||
 				model.stepInsertKind === "each" ||
 				model.stepInsertKind === "run" ||
+				model.stepInsertKind === "parallel" ||
 				isResourceStepKind(model.stepInsertKind)
 					? model.stepInsertKind
 					: undefined
@@ -2511,6 +2525,10 @@ const AutomationWorkflow = Html.component({
 					case "run":
 						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "run", value } }),
+						)
+					case "parallel":
+						return workflowParallelFields(h, field, h.props.id, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "parallel", value } }),
 						)
 					case "each":
 						return workflowEachFields(h, fieldId, h.props.id, draft.value, model.busy, (value) =>
@@ -2765,6 +2783,29 @@ const AutomationWorkflow = Html.component({
 							model.configuredDrafts[id] ?? { kind: "model", value: modelDraftOf(node) },
 						),
 						...modelPaths.map(([exit, label, endLabel]) =>
+							workflowDestination(
+								h,
+								`${id}-${exit}`,
+								label,
+								node.then[exit],
+								targets,
+								model.busy,
+								(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
+								false,
+								endLabel,
+							),
+						),
+					]
+				}
+				if (node.type === "parallel") {
+					const targets = forwardDestinations(graph, id)
+					return [
+						...editConfiguredStep(
+							id,
+							id,
+							model.configuredDrafts[id] ?? { kind: "parallel", value: parallelDraftOf(node) },
+						),
+						...parallelPaths.map(([exit, label, endLabel]) =>
 							workflowDestination(
 								h,
 								`${id}-${exit}`,

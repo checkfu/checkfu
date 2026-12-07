@@ -67,6 +67,34 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it.effect("pauses Preview at a join that will run two named child branches", () =>
+		Effect.gen(function* () {
+			const graph = Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "review",
+						nodes: {
+							review: {
+								type: "parallel",
+								branches: {
+									billing: { automation_id: "auto_billing", input: { event: "{{trigger.event}}" } },
+									support: { automation_id: "auto_support" },
+								},
+								then: { out: "done", error: null },
+							},
+							done: { type: "end", result: "{{nodes.review.output.billing.result}}" },
+						},
+					}),
+				),
+			)
+			expect(graphProblems(graph)).toEqual([])
+			const preview = yield* walkGraph(graph, () => issue, answering([]))
+			expect(preview).toEqual({
+				kind: "waiting",
+				steps: [{ node: "review", type: "parallel", exit: null }],
+			})
+		}),
+	)
 	it("accepts child runs in each and keeps their delegations sequential", () => {
 		const graph = (concurrency: number) =>
 			Option.getOrThrow(

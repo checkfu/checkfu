@@ -21,6 +21,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type {
+	AutomationChildBranch,
 	AutomationComparison,
 	AutomationCondition,
 	AutomationGuard,
@@ -463,6 +464,9 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	}
 	if (node.type === "run") {
 		return argumentTemplates(node.input ?? null)
+	}
+	if (node.type === "parallel") {
+		return Object.values(node.branches).flatMap(({ input }) => argumentTemplates(input ?? null))
 	}
 	if (node.type === "tool") {
 		return argumentTemplates(node.arguments)
@@ -1228,7 +1232,7 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationChild,
 		position: number,
-		inline?: true,
+		mode?: "iterate" | "parallel",
 	) => Effect.Effect<Json, JudgmentFailure, R>
 }
 
@@ -1446,12 +1450,12 @@ const renderAction = <R>(
 
 const childAction = <R>(
 	activity: string,
-	node: Extract<AutomationNode | ActionNode, { readonly type: "run" }>,
+	node: typeof AutomationChildBranch.Type,
 	delivery: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
 	position: number,
-	inline?: true,
+	mode?: "iterate" | "parallel",
 ) => {
 	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
 	const body = JSON.stringify(input)
@@ -1460,7 +1464,7 @@ const childAction = <R>(
 				activity,
 				{ automation_id: node.automation_id, body, timeout: node.timeout ?? 86_400 },
 				position,
-				inline,
+				mode,
 			)
 		: Effect.fail({
 				error_type: "workflow_child_input_too_large",
@@ -1509,7 +1513,15 @@ const runEach = <R>(
 					)
 				}
 				if (node.do.type === "run") {
-					const child = childAction(activity, node.do, delivery, steps, effects, position, true)
+					const child = childAction(
+						activity,
+						node.do,
+						delivery,
+						steps,
+						effects,
+						position,
+						"iterate",
+					)
 					return Effect.result(
 						(child ?? Effect.fail(unavailableAction)).pipe(
 							Effect.map((output): EachItemResult => ({ output })),
@@ -1579,6 +1591,57 @@ const runEach = <R>(
 			...trace,
 			...(stored_output === undefined ? {} : { stored_output }),
 		} satisfies WorkflowActionResult
+	})
+
+const runParallelChildren = <R>(
+	id: string,
+	node: Extract<AutomationNode, { readonly type: "parallel" }>,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R>,
+	position: number,
+) =>
+	Effect.gen(function* () {
+		const branches = yield* Effect.forEach(
+			Object.entries(node.branches),
+			([name, branch]) =>
+				Effect.result(
+					childAction(`${id}/${name}`, branch, context, steps, effects, position, "parallel") ??
+						Effect.fail(unavailableAction),
+				).pipe(Effect.map((result) => ({ name, result }))),
+			{ concurrency: "unbounded" },
+		)
+		const branch_exits = Object.fromEntries(
+			branches.map(({ name, result }) => [
+				name,
+				Result.isFailure(result) ? ("error" as const) : ("out" as const),
+			]),
+		)
+		const outputs: ReadonlyArray<readonly [string, Json]> = branches.flatMap(({ name, result }) =>
+			Result.isFailure(result) ? [] : [[name, result.success]],
+		)
+		const failed = branches.find(({ result }) => Result.isFailure(result))?.result
+		if (failed !== undefined && Result.isFailure(failed)) {
+			return yield* Effect.fail({ ...failed.failure, branch_exits })
+		}
+		const output = Object.fromEntries(outputs)
+		if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
+			return yield* Effect.fail({
+				error_type: "workflow_parallel_output_too_large",
+				message: `The combined branch results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
+				unrecoverable: false,
+				branch_exits,
+			})
+		}
+		const storage = yield* Effect.result(effects.storeOutput?.(id, output) ?? Effect.undefined)
+		if (Result.isFailure(storage)) {
+			return yield* Effect.fail({ ...storage.failure, branch_exits })
+		}
+		return {
+			output,
+			branch_exits,
+			...(storage.success === undefined ? {} : { stored_output: storage.success }),
+		}
 	})
 
 const guardAction = <R>(
@@ -2002,6 +2065,48 @@ export const walkGraph = <R>(
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
 				at = node.then.error
+				continue
+			}
+			if (node.type === "parallel") {
+				if (effects === undefined) {
+					yield* append({ node: id, type: "parallel", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const branchCount = Object.keys(node.branches).length
+				const enoughSteps = spent + branchCount <= MAX_AUTOMATION_RUN_STEPS
+				if (enoughSteps) {
+					spent += branchCount
+				}
+				const result = yield* Effect.result(
+					!enoughSteps
+						? Effect.fail({
+								error_type: "workflow_step_limit",
+								message: `The workflow can run at most ${MAX_AUTOMATION_RUN_STEPS} steps.`,
+								unrecoverable: false,
+								branch_exits: {},
+							})
+						: runParallelChildren(activity, node, context(), inputs, effects, steps.length + 1),
+				)
+				if (Result.isSuccess(result)) {
+					yield* appendOutput(
+						{ node: id, type: "parallel", exit: "out", branch_exits: result.success.branch_exits },
+						result.success,
+					)
+					at = node.then.out
+				} else {
+					const { branch_exits, ...failure } = result.failure
+					yield* append({
+						node: id,
+						type: "parallel",
+						exit: "error",
+						branch_exits,
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
 				continue
 			}
 			if (node.type === "run") {

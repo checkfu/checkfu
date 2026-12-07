@@ -330,6 +330,8 @@ export const automationDependencyIds = (body: {
 		switch (action.type) {
 			case "run":
 				return [action.automation_id]
+			case "parallel":
+				return Object.values(action.branches).map(({ automation_id }) => automation_id)
 			case "memory":
 				return [action.memory_store_id]
 			case "file":

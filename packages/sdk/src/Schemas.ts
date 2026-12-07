@@ -1556,6 +1556,7 @@ export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_EACH_ITEMS = 50
 export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
+export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 1024 * 1024
 export const LEGACY_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
 export const MAX_AUTOMATION_RUN_STEPS = 100
@@ -2684,14 +2685,29 @@ export const AutomationResourceAction = AutomationResourceNode.mapMembers(
 )
 export type AutomationResourceAction = typeof AutomationResourceAction.Type
 
-const AutomationChildNode = Schema.Struct({
-	type: Schema.Literal("run"),
+export const AutomationChildBranch = Schema.Struct({
 	automation_id: AutomationId,
 	input: Schema.optionalKey(Schema.Json),
 	timeout: Schema.optionalKey(
 		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
 	),
+})
+const AutomationChildNode = Schema.Struct({
+	type: Schema.Literal("run"),
+	...AutomationChildBranch.fields,
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+})
+
+export const AutomationParallelNode = Schema.Struct({
+	type: Schema.Literal("parallel"),
+	branches: Schema.Record(AutomationNodeId, AutomationChildBranch).check(
+		Schema.isMinProperties(2),
+		Schema.isMaxProperties(MAX_AUTOMATION_PARALLEL_BRANCHES),
+	),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({
+	identifier: "AutomationParallelNode",
+	description: "Start the named child workflows concurrently, then join their outcomes.",
 })
 
 const AutomationEachNode = Schema.Struct({
@@ -2725,6 +2741,7 @@ export const AutomationNode = Schema.Union([
 	AutomationEachNode,
 	...AutomationResourceNode.members,
 	AutomationChildNode,
+	AutomationParallelNode,
 	Schema.Struct({
 		type: Schema.Literal("end"),
 		result: Schema.optionalKey(AutomationTemplate),

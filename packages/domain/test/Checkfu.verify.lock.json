@@ -452,7 +452,7 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
@@ -536,7 +536,7 @@
 			},
 			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined ||\n\t\t\t(before.delegation === after.delegation &&\n\t\t\t\tbefore.parallel_children === after.parallel_children)"
 			},
 			"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": {
 				"kind": "transition",
@@ -1345,6 +1345,10 @@
 			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every((event) =>\n\t\t\t\tevent._tag !== \"automation_run.child_released\" || canReleaseChild(before, event.child_run_id),\n\t\t\t)"
+			},
+			"AutomationRunControl.ParallelAndSerialDelegationsDoNotOverlap": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tstate.delegation === undefined || state.parallel_children === undefined"
 			}
 		}
 	}

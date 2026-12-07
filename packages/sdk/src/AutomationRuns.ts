@@ -72,6 +72,7 @@ export const AutomationRunStep = Schema.Struct({
 		"tool",
 		"each",
 		"run",
+		"parallel",
 		"memory",
 		"file",
 		"artifact",
@@ -98,6 +99,9 @@ export const AutomationRunStep = Schema.Struct({
 	).annotate({
 		description: "Resource and child workflow exits in input order for a For each step.",
 	}),
+	branch_exits: Schema.optionalKey(
+		Schema.Record(AutomationNodeId, Schema.Literals(["out", "error"])),
+	).annotate({ description: "Outcome by branch name after a parallel workflow step joins." }),
 	tool_calls: Schema.optionalKey(PositiveInt).annotate({
 		description:
 			"Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation.",

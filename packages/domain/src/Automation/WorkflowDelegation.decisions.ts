@@ -1,6 +1,11 @@
 import { SessionId } from "../Session/Session.id.ts"
 import * as Domain from "@alchemy.run/domain"
-import { MAX_AUTOMATION_CRITERIA_ATTEMPTS, PositiveInt, ResourceId } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
+	PositiveInt,
+	ResourceId,
+} from "@checkfu/sdk/Schemas"
 import { WorkspaceId } from "../Workspaces/Workspace.id.ts"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
@@ -12,30 +17,47 @@ import {
 	messageContent,
 } from "../Session/SendUserMessage.command.ts"
 import { MessageText } from "../Session/SessionTypes.ts"
+import type { AutomationState } from "./Automation.aggregate.ts"
 import { Automation, manualAutomationFired } from "./Automation.aggregate.ts"
 import { hasAutomationFiringCapacity } from "./AutomationFiringLimits.ts"
 import { AutomationId, automationRunId } from "./Automation.id.ts"
 import { AutomationRunControl, runCanDelegate } from "./AutomationRunControl.aggregate.ts"
 import {
 	AutomationRunDelegationStarted,
+	AutomationRunParallelChildStarted,
 	AutomationStepPosition,
 } from "./AutomationRunLifecycle.command.ts"
+import type { ParallelWorkflowChild } from "./AutomationRunLifecycle.command.ts"
 import { AutomationDelivery } from "./Graph.ts"
 import { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { AutomationRunParent } from "./WorkflowChild.ts"
 
+const childFields = {
+	automation_id: AutomationId,
+	workspace_id: Schema.optionalKey(WorkspaceId),
+	parent: AutomationRunParent,
+	position: AutomationStepPosition,
+	delivery: AutomationDelivery,
+	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
+}
+
 export class StartWorkflowChild extends Domain.Command("StartWorkflowChild", {
-	input: {
-		automation_id: AutomationId,
-		workspace_id: Schema.optionalKey(WorkspaceId),
-		parent: AutomationRunParent,
-		position: AutomationStepPosition,
-		delivery: AutomationDelivery,
-		platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
-	},
+	input: childFields,
 	events: [AutomationFired, AutomationRunDelegationStarted],
 }) {}
+
+const childCanFire = (
+	automation: AutomationState,
+	workspace: WorkspaceId | undefined,
+	now: number,
+) =>
+	Boolean.every([
+		automation.status !== "",
+		automation.status !== "archived",
+		Boolean.some([workspace === undefined, automation.workspace_id === workspace]),
+		hasAutomationFiringCapacity(automation, now),
+	])
 
 export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChild, {
 	reads: { automation: Automation, run: AutomationRunControl },
@@ -46,14 +68,11 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 		ctx,
 	) => {
 		const now = DateTime.toEpochMillis(ctx.now)
-		if (run.state.delegation !== undefined || !runCanDelegate(run.state, position, now)) {
-			return []
-		}
 		if (
-			automation.state.status === "" ||
-			automation.state.status === "archived" ||
-			(workspace_id !== undefined && automation.state.workspace_id !== workspace_id) ||
-			!hasAutomationFiringCapacity(automation.state, now)
+			run.state.delegation !== undefined ||
+			run.state.parallel_children !== undefined ||
+			!runCanDelegate(run.state, position, now) ||
+			!childCanFire(automation.state, workspace_id, now)
 		) {
 			return []
 		}
@@ -76,6 +95,7 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 				before.run.cancellation_requested !== true,
 				before.run.execution_deadline !== undefined,
 				before.run.delegation === undefined,
+				before.run.parallel_children === undefined,
 				command.position === (before.run.step_count ?? 0) + 1,
 			]),
 		AChildFiringRecordsItsOwnerInTheSameDecision: ({ before, after, command, events }) =>
@@ -93,6 +113,84 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 			]),
 	},
 }) {}
+
+export class StartParallelWorkflowChild extends Domain.Command("StartParallelWorkflowChild", {
+	input: {
+		...childFields,
+		workspace_id: WorkspaceId,
+		parent: Schema.Struct({ ...AutomationRunParent.fields, activity: ResourceId }),
+	},
+	events: [AutomationFired, AutomationRunParallelChildStarted],
+}) {}
+
+const branchIsAvailable = (children: ReadonlyArray<ParallelWorkflowChild> = [], activity: string) =>
+	Boolean.every([
+		children.length < MAX_AUTOMATION_PARALLEL_BRANCHES,
+		!children.some((child) => child.activity === activity),
+	])
+
+export class StartParallelWorkflowChildDecision extends Domain.Decision(
+	StartParallelWorkflowChild,
+	{
+		reads: { automation: Automation, run: AutomationRunControl },
+		keyOf: (command) => ({ automation: command.automation_id, run: command.parent.run_id }),
+		decide: (
+			{ automation, run },
+			{ _tag, automation_id, workspace_id, position, ...details },
+			ctx,
+		) => {
+			const now = DateTime.toEpochMillis(ctx.now)
+			const activity = details.parent.activity
+			if (
+				run.state.delegation !== undefined ||
+				!runCanDelegate(run.state, position, now) ||
+				!branchIsAvailable(run.state.parallel_children, activity) ||
+				!childCanFire(automation.state, workspace_id, now)
+			) {
+				return []
+			}
+			const firing = manualAutomationFired(automation.state, automation_id, details)
+			return [
+				automation.record(firing),
+				run.record(
+					new AutomationRunParallelChildStarted({
+						position,
+						activity,
+						child_run_id: automationRunId(automation.id, firing.run),
+					}),
+				),
+			]
+		},
+		transitions: {
+			AParallelChildStartsOnlyInAnAvailableBranch: ({ before, command, events }) =>
+				events.length === 0 ||
+				Boolean.every([
+					before.run.stop === undefined,
+					before.run.cancellation_requested !== true,
+					before.run.execution_deadline !== undefined,
+					before.run.delegation === undefined,
+					command.position === (before.run.step_count ?? 0) + 1,
+					branchIsAvailable(before.run.parallel_children, command.parent.activity),
+				]),
+			AParallelChildFiringRecordsItsOwnerInTheSameDecision: ({ before, after, command, events }) =>
+				events.length === 0 ||
+				Boolean.every([
+					before.automation.workspace_id === command.workspace_id,
+					after.automation.runs === before.automation.runs + 1,
+					(after.run.parallel_children ?? []).some((child) =>
+						Boolean.every([
+							child.activity === command.parent.activity,
+							child.child_run_id === automationRunId(command.automation_id, after.automation.runs),
+						]),
+					),
+					events.some(
+						(event) =>
+							event._tag === "automation.fired" && event.parent?.run_id === command.parent.run_id,
+					),
+				]),
+		},
+	},
+) {}
 
 export class StartWorkflowAgentRevision extends Domain.Command("StartWorkflowAgentRevision", {
 	input: {

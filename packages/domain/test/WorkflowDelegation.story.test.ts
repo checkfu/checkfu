@@ -1,6 +1,10 @@
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
-import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_AUTOMATION_INFLIGHT_RUNS,
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
+} from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -16,14 +20,21 @@ import {
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import { RecordAutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
 import { RunAutomation } from "../src/Automation/RunAutomation.command.ts"
+import { WorkspaceId } from "../src/Workspaces/Workspace.id.ts"
 import {
+	StartParallelWorkflowChild,
+	StartParallelWorkflowChildDecision,
 	StartWorkflowChild,
 	StartWorkflowChildDecision,
 } from "../src/Automation/WorkflowDelegation.decisions.ts"
 
 class WorkflowChildAdmission extends Domain.Model("WorkflowChildAdmission", {
 	aggregates: [Automation, AutomationRunControl],
-	decisions: [StartWorkflowChildDecision, RecordAutomationRunStartedDecision],
+	decisions: [
+		StartWorkflowChildDecision,
+		StartParallelWorkflowChildDecision,
+		RecordAutomationRunStartedDecision,
+	],
 }) {}
 
 it.effect(
@@ -235,3 +246,74 @@ it.effect("a late child release keeps the next child at the same step", () =>
 		),
 	),
 )
+
+it.effect("claims each parallel branch once within its owner's workspace and branch limit", () => {
+	const platform = InMemory.make({ now: () => 1000 })
+	const child = AutomationId.make("auto_child")
+	const parent = AutomationId.make("auto_parent")
+	const run_id = automationRunId(parent, 1)
+	const start = (activity: string, workspace_id = DEFAULT_WORKSPACE_ID) =>
+		new StartParallelWorkflowChild({
+			automation_id: child,
+			workspace_id,
+			position: 1,
+			parent: { run_id, activity, ancestors: [parent] },
+			delivery: { source: "manual", body: "null" },
+		})
+	return Effect.gen(function* () {
+		const automations = yield* Automation
+		const controls = yield* AutomationRunControl
+		const branches = yield* StartParallelWorkflowChildDecision
+		yield* automations.send(
+			new CreateAutomation({
+				automation_id: child,
+				name: "Check",
+				description: null,
+				agent_id: "agent_1",
+				agent_version: 1,
+				environment_id: "env_1",
+				text: "Check the report.",
+				schedule: null,
+			}),
+		)
+		yield* controls.send(
+			new OpenAutomationRunExecution({
+				run_id,
+				automation_id: parent,
+				trigger: "manual",
+				deadline: 2000,
+			}),
+		)
+		expect(
+			(yield* branches.send(start("foreign", WorkspaceId.make("ws_separate")))).events,
+		).toEqual([])
+		const request = branches.send(start("checks/first"), { commandId: "first" })
+		const [first, repeated] = yield* Effect.all([request, request], { concurrency: "unbounded" })
+		expect(first.events).toMatchObject([
+			{ _tag: "automation.fired", run: 1 },
+			{
+				_tag: "automation_run.parallel_child_started",
+				activity: "checks/first",
+				child_run_id: automationRunId(child, 1),
+			},
+		])
+		expect(repeated).toEqual(first)
+		expect(
+			(yield* branches.send(start("checks/first"), { commandId: "duplicate" })).events,
+		).toEqual([])
+		for (let branch = 2; branch <= MAX_AUTOMATION_PARALLEL_BRANCHES; branch += 1) {
+			const recorded = yield* branches.send(start(`checks/${branch}`))
+			expect(recorded.events).toMatchObject([
+				{ _tag: "automation.fired", run: branch },
+				{ _tag: "automation_run.parallel_child_started" },
+			])
+		}
+		expect((yield* branches.send(start("checks/extra"))).events).toEqual([])
+		const control = yield* controls.get(run_id)
+		expect(control.parallel_children).toHaveLength(MAX_AUTOMATION_PARALLEL_BRANCHES)
+		expect(control.delegation).toBeUndefined()
+		expect((yield* automations.get(child)).runs).toBe(MAX_AUTOMATION_PARALLEL_BRANCHES)
+	}).pipe(
+		Effect.provide(WorkflowChildAdmission.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
+	)
+})

@@ -24,6 +24,11 @@ export const workflowRunDeadlineSeconds = (graph: string | undefined, normalDead
 			longest = Math.max(longest, node.timeout ?? 0)
 		} else if (node.type === "run") {
 			longest = Math.max(longest, node.timeout ?? 0)
+		} else if (node.type === "parallel") {
+			longest = Math.max(
+				longest,
+				...Object.values(node.branches).map(({ timeout }) => timeout ?? 0),
+			)
 		} else if (node.type === "each" && node.do.type === "run") {
 			longest = Math.max(longest, node.do.timeout ?? 0)
 		}

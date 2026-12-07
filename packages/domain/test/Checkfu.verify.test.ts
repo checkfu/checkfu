@@ -118,7 +118,10 @@ import {
 } from "../src/Session/AdmitSession.command.ts"
 import { AdmitMountedSessionDecision } from "../src/Session/AdmitMountedSession.decision.ts"
 import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
-import { StartWorkflowChildDecision } from "../src/Automation/WorkflowDelegation.decisions.ts"
+import {
+	StartParallelWorkflowChildDecision,
+	StartWorkflowChildDecision,
+} from "../src/Automation/WorkflowDelegation.decisions.ts"
 import { EnsureTurnStarted } from "../src/Session/EnsureTurnStarted.policy.ts"
 
 class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
@@ -141,14 +144,16 @@ class CheckfuInductiveModel extends CheckfuProofBase {
 			decision !== AdmitMountedSessionDecision &&
 			decision !== ArchiveAgentIfCurrentDecision &&
 			decision !== ArchiveEnvironmentIfCurrentDecision &&
-			decision !== StartWorkflowChildDecision,
+			decision !== StartWorkflowChildDecision &&
+			decision !== StartParallelWorkflowChildDecision,
 	)
 	static override readonly commands = Checkfu.commands.filter(
 		(command) =>
 			command !== AdmitMountedSessionDecision.command &&
 			command !== ArchiveAgentIfCurrentDecision.command &&
 			command !== ArchiveEnvironmentIfCurrentDecision.command &&
-			command !== StartWorkflowChildDecision.command,
+			command !== StartWorkflowChildDecision.command &&
+			command !== StartParallelWorkflowChildDecision.command,
 	)
 	// The explorer cannot read EnsureTurnStarted and only finds out on a walk, after a full search it
 	// then repeats without it. Leaving it out runs that search once. EnsureTurnStarted.test.ts covers it.
@@ -385,6 +390,7 @@ const STANDING = {
 	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
 	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
+	"AutomationRunControl.ParallelAndSerialDelegationsDoNotOverlap": "proved",
 	"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": "proved",
 	"AutomationState.StateStaysWithinItsKeyAndByteBudget": "proved",
 	"AutomationState.SealedStateIsEmpty": "proved",

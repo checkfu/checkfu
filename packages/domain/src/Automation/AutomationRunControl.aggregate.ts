@@ -1,5 +1,9 @@
 import * as Domain from "@alchemy.run/domain"
-import { MAX_AUTOMATION_RUN_STEPS, ResourceId } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
+	MAX_AUTOMATION_RUN_STEPS,
+	ResourceId,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import * as DateTime from "effect/DateTime"
 import * as Struct from "effect/Struct"
@@ -12,12 +16,14 @@ import {
 	AutomationRunExecutionClosed,
 	AutomationRunExecutionOpened,
 	AutomationRunExecutionQueued,
+	AutomationRunParallelChildStarted,
 	AutomationRunReport,
 	AutomationRunReportRouted,
 	AutomationRunReportSettled,
 	AutomationRunStepRecorded,
 	CloseAutomationRunExecution,
 	OpenAutomationRunExecution,
+	ParallelWorkflowChild,
 	QueueAutomationRunExecution,
 	RecordAutomationRunStep,
 	RegisterWorkflowAgent,
@@ -42,6 +48,9 @@ const AutomationRunControlState = Schema.Struct({
 	cancellation_requested: Schema.optionalKey(Schema.Literal(true)),
 	stop: Schema.optionalKey(AutomationExecutionStop),
 	delegation: Schema.optionalKey(AutomationDelegation),
+	parallel_children: Schema.optionalKey(
+		Schema.Array(ParallelWorkflowChild).check(Schema.isMaxLength(MAX_AUTOMATION_PARALLEL_BRANCHES)),
+	),
 	step_count: Schema.optionalKey(
 		Schema.Int.check(
 			Schema.isGreaterThanOrEqualTo(0),
@@ -85,7 +94,11 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		RegisterWorkflowAgent,
 		ReleaseWorkflowChild,
 	],
-	events: [AutomationRunReportRouted, AutomationRunReportSettled],
+	events: [
+		AutomationRunReportRouted,
+		AutomationRunReportSettled,
+		AutomationRunParallelChildStarted,
+	],
 	keyOf: (command) => command.run_id,
 	invariants: {
 		ResolutionNamesAnOpenedWait: (state) => state.resolution === null || state.wait !== null,
@@ -94,6 +107,8 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			state.cancellation_requested !== true ||
 			state.stop === undefined ||
 			state.stop === "cancelled",
+		ParallelAndSerialDelegationsDoNotOverlap: (state) =>
+			state.delegation === undefined || state.parallel_children === undefined,
 	},
 	transitions: {
 		OnlyAnOpenWaitCanBeResolved: ({ before, events }) =>
@@ -125,7 +140,9 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			(after.step_count ?? 0) === (before.step_count ?? 0) ||
 			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,
 		ClosedRunsKeepTheirDelegation: ({ before, after }) =>
-			before.stop === undefined || before.delegation === after.delegation,
+			before.stop === undefined ||
+			(before.delegation === after.delegation &&
+				before.parallel_children === after.parallel_children),
 		AChildReleaseMatchesTheActiveDelegation: ({ before, events }) =>
 			events.every(
 				(event) =>
@@ -152,6 +169,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 				: [],
 		RegisterWorkflowAgent: (state, { position, session_id }, ctx) =>
 			state.delegation === undefined &&
+			state.parallel_children === undefined &&
 			runCanDelegate(state, position, DateTime.toEpochMillis(ctx.now))
 				? [
 						new AutomationRunDelegationStarted({
@@ -274,10 +292,14 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			resolution: null,
 		}),
 		"automation_run.step_recorded": (state, { position }) => ({
-			...Struct.omit(state, ["delegation"]),
+			...Struct.omit(state, ["delegation", "parallel_children"]),
 			step_count: position,
 		}),
 		"automation_run.delegation_started": (state, { delegation }) => ({ ...state, delegation }),
+		"automation_run.parallel_child_started": (state, { activity, child_run_id }) => ({
+			...state,
+			parallel_children: [...(state.parallel_children ?? []), { activity, child_run_id }],
+		}),
 		"automation_run.child_released": (state) => Struct.omit(state, ["delegation"]),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),
 		"automation_run.wait_resolved": (state, { resolution }) => ({ ...state, resolution }),

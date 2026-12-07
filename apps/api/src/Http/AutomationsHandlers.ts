@@ -687,8 +687,16 @@ const workflowResourceValidation = (
 			const candidate = node.type === "each" ? node.do : node
 			const source = node.type === "agent" ? node.criteria?.source : undefined
 			const action = source === undefined ? candidate : criteriaArtifactRead(source)
-			if (node.type === "each" && action.type === "run") {
-				const child = yield* automations.get(action.automation_id)
+			const branches =
+				node.type === "parallel"
+					? Object.entries(node.branches).map(
+							([name, { automation_id }]) => [`${id}.${name}`, automation_id] as const,
+						)
+					: node.type === "each" && action.type === "run"
+						? [[id, action.automation_id] as const]
+						: []
+			for (const [step, childId] of branches) {
+				const child = yield* automations.get(childId)
 				if (
 					child.workspace_id !== workspace ||
 					child.status === "" ||
@@ -696,7 +704,7 @@ const workflowResourceValidation = (
 				) {
 					return yield* reject(
 						400,
-						`${id}: choose an available child Automation in this workspace.`,
+						`${step}: choose an available child Automation in this workspace.`,
 						{
 							code: ERROR_CODES.automationGraphUnusable,
 						},

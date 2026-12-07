@@ -115,6 +115,16 @@ export function automationTrace<M>(
 								props: { run: navigation.run, position: index + 1, reference: step.stored_output },
 							}),
 					retryTrace(h, step.attempts),
+					step.branch_exits === undefined
+						? null
+						: h.details.children(
+								h.summary.children("Branch outcomes"),
+								h.ul.children(
+									Object.entries(step.branch_exits).map(([branch, exit]) =>
+										h.li.key(branch).children(`${branch} · ${exit}`),
+									),
+								),
+							),
 					step.item_exits === undefined || step.item_exits.length === 0
 						? null
 						: h.details.children(

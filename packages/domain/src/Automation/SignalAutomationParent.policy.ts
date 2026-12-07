@@ -34,11 +34,14 @@ export const SignalAutomationParentLive = SignalAutomationParent.toLayer(
 			if (parent === undefined) {
 				return
 			}
-			const { delegation } = yield* controls.get(parent.run_id)
-			if (
-				delegation?.type !== "child" ||
-				delegation.run_id !== automationRunId(source.id, event.run)
-			) {
+			const { delegation, parallel_children } = yield* controls.get(parent.run_id)
+			const childRun = automationRunId(source.id, event.run)
+			const ownsChild = delegation?.type === "child" && delegation.run_id === childRun
+			const ownsBranch =
+				parallel_children?.some(
+					({ activity, child_run_id }) => activity === parent.activity && child_run_id === childRun,
+				) === true
+			if (!ownsChild && !ownsBranch) {
 				return
 			}
 			const signal = (value: AutomationChildOutcome) =>
