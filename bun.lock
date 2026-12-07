@@ -233,6 +233,15 @@
         "vitest": "catalog:",
       },
     },
+    "tools/scorecard": {
+      "name": "@checkfu/scorecard",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "effect": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
   },
   "trustedDependencies": [
     "esbuild",
@@ -453,6 +462,8 @@
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 
     "@checkfu/release": ["@checkfu/release@workspace:tools/release"],
+
+    "@checkfu/scorecard": ["@checkfu/scorecard@workspace:tools/scorecard"],
 
     "@checkfu/sdk": ["@checkfu/sdk@workspace:packages/sdk"],
 

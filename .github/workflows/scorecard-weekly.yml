@@ -1,0 +1,52 @@
+name: Scorecard (weekly)
+
+# Every harness on its provider's best model, five trials, on the default branch. This run says
+# when a newer model no longer needs a helper.
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-weekly
+  cancel-in-progress: false
+
+jobs:
+  scorecard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OPENAI_API_KEY: ${{ secrets.SCORECARD_OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.SCORECARD_ANTHROPIC_API_KEY }}
+      DEEPSEEK_API_KEY: ${{ secrets.SCORECARD_DEEPSEEK_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.SCORECARD_OPENROUTER_API_KEY }}
+      SCORECARD_MONTHLY_INPUT_TOKENS: ${{ vars.SCORECARD_MONTHLY_INPUT_TOKENS }}
+    steps:
+      - name: Skip without keys
+        id: keys
+        run: |
+          if [ -z "$OPENAI_API_KEY" ] || [ -z "$ANTHROPIC_API_KEY" ] || [ -z "$DEEPSEEK_API_KEY" ] || [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "Scorecard keys are not configured; skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          machine-images: "true"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          path: .scorecard
+          key: scorecard-weekly-${{ github.run_id }}
+          restore-keys: scorecard-
+      - if: steps.keys.outputs.ready == 'true'
+        run: bun tools/scorecard/main.ts --models best --trials 5 --max-sessions 600

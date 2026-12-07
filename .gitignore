@@ -12,3 +12,4 @@ apps/app/dist/
 dist/
 packages/sdk/dist/
 packages/domain/.z3-answers/
+.scorecard/
