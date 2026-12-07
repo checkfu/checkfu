@@ -8,7 +8,8 @@ import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { AutomationForm } from "./AutomationForm.ts"
-import { AutomationRecipeSeed } from "./AutomationRecipeSeed.ts"
+import { emptyDraft } from "../automation-form-draft.ts"
+import { Draft } from "../effect-ui/AutomationData.ts"
 import { creationRecipeIds, creationRecipes, recipeInputs } from "./AutomationWorkflowRecipes.ts"
 import type { RecipeInputKey } from "./AutomationWorkflowRecipes.ts"
 
@@ -40,7 +41,7 @@ const InputValues = Schema.Record(Schema.String, Schema.String)
 const Model = Schema.Struct({
 	selected: Schema.NullOr(RecipeId),
 	values: InputValues,
-	seed: Schema.NullOr(AutomationRecipeSeed),
+	seed: Schema.NullOr(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
 	invalid: Schema.Boolean,
 })
 const Message = UiSchema.TaggedEnum({
@@ -102,12 +103,15 @@ const prepareRecipe = (id: RecipeId, values: typeof InputValues.Type) => {
 		platform_triggers,
 	} = value.value
 	return {
-		name,
-		agent: typeof agent === "string" ? agent : (agent?.id ?? ""),
-		environment: environment_id ?? "",
-		prompt: initial_events?.[0]?.content.map(({ text }) => text).join("\n") ?? "",
-		expression: schedule?.type === "cron" ? schedule.expression : "",
-		timezone: schedule?.type === "cron" ? schedule.timezone : "",
+		draft: {
+			...emptyDraft(schedule?.type === "cron" ? schedule.timezone : ""),
+			name,
+			agentId: typeof agent === "string" ? agent : (agent?.id ?? ""),
+			environmentId: environment_id ?? "",
+			message: initial_events?.[0]?.content.map(({ text }) => text).join("\n") ?? "",
+			expression: schedule?.type === "cron" ? schedule.expression : "",
+			workflow: true,
+		},
 		plan: jsonObject({
 			...(start === undefined ? {} : { start }),
 			...(nodes === undefined ? {} : { nodes }),
@@ -158,7 +162,7 @@ export const AutomationRecipeGallery = Html.component({
 			return h.div.children(
 				h.p.attrs(sx(ui.hint)).children("Review the Automation settings before creating it."),
 				AutomationForm(h, {
-					key: selected ?? seed.name,
+					key: selected ?? seed.draft.name,
 					props: { initial: null, seed: null, recipe: seed },
 				}),
 			)
