@@ -21,7 +21,6 @@ import {
 import type { PublicationCondition } from "@checkfu/domain/Artifact/PublishArtifact.command"
 import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
 import { UnpublishArtifact } from "@checkfu/domain/Artifact/UnpublishArtifact.command"
-import { SiteVisibility } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Clock from "effect/Clock"
@@ -119,7 +118,7 @@ interface Publication {
 	readonly version: number | null
 	readonly access: ArtifactAccessLevel
 	readonly grants: ArtifactDataGrant
-	readonly visibility: ArtifactPublicationVisibility
+	readonly visibility?: ArtifactPublicationVisibility
 	readonly published_at: DateTime.Utc
 }
 
@@ -191,7 +190,7 @@ export const artifactReads = Effect.gen(function* () {
 	const artifacts = yield* Artifact
 	const store = yield* ArtifactStore
 	const links = yield* ArtifactLinks
-	const readVisibility = yield* publicationVisibility
+	const { ownsVisibility, read: readVisibility } = yield* publicationVisibility
 
 	const requireActive = (id: ArtifactId, workspaceId?: WorkspaceId) =>
 		artifacts.get(id).pipe(
@@ -228,7 +227,7 @@ export const artifactReads = Effect.gen(function* () {
 				version: state.pinned_version === 0 ? null : state.pinned_version,
 				access: state.public_access === "" ? "view" : state.public_access,
 				grants: decodeGrant(state.public_grant),
-				visibility: yield* readVisibility(id, state),
+				...(ownsVisibility ? { visibility: yield* readVisibility(id, state) } : {}),
 				published_at: DateTime.makeUnsafe(state.published_at),
 			}
 			return publication
@@ -252,6 +251,7 @@ export const artifactReads = Effect.gen(function* () {
 		missingBytes,
 		loadManifest,
 		publicationOf,
+		ownsVisibility,
 		readVisibility,
 		readArtifact,
 		retrieve,
@@ -549,6 +549,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			missingBytes,
 			loadManifest,
 			publicationOf,
+			ownsVisibility,
 			readVisibility,
 			readArtifact,
 			retrieve,
@@ -803,8 +804,11 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const id = params.artifact_id
 					yield* requireActive(id, workspaceId)
 					const visibility = payload.visibility
-					const siteVisibility = Option.getOrUndefined(yield* Effect.serviceOption(SiteVisibility))
-					if (visibility !== undefined && siteVisibility === undefined) {
+					const expected = payload.if_current
+					if (
+						!ownsVisibility &&
+						(visibility !== undefined || expected?.publication?.visibility !== undefined)
+					) {
 						return yield* reject(
 							400,
 							"Set publication visibility through the host's site access controls.",
@@ -813,7 +817,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const pinned_version =
 						payload.version === undefined || payload.version === "latest" ? 0 : payload.version
 					const access = payload.access ?? KEEP_ACCESS
-					const expected = payload.if_current
 					let condition: PublicationCondition | undefined
 					if (expected !== undefined) {
 						const publication = expected.publication

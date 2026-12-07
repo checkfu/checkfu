@@ -2,7 +2,10 @@
 import { grantAt } from "@checkfu/sdk/ArtifactAccess"
 import type { JsonArtifact } from "@checkfu/sdk/client"
 import { fireEvent, waitFor } from "@testing-library/dom"
+import { isDeepStrictEqual } from "node:util"
 import { afterEach, expect, it, vi } from "vitest"
+// Load the lazy route before measuring interactions in the DOM fixture.
+import "../src/pages/Artifact.ts"
 import { button, click, flush, mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
 const artifactPath = "/v1/artifacts/art_1"
@@ -21,6 +24,7 @@ const open = async ({
 	refuse = false,
 	failRefresh = false,
 	initiallyPublished = true,
+	visibility,
 	followingWithSavedGrant = false,
 	currentVersion = 3,
 	initialSearch = "",
@@ -31,6 +35,7 @@ const open = async ({
 	readonly refuse?: boolean
 	readonly failRefresh?: boolean
 	readonly initiallyPublished?: boolean
+	readonly visibility?: "private" | "public"
 	readonly followingWithSavedGrant?: boolean
 	readonly currentVersion?: number
 	readonly initialSearch?: string
@@ -75,7 +80,7 @@ const open = async ({
 						grants: { responses: "add" },
 						published_at: at,
 					}
-				: { ...listed, url, published_at: at }
+				: { ...listed, url, published_at: at, ...(visibility === undefined ? {} : { visibility }) }
 			: null,
 		created_at: at,
 		updated_at: at,
@@ -155,13 +160,14 @@ const open = async ({
 								version: current.version,
 								access: current.access,
 								grants: current.grants,
+								...(current.visibility === undefined ? {} : { visibility: current.visibility }),
 							},
 			}
 			const condition =
 				typeof body === "object" && body !== null && "if_current" in body
 					? body.if_current
 					: undefined
-			if (refuse || JSON.stringify(condition) !== JSON.stringify(expected)) {
+			if (refuse || !isDeepStrictEqual(condition, expected)) {
 				return {
 					status: 409,
 					body: { error: { type: "conflict_error", message: "Publication changed." } },
@@ -361,6 +367,29 @@ it("keeps the requested version visible while its owner read is pending", async 
 	}
 	await waitFor(() => expect(page.search()).toEqual({ version: 2 }))
 	expect(input).toHaveProperty("value", "2")
+})
+
+it("sends the reviewed visibility when editing a private publication", async () => {
+	const page = await open({ visibility: "private" })
+	await flush(async () => button(page.container, "Follow latest").click())
+	await waitFor(() => expect(page.started).toEqual(["POST"]))
+	page.completePublish()
+	await waitFor(() =>
+		expect(page.changes()).toEqual([
+			{
+				method: "POST",
+				body: {
+					version: "latest",
+					if_current: {
+						version: 3,
+						publication: { ...listed, visibility: "private" },
+					},
+				},
+			},
+		]),
+	)
+	await page.findByText("The latest version, now v3")
+	await page.findByText("Workspace API key required")
 })
 
 it.each([

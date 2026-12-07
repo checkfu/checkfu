@@ -2679,7 +2679,7 @@ export class EffectArtifactsResource {
 		})
 	}
 
-	/** Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409 */
+	/** Serve an artifact at a stable address. Publishing again keeps the address. Unpublishing revokes it. A retry with the same Idempotency-Key leaves newer settings in place. Reusing the key for a different request returns 409. */
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
 		params: RequestBody<"artifacts", "publish">,
@@ -9721,7 +9721,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409 */
+	/** Serve an artifact at a stable address. Publishing again keeps the address. Unpublishing revokes it. A retry with the same Idempotency-Key leaves newer settings in place. Reusing the key for a different request returns 409. */
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
 		params: RequestBody<"artifacts", "publish">,

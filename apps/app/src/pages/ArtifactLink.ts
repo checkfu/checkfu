@@ -1,3 +1,4 @@
+import { ArtifactAccessLevel } from "@checkfu/sdk/Schemas"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, ButtonLink, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -9,7 +10,7 @@ import { errorMessage } from "../api.ts"
 import { artifactDetails } from "../artifact-details-api.ts"
 import { styles } from "../artifact-styles.ts"
 import { webUrl } from "../artifact-view.ts"
-import { ArtifactAccessLevel, ArtifactVersionKey, LinkReceipt } from "../effect-ui/ArtifactData.ts"
+import { ArtifactVersionKey, LinkReceipt } from "../effect-ui/ArtifactData.ts"
 
 export const ACCESS_LEVELS = [
 	{ value: "view", label: "Files only" },
@@ -28,9 +29,9 @@ export function AccessSelect<M>(
 	h: Html.H<M>,
 	id: string,
 	label: string,
-	access: typeof ArtifactAccessLevel.Type,
+	access: ArtifactAccessLevel,
 	disabled: boolean,
-	change: (value: typeof ArtifactAccessLevel.Type) => M,
+	change: (value: ArtifactAccessLevel) => M,
 ) {
 	return Field(h, { id, label, style: styles.accessField }, (attrs) => [
 		Select(h)

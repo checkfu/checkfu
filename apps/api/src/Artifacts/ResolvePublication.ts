@@ -41,7 +41,7 @@ export const PublishedAt = Effect.gen(function* () {
 })
 
 export const publicationVisibility = Effect.map(Effect.serviceOption(SiteVisibility), (legacy) => {
-	return (id: ArtifactId, state: ArtifactState) => {
+	const read = (id: ArtifactId, state: ArtifactState) => {
 		if (state.publication_visibility !== undefined) {
 			return Effect.succeed(state.publication_visibility)
 		}
@@ -53,12 +53,13 @@ export const publicationVisibility = Effect.map(Effect.serviceOption(SiteVisibil
 			site.initialized ? site.visibility : "public",
 		)
 	}
+	return { ownsVisibility: Option.isSome(legacy), read }
 })
 
 export const PublicationResolver = Effect.gen(function* () {
 	const publishedAt = yield* PublishedAt
 	const manifestAt = yield* ArtifactManifestAt
-	const readVisibility = yield* publicationVisibility
+	const { read: readVisibility } = yield* publicationVisibility
 	return (address: string): Effect.Effect<ResolvedPublication | null, ArtifactVersionNotReady> =>
 		Effect.gen(function* () {
 			const found = yield* publishedAt(address)

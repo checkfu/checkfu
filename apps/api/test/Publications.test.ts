@@ -64,7 +64,7 @@ interface PublicationBody {
 	readonly version: number | null
 	readonly access: "view" | "read" | "write"
 	readonly grants: ArtifactDataGrant
-	readonly visibility: "public" | "private"
+	readonly visibility?: "public" | "private"
 	readonly published_at: string
 }
 
@@ -257,7 +257,7 @@ describe("Publishing an artifact", () => {
 			}),
 		))
 
-	it("refuses to publish with explicit visibility when the host owns site access", () =>
+	it("leaves visibility to the host when the host owns site access", () =>
 		withPublishing(({ api, through, provided }) =>
 			provided(
 				Effect.gen(function* () {
@@ -272,6 +272,22 @@ describe("Publishing an artifact", () => {
 
 					const accepted = yield* hostApi("POST", path, { version: "latest" })
 					expect(accepted.status).toBe(200)
+					const { publication } = yield* json<ArtifactBody>(accepted)
+					if (publication === null) {
+						throw new Error("Expected a publication")
+					}
+					expect(publication).not.toHaveProperty("visibility")
+
+					const { url: _url, published_at: _publishedAt, ...settings } = publication
+					const unsupportedCondition = yield* hostApi("POST", path, {
+						version: 1,
+						if_current: { version: 1, publication: { ...settings, visibility: "public" } },
+					})
+					expect(unsupportedCondition.status).toBe(400)
+					const current = yield* json<ArtifactBody>(
+						yield* hostApi("GET", `/v1/artifacts/${artifact}`),
+					)
+					expect(current.publication).toEqual(publication)
 				}).pipe(
 					Effect.updateContext((context: Context.Context<Effect.Services<typeof makeApiHandler>>) =>
 						Context.omit(SiteVisibility)(context),

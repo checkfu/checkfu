@@ -1,4 +1,5 @@
 import { grantAt } from "@checkfu/sdk/ArtifactAccess"
+import { ArtifactAccessLevel } from "@checkfu/sdk/Schemas"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
@@ -17,7 +18,6 @@ import { styles } from "../artifact-styles.ts"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
 import {
 	Artifact,
-	ArtifactAccessLevel,
 	ChangePublication,
 	GetArtifact,
 	GetArtifactDatabase,
@@ -102,7 +102,7 @@ const targetOf = (artifact: Artifact, serve: typeof Serve.Type, version: number)
 const reviewedGrants = (
 	artifact: Artifact,
 	target: number | "latest",
-	access: typeof ArtifactAccessLevel.Type,
+	access: ArtifactAccessLevel,
 	capabilities?: Artifact["capabilities"],
 ) =>
 	access === "view"
@@ -124,7 +124,7 @@ const grantsView = <M>(h: Html.H<M>, grants: ArtifactDataGrant) =>
 
 function grantAction(
 	saved: Artifact["publication"],
-	access: typeof ArtifactAccessLevel.Type,
+	access: ArtifactAccessLevel,
 	proposed: ArtifactDataGrant | undefined,
 ) {
 	if (saved === null) {
@@ -310,13 +310,13 @@ const PublicationPanel = Html.component({
 				h.div
 					.attrs(sx(styles.sectionHeading))
 					.children(
-						h.h2.attrs(sx(ui.label)).children("Public address"),
+						h.h2.attrs(sx(ui.label)).children("Published address"),
 						h.p
 							.attrs(sx(ui.controlHint))
 							.children(
 								publication === null
 									? "Not published. Publishing gives the artifact a lasting address."
-									: "Anyone with this address can open the artifact. Public data access is limited by the saved grants and the version served.",
+									: "Data access is limited by the saved grants and the version served.",
 							),
 					),
 				publication === null
@@ -331,6 +331,16 @@ const PublicationPanel = Html.component({
 										: `v${publication.version}, pinned`,
 								],
 								["Published", timeAgo(publication.published_at)],
+								...(publication.visibility === undefined
+									? []
+									: [
+											[
+												"Visibility",
+												publication.visibility === "private"
+													? "Workspace API key required"
+													: "Anyone with the address",
+											] as const,
+										]),
 								[
 									"Saved data access",
 									ACCESS_LEVELS.find((level) => level.value === publication.access)?.label,
