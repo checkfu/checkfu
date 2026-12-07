@@ -45,7 +45,7 @@ it(
 				before: "refreshing",
 				refused: true,
 				recovered: "reauthorize",
-				calls: 2,
+				calls: 3,
 				clearedLostTokens: true,
 				rotatedGrant: true,
 				persistedRotation: true,
@@ -55,7 +55,7 @@ it(
 				authorized: true,
 				refused: true,
 				erased: "unavailable",
-				calls: 3,
+				calls: 4,
 				clearedErasedTokens: true,
 			})
 		} finally {
