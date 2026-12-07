@@ -344,6 +344,7 @@ export const SessionResourceSetup = Html.component({
 				credential,
 				instructions,
 				finding,
+				modelSearch,
 				pending,
 				submission,
 				error,
@@ -383,7 +384,13 @@ export const SessionResourceSetup = Html.component({
 					: suggestions === undefined
 						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading models…")
 						: suggestions.items.length === 0
-							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("No matching models.")
+							? h.p
+									.attrs({ role: "status", ...sx(ui.hint) })
+									.children(
+										modelSearch === ""
+											? "No models are available for this harness. Add a provider key or enter a model ID."
+											: "No matching models.",
+									)
 							: [
 									h.ul
 										.attrs({ "aria-label": "Model suggestions", ...sx(styles.modelResults) })
