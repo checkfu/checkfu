@@ -201,7 +201,6 @@ import {
 	archiveAndRead,
 	bestEffortAfterCommit,
 	commitForStream,
-	createIdentity,
 	currentRequestId,
 	errorResponse,
 	handled,
@@ -218,6 +217,7 @@ import {
 	sha256Json,
 	toApiError,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import {
 	sessionPreviewOrder,
@@ -1221,9 +1221,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const asked = (payload.resources ?? []).map(askedResource)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
-						prefix: "sess",
+
 						key: idempotencyKey,
-						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
+						scope: workspaceCreationScope(workspaceId),
 						body: {
 							agent_id: agentId,
 							agent_version: agentVersion,

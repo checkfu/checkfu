@@ -25,7 +25,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { createIdentity } from "../Http/HttpHelpers.ts"
+import { createIdentity } from "../Http/ResourceCreation.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
 import { MAX_TOOL_LIST_BYTES, MCP_LIST_TIMEOUT_MS, McpListOutcome } from "@checkfu/harnesses/mcp"
@@ -145,7 +145,6 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault_credential",
-						prefix: "vcrd",
 						key: `oauth:${request.attempt}`,
 						scope: [vaultId],
 						body: { vault_id: vaultId, server_url: server, display_name: request.display_name },

@@ -25,7 +25,7 @@ import {
 	artifactLinksFor,
 } from "../src/Content/ArtifactLinks.ts"
 import { CONTENT_HEADERS, contentRequestOf, serveContent } from "../src/Content/ContentHandler.ts"
-import { keyedArtifactId } from "../src/Http/ArtifactsHandlers.ts"
+import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { makeApiHandler, makeHostedApiHandler } from "../src/Http/Router.ts"
 import { WorkspaceContext } from "../src/Http/WorkspaceContext.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
@@ -601,7 +601,7 @@ describe("Publishing an artifact", () => {
 				)
 				expect(keyed.id).toBe(
 					yield* Effect.flatMap(Digest.Digest, (digest) =>
-						keyedArtifactId(digest, "keyed-for-address"),
+						keyedWorkspaceCreationId(digest, "artifact", "keyed-for-address"),
 					).pipe(Effect.provide(Digest.layerWebCrypto)),
 				)
 				for (const id of [one, keyed.id]) {

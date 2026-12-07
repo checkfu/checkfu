@@ -11,7 +11,6 @@ import type {
 	OAuthCredentialAuth,
 	OAuthRefreshSettings,
 } from "@checkfu/domain/Vault/VaultTypes"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
 import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
@@ -76,7 +75,6 @@ import {
 	bestEffortAfterCommit,
 	canonicalJsonDigest,
 	commitForStream,
-	createIdentity,
 	handled,
 	orCommitted,
 	recordedAt,
@@ -85,6 +83,7 @@ import {
 	reject,
 	sha256Json,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
 export const VaultReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/VaultReadWaitTimeout",
@@ -522,9 +521,9 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const { display_name, metadata } = vaultProjectDefinition(payload).body
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault",
-						prefix: "vlt",
+
 						key: headers["idempotency-key"],
-						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
+						scope: workspaceCreationScope(workspaceId),
 						body: { display_name, ...(metadata === undefined ? {} : { metadata }) },
 					})
 					const id = VaultId.make(identity.id)
@@ -680,7 +679,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						payload.metadata === undefined ? undefined : encodeResourceMetadata(payload.metadata)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault_credential",
-						prefix: "vcrd",
+
 						key: headers["idempotency-key"],
 						scope: [params.vault_id],
 						body: {

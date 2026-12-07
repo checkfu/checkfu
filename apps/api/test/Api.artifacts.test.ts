@@ -29,7 +29,7 @@ import {
 } from "../src/Artifacts/ArtifactStore.ts"
 import type { ArtifactStoreService } from "../src/Artifacts/ArtifactStore.ts"
 import { ARTIFACT_BODY_TOO_LARGE_MESSAGE, MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
-import { keyedArtifactId } from "../src/Http/ArtifactsHandlers.ts"
+import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
 import {
@@ -361,7 +361,9 @@ const withApi = <A>(
 					),
 				statusForKey: (idempotencyKey) =>
 					Effect.gen(function* () {
-						const id = yield* keyedArtifactId(digest, idempotencyKey)
+						const id = ArtifactId.make(
+							yield* keyedWorkspaceCreationId(digest, "artifact", idempotencyKey),
+						)
 						return (yield* artifacts.get(id)).status
 					}).pipe(Effect.orDie),
 				call: (method, path, body, headers) =>

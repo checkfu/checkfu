@@ -1,5 +1,4 @@
 import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { MemoryStoreNotFound } from "@checkfu/domain/Memory/MemoryStoreNotFound.rejection"
 import { ArchiveMemoryStore } from "@checkfu/domain/Memory/ArchiveMemoryStore.command"
@@ -43,7 +42,6 @@ import {
 	bestEffortAfterCommit,
 	canonicalJsonDigest,
 	commitForStream,
-	createIdentity,
 	reusedKey,
 	handled,
 	orCommitted,
@@ -53,6 +51,7 @@ import {
 	readExisting,
 	reject,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
 export const MemoryReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/MemoryReadWaitTimeout",
@@ -257,9 +256,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const { name, description, metadata } = memoryStoreProjectDefinition(payload).body
 					const identity = yield* createIdentity(digest, random, {
 						resource: "memory_store",
-						prefix: "memstore",
+
 						key: request.headers["idempotency-key"],
-						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
+						scope: workspaceCreationScope(workspaceId),
 						body: { name, description, ...(metadata === undefined ? {} : { metadata }) },
 					})
 					const id = MemoryStoreId.make(identity.id)

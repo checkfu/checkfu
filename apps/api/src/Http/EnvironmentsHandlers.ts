@@ -19,7 +19,6 @@ import {
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
 } from "@checkfu/domain/Environment/UpdateEnvironment.command"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { EnvironmentConfig, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -39,7 +38,6 @@ import {
 	archiveAndRead,
 	bestEffortAfterCommit,
 	commitForStream,
-	createIdentity,
 	handled,
 	orCommitted,
 	readExisting,
@@ -47,6 +45,7 @@ import {
 	reject,
 	retryAfterCommit,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
 const SELF_HOSTED_NETWORKING =
 	"A self_hosted environment needs unrestricted networking: its runner reaches the network from your own infrastructure."
@@ -187,9 +186,9 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const metadataFields = resourceMetadataFields(metadata)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "environment",
-						prefix: "env",
+
 						key: idempotencyKey,
-						...(workspaceId === DEFAULT_WORKSPACE_ID ? {} : { scope: [workspaceId] }),
+						scope: workspaceCreationScope(workspaceId),
 						body: { name: payload.name, description, config, ...metadataFields },
 					})
 					const id = EnvironmentId.make(identity.id)
