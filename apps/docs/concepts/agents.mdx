@@ -61,7 +61,14 @@ Antigravity runs Google's Python SDK in a container. Grok Build runs the unified
 
 ## Reasoning effort
 
-Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to trade speed and cost for more reasoning on each turn. The Pi harness uses the closest level the model supports; other harnesses ignore it. Leave it unset to use the harness default.
+Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to control how much reasoning a supported model does. Higher effort can take longer and cost more. Leave it unset to use the harness default. The Dashboard offers this setting for Pi. The API also accepts it for the other harnesses listed below.
+
+| Harness                          | How it uses effort                                                                                                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pi, OpenCode, Codex, Claude Code | Passes the setting to the model or engine. Supported levels depend on the model.                                                              |
+| Antigravity, Grok Build          | Passes effort through OpenRouter, Vercel AI Gateway, Cloudflare AI Gateway, or Workers AI. Cloudflare routes map `xhigh` and `max` to `high`. |
+| Custom                           | Includes the setting in the request to your endpoint. Your endpoint decides how to use it.                                                    |
+| DeepSeek                         | Uses the harness default.                                                                                                                     |
 
 ```ts
 await client.agents.create({ name: "Support", model: { id: "gpt-5.4", effort: "high" } })
