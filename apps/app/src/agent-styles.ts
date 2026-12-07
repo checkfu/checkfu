@@ -26,13 +26,6 @@ export const agentStyles = stylex.create({
 		textDecorationLine: "none",
 	},
 	sectionLinkActive: { color: color.foreground, borderBottomColor: color.primary, fontWeight: 600 },
-	historyScope: {
-		display: "flex",
-		gap: space.sm,
-		flexWrap: "wrap",
-		alignItems: "center",
-		marginInlineStart: "auto",
-	},
 	form: {
 		maxWidth: "55rem",
 	},
