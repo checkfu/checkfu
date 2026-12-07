@@ -21,6 +21,7 @@ const POLICY_LABELS: Record<Policy | "", string> = {
 	"": "Ask first (default)",
 	always_allow: "Always run",
 	always_ask: "Always ask first",
+	allow_read_only: "Run reads, ask before changes",
 }
 
 const replace = <A>(items: ReadonlyArray<A>, index: number, value: A) =>
@@ -85,7 +86,7 @@ function ServerFields<M>(
 	const changeUrl = (url: string, suggestedName: string) =>
 		change({ ...server, name: server.nameEdited ? server.name : suggestedName, url })
 	const changeOverrides = (overrides: ServerDraft["overrides"]) => change({ ...server, overrides })
-	const policies = ["", "always_ask", "always_allow"] as const
+	const policies = ["", "always_ask", "allow_read_only", "always_allow"] as const
 	const selectedOnly = server.defaultEnabled === false
 	return h.div
 		.key(server.row)

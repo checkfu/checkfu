@@ -41,7 +41,12 @@ export interface EmittedArtifact {
 // Keep the portable Worker and container bounds aligned with the SDK's public limits.
 const harnessLimits = (): string => {
 	const limits = readFileSync(join(REPO_ROOT, "packages/sdk/src/Limits.ts"), "utf8")
-	const names = ["MAX_MESSAGE_TEXT_LENGTH", "MAX_TOOL_CALLS_PER_TURN", "MAX_QUERY_INTEGER"]
+	const names = [
+		"MAX_MESSAGE_TEXT_LENGTH",
+		"MAX_TOOL_CALLS_PER_TURN",
+		"MAX_TOOL_INPUT_JSON_LENGTH",
+		"MAX_QUERY_INTEGER",
+	]
 	return (
 		names
 			.map((name) => {

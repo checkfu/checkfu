@@ -18,6 +18,11 @@ export const gaps: ReadonlyArray<{
 		why: "a call cut off by a restart is reported as aborted, without the may-have-run warning or a tool event",
 	},
 	{
+		harness: "antigravity",
+		case: "large-no-codemode",
+		why: "with code mode off the model is offered only 140 of the 500 connector tools, so later tools cannot be reached",
+	},
+	{
 		harness: "deepseek",
 		case: "slow-restart",
 		why: "a restart during a call ends the turn as interrupted instead of telling the model",

@@ -43,6 +43,8 @@ import {
 	productOpenAIAnswer,
 	productVendorAnswer,
 	readVendorRequest,
+	vendorDiscovery,
+	vendorOffers,
 	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
@@ -113,14 +115,41 @@ const repliesOnlyReply = "Replies-only Session verified."
 const connectorSearchPrompt = "Read the connector catalog without invoking its tools."
 const connectorSearchReply = "Read the connector catalog."
 const connectorEcho = "mcp__reading__echo"
-const connectorSearchCall = "toolu_connector_search"
+const connectorSources = ["reading", "empty", "offline"] as const
+const connectorSearchId = (step: number) => `toolu_connector_search_${step}`
 const connectorResult = (body: string, id: string) =>
 	decodeProductResults(body)
 		.messages.flatMap(({ content }) =>
 			typeof content === "string" ? [] : content.filter(isToolResult),
 		)
 		.find(({ tool_use_id }) => tool_use_id === id)?.content
-const connectorSearchOutput = (body: string) => connectorResult(body, connectorSearchCall)
+const connectorNamespaces = {
+	tool: "codemode",
+	input: {
+		code: `const described = []
+for (const name of ${JSON.stringify(connectorSources)}) {
+	described.push({ name, description: (await describeNamespace(name))?.description ?? null })
+}
+return JSON.stringify(described)`,
+	},
+}
+const piConnectorSearchSteps = (searches: boolean) => [
+	...(searches
+		? [
+				{ tool: "tool_search", input: { query: "echo" } },
+				{ tool: "tool_search", input: { query: "leak" } },
+			]
+		: []),
+	connectorNamespaces,
+]
+const connectorScriptSearch = [
+	{
+		tool: "codemode",
+		input: {
+			code: `return JSON.stringify({ found: searchTools(${JSON.stringify(connectorEcho)}).map(({ name }) => name), all: ALL_TOOLS.map(({ name }) => name) })`,
+		},
+	},
+]
 const exactConnectorPrompt = "Review paged records and create the selected delivery issue."
 const exactConnectorReply = "The approved delivery issue was created."
 const exactConnectorTitle = "Check the delivery record"
@@ -131,12 +160,26 @@ const exactConnectorInput = {
 	required: ["title"],
 	additionalProperties: false,
 }
-const exactConnectorSteps = [
-	{ tool: "tool_search", input: { query: "record", limit: 1 } },
-	{ tool: "tool_search", input: { query: "record", limit: 1, offset: 1 } },
-	{ tool: "tool_search", input: { query: "mcp__dispatch__leak" } },
-	{ tool: "mcp__describe_tool", input: { name: exactConnectorName } },
-] as const
+const piExactConnectorSteps = [
+	{ tool: "tool_search", input: { query: "delivery issue", limit: 1 } },
+	{ tool: "tool_search", input: { query: "leak" } },
+	{ tool: exactConnectorName, input: { title: exactConnectorTitle } },
+]
+const scriptExactConnectorSteps = [
+	{
+		tool: "codemode",
+		input: { code: `return searchTools("delivery issue").map(({ name }) => name).join(" ")` },
+	},
+	{ tool: "codemode", input: { code: `return JSON.stringify(searchTools("leak"))` } },
+	{
+		tool: "codemode",
+		input: { code: `return await describeTool(${JSON.stringify(exactConnectorName)})` },
+	},
+	{
+		tool: "mcp__call_tool",
+		input: { name: exactConnectorName, arguments: { title: exactConnectorTitle } },
+	},
+]
 const exactConnectorId = (step: number) => `toolu_exact_connector_${step}`
 let previewRelease = Promise.resolve()
 const heldPreview = () => ({
@@ -301,38 +344,29 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
-	if (request.userTexts.includes(exactConnectorPrompt)) {
+	const scripted = request.userTexts.includes(exactConnectorPrompt)
+		? { steps: piExactConnectorSteps, id: exactConnectorId, reply: exactConnectorReply }
+		: request.userTexts.some((text) => text.includes(connectorSearchPrompt))
+			? {
+					steps: piConnectorSearchSteps(request.toolNames.includes("tool_search")),
+					id: connectorSearchId,
+					reply: connectorSearchReply,
+				}
+			: undefined
+	if (scripted !== undefined) {
 		const step = request.toolOutputs.length
-		const control = exactConnectorSteps[step]
-		if (control !== undefined && request.toolNames.includes(control.tool)) {
-			return {
-				kind: "tool_call",
-				name: control.tool,
-				callId: exactConnectorId(step),
-				arguments: control.input,
-			}
+		const control = scripted.steps[step]
+		if (control === undefined) {
+			return { kind: "reply", text: scripted.reply }
 		}
-		if (step === exactConnectorSteps.length && request.toolNames.includes(exactConnectorName)) {
-			return {
-				kind: "tool_call",
-				name: exactConnectorName,
-				callId: exactConnectorId(step),
-				arguments: { title: exactConnectorTitle },
-			}
-		}
-		return {
-			kind: "reply",
-			text:
-				step > exactConnectorSteps.length ? exactConnectorReply : "The exact tool was unavailable.",
-		}
-	}
-	if (request.userTexts.some((text) => text.includes(connectorSearchPrompt))) {
-		if (request.toolOutputs.length > 0) {
-			return { kind: "reply", text: connectorSearchReply }
-		}
-		return request.toolNames.includes("tool_search")
-			? { kind: "tool_call", name: "tool_search", arguments: { query: connectorEcho } }
-			: { kind: "reply", text: "Tool search was absent." }
+		return request.toolNames.includes(control.tool)
+			? {
+					kind: "tool_call",
+					name: control.tool,
+					callId: scripted.id(step),
+					arguments: control.input,
+				}
+			: { kind: "reply", text: `${control.tool} was absent.` }
 	}
 	if (request.lastUserText === refusedPrompt || request.lastUserText === longRefusedPrompt) {
 		return {
@@ -664,31 +698,21 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
-		if (body.includes(exactConnectorPrompt)) {
-			for (const [step, control] of exactConnectorSteps.entries()) {
-				const id = exactConnectorId(step)
+		const scripted = body.includes(exactConnectorPrompt)
+			? { steps: scriptExactConnectorSteps, id: exactConnectorId, reply: exactConnectorReply }
+			: body.includes(connectorSearchPrompt)
+				? { steps: connectorScriptSearch, id: connectorSearchId, reply: connectorSearchReply }
+				: undefined
+		if (scripted !== undefined) {
+			for (const [step, control] of scripted.steps.entries()) {
+				const id = scripted.id(step)
 				if (connectorResult(body, id) === undefined) {
 					return offersTool(body, control.tool)
 						? { tool: control.tool, id, input: control.input }
-						: { text: "The exact tool was unavailable." }
+						: { text: `${control.tool} was absent.` }
 				}
 			}
-			const id = exactConnectorId(exactConnectorSteps.length)
-			return connectorResult(body, id) === undefined && offersTool(body, "mcp__call_tool")
-				? {
-						tool: "mcp__call_tool",
-						id,
-						input: { name: exactConnectorName, arguments: { title: exactConnectorTitle } },
-					}
-				: { text: exactConnectorReply }
-		}
-		if (body.includes(connectorSearchPrompt)) {
-			if (connectorSearchOutput(body) !== undefined) {
-				return { text: connectorSearchReply }
-			}
-			return offersTool(body, "tool_search")
-				? { tool: "tool_search", id: connectorSearchCall, input: { query: connectorEcho } }
-				: { text: "Tool search was absent." }
+			return { text: scripted.reply }
 		}
 		if (body.includes(resumeAfterRefusal)) {
 			return { text: body.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp }
@@ -787,8 +811,15 @@ beforeAll(async () => {
 				return { text: "Checkfu vendor harness fixture." }
 			}
 			const result = results.at(-1)
-			return result === undefined
-				? vendorToolAnswer(request, { tool: ordered.tool, id: ordered.id, input: ordered.input })
+			if (result === undefined) {
+				return vendorToolAnswer(request, {
+					tool: ordered.tool,
+					id: ordered.id,
+					input: ordered.input,
+				})
+			}
+			return request.grok && !request.discoveries.has(ordered.tool)
+				? vendorDiscovery(ordered.tool)
 				: { text: ordered.reply(result.result) }
 		}
 		if (model === routedDeepSeekModel) {
@@ -4216,10 +4247,7 @@ it(
 			).toHaveLength(6)
 			const vendorDispatches = provider.calls.flatMap(({ body, path }) => {
 				const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
-				return request?.prompt.task === prompt &&
-					request.prompt.tools.some(({ name }) => name === tool)
-					? [request]
-					: []
+				return request?.prompt.task === prompt && vendorOffers(request, tool) ? [request] : []
 			})
 			for (const grok of [false, true]) {
 				expect(
@@ -4798,16 +4826,19 @@ it.for(["pi", "deepseek"] as const)(
 				return { name, status, url, id: credential.id }
 			}),
 		)
-		const decodeSearch = Schema.decodeUnknownSync(
+		const decodeNamespaces = Schema.decodeUnknownSync(
 			Schema.fromJsonString(
-				Schema.Struct({
-					items: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
-					connections: Schema.Array(Schema.Struct({ name: Schema.String, status: Schema.String })),
-					message: Schema.optionalKey(Schema.String),
-					nextOffset: Schema.NullOr(Schema.Int),
-				}),
+				Schema.Array(
+					Schema.Struct({ name: Schema.String, description: Schema.NullOr(Schema.String) }),
+				),
 			),
 		)
+		const decodeScriptSearch = Schema.decodeUnknownSync(
+			Schema.fromJsonString(
+				Schema.Struct({ found: Schema.Array(Schema.String), all: Schema.Array(Schema.String) }),
+			),
+		)
+		const unavailableNotice = "Its tools are not available"
 
 		for (const selected of [credentials, credentials.filter(({ name }) => name === offline.name)]) {
 			const agent = await createResource("/v1/agents", {
@@ -4833,33 +4864,64 @@ it.for(["pi", "deepseek"] as const)(
 			})
 			const start = harness === "pi" ? openAI.requests.length : provider.calls.length
 			expect(await replyAfterTurn(session.id, connectorSearchPrompt, 1)).toBe(connectorSearchReply)
-			const output =
+			const reads = selected.some(({ name }) => name === reading.name)
+			const piRequests = openAI.requests
+				.slice(start)
+				.filter(({ userTexts }) => userTexts.some((text) => text.includes(connectorSearchPrompt)))
+			const scriptRequests = provider.calls
+				.slice(start)
+				.filter(({ body }) => body.includes(connectorSearchPrompt))
+			const outputs =
 				harness === "pi"
-					? openAI.requests
-							.slice(start)
-							.flatMap(({ toolOutputs }) => toolOutputs)
-							.at(-1)
-					: provider.calls
-							.slice(start)
-							.map(({ body }) => modelResultText(connectorSearchOutput(body)))
-							.at(-1)
-			assert.ok(output, "Expected the search result in the next model request.")
-			const result = decodeSearch(output)
-			expect(result.connections).toEqual(selected.map(({ name, status }) => ({ name, status })))
-			if (selected.some(({ name }) => name === reading.name)) {
-				expect(result.items.map(({ name }) => name)).toEqual([connectorEcho])
-				expect(result.items[0]?.description).toContain("Echo a text back.")
-				expect(result.message).toBeUndefined()
-			} else {
-				expect(result.items).toEqual([])
-				expect(result.message).toBe(
-					"No matching tools found. Search with one or two keywords from the tool's purpose, or a server name to list its tools.",
+					? (piRequests.at(-1)?.toolOutputs ?? [])
+					: connectorScriptSearch.map((_, step) =>
+							modelResultText(
+								connectorResult(scriptRequests.at(-1)?.body ?? "{}", connectorSearchId(step)),
+							),
+						)
+			if (harness === "pi") {
+				const searches = piRequests[0]?.toolNames.includes("tool_search") === true
+				expect(searches).toBe(reads)
+				expect(outputs).toHaveLength(piConnectorSearchSteps(searches).length)
+				if (searches) {
+					const [found, disabled] = outputs
+					expect(found?.startsWith("Loaded 1 tool.")).toBe(true)
+					expect(found).toContain(`- ${connectorEcho}: Echo a text back.`)
+					expect(disabled).toBe("No matching tools found.")
+				}
+				const namespaces = decodeNamespaces(outputs.at(-1)?.trimEnd().split("\n").at(-1) ?? "")
+				expect(
+					namespaces.map(({ name, description }) => ({
+						name,
+						unavailable: description?.includes(unavailableNotice) === true,
+					})),
+				).toEqual(
+					sources.map(({ name }) => ({
+						name,
+						unavailable: name === offline.name,
+					})),
 				)
+				for (const { name, description } of namespaces) {
+					expect(description === null, name).toBe(!selected.some((source) => source.name === name))
+				}
+			} else {
+				const { found, all } = decodeScriptSearch(outputs[0] ?? "")
+				const connectors = all.filter((name) => name.startsWith("mcp__"))
+				expect(found).toEqual(reads ? [connectorEcho] : [])
+				expect(connectors.includes(connectorEcho)).toBe(reads)
+				expect(connectors.filter((name) => name.endsWith("__leak"))).toEqual([])
+				expect(scriptRequests.length).toBeGreaterThan(0)
+				for (const { body } of scriptRequests) {
+					expect(body).toContain(`Unavailable connections: ${offline.name} (`)
+					expect(body).not.toContain(`${reading.name} (`)
+					expect(body).not.toContain(`${empty.name} (`)
+				}
 			}
-			expect(result.nextOffset).toBeNull()
-			expect(Buffer.byteLength(output)).toBeLessThanOrEqual(MAX_TOOL_RESULT_TEXT_LENGTH)
-			for (const detail of [tail, mcp.url, ...sources.map(({ token }) => token)]) {
-				expect(output).not.toContain(detail)
+			for (const output of outputs) {
+				expect(Buffer.byteLength(output)).toBeLessThanOrEqual(MAX_TOOL_RESULT_TEXT_LENGTH)
+				for (const detail of [mcp.url, ...sources.map(({ token }) => token)]) {
+					expect(output).not.toContain(detail)
+				}
 			}
 			expect(mcp.calls).toEqual([])
 		}
@@ -4959,30 +5021,34 @@ it.for(["pi", "deepseek"] as const)(
 		const first = harness === "pi" ? model[0]?.body : decodeOutput(messages[0]?.body ?? "{}")
 		const initialTools = decodeTools(first).tools
 		expect(Buffer.byteLength(JSON.stringify(initialTools))).toBeLessThanOrEqual(32 * 1024)
-		expect(initialTools.map(({ name }) => name)).toContain("mcp__describe_tool")
+		expect(initialTools.map(({ name }) => name)).toEqual(
+			expect.arrayContaining(harness === "pi" ? ["tool_search"] : ["codemode", "mcp__call_tool"]),
+		)
 		expect(initialTools.map(({ name }) => name)).not.toContain(exactConnectorName)
-		const outputs =
-			harness === "pi"
-				? (model.at(-1)?.toolOutputs ?? [])
-				: exactConnectorSteps.map((_, step) =>
-						modelResultText(connectorResult(messages.at(-1)?.body ?? "{}", exactConnectorId(step))),
-					)
-		const [firstPage, secondPage, disabled, exact] = outputs.map((text) => decodeOutput(text))
-		expect(firstPage).toMatchObject({
-			nextOffset: 1,
-			connections: accounts.map(({ name }) => ({ name, status: "listed" })),
-		})
-		expect(secondPage).toMatchObject({ nextOffset: 2 })
-		expect(firstPage?.["items"]).not.toEqual(secondPage?.["items"])
-		expect(disabled).not.toHaveProperty("message")
-		expect(disabled).toMatchObject({
-			items: [
-				"mcp__dispatch__create_issue",
-				...Array.from({ length: 7 }, (_, index) => `mcp__dispatch__record_${index}`),
-			].map((name) => ({ name })),
-			nextOffset: 8,
-		})
-		expect(exact).toEqual({ name: exactConnectorName, input_schema: exactConnectorInput })
+		if (harness === "pi") {
+			const [found, disabled] = model.at(-1)?.toolOutputs ?? []
+			expect(found?.startsWith("Loaded 1 tool.")).toBe(true)
+			expect(found).toContain(`- ${exactConnectorName}: Create a delivery issue.`)
+			expect(disabled).toBe("No matching tools found.")
+			const exact = decodeTools(model.at(-1)?.body).tools.find(
+				({ name }) => name === exactConnectorName,
+			)
+			expect(exact?.["parameters"]).toMatchObject({
+				properties: { title: { type: "string", minLength: 3 } },
+				required: ["title"],
+			})
+		} else {
+			const [found, disabled, exact] = scriptExactConnectorSteps
+				.slice(0, 3)
+				.map((_, step) =>
+					modelResultText(connectorResult(messages.at(-1)?.body ?? "{}", exactConnectorId(step))),
+				)
+			expect(found?.split(" ")).toContain(exactConnectorName)
+			expect(found).not.toContain("__leak")
+			expect(disabled).toBe("[]")
+			expect(exact).toContain(`${exactConnectorName}(args: {`)
+			expect(exact).toContain("// @minLength 3\n  title: string;")
+		}
 		expect(mcp.lists.filter((token) => token === reading).length).toBeGreaterThan(1)
 		expect(mcp.lists.filter((token) => token === dispatch).length).toBeGreaterThan(1)
 		expect(mcp.calls).toEqual([])

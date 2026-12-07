@@ -5,7 +5,6 @@ import {
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	encodeAgentTools,
 	encodeMcpServers,
-	harnessReady,
 	harnessTools,
 } from "@checkfu/domain/Mcp/McpServers"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp/McpServers"
@@ -17,9 +16,6 @@ import {
 	mcpAddressAllowed,
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
-
-export const READ_ONLY_UNAVAILABLE =
-	"The allow_read_only permission policy is not available yet. Use always_allow or always_ask."
 
 export const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {
@@ -60,9 +56,6 @@ export const toolsetsNameServers = (
 export const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
 		yield* toolsetsNameServers(tools, servers)
-		if (!harnessReady(tools)) {
-			return yield* reject(400, READ_ONLY_UNAVAILABLE)
-		}
 		const customTools = tools.filter((tool) => tool.type === "custom")
 		if (customTools.length > 0) {
 			const faults = yield* (yield* CustomToolFaults)(
@@ -96,9 +89,6 @@ export const validateManagedModelTool = (
 	tools: ReadonlyArray<AgentTool>,
 ) => {
 	const declared = harnessTools(tools)
-	if (!harnessReady(declared)) {
-		return reject(400, READ_ONLY_UNAVAILABLE)
-	}
 	const conflict = managedModelToolConflict(harness, model.id, declared)
 	return conflict === null ? Effect.void : reject(400, conflict)
 }

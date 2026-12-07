@@ -102,6 +102,7 @@ export interface Step {
 	readonly input: Schema.JsonObject
 	readonly expected: string
 	readonly isError?: true
+	readonly discovery?: true
 }
 
 const read = (path: string, expected: string): Step => ({ name: "read", input: { path }, expected })
@@ -247,6 +248,7 @@ const handoffSetup: ReadonlyArray<Step> = [
 		name: "tool_search",
 		input: { query: "latest order" },
 		expected: "mcp__orders__lookup",
+		discovery: true,
 	},
 	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
 ]
@@ -300,10 +302,13 @@ const artifactReuseSteps: ReadonlyArray<Step> = [
 	},
 	readSavedReport,
 ]
-const productJourneys = new Map<
-	string,
-	{ readonly steps: ReadonlyArray<Step>; readonly reply: string }
->([
+export interface Journey {
+	readonly steps: ReadonlyArray<Step>
+	readonly reply: string
+	readonly preloadEcho?: false
+}
+
+const productJourneys = new Map<string, Journey>([
 	[productJourneyPrompt, handoff],
 	[
 		approvedBuiltinPrompt,
@@ -325,6 +330,7 @@ const productJourneys = new Map<
 							name: "tool_search",
 							input: { query: "look up an order" },
 							expected: "mcp__orders__lookup",
+							discovery: true,
 						},
 						{
 							name: "mcp__orders__lookup",
@@ -366,15 +372,12 @@ const productJourneys = new Map<
 			[entry.prompt, { steps: repositoryPushSteps(entry), reply: repositoryPushReply }] as const,
 	),
 ])
-export const addJourneys = (
-	journeys: Iterable<
-		readonly [string, { readonly steps: ReadonlyArray<Step>; readonly reply: string }]
-	>,
-) => {
+export const addJourneys = (journeys: Iterable<readonly [string, Journey]>) => {
 	for (const [prompt, journey] of journeys) {
 		productJourneys.set(prompt, journey)
 	}
 }
+export const preloadsEcho = (prompt: string) => productJourneys.get(prompt)?.preloadEcho !== false
 export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 
@@ -391,7 +394,9 @@ export const productJourneyStep = (
 	if (prompt === approvedBuiltinPrompt && offers("bash")) {
 		return { text: "The disabled bash tool was offered." }
 	}
-	const { steps, reply } = productJourneys.get(prompt) ?? handoff
+	const journey = productJourneys.get(prompt) ?? handoff
+	const steps = journey.steps.filter((step) => step.discovery !== true || offers(step.name))
+	const reply = journey.reply
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`

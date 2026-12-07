@@ -1,5 +1,7 @@
+import { nativeToolAliases } from "@checkfu/harnesses/native-protocol"
 import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
@@ -7,6 +9,7 @@ import {
 	productJourneyInstructions,
 	productJourneyMountDescriptions,
 	productJourneyPrompt,
+	preloadsEcho,
 	productJourneyStep,
 	productPrompt,
 	workflowChildPrompt,
@@ -43,8 +46,15 @@ export const isToolResult = Schema.is(
 
 export const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec(name)?.[1]
 
+const aliases = (declared: string, canonical: string) => {
+	const [native] = nativeToolAliases([{ name: canonical, description: "", parameters: {} }])
+	return native !== undefined && aliasOf(declared) === aliasOf(native.alias)
+}
+
 export const modelToolName = (body: string, canonical: string, native: boolean) =>
-	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
+	declaredTools(body).tools?.find(({ name }) =>
+		native ? aliases(name, canonical) : name === canonical,
+	)?.name
 
 const missingHandoffContext = (
 	instructions: string,
@@ -116,7 +126,6 @@ const decodeVendorPrompt = Schema.decodeUnknownResult(
 			history: Schema.Array(
 				Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String }),
 			),
-			tools: Schema.Array(Schema.Struct({ name: Schema.String })),
 			completed_tool_calls: Schema.Array(
 				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
 			),
@@ -136,6 +145,37 @@ export const modelResultText = (content: unknown): string =>
 					.map(({ text }) => text)
 					.join("\n")
 			: ""
+
+const discoveryPrefix = "fixture-discovery-"
+const decodeFinderListing = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.fromJsonString(
+			Schema.Struct({
+				mode: Schema.Literal("single_tool"),
+				tool: Schema.Struct({ tool: Schema.String }),
+			}),
+		),
+	),
+)
+
+const finderResults = (messages: ReadonlyArray<Schema.JsonObject>) =>
+	new Map(
+		messages.flatMap((message) => {
+			const id = message["tool_call_id"]
+			const content = message["content"]
+			return typeof id === "string" && id.startsWith(discoveryPrefix)
+				? [
+						[
+							id.slice(discoveryPrefix.length),
+							Option.match(decodeFinderListing(modelResultText(content)), {
+								onNone: () => undefined,
+								onSome: ({ tool }) => tool.tool,
+							}),
+						] as const,
+					]
+				: []
+		}),
+	)
 
 export const readVendorRequest = (body: string) => {
 	const { messages, tools } = decodeChat(body)
@@ -166,11 +206,13 @@ export const readVendorRequest = (body: string) => {
 		}
 		const prompt = decodeVendorPrompt(raw)
 		if (Result.isSuccess(prompt)) {
+			const toolNames = tools?.map((tool) => tool.function.name) ?? []
 			return {
 				prompt: prompt.success,
 				system,
-				grok: tools?.some((tool) => tool.function.name === "CallMcpTool") === true,
-				discovered: messages.some((item) => item["tool_call_id"] === "fixture-discovery"),
+				toolNames,
+				grok: toolNames.includes("CallMcpTool"),
+				discoveries: finderResults(messages),
 			}
 		}
 	}
@@ -179,8 +221,17 @@ export const readVendorRequest = (body: string) => {
 
 type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
 
+export const vendorOffers = ({ grok, toolNames, discoveries }: VendorRequest, name: string) =>
+	grok ? discoveries.get(name) === name : toolNames.includes(`mcp_checkfu_${name}`)
+
+export const vendorDiscovery = (tool: string) => ({
+	tool: "GetMcpTools",
+	id: `${discoveryPrefix}${tool}`,
+	input: { server: "checkfu", toolName: tool },
+})
+
 export const vendorToolAnswer = (
-	{ grok, discovered }: VendorRequest,
+	{ grok, discoveries }: VendorRequest,
 	step: ReturnType<typeof productJourneyStep>,
 ) => {
 	if ("text" in step) {
@@ -194,13 +245,16 @@ export const vendorToolAnswer = (
 			input: step.input,
 		}
 	}
-	return discovered
+	if (!discoveries.has(tool)) {
+		return vendorDiscovery(tool)
+	}
+	return discoveries.get(tool) === tool
 		? {
 				tool: "CallMcpTool",
 				id: step.id,
 				input: { server: "checkfu", toolName: tool, arguments: step.input },
 			}
-		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
+		: { text: `Missing tool ${tool}.` }
 }
 
 export const productVendorAnswer = (request: VendorRequest) => {
@@ -210,17 +264,24 @@ export const productVendorAnswer = (request: VendorRequest) => {
 			return { text: missing }
 		}
 	}
-	return vendorToolAnswer(
-		request,
-		productJourneyStep(
-			(_id, index) => {
-				const result = request.prompt.completed_tool_calls[index]
-				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
-			},
-			(name) => request.prompt.tools.some((tool) => tool.name === name),
-			request.prompt.task,
-		),
+	const asked: Array<string> = []
+	const step = productJourneyStep(
+		(_id, index) => {
+			const result = request.prompt.completed_tool_calls[index]
+			return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+		},
+		(name) => {
+			asked.push(name)
+			return vendorOffers(request, name)
+		},
+		request.prompt.task,
 	)
+	const undiscovered = request.grok
+		? asked.find((name) => !request.discoveries.has(name))
+		: undefined
+	return undiscovered === undefined
+		? vendorToolAnswer(request, step)
+		: vendorDiscovery(undiscovered)
 }
 
 export const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
@@ -267,12 +328,13 @@ export const productOpenAIAnswer = (
 		}
 	}
 	const codex = request.model === "gpt-5.4"
-	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
-	if (!codex && request.toolOutputs.length === 0) {
+	const preload = !codex && preloadsEcho(prompt)
+	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(preload ? 1 : 0)
+	if (preload && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 	}
 	const actualName = (name: string) =>
-		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
+		request.toolNames.find((tool) => (codex ? aliases(tool, name) : tool === name))
 	const step = productJourneyStep(
 		(_id, index) => {
 			const text = outputs[index]

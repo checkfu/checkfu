@@ -119,8 +119,8 @@ export const AgentOpenApiTools = Html.component({
 					current: name,
 					fields: { ...initialSource, name, base: saved.value.base_url },
 					saved: saved.value,
-					selections: saved.value.operations.map(({ name }) => {
-						const permission = configuredToolPermission(saved.value, name)
+					selections: saved.value.operations.map(({ name, method }) => {
+						const permission = configuredToolPermission(saved.value, name, method)
 						return {
 							name,
 							policy:

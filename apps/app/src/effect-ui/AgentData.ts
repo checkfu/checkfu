@@ -18,7 +18,7 @@ import {
 	ReasoningEffort,
 } from "./AgentReads.ts"
 
-const Policy = Schema.Literals(["", "always_allow", "always_ask"])
+const Policy = Schema.Literals(["", "always_allow", "always_ask", "allow_read_only"])
 const Override = Schema.Struct({
 	name: Schema.String,
 	policy: Policy,
