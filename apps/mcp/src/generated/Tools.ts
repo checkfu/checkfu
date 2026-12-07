@@ -2900,7 +2900,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_publishArtifact",
 		title: "Publish an artifact",
 		description:
-			"Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409",
+			"Serve an artifact at a stable address. Publishing again keeps the address. Unpublishing revokes it. A retry with the same Idempotency-Key leaves newer settings in place. Reusing the key for a different request returns 409.",
 		method: "POST",
 		path: "/v1/artifacts/{artifact_id}/publication",
 		readOnly: false,
@@ -2950,7 +2950,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							enum: ["public", "private"],
 							description:
-								'Control who can open the published site: "public" (default, anyone with the address) or "private" (requires a valid API key for the artifact\'s workspace).',
+								'Set "public" or "private" on a self-hosted deployment. Omit to keep the current visibility. The first publication defaults to public. For hosted deployments, use the host\'s site access controls.',
 						},
 						if_current: {
 							type: "object",
@@ -3007,7 +3007,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													type: "string",
 													enum: ["public", "private"],
 													description:
-														"Whether anyone with the publication URL can view the artifact (public) or a workspace API key is required (private).",
+														"Self-hosted publication visibility. Anyone with the address can open a public publication. A private publication requires a workspace API key. Hosted deployments manage access separately and omit this field.",
 												},
 											},
 											required: ["address", "version", "access", "grants"],

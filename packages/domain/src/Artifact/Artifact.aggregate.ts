@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { ArtifactPublicationVisibility, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -55,6 +55,7 @@ export const ArtifactState = Schema.Struct({
 	published_at: NonNegativeInt,
 	public_access: Schema.Literals(["", "view", "read", "write"]),
 	public_grant: Schema.String,
+	publication_visibility: Schema.optionalKey(ArtifactPublicationVisibility),
 })
 export type ArtifactState = typeof ArtifactState.Type
 
@@ -301,6 +302,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 					after.pinned_version === before.pinned_version,
 					after.public_access === before.public_access,
 					after.public_grant === before.public_grant,
+					after.publication_visibility === before.publication_visibility,
 				].every((ok) => ok),
 				[
 					before.version === expected.head_version,
@@ -308,9 +310,22 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 					before.pinned_version === expected.pinned_version,
 					before.public_access === expected.access,
 					before.public_grant === expected.grant,
+					[
+						expected.visibility === undefined,
+						expected.visibility ===
+							(before.publication_visibility ?? command.legacy_visibility ?? "public"),
+					].some((ok) => ok),
 				].every((ok) => ok),
 			].some((ok) => ok)
 		},
+		OnlyAnExplicitPublishChangesVisibility: ({ before, after, command }) =>
+			[
+				after.publication_visibility === before.publication_visibility,
+				command._tag === "PublishArtifact" &&
+					command.visibility !== undefined &&
+					after.publication_visibility === command.visibility &&
+					after.publication_token !== "",
+			].some((ok) => ok),
 		ARevokedPublicationMatchesItsCondition: ({ before, after, command }) => {
 			if (command._tag !== "UnpublishArtifact" || command.if_current === undefined) {
 				return true
@@ -455,6 +470,9 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 					state.pinned_version === expected.pinned_version,
 					state.public_access === expected.access,
 					state.public_grant === expected.grant,
+					expected.visibility === undefined ||
+						expected.visibility ===
+							(state.publication_visibility ?? cmd.legacy_visibility ?? "public"),
 				].every((matches) => matches)
 			) {
 				return new ArtifactPublicationConflict({ artifact_id: ctx.id })
@@ -471,6 +489,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 				state.pinned_version === cmd.pinned_version,
 				state.public_access === access,
 				state.public_grant === grant,
+				cmd.visibility === undefined || state.publication_visibility === cmd.visibility,
 			].every((ok) => ok)
 				? []
 				: [
@@ -479,6 +498,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 							pinned_version: cmd.pinned_version,
 							access,
 							grant,
+							...(cmd.visibility === undefined ? {} : { visibility: cmd.visibility }),
 						}),
 					]
 		},
@@ -562,6 +582,7 @@ export class Artifact extends Domain.Aggregate("Artifact", {
 						published_at: DateTime.toEpochMillis(envelope.at),
 						public_access: e.access,
 						public_grant: e.grant,
+						...(e.visibility === undefined ? {} : { publication_visibility: e.visibility }),
 					}
 				: state,
 		"artifact.unpublished": (state) =>

@@ -221,14 +221,28 @@ it.skipIf(!required && !chrome)(
 						const document = await owner.artifacts.data.put(artifact.id, "notes", "count", {
 							data: { books: 2 },
 						})
-						const published = await owner.artifacts.publish(artifact.id, { version: 1 })
+						const { publication } = await owner.artifacts.publish(artifact.id, {
+							version: 1,
+							visibility: "private",
+						})
+						assert.ok(publication)
 						const page = `/artifacts/${artifact.id}?version=1&path=notes.txt`
 						const writes: Array<{ path: string; status: number }> = []
+						const edits: Array<{ body: unknown; status: number }> = []
 						await withDashboard(
 							async (input, init) => {
 								const request = new Request(input, init)
-								const response = await apiFetch(request)
 								const path = new URL(request.url).pathname
+								if (
+									request.method === "POST" &&
+									path === `/v1/artifacts/${artifact.id}/publication`
+								) {
+									const body: unknown = await request.clone().json()
+									const response = await apiFetch(request)
+									edits.push({ body, status: response.status })
+									return response
+								}
+								const response = await apiFetch(request)
 								if (
 									request.method === "DELETE" &&
 									path.startsWith(`/v1/artifacts/${artifact.id}`)
@@ -301,11 +315,44 @@ it.skipIf(!required && !chrome)(
 											),
 										"the older version preview",
 									)
+									await until(
+										() =>
+											evaluate<boolean>(
+												"document.querySelector('main')?.innerText.includes('Workspace API key required')",
+											),
+										"the private publication label",
+									)
+									await click("Follow latest")
+									await until(async () => edits.length === 1, "the publication edit")
+									expect(edits).toEqual([
+										{
+											status: 200,
+											body: {
+												version: "latest",
+												if_current: {
+													version: 2,
+													publication: {
+														address: publication.address,
+														version: 1,
+														access: publication.access,
+														grants: publication.grants,
+														visibility: "private",
+													},
+												},
+											},
+										},
+									])
+									const followed = (await owner.artifacts.retrieve(artifact.id)).publication
+									expect(followed).toMatchObject({
+										address: publication.address,
+										version: null,
+										visibility: "private",
+									})
 									await click("Unpublish")
 									await review(`Unpublish ${artifact.name}?`)
 									await cancelWithEscape("Unpublish")
 									expect((await owner.artifacts.retrieve(artifact.id)).publication).toEqual(
-										published.publication,
+										followed,
 									)
 
 									await click("Delete")

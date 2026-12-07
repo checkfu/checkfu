@@ -53,6 +53,7 @@ import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
 export { truncateText } from "./TextBounds.ts"
+export { ArtifactAccessLevel, ArtifactPublicationVisibility } from "./ArtifactAccess.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
@@ -1932,9 +1933,6 @@ export const ArtifactVisitorAccess = Schema.Literals(["none", "read", "add", "wr
 		"What someone opening the page may do with a collection: nothing, list and get, add only, or everything",
 })
 
-export const ArtifactAccessLevel = Schema.Literals(["view", "read", "write"])
-export type ArtifactAccessLevel = typeof ArtifactAccessLevel.Type
-
 export const MAX_ARTIFACT_GRANT_TEXT_LENGTH = 1024
 
 export const ArtifactDataGrant = Schema.Record(
@@ -2702,9 +2700,6 @@ export const ListApiKeysResponse = Schema.Struct({
 	next_page: Schema.NullOr(Schema.String),
 })
 export type ListApiKeysResponse = typeof ListApiKeysResponse.Type
-
-export const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
-export type ArtifactPublicationVisibility = typeof ArtifactPublicationVisibility.Type
 
 export const MAX_BUDGET_ID_LENGTH = 128
 export const MAX_BUDGET_NAME_LENGTH = 120

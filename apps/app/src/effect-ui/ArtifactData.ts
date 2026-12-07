@@ -1,3 +1,4 @@
+import { ArtifactAccessLevel, ArtifactPublicationVisibility } from "@checkfu/sdk/ArtifactAccess"
 import { Command, Query, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { artifactDetails, describeArtifactDatabase } from "../artifact-details-api.ts"
@@ -5,8 +6,6 @@ import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
 import { ListCatalog } from "../pages/Catalog.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
-export const ArtifactAccessLevel = Schema.Literals(["view", "read", "write"])
-const ArtifactPublicationVisibility = Schema.Literals(["public", "private"])
 const ArtifactDataGrant = Schema.Record(Schema.String, Schema.Literals(["read", "add", "write"]))
 const ArtifactCapabilities = Schema.Struct({
 	database: Schema.optionalKey(
@@ -55,18 +54,13 @@ export const LinkReceipt = Schema.Struct({
 	access: ArtifactAccessLevel,
 	expires_at: Schema.String,
 })
-export const publicationCondition = ({ version, publication }: Artifact) => ({
-	version,
-	publication:
-		publication === null
-			? null
-			: {
-					address: publication.address,
-					version: publication.version,
-					access: publication.access,
-					grants: publication.grants,
-				},
-})
+export const publicationCondition = ({ version, publication }: Artifact) => {
+	if (publication === null) {
+		return { version, publication: null }
+	}
+	const { url: _url, published_at: _at, ...settings } = publication
+	return { version, publication: settings }
+}
 const Condition = Schema.Struct({
 	version: Schema.Finite,
 	publication: Schema.NullOr(

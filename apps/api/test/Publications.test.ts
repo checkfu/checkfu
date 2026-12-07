@@ -3,7 +3,11 @@ import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactVersionView } from "@checkfu/domain/Artifact/ArtifactVersionView.view"
-import { SiteVisibility } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
+import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import {
+	SetSiteVisibility,
+	SiteVisibility,
+} from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -60,6 +64,7 @@ interface PublicationBody {
 	readonly version: number | null
 	readonly access: "view" | "read" | "write"
 	readonly grants: ArtifactDataGrant
+	readonly visibility?: "public" | "private"
 	readonly published_at: string
 }
 
@@ -78,6 +83,9 @@ type Api = (
 ) => Effect.Effect<Response>
 
 type Handler = Effect.Success<typeof makeApiHandler>
+type PublishingServices =
+	| Effect.Services<typeof makeApiHandler>
+	| Effect.Services<typeof SiteVisibility>
 
 const withPublishing = <A>(
 	run: (tools: {
@@ -94,9 +102,7 @@ const withPublishing = <A>(
 			readonly resolve: Effect.Success<typeof PublicationResolver>
 		}
 		readonly through: (handler: Handler) => Api
-		readonly provided: <B>(
-			effect: Effect.Effect<B, never, Effect.Services<typeof makeApiHandler>>,
-		) => Effect.Effect<B>
+		readonly provided: <B>(effect: Effect.Effect<B, never, PublishingServices>) => Effect.Effect<B>
 	}) => Effect.Effect<A>,
 ) => {
 	const harness = makePiDurableTestLayer(async (model) =>
@@ -142,7 +148,7 @@ const withPublishing = <A>(
 			}
 			const serve = serveContent(serving)
 			const serveOnDomain = serveContent({ ...serving, publishDomain: PUBLISH_DOMAIN })
-			const services = yield* Effect.context<Effect.Services<typeof makeApiHandler>>()
+			const services = yield* Effect.context<PublishingServices>()
 			return yield* run({
 				api: through(handler),
 				open: (url, ifNoneMatch) =>
@@ -251,7 +257,7 @@ describe("Publishing an artifact", () => {
 			}),
 		))
 
-	it("refuses to publish with explicit visibility when the host owns site access", () =>
+	it("leaves visibility to the host when the host owns site access", () =>
 		withPublishing(({ api, through, provided }) =>
 			provided(
 				Effect.gen(function* () {
@@ -266,6 +272,22 @@ describe("Publishing an artifact", () => {
 
 					const accepted = yield* hostApi("POST", path, { version: "latest" })
 					expect(accepted.status).toBe(200)
+					const { publication } = yield* json<ArtifactBody>(accepted)
+					if (publication === null) {
+						throw new Error("Expected a publication")
+					}
+					expect(publication).not.toHaveProperty("visibility")
+
+					const { url: _url, published_at: _publishedAt, ...settings } = publication
+					const unsupportedCondition = yield* hostApi("POST", path, {
+						version: 1,
+						if_current: { version: 1, publication: { ...settings, visibility: "public" } },
+					})
+					expect(unsupportedCondition.status).toBe(400)
+					const current = yield* json<ArtifactBody>(
+						yield* hostApi("GET", `/v1/artifacts/${artifact}`),
+					)
+					expect(current.publication).toEqual(publication)
 				}).pipe(
 					Effect.updateContext((context: Context.Context<Effect.Services<typeof makeApiHandler>>) =>
 						Context.omit(SiteVisibility)(context),
@@ -324,6 +346,95 @@ describe("Publishing an artifact", () => {
 						key,
 					)).status,
 				).toBe(409)
+			}),
+		))
+
+	it("preserves a private publication when an earlier public request is retried", () =>
+		withPublishing(({ api, open }) =>
+			Effect.gen(function* () {
+				const id = yield* createArtifact(api, "one")
+				const path = `/v1/artifacts/${id}/publication`
+				const publicKey = { "idempotency-key": "first-publication" }
+				const originallyPublic = yield* api("POST", path, { visibility: "public" }, publicKey)
+				expect(originallyPublic.status).toBe(200)
+				const { publication: published } = yield* json<ArtifactBody>(originallyPublic)
+				if (published === null) {
+					throw new Error("Expected the original publication")
+				}
+				expect((yield* open(published.url)).status).toBe(200)
+
+				const privateSite = yield* publish(api, id, { visibility: "private" })
+				expect(privateSite).toMatchObject({ address: published.address, visibility: "private" })
+				expect((yield* open(published.url)).status).toBe(401)
+
+				const replay = yield* api("POST", path, { visibility: "public" }, publicKey)
+				expect(replay.status).toBe(200)
+				expect((yield* json<ArtifactBody>(replay)).publication?.visibility).toBe("private")
+				expect((yield* open(published.url)).status).toBe(401)
+			}),
+		))
+
+	it("treats visibility as part of both the publish request and the reviewed settings", () =>
+		withPublishing(({ api, open }) =>
+			Effect.gen(function* () {
+				const id = yield* createArtifact(api, "one")
+				const path = `/v1/artifacts/${id}/publication`
+				const key = { "idempotency-key": "initial-private-publication" }
+				const first = yield* api("POST", path, { visibility: "private" }, key)
+				expect(first.status).toBe(200)
+				const { publication } = yield* json<ArtifactBody>(first)
+				if (publication === null) {
+					throw new Error("Expected the private publication")
+				}
+				expect(publication.visibility).toBe("private")
+				const changed = yield* api("POST", path, { visibility: "public" }, key)
+				expect(changed.status).toBe(409)
+				expect((yield* open(publication.url)).status).toBe(401)
+				const { url: _url, published_at: _publishedAt, ...settings } = publication
+				const stale = yield* api("POST", path, {
+					visibility: "public",
+					if_current: { version: 1, publication: { ...settings, visibility: "public" } },
+				})
+				expect(stale.status).toBe(409)
+				expect((yield* open(publication.url)).status).toBe(401)
+				const current = yield* publish(api, id, {
+					visibility: "public",
+					if_current: { version: 1, publication: settings },
+				})
+				expect(current.visibility).toBe("public")
+				expect((yield* open(current.url)).status).toBe(200)
+			}),
+		))
+
+	it("keeps a previously stored private site until a reviewed publication explicitly opens it", () =>
+		withPublishing(({ api, open, provided }) =>
+			Effect.gen(function* () {
+				const id = yield* createArtifact(api, "one")
+				const original = yield* publish(api, id)
+				const legacy = yield* provided(SiteVisibility)
+				yield* Effect.orDie(
+					legacy.send(
+						new SetSiteVisibility({
+							artifact_id: ArtifactId.make(id),
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							visibility: "private",
+						}),
+					),
+				)
+
+				expect((yield* open(original.url)).status).toBe(401)
+				const pinned = yield* publish(api, id, { version: 1 })
+				expect(pinned.visibility).toBe("private")
+				expect((yield* open(pinned.url)).status).toBe(401)
+
+				const { url: _url, published_at: _publishedAt, ...settings } = pinned
+				const reopened = yield* publish(api, id, {
+					version: 1,
+					visibility: "public",
+					if_current: { version: 1, publication: settings },
+				})
+				expect(reopened.visibility).toBe("public")
+				expect((yield* open(reopened.url)).status).toBe(200)
 			}),
 		))
 

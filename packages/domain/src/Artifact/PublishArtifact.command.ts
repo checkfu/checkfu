@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { ArtifactPublicationVisibility } from "@checkfu/sdk/Schemas"
 import { ArtifactId } from "./Artifact.id.ts"
 import { ArtifactNotFound } from "./ArtifactNotFound.rejection.ts"
 import * as Schema from "effect/Schema"
@@ -14,6 +15,7 @@ export class ArtifactPublished extends Domain.Event("artifact.published", {
 	pinned_version: NonNegativeInt,
 	access: ArtifactAccessLevel,
 	grant: GrantText,
+	visibility: Schema.optionalKey(ArtifactPublicationVisibility),
 }) {}
 
 export class ArtifactVersionNotFound extends Domain.Rejection(
@@ -37,6 +39,7 @@ export const PublicationCondition = Schema.Struct({
 	pinned_version: NonNegativeInt,
 	access: RequestedAccess,
 	grant: GrantText,
+	visibility: Schema.optionalKey(ArtifactPublicationVisibility),
 })
 export type PublicationCondition = typeof PublicationCondition.Type
 
@@ -47,6 +50,8 @@ export class PublishArtifact extends Domain.Command("PublishArtifact", {
 		pinned_version: NonNegativeInt,
 		access: RequestedAccess,
 		grant: GrantText,
+		visibility: Schema.optionalKey(ArtifactPublicationVisibility),
+		legacy_visibility: Schema.optionalKey(Schema.Literal("private")),
 		if_current: Schema.optionalKey(PublicationCondition),
 	},
 	events: [ArtifactPublished],

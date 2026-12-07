@@ -1,16 +1,14 @@
 import * as Domain from "@alchemy.run/domain"
+import { ArtifactPublicationVisibility } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { ArtifactId } from "../Artifact/Artifact.id.ts"
 import { StoredWorkspaceId } from "../Workspaces/WorkspaceTypes.ts"
 
-export const SiteVisibilityMode = Schema.Literals(["public", "private"])
-export type SiteVisibilityMode = typeof SiteVisibilityMode.Type
-
 export class SiteVisibilitySet extends Domain.Event("site_visibility.set", {
 	workspace_id: StoredWorkspaceId,
-	visibility: SiteVisibilityMode,
+	visibility: ArtifactPublicationVisibility,
 }) {}
 
 export class SiteVisibilityWorkspaceMismatch extends Domain.Rejection(
@@ -23,7 +21,7 @@ export class SetSiteVisibility extends Domain.Command("SetSiteVisibility", {
 	input: {
 		artifact_id: ArtifactId,
 		workspace_id: StoredWorkspaceId,
-		visibility: SiteVisibilityMode,
+		visibility: ArtifactPublicationVisibility,
 	},
 	events: [SiteVisibilitySet],
 	rejects: [SiteVisibilityWorkspaceMismatch],
@@ -32,7 +30,7 @@ export class SetSiteVisibility extends Domain.Command("SetSiteVisibility", {
 export const SiteVisibilityState = Schema.Struct({
 	initialized: Schema.Boolean,
 	workspace_id: Schema.String,
-	visibility: SiteVisibilityMode,
+	visibility: ArtifactPublicationVisibility,
 })
 export type SiteVisibilityState = typeof SiteVisibilityState.Type
 
