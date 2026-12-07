@@ -1,5 +1,3 @@
-import { newServer, withServer } from "../agent-draft.ts"
-import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
@@ -13,6 +11,7 @@ import { Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
 import {
 	draftOf,
+	newServer,
 	emptyDraft,
 	hasProblems,
 	problemsOf,
@@ -407,12 +406,11 @@ export const AgentForm = Html.component({
 		init: ($) => {
 			const { props } = $
 			const openingDraft = props.retainCreateDraft === true
-			const server =
-				props.initialServer === undefined ? null : parsePublicHttpsWebhookUrl(props.initialServer)
+			const server = URL.parse(props.initialServer ?? "")
 			const initialDraft =
-				server === null
-					? emptyDraft
-					: withServer(emptyDraft, { ...newServer(), name: "mcp", url: server })
+				server?.protocol === "https:" && !server.username && !server.password && !server.hash
+					? { ...emptyDraft, servers: [{ ...newServer(), name: "mcp", url: server.href }] }
+					: emptyDraft
 			const initial: FormModel = {
 				base: props.current,
 				draft:

@@ -31,6 +31,10 @@ export const AgentDetailSearch = Schema.Struct({
 	from: optionalTextKey,
 	...SessionHistorySearch.fields,
 })
+export const NewAgentSearch = Schema.Struct({
+	connection: optionalTextKey,
+	server: optionalTextKey,
+})
 export const ArtifactDetailSearch = Schema.Struct({ version: optionalText, path: optionalText })
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,

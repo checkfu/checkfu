@@ -17,7 +17,7 @@ import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-credentials.ts"
 
 const IndexedMcpCatalog =
-	import.meta.env?.VITE_CHECKFU_INDEXED_MCP === "true"
+	import.meta.env.VITE_CHECKFU_INDEXED_MCP === "true"
 		? Component.lazy("IndexedMcpCatalog", () =>
 				import("./IndexedMcpCatalog.ts").then(({ IndexedMcpCatalog }) => IndexedMcpCatalog),
 			)

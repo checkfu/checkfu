@@ -13,7 +13,7 @@ const build = process.env["CHECKFU_INDEXED_TEST_BUILD"]
 it.skipIf(!required && !chrome)(
 	"gates indexed MCP results and prefills a custom Agent server when enabled",
 	{ timeout: 90_000, tags: ["acceptance"] },
-	async ({ task }) => {
+	async () => {
 		assert.ok(chrome)
 		const apiKey = "ck_indexed_mcp_fixture"
 		const active = indexedConnectors.filter(({ status }) => status === "active")
@@ -32,44 +32,39 @@ it.skipIf(!required && !chrome)(
 		await withDashboard(
 			forward,
 			(origin) =>
-				withChrome(
-					chrome,
-					async (browser) => {
-						const page = connectionControls(browser)
-						await browser.send("Page.navigate", { url: origin + "/integrations?view=catalog" })
-						await enterDashboardKey(browser, apiKey)
-						await page.click("Sign in")
-						await page.text("Integration catalog")
-						if (!enabled) {
-							expect(
-								await browser.evaluate<boolean>(
-									'document.querySelector("#indexed-mcp-heading") === null',
-								),
-							).toBe(true)
-							return
-						}
-						await page.text("Indexed MCP servers")
-						await page.fill("#integration-search", selected.domain)
-						const name = `Use ${selected.name} in a new agent`
-						const find = `Array.from(document.querySelectorAll('a[aria-label]')).find(link => link.getAttribute('aria-label') === ${JSON.stringify(name)})`
-						await until(
-							() => browser.evaluate<boolean>(`Boolean(${find})`),
-							"the matching indexed server",
-						)
-						await browser.evaluate(`${find}.click()`)
-						await page.text("New agent")
-						await until(
-							() =>
-								browser.evaluate<boolean>(
-									`document.querySelector('input[id^=agent-server-][id$=-url]')?.value === ${JSON.stringify(selected.url)}`,
-								),
-							"the prefilled custom MCP address",
-						)
-						expect(writes).toEqual([])
-					},
-					[],
-					{ task },
-				),
+				withChrome(chrome, async (browser) => {
+					const page = connectionControls(browser)
+					await browser.send("Page.navigate", { url: origin + "/integrations?view=catalog" })
+					await enterDashboardKey(browser, apiKey)
+					await page.click("Sign in")
+					await page.text("Integration catalog")
+					if (!enabled) {
+						expect(
+							await browser.evaluate<boolean>(
+								'document.querySelector("#indexed-mcp-heading") === null',
+							),
+						).toBe(true)
+						return
+					}
+					await page.text("Indexed MCP servers")
+					await page.fill("#integration-search", selected.domain)
+					const name = `Use ${selected.name} in a new agent`
+					const find = `Array.from(document.querySelectorAll('a[aria-label]')).find(link => link.getAttribute('aria-label') === ${JSON.stringify(name)})`
+					await until(
+						() => browser.evaluate<boolean>(`Boolean(${find})`),
+						"the matching indexed server",
+					)
+					await browser.evaluate(`${find}.click()`)
+					await page.text("New agent")
+					await until(
+						() =>
+							browser.evaluate<boolean>(
+								`document.querySelector('input[id^=agent-server-][id$=-url]')?.value === ${JSON.stringify(selected.url)}`,
+							),
+						"the prefilled custom MCP address",
+					)
+					expect(writes).toEqual([])
+				}),
 			apiKey,
 			undefined,
 			build,
