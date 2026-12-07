@@ -1,3 +1,5 @@
+import { newServer, withServer } from "../agent-draft.ts"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
@@ -372,6 +374,7 @@ export const AgentForm = Html.component({
 		current: Schema.NullOr(Agent),
 		bindingSetup: Schema.optionalKey(BindingSetup),
 		retainCreateDraft: Schema.optionalKey(Schema.Boolean),
+		initialServer: Schema.optionalKey(Schema.String),
 	}),
 	model: FormModel,
 	message: Message,
@@ -404,11 +407,17 @@ export const AgentForm = Html.component({
 		init: ($) => {
 			const { props } = $
 			const openingDraft = props.retainCreateDraft === true
+			const server =
+				props.initialServer === undefined ? null : parsePublicHttpsWebhookUrl(props.initialServer)
+			const initialDraft =
+				server === null
+					? emptyDraft
+					: withServer(emptyDraft, { ...newServer(), name: "mcp", url: server })
 			const initial: FormModel = {
 				base: props.current,
 				draft:
 					props.bindingSetup?.draft ??
-					(props.current === null ? emptyDraft : draftOf(props.current)),
+					(props.current === null ? initialDraft : draftOf(props.current)),
 				showYaml: false,
 				showOpenApi: false,
 				source: null,

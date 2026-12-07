@@ -16,6 +16,13 @@ import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-credentials.ts"
 
+const IndexedMcpCatalog =
+	import.meta.env?.VITE_CHECKFU_INDEXED_MCP === "true"
+		? Component.lazy("IndexedMcpCatalog", () =>
+				import("./IndexedMcpCatalog.ts").then(({ IndexedMcpCatalog }) => IndexedMcpCatalog),
+			)
+		: null
+
 const styles = stylex.create({
 	root: { display: "grid", rowGap: space.xl, maxWidth: "48rem" },
 	search: { maxWidth: "24rem" },
@@ -266,6 +273,20 @@ export const IntegrationCatalog = Html.component({
 					: null,
 				resultGroup("integration-setup-results", "Set up in Checkfu", available),
 				resultGroup("integration-reference-results", "Catalog reference", reference),
+				IndexedMcpCatalog !== null && (kind === "all" || kind === "connector")
+					? IndexedMcpCatalog(h, {
+							props: { query: term },
+							fallback: (result) =>
+								h.p
+									.attr("role", result._tag === "Failure" ? "alert" : "status")
+									.attrs(sx(ui.hint))
+									.children(
+										result._tag === "Failure"
+											? "Could not load indexed servers."
+											: "Loading indexed servers…",
+									),
+						})
+					: null,
 			)
 		},
 	})

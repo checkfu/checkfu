@@ -24,7 +24,10 @@ type Message = typeof Message.Type
 
 export const NewAgent = Html.component({
 	name: "NewAgent",
-	props: Schema.Struct({ connection: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		connection: Schema.optionalKey(Schema.String),
+		server: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Null,
 	message: Message,
 	events: Events,
@@ -44,10 +47,15 @@ export const NewAgent = Html.component({
 				breadcrumb: [routeLink<Message>(h, "/agents", Message.Back()).children("Agents")],
 			}),
 			Editor(h, {
-				key: h.props.connection ?? "",
+				key: h.props.connection ?? h.props.server ?? "",
 				props:
 					h.props.connection === undefined
-						? { current: null, retainCreateDraft: true }
+						? {
+								current: null,
+								...(h.props.server === undefined
+									? { retainCreateDraft: true }
+									: { initialServer: h.props.server }),
+							}
 						: { current: null, connection: h.props.connection },
 				onEmit: {
 					Saved: Message.Created,
