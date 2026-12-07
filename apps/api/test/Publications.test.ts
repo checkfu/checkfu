@@ -252,25 +252,26 @@ describe("Publishing an artifact", () => {
 		))
 
 	it("refuses to publish with explicit visibility when the host owns site access", () =>
-		withPublishing(({ api, through }) =>
-			Effect.gen(function* () {
-				const hostApi = through(yield* makeHostedApiHandler)
-				const artifact = yield* createArtifact(api, "Visibility fixture")
-				const path = `/v1/artifacts/${artifact}/publication`
+		withPublishing(({ api, through, provided }) =>
+			provided(
+				Effect.gen(function* () {
+					const hostApi = through(yield* makeHostedApiHandler)
+					const artifact = yield* createArtifact(api, "Visibility fixture")
+					const path = `/v1/artifacts/${artifact}/publication`
 
-				const refused = yield* hostApi("POST", path, { visibility: "private" })
-				expect(refused.status).toBe(400)
-				const saved = yield* json<ArtifactBody>(yield* api("GET", `/v1/artifacts/${artifact}`))
-				expect(saved.publication).toBeNull()
+					const refused = yield* hostApi("POST", path, { visibility: "private" })
+					expect(refused.status).toBe(400)
+					const saved = yield* json<ArtifactBody>(yield* api("GET", `/v1/artifacts/${artifact}`))
+					expect(saved.publication).toBeNull()
 
-				const accepted = yield* hostApi("POST", path, { version: "latest" })
-				expect(accepted.status).toBe(200)
-			}).pipe(
-				Effect.updateContext(
-					(context: Context.Context<Effect.Services<typeof makeHostedApiHandler>>) =>
+					const accepted = yield* hostApi("POST", path, { version: "latest" })
+					expect(accepted.status).toBe(200)
+				}).pipe(
+					Effect.updateContext((context: Context.Context<Effect.Services<typeof makeApiHandler>>) =>
 						Context.omit(SiteVisibility)(context),
+					),
+					Effect.provideService(WorkspaceContext, { workspaceId: DEFAULT_WORKSPACE_ID }),
 				),
-				Effect.provideService(WorkspaceContext, { workspaceId: DEFAULT_WORKSPACE_ID }),
 			),
 		))
 
