@@ -1,5 +1,5 @@
 import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
-import type { OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
+import type { openApiToolsets } from "@checkfu/domain/Mcp/McpServers"
 import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
 import { describe, expect, it } from "@effect/vitest"
 import { compile } from "@earendil-works/pi-schema"
@@ -29,6 +29,8 @@ import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 const BASE = "https://api.example.com/v1"
 const VAULT_CREDENTIAL = { vault_id: "vlt_1", credential_id: "vcrd_1" }
 const VAULT_TOKEN = "fixture-vault-api-token"
+
+type OpenApiToolset = ReturnType<typeof openApiToolsets>[number]
 
 const toolset = (overrides: Partial<OpenApiToolset> = {}): OpenApiToolset => ({
 	type: "openapi_toolset",

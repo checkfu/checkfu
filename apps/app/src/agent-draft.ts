@@ -118,12 +118,15 @@ export const newServer = (): ServerDraft => ({
 	stored: undefined,
 })
 
+const draftPolicy = (type: string | undefined): "always_allow" | "always_ask" | "" =>
+	type === "always_allow" ? "always_allow" : type === "always_ask" ? "always_ask" : ""
+
 const settingsOf = (toolset: StoredToolset | undefined) => ({
-	fallback: toolset?.default_config?.permission_policy?.type ?? ("" as const),
+	fallback: draftPolicy(toolset?.default_config?.permission_policy?.type),
 	defaultEnabled: toolset?.default_config?.enabled,
 	overrides: (toolset?.configs ?? []).map((config): ToolOverride => ({
 		name: config.name,
-		policy: config.permission_policy?.type ?? "",
+		policy: draftPolicy(config.permission_policy?.type),
 		enabled: config.enabled,
 		savedName: config.name,
 	})),
