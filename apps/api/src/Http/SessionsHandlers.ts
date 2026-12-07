@@ -1661,6 +1661,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
+					if (agent.subagents !== null && harness !== "pi") {
+						return yield* reject(409, "This Session uses subagents, which require the Pi harness.")
+					}
 					yield* checkRuntime(
 						harness,
 						model.id,

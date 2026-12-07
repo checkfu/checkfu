@@ -2130,7 +2130,7 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("turns subagents on for a pi agent's turns", async () => {
+	it("preserves subagents when changing a Pi Session's model and refuses switching its harness", async () => {
 		await world((call, harness) =>
 			Effect.gen(function* () {
 				const env = yield* call("POST", "/v1/environments", { name: "Env" })
@@ -2145,9 +2145,36 @@ describe("custom tools", () => {
 					agent: coordinator.body.id,
 					environment_id: env.body.id,
 				})
-				yield* send(call, created.body.id, [message("hello")])
-				yield* until(call, created.body.id, ended, "turn did not end")
-				expect(harness.requests.at(-1)?.subagents).toEqual({ maxConcurrent: 2 })
+				expect(created.status).toBe(201)
+				const id = created.body.id as string
+				const selected = yield* call("POST", `/v1/sessions/${id}/runtime`, {
+					harness: "pi",
+					model: "gpt-4o",
+				})
+				expect(selected).toMatchObject({
+					status: 200,
+					body: { runtime: { harness: "pi", model: { id: "gpt-4o" } } },
+				})
+				const refused = yield* call("POST", `/v1/sessions/${id}/runtime`, {
+					harness: "codex",
+					model: "gpt-5.4",
+				})
+				expect(refused).toMatchObject({
+					status: 409,
+					body: {
+						error: { message: "This Session uses subagents, which require the Pi harness." },
+					},
+				})
+				const current = yield* call("GET", `/v1/sessions/${id}`)
+				expect(current.status).toBe(200)
+				expect(current.body.runtime).toEqual(selected.body.runtime)
+				expect(current.body.agent).toEqual(created.body.agent)
+				yield* send(call, id, [message("hello")])
+				yield* until(call, id, ended, "turn did not end")
+				expect(harness.requests.at(-1)).toMatchObject({
+					modelId: "gpt-4o",
+					subagents: { maxConcurrent: 2 },
+				})
 			}),
 		)
 	}, 30_000)
