@@ -4731,7 +4731,9 @@ it.for(["pi", "deepseek"] as const)(
 				expect(result.message).toBeUndefined()
 			} else {
 				expect(result.items).toEqual([])
-				expect(result.message).toBe("No matching tools found.")
+				expect(result.message).toBe(
+					"No matching tools found. Search with one or two keywords from the tool's purpose, or a server name to list its tools.",
+				)
 			}
 			expect(result.nextOffset).toBeNull()
 			expect(Buffer.byteLength(output)).toBeLessThanOrEqual(MAX_TOOL_RESULT_TEXT_LENGTH)
@@ -4851,7 +4853,14 @@ it.for(["pi", "deepseek"] as const)(
 		})
 		expect(secondPage).toMatchObject({ nextOffset: 2 })
 		expect(firstPage?.["items"]).not.toEqual(secondPage?.["items"])
-		expect(disabled).toMatchObject({ items: [] })
+		expect(disabled).not.toHaveProperty("message")
+		expect(disabled).toMatchObject({
+			items: [
+				"mcp__dispatch__create_issue",
+				...Array.from({ length: 7 }, (_, index) => `mcp__dispatch__record_${index}`),
+			].map((name) => ({ name })),
+			nextOffset: 8,
+		})
 		expect(exact).toEqual({ name: exactConnectorName, input_schema: exactConnectorInput })
 		expect(mcp.lists.filter((token) => token === reading).length).toBeGreaterThan(1)
 		expect(mcp.lists.filter((token) => token === dispatch).length).toBeGreaterThan(1)
