@@ -57,7 +57,6 @@ export const groups = {
 			"OAuthCredentials",
 			"OAuthAuthorization",
 			"OAuthAuthorizations",
-			"OAuthCatalogReplay",
 			"OAuthOwner",
 			"PiModelUsage",
 			"Api.model-usage",

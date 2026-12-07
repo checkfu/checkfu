@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "pagerduty",
-	"skipped": "templated",
-	"url": "https://mcp.{host}/mcp"
-}

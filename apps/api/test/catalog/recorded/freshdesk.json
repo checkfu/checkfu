@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "freshdesk",
-	"skipped": "templated",
-	"url": "https://{subdomain}.freshdesk.com/mcp"
-}

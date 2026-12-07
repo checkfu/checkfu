@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "zoom",
-	"skipped": "templated",
-	"url": "https://{region.mcp}/mcp/zoom/streamable"
-}

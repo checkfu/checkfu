@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "mixpanel",
-	"skipped": "templated",
-	"url": "https://{region.mcp}/mcp"
-}

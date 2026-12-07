@@ -1,6 +1,0 @@
-{
-	"exchanges": [],
-	"id": "customer-io",
-	"skipped": "templated",
-	"url": "https://{region.mcp}/mcp"
-}
