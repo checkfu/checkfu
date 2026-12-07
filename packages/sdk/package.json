@@ -17,6 +17,7 @@
 		"./Limits": "./src/Limits.ts",
 		"./Errors": "./src/Errors.ts",
 		"./Security": "./src/Security.ts",
+		"./BoundedBody": "./src/BoundedBody.ts",
 		"./MachineCredentialEnv": "./src/MachineCredentialEnv.ts",
 		"./Sse": "./src/Sse.ts",
 		"./Transport": "./src/Transport.ts",
