@@ -1,5 +1,5 @@
-import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
-import { Button } from "@checkfu/ui/controls"
+import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import { Button, ButtonLink } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -7,6 +7,7 @@ import { Component } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionPath, sessionToolAnchor } from "../session-navigation.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
@@ -181,6 +182,7 @@ function entry<M>(
 		| undefined,
 	reviewRepositories: M | undefined,
 	timedOutTurns: ReadonlySet<number>,
+	mcpAccounts: JsonSession["mcp_server_credentials"] | undefined,
 ): View.Content<M> | null {
 	switch (event.type) {
 		case "system.message":
@@ -198,13 +200,31 @@ function entry<M>(
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
 		case "user.interrupt":
 			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
-		case "session.error":
-			if (event.error.mcp_server_name !== undefined) {
-				return h.p
+		case "session.error": {
+			const server = event.error.mcp_server_name
+			if (server !== undefined) {
+				const warning = h.p
 					.attrs(sx(ui.controlHint))
-					.children(
-						`The turn continued without ${event.error.mcp_server_name}: ${event.error.message}`,
-					)
+					.children(`The turn continued without ${server}: ${event.error.message}`)
+				const account =
+					event.error.type === "mcp_authentication_failed_error"
+						? mcpAccounts?.find(({ mcp_server_name }) => mcp_server_name === server)
+						: undefined
+				return account?.vault_id === undefined
+					? warning
+					: h.div.attrs(sx(styles.turnFooter)).children(
+							warning,
+							ButtonLink(h, vaultCredentialPath(account.vault_id, account.credential_id), {
+								size: "sm",
+								variant: "outline",
+							})
+								.attrs({
+									target: "_blank",
+									rel: "noopener",
+									"aria-label": `Open current account in Vault (new tab) for ${server}`,
+								})
+								.children("Open current account in Vault (new tab)"),
+						)
 			}
 			return h.div
 				.attrs(sx(styles.stack, styles.errorPanel))
@@ -229,6 +249,7 @@ function entry<M>(
 						h.code.attrs(sx(ui.codeSmall)).children(event.error.type),
 					),
 				)
+		}
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
 			if (reason === "requires_action") {
@@ -356,6 +377,7 @@ export function SessionTranscript<M>(
 		readonly toolReview?: ToolReview | null
 		readonly tool?: number | undefined
 		readonly reviewRepositories?: M | undefined
+		readonly mcpAccounts?: JsonSession["mcp_server_credentials"]
 		readonly select: (turn: number) => M
 		readonly loadEarlier: M
 		readonly hasEarlier: boolean
@@ -411,6 +433,7 @@ export function SessionTranscript<M>(
 				? inspection?.reviewRepositories
 				: undefined,
 			timedOutTurns,
+			inspection?.mcpAccounts,
 		)
 		const files =
 			savedFiles !== null && event === filesEvent

@@ -1145,6 +1145,7 @@ export const SessionDetail = Html.component({
 											focusTool: model.restoredAnswer ?? review,
 											toolReview: model.toolReview,
 											tool,
+											mcpAccounts: session.mcp_server_credentials,
 											reviewRepositories:
 												open && session.resources.some(({ type }) => type === "github_repository")
 													? Message.ReviewRepositories()
