@@ -1,0 +1,6 @@
+{
+	"exchanges": [],
+	"id": "gravity-forms",
+	"skipped": "templated",
+	"url": "https://{host}/wp-json/mcp/gravityforms"
+}

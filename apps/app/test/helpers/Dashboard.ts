@@ -4,11 +4,21 @@ import { createServer } from "node:http"
 import { extname, resolve } from "node:path"
 import { once } from "node:events"
 import dashboard from "../../worker.ts"
+import type {
+	CatalogCredentialPreview,
+	CatalogCredentialRequest,
+} from "../../../api/src/Connection/CatalogCredentialPreview.ts"
 import type { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
+import type { OpenApiPreview } from "../../../api/src/OpenApi/Preview.ts"
+import type { JsonObject } from "effect/Schema"
 import { TEST_API_KEY } from "../../../mcp/test/helpers/McpHarness.ts"
 
 interface DashboardOwnerApi {
-	readonly previewMcpTools: (request: McpPreviewRequest) => Promise<McpPreview>
+	readonly previewMcpTools?: (request: McpPreviewRequest) => Promise<McpPreview>
+	readonly previewOpenApi?: (request: JsonObject) => Promise<typeof OpenApiPreview.Type>
+	readonly checkCatalogCredential?: (
+		request: typeof CatalogCredentialRequest.Type,
+	) => Promise<typeof CatalogCredentialPreview.Type>
 }
 
 const dist = resolve(import.meta.dirname, "../../dist")

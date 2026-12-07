@@ -44,11 +44,15 @@ export function AgentToolFields<M>(
 	draft: AgentDraft,
 	problems: DraftProblems,
 	change: (draft: AgentDraft) => M,
-	testing?: {
+	testing: {
 		readonly accounts: typeof AgentTestAccounts.Type
 		readonly choose: (row: string, account: typeof AgentTestAccount.Type | null) => M
 	},
-	openApi?: { readonly visible: boolean; readonly toggle: M },
+	openApi: {
+		readonly visible: boolean
+		readonly toggle: M
+		readonly service: string | undefined
+	},
 ) {
 	const fallback = (result: { readonly _tag: string }) =>
 		h.p
@@ -76,19 +80,19 @@ export function AgentToolFields<M>(
 			[
 				...draft.servers.map((server, index) => {
 					const problem = problems.servers.get(index)
-					const testAccount = testing?.accounts[server.row]
+					const testAccount = testing.accounts[server.row]
 					return AgentServerRow(h, {
 						key: server.row,
 						props: {
 							server,
-							...(problem === undefined ? {} : { problem }),
-							...(testAccount?.server_url === server.url ? { testAccount } : {}),
+							problem,
+							testAccount: testAccount?.server_url === server.url ? testAccount : undefined,
 						},
 						fallback,
 						onEmit: {
 							Changed: ({ server }) => change(withServer(draft, server)),
 							Removed: () => change(withoutServer(draft, server.row)),
-							TestAccount: ({ account }) => testing?.choose(server.row, account),
+							TestAccount: ({ account }) => testing.choose(server.row, account),
 						},
 					})
 				}),
@@ -109,7 +113,7 @@ export function AgentToolFields<M>(
 					const problem = problems.customTools.get(index)
 					return AgentCustomToolRow(h, {
 						key: String(index),
-						props: { tool, index, ...(problem === undefined ? {} : { problem }) },
+						props: { tool, index, problem },
 						fallback,
 						onEmit: {
 							Changed: ({ tool }) =>
@@ -139,25 +143,24 @@ export function AgentToolFields<M>(
 					.children(Plus(h), "Add custom tool"),
 			],
 		),
-		openApi === undefined
-			? null
-			: toolSection(h, "OpenAPI toolsets", "Select operations from an OpenAPI document.", [
-					Button(h, { type: "button", variant: "outline", size: "sm" })
-						.attr("aria-expanded", openApi.visible ? "true" : "false")
-						.on("click", openApi.toggle)
-						.children(openApi.visible ? "Hide OpenAPI editor" : "Edit OpenAPI toolsets"),
-					openApi.visible
-						? AgentOpenApiTools(h, {
-								props: {
-									apis: draft.apis ?? [],
-									serverNames: draft.servers.map(({ name }) => name.trim()),
-								},
-								fallback,
-								onEmit: {
-									Changed: ({ apis }) => change({ ...draft, apis }),
-								},
-							})
-						: null,
-				]),
+		toolSection(h, "OpenAPI toolsets", "Select operations from an OpenAPI document.", [
+			Button(h, { type: "button", variant: "outline", size: "sm" })
+				.attr("aria-expanded", openApi.visible ? "true" : "false")
+				.on("click", openApi.toggle)
+				.children(openApi.visible ? "Hide OpenAPI editor" : "Edit OpenAPI toolsets"),
+			openApi.visible
+				? AgentOpenApiTools(h, {
+						props: {
+							apis: draft.apis ?? [],
+							serverNames: draft.servers.map(({ name }) => name.trim()),
+							service: openApi.service,
+						},
+						fallback,
+						onEmit: {
+							Changed: ({ apis }) => change({ ...draft, apis }),
+						},
+					})
+				: null,
+		]),
 	]
 }

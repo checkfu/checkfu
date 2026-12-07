@@ -10,6 +10,9 @@ import { Navigate } from "../effect-ui/Navigation.ts"
 const AgentForm = Component.lazy("NewAgentForm", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
 )
+const CatalogApiKey = Component.lazy("CatalogApiKey", () =>
+	import("./CatalogApiKey.ts").then(({ CatalogApiKey }) => CatalogApiKey),
+)
 
 const ConnectionEditor = Component.lazy("AgentConnectionEditor", () =>
 	import("./AgentConnectionEditor.ts").then(({ AgentConnectionEditor }) => AgentConnectionEditor),
@@ -27,6 +30,7 @@ export const NewAgent = Html.component({
 	props: Schema.Struct({
 		connection: Schema.optionalKey(Schema.String),
 		server: Schema.optionalKey(Schema.String),
+		api: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -40,23 +44,26 @@ export const NewAgent = Html.component({
 		ChangedCreate: ($, { pending }) => $.emit(Events.ChangedCreate({ pending })),
 	},
 	view: (h) => {
-		const Editor = h.props.connection === undefined ? AgentForm : ConnectionEditor
+		const { connection, server, api } = h.props
+		const Editor = connection === undefined ? AgentForm : ConnectionEditor
+		const fallback = (result: { readonly _tag: string }) =>
+			h.p
+				.attr("role", result._tag === "Failure" ? "alert" : "status")
+				.children(result._tag === "Failure" ? "Could not load the editor." : "Loading editor…")
 		return h.div.attrs(sx(agentStyles.root)).children(
 			PageHeader(h, {
 				title: "New agent",
 				breadcrumb: [routeLink<Message>(h, "/agents", Message.Back()).children("Agents")],
 			}),
+			connection === undefined && api !== undefined
+				? CatalogApiKey(h, { props: { service: api }, fallback })
+				: null,
 			Editor(h, {
-				key: h.props.connection ?? h.props.server ?? "",
+				key: connection ?? server ?? api ?? "",
 				props:
-					h.props.connection === undefined
-						? {
-								current: null,
-								...(h.props.server === undefined
-									? { retainCreateDraft: true }
-									: { initialServer: h.props.server }),
-							}
-						: { current: null, connection: h.props.connection },
+					connection === undefined
+						? { current: null, create: true, server, api }
+						: { current: null, connection },
 				onEmit: {
 					Saved: Message.Created,
 					Cancelled: () => Message.Back(),
@@ -64,10 +71,7 @@ export const NewAgent = Html.component({
 					ChangedEdit: () => undefined,
 					ReviewNavigation: () => undefined,
 				},
-				fallback: (result) =>
-					h.p
-						.attr("role", result._tag === "Failure" ? "alert" : "status")
-						.children(result._tag === "Failure" ? "Could not load the editor." : "Loading editor…"),
+				fallback,
 			}),
 		)
 	},

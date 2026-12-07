@@ -72,7 +72,14 @@ const open = async () => {
 		},
 		view: (h, draft) =>
 			h.div.children(
-				AgentToolFields(h, draft, problemsOf(draft), (next) => Changed.Draft({ draft: next })),
+				AgentToolFields(
+					h,
+					draft,
+					problemsOf(draft),
+					(next) => Changed.Draft({ draft: next }),
+					{ accounts: {}, choose: () => Changed.Draft({ draft }) },
+					{ visible: false, toggle: Changed.Draft({ draft }), service: undefined },
+				),
 			),
 	})
 	const mounted = await mountView("/", (container) =>
