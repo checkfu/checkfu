@@ -16,6 +16,10 @@ import { FileStateSnapshot } from "../src/File/File.aggregate.ts"
 import { SessionCreated } from "../src/Session/CreateSession.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
+import {
+	ToolConfirmationStateSnapshot,
+	ToolResultReturned,
+} from "../src/Session/ToolConfirmation.aggregate.ts"
 import { CredentialStateSnapshot } from "../src/Vault/Credential.aggregate.ts"
 import { VaultStateSnapshot } from "../src/Vault/Vault.aggregate.ts"
 import { WebhookEndpointStateSnapshot } from "../src/Webhook/WebhookEndpoint.aggregate.ts"
@@ -154,4 +158,26 @@ describe("storage written by server v0.0.2", { tags: ["acceptance"] }, () => {
 		const waiting = released.automationInputs.replace(/\}$/u, ',"approvals":"wait"}')
 		expect(Option.getOrThrow(decodeSessionInputs(waiting)).approvals).toBe("wait")
 	})
+})
+
+it("reads released pending and returned tool confirmation snapshots", () => {
+	const read = Schema.decodeUnknownSync(ToolConfirmationStateSnapshot)
+	const { pending, returned } = released.toolConfirmation
+	expect(read(pending)).toEqual({ ...pending.state, result_images: "" })
+	expect(read(returned)).toEqual({ ...returned.state, result_images: "" })
+	expect(
+		read({ ...returned, state: { ...returned.state, result_images: "stored image references" } }),
+	).toEqual({ ...returned.state, result_images: "stored image references" })
+	expect(() => read({ ...returned, state: { ...returned.state, result_images: null } })).toThrow()
+})
+
+it("replays released text-only tool result events", () => {
+	const read = Schema.decodeUnknownSync(ToolResultReturned)
+	const { event } = released.toolConfirmation
+	expect(read(event)).toMatchObject({ ...event, images: "" })
+	expect(read({ ...event, images: "stored image references" })).toMatchObject({
+		...event,
+		images: "stored image references",
+	})
+	expect(() => read({ ...event, images: null })).toThrow()
 })

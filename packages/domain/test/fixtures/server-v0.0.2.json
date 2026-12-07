@@ -172,5 +172,39 @@
 			}
 		]
 	},
-	"automationInputs": "{\"resources\":[],\"vault_ids\":[],\"mcp_server_credentials\":[],\"machine_credentials\":[],\"custom_tools\":\"refuse\"}"
+	"automationInputs": "{\"resources\":[],\"vault_ids\":[],\"mcp_server_credentials\":[],\"machine_credentials\":[],\"custom_tools\":\"refuse\"}",
+	"toolConfirmation": {
+		"pending": {
+			"schema_version": 1,
+			"state": {
+				"status": "pending",
+				"session_id": "sess_reading_list",
+				"tool_use_id": "tu_1_5",
+				"turn": 1,
+				"awaits": "confirmation",
+				"deny_message": "",
+				"result_text": "",
+				"result_is_error": false,
+				"mcp_result_published": false
+			}
+		},
+		"returned": {
+			"schema_version": 1,
+			"state": {
+				"status": "returned",
+				"session_id": "sess_reading_list",
+				"tool_use_id": "tu_1_6",
+				"turn": 1,
+				"awaits": "result",
+				"deny_message": "",
+				"result_text": "Saved reading note.",
+				"result_is_error": false
+			}
+		},
+		"event": {
+			"_tag": "tool_confirmation.returned",
+			"text": "Saved reading note.",
+			"is_error": false
+		}
+	}
 }
