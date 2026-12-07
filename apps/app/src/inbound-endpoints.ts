@@ -1,6 +1,7 @@
 import type {
 	InboundBinding as ListedSchema,
 	InboundBindingCreated as BindingSchema,
+	InboundBindingDeleted as DeletedSchema,
 	InboundBindingPage as BindingPageSchema,
 	InboundSetup as SetupSchema,
 } from "@checkfu/sdk/Schemas"
@@ -41,6 +42,8 @@ interface Wire {
 	readonly event?: unknown
 	readonly source_account?: unknown
 	readonly needs_signing_secret?: unknown
+	readonly subscription?: unknown
+	readonly subscription_cleanup?: unknown
 	readonly metadata?: unknown
 	readonly created_at?: unknown
 	readonly updated_at?: unknown
@@ -66,14 +69,23 @@ const isBinding = (value: unknown): value is InboundBinding =>
 	(value.event === undefined || typeof value.event === "string") &&
 	(value.source_account === undefined || typeof value.source_account === "string") &&
 	(value.needs_signing_secret === undefined || typeof value.needs_signing_secret === "boolean") &&
+	(value.subscription === undefined ||
+		value.subscription === "registering" ||
+		value.subscription === "registered" ||
+		value.subscription === "uncertain") &&
 	isRecord(value.metadata) &&
-	typeof value.created_at === "string" &&
-	typeof value.updated_at === "string" &&
+	(value.created_at === null || typeof value.created_at === "string") &&
+	(value.updated_at === null || typeof value.updated_at === "string") &&
 	isBindingIdentity(value)
 const isSummary = (value: unknown): value is ListedBinding =>
 	isRecord(value) && !("signing_secret" in value) && isBinding(value)
-const isDeleted = (value: unknown): value is { readonly id: string; readonly type: string } =>
-	isRecord(value) && typeof value.id === "string" && value.type === "inbound_binding_deleted"
+const isDeleted = (value: unknown): value is typeof DeletedSchema.Encoded =>
+	isRecord(value) &&
+	typeof value.id === "string" &&
+	value.type === "inbound_binding_deleted" &&
+	(value.subscription_cleanup === undefined ||
+		value.subscription_cleanup === "removed" ||
+		value.subscription_cleanup === "uncertain")
 const isPage = (value: unknown): value is InboundBindingPage =>
 	isRecord(value) &&
 	Array.isArray(value.data) &&
@@ -121,10 +133,9 @@ async function checked<A>(response: Response, check: (body: unknown) => body is 
 	throw new Error("The server returned an invalid integration response.")
 }
 
-const json = (
-	value: Readonly<Record<string, FormDataEntryValue>>,
-	method = "POST",
-): RequestInit => ({
+type InboundRequestBody = Readonly<Record<string, FormDataEntryValue>> | InboundSubscriptionInput
+
+const json = (value: InboundRequestBody, method = "POST"): RequestInit => ({
 	method,
 	headers: { "content-type": "application/json" },
 	body: JSON.stringify(value),
@@ -178,6 +189,36 @@ export const createBinding = async (
 	}
 	return body
 }
+export interface InboundSubscriptionInput {
+	readonly credential: { readonly vault_id: string; readonly credential_id: string }
+	readonly events: ReadonlyArray<string>
+	readonly settings: Readonly<Record<string, string>>
+	readonly inputs: Readonly<Record<string, string>>
+}
+
+export const registerBinding = async (
+	id: string,
+	input: InboundSubscriptionInput,
+	signal?: AbortSignal,
+) => {
+	const response = await fetchInbound(bindingPath(id) + "/subscription", {
+		...json(input),
+		...(signal === undefined ? {} : { signal }),
+	})
+	if (response.status === 503) {
+		throw new Error(
+			"Automatic registration is unavailable on this deployment. Use the endpoint URL to set up the webhook in the vendor's settings.",
+		)
+	}
+	if (response.status === 400) {
+		throw new Error("Check the subscription fields and choose an available Vault credential.")
+	}
+	if (!response.ok) {
+		throw integrationFailure(response.status)
+	}
+	return checked(response, isSummary)
+}
+
 export const revokeBinding = async (id: string, signal?: AbortSignal) =>
 	checked(
 		await inboundRequest(bindingPath(id), {

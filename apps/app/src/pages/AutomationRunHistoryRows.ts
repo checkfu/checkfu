@@ -1,0 +1,277 @@
+import { Chip, DataTable } from "@checkfu/ui/collection"
+import { Button } from "@checkfu/ui/controls"
+import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import { timeAgo } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, space } from "@checkfu/ui/tokens.stylex"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { firingLabel } from "../automation-firing-label.ts"
+import { RunHistoryFilter } from "../automation-run-filter.ts"
+import { automationLinks } from "../automation-catalog-navigation.ts"
+import { runResult, runSourceLabel } from "../automation-run-label.ts"
+import { automationRunHistoryAnchor } from "../automation-run-path.ts"
+import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
+import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", gap: space.md },
+	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
+	runCards: {
+		display: "grid",
+		listStyle: "none",
+		margin: 0,
+		padding: 0,
+	},
+	runCard: {
+		display: "grid",
+		gap: space.sm,
+		paddingBlock: space.lg,
+		borderTop: `1px solid ${color.border}`,
+		overflowWrap: "anywhere",
+	},
+	runCardHeader: { justifyContent: "space-between" },
+	runTime: { whiteSpace: "nowrap" },
+	runDetails: { whiteSpace: "normal", overflowWrap: "anywhere" },
+	runResultPreview: {
+		maxWidth: "min(100%, 32ch)",
+		whiteSpace: "nowrap",
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+	},
+})
+const RunPath = Component.lazy("AutomationRunPath", () =>
+	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
+)
+const pathId = (run: number) => `automation-run-path-${run}`
+const runIsInProgress = (status: AutomationRunStatus) => status === "queued" || status === "running"
+
+const WaitResolution = Schema.Literals(["approved", "declined", "cancelled"])
+const Event = UiSchema.TaggedEnum({
+	Link: { href: Schema.String },
+	TogglePath: { id: Schema.String, open: Schema.Boolean },
+	Rerun: { runId: Schema.String, start: Schema.String },
+	ResolveWait: {
+		run: Schema.Finite,
+		runId: Schema.String,
+		node: Schema.NullOr(Schema.String),
+		visit: Schema.optionalKey(Schema.Int),
+		resolution: WaitResolution,
+	},
+})
+const skipReason = (step: AutomationRunStep | undefined) =>
+	step === undefined
+		? "Workflow ended before starting a session."
+		: `Skipped at ${step.node} · ${step.exit ?? "ended"}${step.probability === undefined ? "" : ` (${step.probability.toFixed(2)})`}`
+
+export const AutomationRunHistoryRows = Html.component({
+	name: "AutomationRunHistoryRows",
+	props: Schema.Struct({
+		automation: Schema.String,
+		from: Schema.optionalKey(Schema.String),
+		start: Schema.String,
+		replayAgent: Schema.optionalKey(Schema.String),
+		filter: RunHistoryFilter,
+		zone: Schema.String,
+		rows: Schema.Array(AutomationRunRow),
+		pages: Schema.Array(RunPage),
+		requested: Schema.NullOr(AutomationRunRow),
+		controlsBlocked: Schema.Boolean,
+		archived: Schema.Boolean,
+		runPending: Schema.Boolean,
+		runPaths: Schema.Record(Schema.String, Schema.Boolean),
+		narrowHistory: Schema.Boolean,
+		empty: Schema.String,
+	}),
+	model: Schema.Null,
+	message: Event,
+	events: Event,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, event) => $.emit(event),
+	view: (h) => {
+		const {
+			automation,
+			from,
+			start,
+			replayAgent,
+			filter,
+			zone,
+			rows,
+			pages,
+			requested,
+			controlsBlocked,
+			archived,
+			runPending,
+			runPaths,
+			narrowHistory,
+			empty,
+		} = h.props
+		const links = automationLinks(automation, from)
+		const link = (href: string, title: string) =>
+			routeLink(h, href, Event.Link({ href })).attrs(sx(ui.link)).children(title)
+
+		type RunRow = AutomationRunRow
+		const triggerLabel = (run: RunRow) =>
+			run.trigger.type === "schedule"
+				? `Scheduled for ${firingLabel(run.trigger.scheduled_at, zone)}`
+				: runSourceLabel(run.trigger.type, run.incoming)
+		const resultBadge = (run: RunRow) => {
+			const latest =
+				requested?.run === run.run &&
+				requested.session_id === run.session_id &&
+				(requested.first_turn?.event_seq ?? 0) > (run.first_turn?.event_seq ?? 0)
+					? requested
+					: run
+			const [label, tone] = runResult(latest)
+			return Chip(h, label, tone)
+		}
+		const pageForRun = (run: number) =>
+			pages.find(({ rows }) => rows.some((row) => row.run === run))?.cursor ?? undefined
+		const runDetails = ({ id, run, session_id, error, status, steps, result }: RunRow) => {
+			const bypass = status === "skipped" ? replayAgent : undefined
+			const detail =
+				result ?? error?.message ?? (status === "skipped" ? skipReason(steps?.at(-1)) : undefined)
+			return h.div.attrs(sx(styles.row)).children(
+				session_id === null
+					? detail === undefined
+						? null
+						: h.span
+								.attrs(sx(ui.muted, result === undefined ? null : styles.runResultPreview))
+								.children(detail)
+					: link(links.session(session_id, run, filter, pageForRun(run)), "Open session"),
+				archived || runIsInProgress(status) || status === "waiting"
+					? null
+					: Button(h, { size: "sm", variant: "outline" })
+							.disabled(controlsBlocked || runPending)
+							.on("click", Event.Rerun({ runId: id, start: bypass ?? start }))
+							.children(bypass === undefined ? "Rerun" : "Run anyway"),
+			)
+		}
+		const waitingControls = ({ id, run, wait, status }: RunRow) => {
+			const decide = (resolution: typeof WaitResolution.Type, label: string) =>
+				Button(h, { size: "sm", variant: "outline" })
+					.disabled(controlsBlocked)
+					.on(
+						"click",
+						Event.ResolveWait({
+							run,
+							runId: id,
+							node: wait?.node ?? null,
+							resolution,
+							...(wait?.visit === undefined ? {} : { visit: wait.visit }),
+						}),
+					)
+					.children(label)
+			if (wait === undefined) {
+				return runIsInProgress(status) ? decide("cancelled", "Cancel run") : null
+			}
+			return h.div
+				.attrs(sx(styles.stack))
+				.children(
+					h.span.children(wait.message ?? `Waiting until ${firingLabel(wait.expires_at, zone)}`),
+					h.div
+						.attrs(sx(styles.row))
+						.children(
+							wait.kind === "approval"
+								? [decide("approved", "Approve"), decide("declined", "Decline")]
+								: null,
+							decide("cancelled", "Cancel run"),
+						),
+				)
+		}
+		const pathPanel = ({ id, run, steps }: RunRow) =>
+			steps === undefined || steps.length === 0
+				? null
+				: h.section.attrs({ id: pathId(run), "aria-label": `Path for run #${run}` }).children(
+						RunPath(h, {
+							props: {
+								automation,
+								run: id,
+								runHref: links.run(run, filter, pageForRun(run)),
+								steps,
+							},
+							onEmit: { Open: ({ href }) => Event.Link({ href }) },
+							fallback: () => h.p.attr("role", "status").children("Loading run path…"),
+						}),
+					)
+		const pathDetail = (item: RunRow) => {
+			const { id, run, steps } = item
+			if (steps === undefined || steps.length === 0) {
+				return null
+			}
+			const open = runPaths[id]
+			return h.details
+				.attrs({ open: open === true ? "" : undefined })
+				.on("toggle", ({ open }) => Event.TogglePath({ id, open }))
+				.children(
+					h.summary
+						.attrs({ "aria-controls": open === undefined ? undefined : pathId(run) })
+						.children("Show path"),
+					narrowHistory && open !== undefined ? pathPanel(item) : null,
+				)
+		}
+		const runLink = (run: number, label: string) => {
+			const href = links.run(run, filter, pageForRun(run))
+			const anchor = automationRunHistoryAnchor(run)
+			return routeLink(h, href, Event.Link({ href }))
+				.attrs({ id: anchor, ...sx(ui.link) })
+				.onMount(FocusFragmentTarget({ anchor }))
+				.children(label)
+		}
+		const when = ({ created_at }: RunRow) =>
+			h.time.attrs({ datetime: created_at, ...sx(styles.runTime) }).children(timeAgo(created_at))
+		return narrowHistory
+			? h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
+					rows.map((item) =>
+						h.li
+							.key(String(item.run))
+							.attrs(sx(styles.runCard))
+							.children(
+								h.div
+									.attrs(sx(styles.row, styles.runCardHeader))
+									.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
+								h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
+								h.div.attrs(sx(ui.body)).children(runDetails(item)),
+								waitingControls(item),
+								pathDetail(item),
+							),
+					),
+				)
+			: DataTable(h, {
+					rows,
+					rowKey: ({ run }) => String(run),
+					rowDetail: (item) => {
+						const open = runPaths[item.id]
+						const content = open === undefined ? null : pathPanel(item)
+						return content === null ? undefined : { content, hidden: !open }
+					},
+					empty,
+					columns: [
+						{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
+						{ key: "trigger", heading: "Trigger", cell: triggerLabel },
+						{ key: "status", heading: "Result", cell: resultBadge },
+						{ key: "details", heading: "Details", cell: runDetails },
+						{
+							key: "waiting",
+							heading: "Waiting step",
+							style: styles.runDetails,
+							cell: (row) => waitingControls(row) ?? "—",
+						},
+						{
+							key: "path",
+							heading: "Path",
+							style: styles.runDetails,
+							cell: (row) => pathDetail(row) ?? "—",
+						},
+						{ key: "when", heading: "When", style: ui.muted, cell: when },
+					],
+				})
+	},
+})

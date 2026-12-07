@@ -134,6 +134,13 @@ it(
 				events: ["issues"],
 				inputs: { owner: "checkfu-fixture", repo: "event-routing" },
 			}
+			expect(
+				await api.apiJson(path + "/subscription", {
+					method: "POST",
+					body: { ...body, events: ["pull_request"] },
+				}),
+			).toMatchObject({ status: 400 })
+			expect(calls).toEqual([])
 			const register = () => api.apiJson(path + "/subscription", { method: "POST", body })
 			expect(await register()).toMatchObject({
 				status: 200,

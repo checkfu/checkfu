@@ -1,7 +1,21 @@
 import { Button } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import type { Html } from "effect/ui/html"
-import { sourceStyles as styles } from "../agent-styles.ts"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
+
+const styles = stylex.create({
+	row: {
+		display: "inline-flex",
+		gap: space.xs,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
+		padding: space.half,
+	},
+})
 
 export function ModeControl<M>(
 	h: Html.H<M>,
