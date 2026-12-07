@@ -1,6 +1,3 @@
-diff --git a/node_modules/@alchemy.run/domain/.bun-tag-1a62f8cf9c1c0ca2 b/.bun-tag-1a62f8cf9c1c0ca2
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/lib/Backfill.js b/lib/Backfill.js
 index 656cfeb5fa1ad0872c3ce3dad7a64628a05f72a8..f10f151e89fe48edcf126776b768e6334e5a388c 100644
 --- a/lib/Backfill.js
@@ -336,20 +333,8 @@ index c34ced0c5d012a99a3b98f517c44bd1321f9989f..3236792e2784d4921d63df5def1eb37a
              return { at };
          }).pipe(exclusively, reportDefects),
          unschedule: (name) => Effect.gen(function* () {
-diff --git a/lib/Explore/internal/ModelSearch.d.ts b/lib/Explore/internal/ModelSearch.d.ts
-index 16d2339540f2e0d60f92af4f8bd7aa01cee4b1ec..b5648627f0667f1ecf0cc02efe97c03e4ac2673b 100644
---- a/lib/Explore/internal/ModelSearch.d.ts
-+++ b/lib/Explore/internal/ModelSearch.d.ts
-@@ -257,6 +257,7 @@ export interface Options {
-     /** The most commands callers send in a sequence. */
-     readonly depth: number;
-     readonly budget: number;
-+    readonly decisionPathLimits?: ReadonlyMap<Decision.Any, number> | undefined;
-     /** The most instances of one aggregate in a sequence. */
-     readonly instances: number;
-     readonly faults: {
 diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSearch.js
-index 7aaf3a2b404c970f71dd19ad01956ca90ae00159..75e8708510cbb0e3e0c35a9e6549ed0ee844a0ff 100644
+index 7aaf3a2b404c970f71dd19ad01956ca90ae00159..109045253cf81d7149dd5e0d61f3df301987f24f 100644
 --- a/lib/Explore/internal/ModelSearch.js
 +++ b/lib/Explore/internal/ModelSearch.js
 @@ -21,6 +21,19 @@ import * as Suggest from "../../Prove/internal/Suggest.js";
@@ -498,15 +483,7 @@ index 7aaf3a2b404c970f71dd19ad01956ca90ae00159..75e8708510cbb0e3e0c35a9e6549ed0e
      for (let grew = true; grew;) {
          grew = false;
          for (const view of views)
-@@ -526,13 +579,14 @@ export const search = Effect.fn(function* (solver, interpreter, located, externa
-     // rules, and its own, from any states their schemas allow.
-     const decisionRows = new Map();
-     for (const decision of decisions) {
--        const row = yield* Induction.decisionRow(solver, interpreter, decision);
-+        const row = yield* Induction.decisionRow(solver, interpreter, decision, options.decisionPathLimits?.get(decision.cls));
-         decisionRows.set(decision, row);
-         unkept.push(...Induction.unkept([row]));
-         if (row.accepted === false)
+@@ -533,6 +586,7 @@ export const search = Effect.fn(function* (solver, interpreter, located, externa
              dead.push(decision.name);
      }
      const readers = (agg) => decisions.filter((decision) => Object.values(decision.aggs).includes(agg));
@@ -932,21 +909,8 @@ index 7aaf3a2b404c970f71dd19ad01956ca90ae00159..75e8708510cbb0e3e0c35a9e6549ed0e
                              at: parent.inputs.now,
                              commandId: parent.inputs.commandId,
                              correlationId: parent.inputs.commandId,
-diff --git a/lib/Explore.d.ts b/lib/Explore.d.ts
-index 35890b7a25ad4a8db30e391c2d6d9ab5360dd069..8a5e77aa9c2064cb6b36e93b060a3167cca51910 100644
---- a/lib/Explore.d.ts
-+++ b/lib/Explore.d.ts
-@@ -51,6 +51,8 @@ export interface ModelOptions extends Source.Reading {
-      * @default 100000
-      */
-     readonly budget?: number;
-+    /** Override the maximum induction paths for individual decisions in this model. */
-+    readonly decisionPathLimits?: ModelSearch.Options["decisionPathLimits"];
-     /**
-      * The most instances of one aggregate callers address in a sequence.
-      * @default 2
 diff --git a/lib/Explore.js b/lib/Explore.js
-index 0b89fbc560ed9f5fb105c3c73d1650acdc449600..80d20b9c5bc1c86be53e96b59283f7cc8e3d3e49 100644
+index 0b89fbc560ed9f5fb105c3c73d1650acdc449600..9ac1ef342c827374021f1429e6c50876b50545aa 100644
 --- a/lib/Explore.js
 +++ b/lib/Explore.js
 @@ -19,6 +19,7 @@ import * as Path from "effect/Path";
@@ -965,15 +929,7 @@ index 0b89fbc560ed9f5fb105c3c73d1650acdc449600..80d20b9c5bc1c86be53e96b59283f7cc
      loader.adopt(model);
      const located = yield* ModelSearch.locate(loader, interpreter, model, file, options.implemented);
      if (located.missing.length > 0)
-@@ -68,6 +70,7 @@ const reportModel = (model, options) => Effect.gen(function* () {
-     const found = yield* ModelSearch.search(solver, interpreter, located, options.apis.flatMap((api) => api.commands), {
-         depth,
-         budget: options.budget ?? 100_000,
-+        decisionPathLimits: options.decisionPathLimits,
-         instances: options.instances ?? 2,
-         faults: {
-             redeliver: options.faults?.redeliver ?? true,
-@@ -93,6 +96,7 @@ const reportAggregate = (aggregate, options) => Effect.gen(function* () {
+@@ -93,6 +95,7 @@ const reportAggregate = (aggregate, options) => Effect.gen(function* () {
      const { loader, definition } = yield* Paths.load(aggregate, options.source, options);
      const solver = yield* Smt.solver;
      const interpreter = Interpreter.make(loader, new Value.Run([]));
@@ -1131,22 +1087,8 @@ index a18a63c75d3da9db84607358a49387d73fa3a8af..3c89d0cc8f00ea1cf6813ccb716c0ffa
  /**
   * Whether the real hash sets and hash maps give their items in the order a
   * path read them in. Where one does not, the real code took another path,
-diff --git a/lib/Prove/internal/Induction.d.ts b/lib/Prove/internal/Induction.d.ts
-index c9f3020b1634a6dc9f4246dc0f52b6abca1d7184..baca6c732ac5b26f3f14bd02f679e8b30d47f238 100644
---- a/lib/Prove/internal/Induction.d.ts
-+++ b/lib/Prove/internal/Induction.d.ts
-@@ -103,7 +103,7 @@ export declare const reader: (interpreter: Interpreter, impl: DecisionImpl, run:
-  * each of their rules, and each of its own, still holds. Two names that can
-  * stand for one instance are tried both ways: as two instances, and as one.
-  */
--export declare const decisionRow: (solver: Smt.Solver, interpreter: Interpreter, impl: DecisionImpl) => Effect.Effect<DecisionRow, Smt.SolverError, never>;
-+export declare const decisionRow: (solver: Smt.Solver, interpreter: Interpreter, impl: DecisionImpl, maxPaths?: number) => Effect.Effect<DecisionRow, Smt.SolverError, never>;
- /** Find a decision's definition, and each aggregate's it reads, among files that were read. */
- export declare const locate: (interpreter: Interpreter, modules: readonly Value.Module[], decision: Decision.Any) => Effect.Effect<string | DecisionImpl, never, never>;
- //# sourceMappingURL=Induction.d.ts.map
-\ No newline at end of file
 diff --git a/lib/Prove/internal/Induction.js b/lib/Prove/internal/Induction.js
-index 54ca51415be9d0ed5b44897934f803cb9c615aed..fe770e639aadba5f27397cf352d1fccfba61f165 100644
+index 54ca51415be9d0ed5b44897934f803cb9c615aed..01792fe85ac15dda8d4dac77fda075c08713a971 100644
 --- a/lib/Prove/internal/Induction.js
 +++ b/lib/Prove/internal/Induction.js
 @@ -125,13 +125,17 @@ export const rows = Effect.fn(function* (solver, interpreter, aggregate, definit
@@ -1182,26 +1124,6 @@ index 54ca51415be9d0ed5b44897934f803cb9c615aed..fe770e639aadba5f27397cf352d1fccf
  /** The name a report gives an aggregate's rule that a decision must keep. */
  export const ruleOf = (aggregate, name) => `${aggregate}.${name}`;
  /**
-@@ -209,7 +219,7 @@ export const reader = (interpreter, impl, run) => {
-  * each of their rules, and each of its own, still holds. Two names that can
-  * stand for one instance are tried both ways: as two instances, and as one.
-  */
--export const decisionRow = Effect.fn(function* (solver, interpreter, impl) {
-+export const decisionRow = Effect.fn(function* (solver, interpreter, impl, maxPaths = MAX_PATHS) {
-     const tag = impl.command.tag;
-     /** Each aggregate the decision reads, once, with its definition. */
-     const reads = Object.values(impl.reads).filter((one, index, all) => all.findIndex((other) => other.cls === one.cls) === index);
-@@ -234,8 +244,8 @@ export const decisionRow = Effect.fn(function* (solver, interpreter, impl) {
-     let paths = 0;
-     let prefix = [];
-     while (prefix) {
--        if (++paths > MAX_PATHS) {
--            const many = { _tag: "Unknown", reason: `${tag} has more than ${MAX_PATHS} paths` };
-+        if (++paths > maxPaths) {
-+            const many = { _tag: "Unknown", reason: `${tag} has more than ${maxPaths} paths` };
-             all(many);
-             fits = worse(fits, many);
-             accepted ||= undefined;
 @@ -328,13 +338,17 @@ export const decisionRow = Effect.fn(function* (solver, interpreter, impl) {
          }
          if (taken.step.applied._tag !== "Changed")
@@ -2504,21 +2426,8 @@ index 2d2e9d3ac141e87bb97b22dd7c79e15067d1eabd..d808e85daa6e0d1e1aa6087fc057b937
          return term;
      }
      /** `name(argument)`, for a function known only by its real implementation. */
-diff --git a/lib/Verify.d.ts b/lib/Verify.d.ts
-index 5cf3982969c20da9cc6f49b5fd4edd1ba2ffe7f4..0623a8b2081a77a06c8a0aecbb5152159ed9198e 100644
---- a/lib/Verify.d.ts
-+++ b/lib/Verify.d.ts
-@@ -33,6 +33,8 @@ export interface Options extends Prove.Reading {
-      * @default 100000
-      */
-     readonly budget?: number;
-+    /** Override the maximum induction paths for individual decisions in this model. */
-+    readonly decisionPathLimits?: Explore.ModelOptions["decisionPathLimits"];
-     /**
-      * The most instances of one aggregate callers address in a sequence.
-      * @default 2
 diff --git a/lib/Verify.js b/lib/Verify.js
-index 1c1ff55f5dc00f97294176d7b76485e5ea645adb..833f1e9aecc49c81cc4fde8aecc832c574f7b467 100644
+index 1c1ff55f5dc00f97294176d7b76485e5ea645adb..596d735f0359354fd096f1591ae282f328665520 100644
 --- a/lib/Verify.js
 +++ b/lib/Verify.js
 @@ -403,7 +403,10 @@ export const report = (model, options) => {
@@ -2533,15 +2442,7 @@ index 1c1ff55f5dc00f97294176d7b76485e5ea645adb..833f1e9aecc49c81cc4fde8aecc832c5
          const implemented = yield* implementedBy(options.story);
          const explored = yield* Explore.report(model, {
              source,
-@@ -412,6 +415,7 @@ export const report = (model, options) => {
-             ...(implemented === undefined ? {} : { implemented }),
-             ...(options.depth === undefined ? {} : { depth: options.depth }),
-             ...(options.budget === undefined ? {} : { budget: options.budget }),
-+            ...(options.decisionPathLimits === undefined ? {} : { decisionPathLimits: options.decisionPathLimits }),
-             ...(options.instances === undefined ? {} : { instances: options.instances }),
-             ...(options.faults === undefined ? {} : { faults: options.faults }),
-             walks: options.walks ?? { count: 200 },
-@@ -611,7 +615,10 @@ export const aggregate = (target, options = {}) => {
+@@ -611,7 +614,10 @@ export const aggregate = (target, options = {}) => {
      return Effect.gen(function* () {
          const source = options.source ?? (yield* locate(target.aggregateName, "Aggregate", from));
          const failed = (error) => new VerifyError({ message: error.message });
@@ -2936,7 +2837,7 @@ index 630d1bfed1ace6dfb849f70e8e441fc2428f2586..3da77d0d92337085b80f0e8632c16a94
        }).pipe(exclusively, reportDefects),
      unschedule: (name: string) =>
 diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSearch.ts
-index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98cd203e5f 100644
+index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..5024fe6080e24b0487ed223fcd070a9785636d69 100644
 --- a/src/Explore/internal/ModelSearch.ts
 +++ b/src/Explore/internal/ModelSearch.ts
 @@ -22,7 +22,7 @@ import * as Smt from "../../Prove/internal/Smt.ts";
@@ -2948,15 +2849,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
  import * as Value from "../../Prove/internal/Value.ts";
  import type { Move } from "./Search.ts";
  import { lift, stateTags, tagOf } from "./Search.ts";
-@@ -269,6 +269,7 @@ export interface Options {
-   /** The most commands callers send in a sequence. */
-   readonly depth: number;
-   readonly budget: number;
-+  readonly decisionPathLimits?: ReadonlyMap<Decision.Any, number> | undefined;
-   /** The most instances of one aggregate in a sequence. */
-   readonly instances: number;
-   readonly faults: {
-@@ -327,6 +328,9 @@ interface ViewClass {
+@@ -327,6 +327,9 @@ interface ViewClass {
      readonly state?: unknown;
      readonly initial?: unknown;
      readonly keyOf?: unknown;
@@ -2966,7 +2859,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      readonly evolve?: Readonly<Record<string, unknown>>;
      readonly events?: ReadonlyArray<{ readonly tag: string }>;
      readonly emit?: Readonly<Record<string, unknown>>;
-@@ -354,6 +358,22 @@ interface ViewImpl {
+@@ -354,6 +357,22 @@ interface ViewImpl {
    readonly on: ReadonlyArray<unknown>;
  }
  
@@ -2989,7 +2882,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
  interface SystemClass {
    readonly systemName: string;
    readonly ops: Readonly<Record<string, ExternalSystem.OpSpec>>;
-@@ -392,11 +412,9 @@ interface PolicyImpl {
+@@ -392,11 +411,9 @@ interface PolicyImpl {
    readonly module: Module;
    /** The handler's construction: the argument of `toLayer`. */
    readonly node: Node;
@@ -3004,7 +2897,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
  }
  
  interface SagaClass {
-@@ -421,15 +439,17 @@ type Journaled =
+@@ -421,15 +438,17 @@ type Journaled =
    | { readonly _tag: "Failure"; readonly rejection: V };
  
  /** One run of a saga, by its key. */
@@ -3024,7 +2917,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
    readonly done: boolean;
  }
  
-@@ -528,6 +548,10 @@ interface ViewSlot {
+@@ -528,6 +547,10 @@ interface ViewSlot {
    readonly key: V;
    /** `undefined` once the view deleted the key. */
    readonly state: V | undefined;
@@ -3035,7 +2928,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
  }
  
  /** A call to an external system: the answer is an input the solver picks. */
-@@ -548,8 +572,14 @@ interface Resume {
+@@ -548,8 +571,14 @@ interface Resume {
    readonly resume: number;
  }
  
@@ -3050,7 +2943,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
    /** What the event came from, as the policy is given it: a ref, or a view's key. */
    readonly source: V;
    /** The id of what the event came from. */
-@@ -670,6 +700,20 @@ const textOf = (value: V | undefined): string | undefined =>
+@@ -670,6 +699,20 @@ const textOf = (value: V | undefined): string | undefined =>
        ? value.term.text
        : undefined;
  
@@ -3071,7 +2964,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
  /**
   * The key an `AI.Process` declared by name carries. Nothing of
   * `@alchemy.run/ai` is imported: a policy that holds a process is only
-@@ -969,28 +1013,54 @@ export const locate = Effect.fn(function* (
+@@ -969,28 +1012,54 @@ export const locate = Effect.fn(function* (
      });
    }
  
@@ -3147,7 +3040,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
    });
  
    const policies: Array<PolicyImpl> = [];
-@@ -1019,7 +1089,7 @@ export const locate = Effect.fn(function* (
+@@ -1019,7 +1088,7 @@ export const locate = Effect.fn(function* (
          on: cls.definition.on,
          module: handler.module,
          node: handler.node,
@@ -3156,7 +3049,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
        });
    }
    const sagas: Array<SagaImpl> = [];
-@@ -1112,11 +1182,12 @@ export const locate = Effect.fn(function* (
+@@ -1112,11 +1181,12 @@ export const locate = Effect.fn(function* (
        .filter((name) => !rules.possible.includes(name))
        .map((name) => `${model.modelName}.${name}`),
    );
@@ -3172,20 +3065,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      ),
    );
    for (let grew = true; grew;) {
-@@ -1199,13 +1270,21 @@ export const search = Effect.fn(function* (
-   // rules, and its own, from any states their schemas allow.
-   const decisionRows = new Map<Decided, Induction.DecisionRow>();
-   for (const decision of decisions) {
--    const row = yield* Induction.decisionRow(solver, interpreter, decision);
-+    const row = yield* Induction.decisionRow(
-+      solver,
-+      interpreter,
-+      decision,
-+      options.decisionPathLimits?.get(decision.cls),
-+    );
-     decisionRows.set(decision, row);
-     unkept.push(...Induction.unkept([row]));
-     if (row.accepted === false) dead.push(decision.name);
+@@ -1206,6 +1276,9 @@ export const search = Effect.fn(function* (
    }
    const readers = (agg: Agg) =>
      decisions.filter((decision) => Object.values(decision.aggs).includes(agg));
@@ -3195,7 +3075,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
    /** The aggregates every command and every decision keeps in their schema: the proofs count for them. */
    const closed = new Set<Agg>();
    const ownRows = new Map<Agg, ReadonlyArray<Induction.Row>>();
-@@ -1220,7 +1299,7 @@ export const search = Effect.fn(function* (
+@@ -1220,7 +1293,7 @@ export const search = Effect.fn(function* (
      if (
        Schema.is(agg.definition.state as Schema.Schema<unknown>)(agg.cls.definition.initial) &&
        Induction.closed(rows) &&
@@ -3204,7 +3084,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      )
        closed.add(agg);
    }
-@@ -1228,7 +1307,7 @@ export const search = Effect.fn(function* (
+@@ -1228,7 +1301,7 @@ export const search = Effect.fn(function* (
    // that rules the state out is looked for, where only the aggregate's own commands write it.
    const suggested = new Map<string, Suggest.Suggestion | undefined>();
    for (const agg of aggs) {
@@ -3213,7 +3093,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      const rows = ownRows.get(agg)!;
      for (const name of agg.invariants)
        if (
-@@ -1259,7 +1338,7 @@ export const search = Effect.fn(function* (
+@@ -1259,7 +1332,7 @@ export const search = Effect.fn(function* (
          ),
        );
      // A decision's proof starts from every instance it reads in its schema.
@@ -3222,7 +3102,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
        if (!Object.values(decision.aggs).every((read) => closed.has(read))) continue;
        const row = decisionRows.get(decision)!;
        kept.set(
-@@ -1287,7 +1366,7 @@ export const search = Effect.fn(function* (
+@@ -1287,7 +1360,7 @@ export const search = Effect.fn(function* (
      if (!agg) return kept.get(owner)?.has(name) === true;
      return (
        agg.commands.every((command) => kept.get(`${owner}.${command.tag}`)?.has(name) === true) &&
@@ -3231,7 +3111,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      );
    };
    /**
-@@ -1313,7 +1392,7 @@ export const search = Effect.fn(function* (
+@@ -1313,7 +1386,7 @@ export const search = Effect.fn(function* (
        const relation = located.rules.relations.find((one) => one.name === row.name)!;
        const touched = new Set<Agg>(relation.aggs);
        for (const decision of decisions)
@@ -3240,7 +3120,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            for (const agg of Object.values(decision.aggs)) touched.add(agg);
        return row.verdict._tag === "Proved" && [...touched].every(settled) ? [row.name] : [];
      }),
-@@ -1493,6 +1572,8 @@ export const search = Effect.fn(function* (
+@@ -1493,6 +1566,8 @@ export const search = Effect.fn(function* (
      let reacting: string | undefined;
      /** The delivery a policy is handling, and how many commands it has sent or scheduled for it. */
      let delivering: Scope | undefined;
@@ -3249,7 +3129,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      /** The saga step in progress, and how many commands it has sent or scheduled. */
      let stepping: Scope | undefined;
      /** What gives the commands being sent their ids: the step of a saga, or the delivery of an event. */
-@@ -1502,12 +1583,12 @@ export const search = Effect.fn(function* (
+@@ -1502,12 +1577,12 @@ export const search = Effect.fn(function* (
            /** Names the run: the commands its steps send get ids from it. */
            readonly id: string;
            readonly journal: Map<string, Journaled>;
@@ -3264,7 +3144,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
          }
        | undefined;
      let stopped: Value.Stop | undefined;
-@@ -1658,6 +1739,7 @@ export const search = Effect.fn(function* (
+@@ -1658,6 +1733,7 @@ export const search = Effect.fn(function* (
        state: V,
        event: V,
        at: number,
@@ -3272,7 +3152,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      ) => Eval<void> = Effect.fnUntraced(function* (
        view: ViewImpl,
        origin: unknown,
-@@ -1665,6 +1747,7 @@ export const search = Effect.fn(function* (
+@@ -1665,6 +1741,7 @@ export const search = Effect.fn(function* (
        state: V,
        event: V,
        at: number,
@@ -3280,7 +3160,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      ) {
        const site: Site = { module: view.definition.module, node: view.definition.node };
        const tag = tagOf(event);
-@@ -1672,12 +1755,14 @@ export const search = Effect.fn(function* (
+@@ -1672,12 +1749,14 @@ export const search = Effect.fn(function* (
        const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
        if (tag === undefined || from === undefined || !consumes(view, tag, from, cls)) return;
        const entry = sequence.trail[at]!;
@@ -3297,7 +3177,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
        const routing = Value.obj({ event, source, state, envelope });
        const tags: Array<string> = [];
        for (const { route, key } of yield* routesOf(view, tag, from, routing, source)) {
-@@ -1692,7 +1777,8 @@ export const search = Effect.fn(function* (
+@@ -1692,7 +1771,8 @@ export const search = Effect.fn(function* (
          }
          const context = { key: ref, source, state, envelope, at: entry.inputs.now };
          const where = sequence.views.findIndex((slot) => slot.view === view && same(slot.key, key));
@@ -3307,7 +3187,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
          const before = view.stateful ? (current ?? view.initial) : Value.nil;
          const evolve = view.stateful
            ? yield* handlerOf(view, "evolve", tag, from, route)
-@@ -1701,9 +1787,6 @@ export const search = Effect.fn(function* (
+@@ -1701,9 +1781,6 @@ export const search = Effect.fn(function* (
          if (evolve) {
            const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
            after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
@@ -3317,7 +3197,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
          }
          const emit = yield* handlerOf(view, "emit", tag, from, route);
          const made = !view.declared
-@@ -1722,6 +1805,35 @@ export const search = Effect.fn(function* (
+@@ -1722,6 +1799,35 @@ export const search = Effect.fn(function* (
                ? [event]
                : [];
          const emitted = made.filter((out) => out._tag !== "Undef");
@@ -3353,7 +3233,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
          tags.push(...emitted.map((out) => tagOf(out) ?? "?"));
          for (const [nth, out] of emitted.entries()) {
            const emittedClass = out._tag === "Obj" ? out.brand?.cls : undefined;
-@@ -1930,6 +2042,7 @@ export const search = Effect.fn(function* (
+@@ -1930,6 +2036,7 @@ export const search = Effect.fn(function* (
            ...sent,
          });
          for (const [nth, event] of applied.events.entries()) {
@@ -3361,7 +3241,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
            for (const policy of policies)
              if (policy.from === agg.cls && policy.on.includes(cls))
-@@ -1939,6 +2052,7 @@ export const search = Effect.fn(function* (
+@@ -1939,6 +2046,7 @@ export const search = Effect.fn(function* (
                  id: instance.id,
                  event,
                  parent: at,
@@ -3369,7 +3249,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
                  key: `${at}/${nth}/${policy.name}`,
                });
            for (const view of located.views)
-@@ -1950,6 +2064,7 @@ export const search = Effect.fn(function* (
+@@ -1950,6 +2058,7 @@ export const search = Effect.fn(function* (
                  Value.undef,
                  event,
                  at,
@@ -3377,7 +3257,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
                );
          }
          return applied;
-@@ -2123,7 +2238,8 @@ export const search = Effect.fn(function* (
+@@ -2123,7 +2232,8 @@ export const search = Effect.fn(function* (
          for (const part of parts) {
            const instance = sequence.instances[part.instance]!;
            const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
@@ -3387,7 +3267,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
              const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
              for (const policy of policies)
                if (policy.from === part.agg.cls && policy.on.includes(cls))
-@@ -2133,12 +2249,13 @@ export const search = Effect.fn(function* (
+@@ -2133,12 +2243,13 @@ export const search = Effect.fn(function* (
                    id: instance.id,
                    event,
                    parent: at,
@@ -3402,7 +3282,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            }
          }
          return applied;
-@@ -2363,9 +2480,38 @@ export const search = Effect.fn(function* (
+@@ -2363,9 +2474,38 @@ export const search = Effect.fn(function* (
            unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
              Effect.succeed(effect(() => unschedule(agg, target, id, site))),
            ),
@@ -3444,7 +3324,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            ),
          }),
        ]),
-@@ -2378,12 +2524,15 @@ export const search = Effect.fn(function* (
+@@ -2378,12 +2518,15 @@ export const search = Effect.fn(function* (
      };
      const keyOf = (target: V | undefined): V | undefined =>
        target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
@@ -3466,7 +3346,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      };
  
      /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
-@@ -2408,19 +2557,21 @@ export const search = Effect.fn(function* (
+@@ -2408,19 +2551,21 @@ export const search = Effect.fn(function* (
            key,
            input: undefined,
            journal: new Map(),
@@ -3493,7 +3373,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
        return Effect.succeed(Value.undef);
      };
  
-@@ -2464,7 +2615,7 @@ export const search = Effect.fn(function* (
+@@ -2464,7 +2609,7 @@ export const search = Effect.fn(function* (
            key: existing?.key ?? key,
            input,
            journal: new Map(),
@@ -3502,7 +3382,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            waiting: undefined,
            done: false,
          };
-@@ -2495,9 +2646,86 @@ export const search = Effect.fn(function* (
+@@ -2495,9 +2640,86 @@ export const search = Effect.fn(function* (
        ]),
      );
  
@@ -3589,7 +3469,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
        const decision = decisions.find((decision) => decision.cls === host);
        if (decision)
          return Value.obj({
-@@ -2602,6 +2830,13 @@ export const search = Effect.fn(function* (
+@@ -2602,6 +2824,13 @@ export const search = Effect.fn(function* (
          }),
        );
      });
@@ -3603,7 +3483,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
      interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
        const name = signalOf(deferred);
        if (name === undefined)
-@@ -2613,7 +2848,7 @@ export const search = Effect.fn(function* (
+@@ -2613,7 +2842,7 @@ export const search = Effect.fn(function* (
            const frame = working;
            if (!frame)
              return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
@@ -3612,7 +3492,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            if (value) return Effect.succeed(value);
            frame.waiting = name;
            // Nothing that handles a failure handles a saga that is waiting.
-@@ -2717,7 +2952,7 @@ export const search = Effect.fn(function* (
+@@ -2717,7 +2946,7 @@ export const search = Effect.fn(function* (
          sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
          sequence.endings.push({
            saga: saga.name,
@@ -3621,7 +3501,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
            at: sequence.trail.length,
          });
        } else {
-@@ -2778,16 +3013,16 @@ export const search = Effect.fn(function* (
+@@ -2778,16 +3007,16 @@ export const search = Effect.fn(function* (
          // Reactions that wait at the same time run in no set order: this one may go last.
          // One is moved after each command a caller sends, so the orders tried grow with
          // the reactions, not with every way to shuffle them.
@@ -3644,7 +3524,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
          if (
            options.faults.reorder &&
            !sequence.moved &&
-@@ -2811,6 +3046,7 @@ export const search = Effect.fn(function* (
+@@ -2811,6 +3040,7 @@ export const search = Effect.fn(function* (
            refused: false,
          };
          delivering = delivery;
@@ -3652,7 +3532,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
          const asked = sequence.calls.length;
          const rejection = yield* interpreter
            .evaluate(policy.node, interpreter.moduleEnv(policy.module))
-@@ -2827,6 +3063,7 @@ export const search = Effect.fn(function* (
+@@ -2827,6 +3057,7 @@ export const search = Effect.fn(function* (
                      state: trigger.state ?? Value.undef,
                      envelope: Value.obj({
                        id: trigger.id,
@@ -3661,7 +3541,7 @@ index 675d3a0842de7b001022bc3d77f05e1e51cb7ddf..fccdb3f29443fa59899be294fe93ca98
                        commandId: parent.inputs.commandId,
                        correlationId: parent.inputs.commandId,
 diff --git a/src/Explore.ts b/src/Explore.ts
-index 677ba25cbf54d5382633350720d7cbeb8b805d91..5dca8872ca09f376d6af2aac2aa350127a0e812b 100644
+index 677ba25cbf54d5382633350720d7cbeb8b805d91..0403b1d1f1b9dbfef6cbcd22b48d927c7a19e329 100644
 --- a/src/Explore.ts
 +++ b/src/Explore.ts
 @@ -25,6 +25,7 @@ import type { Found, Move, Story } from "./Explore/internal/Search.ts";
@@ -3672,16 +3552,7 @@ index 677ba25cbf54d5382633350720d7cbeb8b805d91..5dca8872ca09f376d6af2aac2aa35012
  import * as Interpreter from "./Prove/internal/Interpreter.ts";
  import * as Paths from "./Prove/internal/Paths.ts";
  import * as Smt from "./Prove/internal/Smt.ts";
-@@ -77,6 +78,8 @@ export interface ModelOptions extends Source.Reading {
-    * @default 100000
-    */
-   readonly budget?: number;
-+  /** Override the maximum induction paths for individual decisions in this model. */
-+  readonly decisionPathLimits?: ModelSearch.Options["decisionPathLimits"];
-   /**
-    * The most instances of one aggregate callers address in a sequence.
-    * @default 2
-@@ -236,6 +239,7 @@ const reportModel = (
+@@ -236,6 +237,7 @@ const reportModel = (
      const loader = yield* Source.loader(options);
      const solver = yield* Smt.solver;
      const interpreter = Interpreter.make(loader, new Value.Run([]));
@@ -3689,15 +3560,7 @@ index 677ba25cbf54d5382633350720d7cbeb8b805d91..5dca8872ca09f376d6af2aac2aa35012
      loader.adopt(model);
      const located = yield* ModelSearch.locate(
        loader,
-@@ -261,6 +265,7 @@ const reportModel = (
-       {
-         depth,
-         budget: options.budget ?? 100_000,
-+        decisionPathLimits: options.decisionPathLimits,
-         instances: options.instances ?? 2,
-         faults: {
-           redeliver: options.faults?.redeliver ?? true,
-@@ -297,6 +302,7 @@ const reportAggregate = (
+@@ -297,6 +299,7 @@ const reportAggregate = (
      const { loader, definition } = yield* Paths.load(aggregate, options.source, options);
      const solver = yield* Smt.solver;
      const interpreter = Interpreter.make(loader, new Value.Run([]));
@@ -3857,7 +3720,7 @@ index a54d4bf03d9ac78f6b1b8389a195c78ae86539f7..e0f741b92bbd6a94e6c2eceabb84a787
   * Whether the real hash sets and hash maps give their items in the order a
   * path read them in. Where one does not, the real code took another path,
 diff --git a/src/Prove/internal/Induction.ts b/src/Prove/internal/Induction.ts
-index 8d443627e1d34d8fa11c84e383aa6d0bfc47db0d..aca19aa93d5b03f6b41856443b1ed0feba73e664 100644
+index 8d443627e1d34d8fa11c84e383aa6d0bfc47db0d..c8d8d2b7530f6c931ea9c55221c6ea6f836d376d 100644
 --- a/src/Prove/internal/Induction.ts
 +++ b/src/Prove/internal/Induction.ts
 @@ -191,27 +191,31 @@ export const rows = Effect.fn(function* (
@@ -3913,26 +3776,7 @@ index 8d443627e1d34d8fa11c84e383aa6d0bfc47db0d..aca19aa93d5b03f6b41856443b1ed0fe
  /** The name a report gives an aggregate's rule that a decision must keep. */
  export const ruleOf = (aggregate: string, name: string): string => `${aggregate}.${name}`;
  
-@@ -311,6 +325,7 @@ export const decisionRow = Effect.fn(function* (
-   solver: Smt.Solver,
-   interpreter: Interpreter,
-   impl: DecisionImpl,
-+  maxPaths = MAX_PATHS,
- ) {
-   const tag = impl.command.tag;
-   /** Each aggregate the decision reads, once, with its definition. */
-@@ -339,8 +354,8 @@ export const decisionRow = Effect.fn(function* (
-   let paths = 0;
-   let prefix: ReadonlyArray<number> | undefined = [];
-   while (prefix) {
--    if (++paths > MAX_PATHS) {
--      const many: Verdict = { _tag: "Unknown", reason: `${tag} has more than ${MAX_PATHS} paths` };
-+    if (++paths > maxPaths) {
-+      const many: Verdict = { _tag: "Unknown", reason: `${tag} has more than ${maxPaths} paths` };
-       all(many);
-       fits = worse(fits, many);
-       accepted ||= undefined;
-@@ -441,10 +456,14 @@ export const decisionRow = Effect.fn(function* (
+@@ -441,10 +455,14 @@ export const decisionRow = Effect.fn(function* (
        }
      }
      if (taken.step.applied._tag !== "Changed") continue;
@@ -3948,7 +3792,7 @@ index 8d443627e1d34d8fa11c84e383aa6d0bfc47db0d..aca19aa93d5b03f6b41856443b1ed0fe
              solver,
              impl.cls,
              sorted,
-@@ -452,10 +471,10 @@ export const decisionRow = Effect.fn(function* (
+@@ -452,10 +470,10 @@ export const decisionRow = Effect.fn(function* (
              run,
              taken.step,
              check.condition.success,
@@ -3961,7 +3805,7 @@ index 8d443627e1d34d8fa11c84e383aa6d0bfc47db0d..aca19aa93d5b03f6b41856443b1ed0fe
        solver,
        impl.cls,
        sorted,
-@@ -463,7 +482,7 @@ export const decisionRow = Effect.fn(function* (
+@@ -463,7 +481,7 @@ export const decisionRow = Effect.fn(function* (
        run,
        taken.step,
        taken.fits,
@@ -5234,19 +5078,10 @@ index 7629fd6e10c9036ffb01f34b87db26545702d601..d85256437d9ab334db91674d5047f510
    }
  
 diff --git a/src/Verify.ts b/src/Verify.ts
-index 54d140258b4ed32dfb15acd12e69b03f716d39a8..b361a0edf256c233dd3de80bd54b537c817281db 100644
+index 54d140258b4ed32dfb15acd12e69b03f716d39a8..fcefaea6b993ab3e77bc0f36f8e00397f7b19a9a 100644
 --- a/src/Verify.ts
 +++ b/src/Verify.ts
-@@ -63,6 +63,8 @@ export interface Options extends Prove.Reading {
-    * @default 100000
-    */
-   readonly budget?: number;
-+  /** Override the maximum induction paths for individual decisions in this model. */
-+  readonly decisionPathLimits?: Explore.ModelOptions["decisionPathLimits"];
-   /**
-    * The most instances of one aggregate callers address in a sequence.
-    * @default 2
-@@ -693,7 +695,10 @@ export const report = (
+@@ -693,7 +693,10 @@ export const report = (
    const from = callers(new Error("caller").stack, OWN);
    return Effect.gen(function* () {
      const source = options.source ?? (yield* locate(model.modelName, "Model", from));
@@ -5258,15 +5093,7 @@ index 54d140258b4ed32dfb15acd12e69b03f716d39a8..b361a0edf256c233dd3de80bd54b537c
      const implemented = yield* implementedBy(options.story);
      const explored = yield* Explore.report(model, {
        source,
-@@ -702,6 +707,7 @@ export const report = (
-       ...(implemented === undefined ? {} : { implemented }),
-       ...(options.depth === undefined ? {} : { depth: options.depth }),
-       ...(options.budget === undefined ? {} : { budget: options.budget }),
-+      ...(options.decisionPathLimits === undefined ? {} : { decisionPathLimits: options.decisionPathLimits }),
-       ...(options.instances === undefined ? {} : { instances: options.instances }),
-       ...(options.faults === undefined ? {} : { faults: options.faults }),
-       walks: options.walks ?? { count: 200 },
-@@ -1018,7 +1024,10 @@ export const aggregate = (
+@@ -1018,7 +1021,10 @@ export const aggregate = (
      const source = options.source ?? (yield* locate(target.aggregateName, "Aggregate", from));
      const failed = (error: { readonly message: string }) =>
        new VerifyError({ message: error.message });
