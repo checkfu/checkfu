@@ -73,6 +73,7 @@ const EndpointInventory = Html.ref("Integrations.endpointInventory", "h2")
 const Reveal = Schema.Struct({
 	...InboundEndpoint.fields,
 	event: Schema.optionalKey(Schema.String),
+	source_account: Schema.optionalKey(Schema.String),
 	secret: Schema.NullOr(Schema.Redacted(Schema.String)),
 })
 const Fields = Schema.Record(Schema.String, Schema.String)
@@ -132,6 +133,7 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 						automation_id: saved.automation_id,
 						path: saved.path,
 						...(saved.catalog_source === undefined ? {} : { catalog_source: saved.catalog_source }),
+						...(saved.source_account === undefined ? {} : { source_account: saved.source_account }),
 						...(saved.event === undefined ? {} : { event: saved.event }),
 						secret: saved.signing_secret === undefined ? null : Redacted.make(saved.signing_secret),
 					},
@@ -173,7 +175,7 @@ const setupProvider = ({ type, catalog_source }: typeof InboundEndpoint.Type) =>
 	}
 	return type === "linear" || type === "notion" || isEndpointWebhookSource(type) ? type : undefined
 }
-const registrationEnabled = (source: (typeof InboundEndpoint.Type)["type"]) =>
+const registrationEnabled = (source: string) =>
 	source !== "webhook" && source !== "discord" && source !== "notion"
 
 const automationHref = ({ automation_id }: Pick<typeof InboundEndpoint.Type, "automation_id">) =>
@@ -316,6 +318,8 @@ export const Integrations = Html.component({
 						? (catalog?.name ?? catalog_source)
 						: catalog_source
 			const destinationPage = valueOf(h.queries.destination)
+			const revealedEndpoint =
+				reveal === null ? undefined : page?.items.find(({ id }) => id === reveal.id)
 			const destinations = destinationPage?.items ?? []
 			const destination = destinations.find(({ id }) => id === automation)
 			const scoped = automationEndpointsOnly && automation !== ""
@@ -585,19 +589,26 @@ export const Integrations = Html.component({
 									},
 								}),
 								displayUrl(reveal, "created-endpoint-url"),
-								url === undefined || !registrationEnabled(reveal.type)
+								url === undefined || !registrationEnabled(reveal.catalog_source ?? reveal.type)
 									? null
 									: RegisterEndpoint(h, {
 											key: reveal.id,
 											props: {
 												id: reveal.id,
-												source: reveal.type,
+												source: reveal.catalog_source ?? reveal.type,
 												receiver: endpointHref(reveal, url),
+												...(reveal.catalog_source === undefined ||
+												reveal.source_account === undefined
+													? {}
+													: { account: reveal.source_account }),
+												...(revealedEndpoint?.subscription === undefined
+													? {}
+													: { subscription: revealedEndpoint.subscription }),
 												...(reveal.event === undefined ? {} : { event: reveal.event }),
 											},
 										}),
 
-								reveal.catalog_source === undefined
+								reveal.catalog_source === undefined || revealedEndpoint?.subscription !== undefined
 									? null
 									: Setup(h, {
 											key: reveal.id,
@@ -605,9 +616,7 @@ export const Integrations = Html.component({
 												id: reveal.id,
 												provider: "webhook",
 												catalogName: nameFor(reveal),
-												needsSecret:
-													endpoints?.find(({ id }) => id === reveal.id)?.needs_signing_secret !==
-													false,
+												needsSecret: revealedEndpoint?.needs_signing_secret !== false,
 											},
 										}),
 								reveal.secret === null
@@ -700,14 +709,20 @@ export const Integrations = Html.component({
 									: h.p
 											.attrs(sx(ui.codeSmall, ui.breakAnywhere, ui.muted))
 											.children(binding.source_account),
-								url === undefined || !registrationEnabled(binding.type) || reveal?.id === binding.id
+								url === undefined ||
+									!registrationEnabled(binding.catalog_source ?? binding.type) ||
+									reveal?.id === binding.id
 									? null
 									: RegisterEndpoint(h, {
 											key: binding.id,
 											props: {
 												id: binding.id,
-												source: binding.type,
+												source: binding.catalog_source ?? binding.type,
 												receiver: endpointHref(binding, url),
+												...(binding.catalog_source === undefined ||
+												binding.source_account === undefined
+													? {}
+													: { account: binding.source_account }),
 												...(binding.event === undefined ? {} : { event: binding.event }),
 												...(binding.subscription === undefined
 													? {}

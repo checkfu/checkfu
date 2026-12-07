@@ -1,0 +1,34 @@
+{
+	"exchanges": [
+		{
+			"body": "{\"error\":{\"code\":-32000,\"message\":\"No Browserless API token provided. Pass it as Authorization: Bearer <token> header, ?token= query parameter, or authenticate via OAuth.\"},\"id\":\"authorization-discovery\",\"jsonrpc\":\"2.0\"}",
+			"headers": {
+				"content-type": "application/json",
+				"www-authenticate": "Bearer resource_metadata=\"https://mcp.browserless.io/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\", error_description=\"No Browserless API token provided. Pass it as Authorization: Bearer <token> header, ?token= query parameter, or authenticate via OAuth.\""
+			},
+			"method": "POST",
+			"status": 401,
+			"url": "https://mcp.browserless.io/mcp/connector"
+		},
+		{
+			"body": "{\"authorization_servers\":[\"https://mcp.browserless.io\"],\"resource\":\"https://mcp.browserless.io/mcp\",\"scopes_supported\":[\"email\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.browserless.io/.well-known/oauth-protected-resource/mcp"
+		},
+		{
+			"body": "{\"authorization_endpoint\":\"https://mcp.browserless.io/oauth/authorize\",\"authorization_response_iss_parameter_supported\":true,\"code_challenge_methods_supported\":[\"S256\",\"plain\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"issuer\":\"https://mcp.browserless.io\",\"registration_endpoint\":\"https://mcp.browserless.io/oauth/register\",\"response_types_supported\":[\"code\"],\"scopes_supported\":[\"email\"],\"token_endpoint\":\"https://mcp.browserless.io/oauth/token\",\"token_endpoint_auth_methods_supported\":[\"none\",\"client_secret_basic\",\"client_secret_post\"]}",
+			"headers": {
+				"content-type": "application/json"
+			},
+			"method": "GET",
+			"status": 200,
+			"url": "https://mcp.browserless.io/.well-known/oauth-authorization-server"
+		}
+	],
+	"id": "browserless",
+	"url": "https://mcp.browserless.io/mcp/connector"
+}

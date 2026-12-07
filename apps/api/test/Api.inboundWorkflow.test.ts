@@ -315,6 +315,24 @@ it(
 						if (request.method === "DELETE") {
 							return { ok: true, status: 204, body: "", content_type: null, location: null }
 						}
+						const destination = new URL(request.url)
+						if (destination.hostname === "api.typeform.com") {
+							const tag = destination.pathname.startsWith("/forms/mismatched-fixture/")
+								? "other-webhook"
+								: destination.pathname.split("/").at(-1)
+							return {
+								ok: true,
+								status: 200,
+								body: JSON.stringify({
+									id: "fixture-receipt",
+									tag,
+									enabled: true,
+									verify_ssl: true,
+								}),
+								content_type: "application/json",
+								location: null,
+							}
+						}
 						if (request.body?.includes('"pull_request"') === true) {
 							return {
 								ok: true,
@@ -562,6 +580,103 @@ it(
 			expect(yield* postForm(payload)).toEqual(received)
 			expect(yield* request("DELETE", catalogPath)).toMatchObject({ status: 200 })
 			expect(yield* postForm(payload)).toMatchObject({ status: 404 })
+
+			const automated = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"catalog-typeform-vault",
+			)
+			const automatedPath = `/v1/inbound_bindings/${automated.id}`
+			const typeformRegistration = {
+				credential: registration.credential,
+				events: ["form_response"],
+				inputs: { form_id: "form-fixture" },
+			}
+			expect(
+				yield* request("POST", automatedPath + "/subscription", {
+					...typeformRegistration,
+					inputs: { ...typeformRegistration.inputs, form_id: "another-form" },
+				}),
+			).toMatchObject({ status: 400 })
+			expect(
+				yield* request("POST", automatedPath + "/subscription", {
+					...typeformRegistration,
+					inputs: { ...typeformRegistration.inputs, tag: "existing-third-party-webhook" },
+				}),
+			).toMatchObject({ status: 400 })
+			expect(sent).toHaveLength(4)
+			const autoRegistered = yield* request(
+				"POST",
+				automatedPath + "/subscription",
+				typeformRegistration,
+			)
+			expect(autoRegistered).toMatchObject({
+				status: 200,
+				body: { subscription: "registered", needs_signing_secret: false },
+			})
+			const requestBody = JSON.parse(sent[4]?.body ?? "null") as {
+				url: string
+				secret: string
+				event_types: unknown
+			}
+			expect(sent[4]).toMatchObject({
+				method: "PUT",
+				url: `https://api.typeform.com/forms/form-fixture/webhooks/${automated.id}`,
+			})
+			expect(requestBody).toMatchObject({
+				url: "https://hooks.example.com" + automated.path,
+				secret: expect.stringMatching(/^whsec_/u),
+				event_types: { form_response: true, form_response_partial: false },
+			})
+			expect(JSON.stringify(autoRegistered.body)).not.toContain(requestBody.secret)
+			expect(
+				yield* request("PUT", automatedPath + "/signing_secret", { signing_secret: formSecret }),
+			).toMatchObject({ status: 409 })
+			expect(yield* request("POST", automatedPath + "/subscription", typeformRegistration)).toEqual(
+				autoRegistered,
+			)
+			expect(sent).toHaveLength(5)
+			const autoSignature = createHmac("sha256", requestBody.secret)
+				.update(JSON.stringify(payload))
+				.digest("base64")
+			const autoDelivery = () =>
+				request("POST", automated.path, payload, {
+					"typeform-signature": "sha256=" + autoSignature,
+				})
+			expect(yield* autoDelivery()).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* request("DELETE", automatedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(sent[5]).toMatchObject({
+				method: "DELETE",
+				url: `https://api.typeform.com/forms/form-fixture/webhooks/${automated.id}`,
+			})
+			expect(yield* autoDelivery()).toMatchObject({ status: 404 })
+
+			const unconfirmed = yield* create<{ readonly id: string }>(
+				"/v1/inbound_bindings",
+				{ ...catalogInput, source_account: "mismatched-fixture" },
+				"catalog-typeform-unconfirmed",
+			)
+			const unconfirmedPath = `/v1/inbound_bindings/${unconfirmed.id}`
+			expect(
+				yield* request("PUT", unconfirmedPath + "/signing_secret", { signing_secret: formSecret }),
+			).toMatchObject({ status: 200 })
+			expect(
+				yield* request("POST", unconfirmedPath + "/subscription", {
+					...typeformRegistration,
+					inputs: { form_id: "mismatched-fixture" },
+				}),
+			).toMatchObject({ status: 200, body: { subscription: "uncertain" } })
+			expect(yield* request("DELETE", unconfirmedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "uncertain" },
+			})
+			expect(sent).toHaveLength(7)
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))

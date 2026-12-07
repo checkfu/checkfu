@@ -142,6 +142,9 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 							Redacted.value(payload.signing_secret),
 							workspaceId,
 						)
+						if (saved === "managed") {
+							return yield* reject(409, "This endpoint uses a Vault-managed subscription.")
+						}
 						if (saved === "invalid") {
 							return yield* reject(
 								400,

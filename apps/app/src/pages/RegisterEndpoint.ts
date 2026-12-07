@@ -63,11 +63,20 @@ class Register extends Command.Service<Register>()("dashboard/RegisterInboundEnd
 	)
 }
 
-const setupFor = ({ source, event }: { readonly source: string; readonly event?: string }) => {
+const setupFor = ({
+	source,
+	event,
+	account,
+}: {
+	readonly source: string
+	readonly event?: string
+	readonly account?: string
+}) => {
 	const setup = subscriptionSetup(source)
 	return setup === null ||
 		setup.send === null ||
 		(event !== undefined && subscriptionEvent(source, event) === null) ||
+		(account !== undefined && setup.accountInput === undefined) ||
 		setup.expires ||
 		!setup.canRemove ||
 		setup.secret === "held" ||
@@ -77,7 +86,11 @@ const setupFor = ({ source, event }: { readonly source: string; readonly event?:
 }
 
 const preparedFor = (
-	{ source, receiver }: { readonly source: string; readonly receiver: string },
+	{
+		id,
+		source,
+		receiver,
+	}: { readonly id: string; readonly source: string; readonly receiver: string },
 	setup: SubscriptionSetup,
 	model: {
 		readonly event: string
@@ -86,7 +99,10 @@ const preparedFor = (
 	},
 ) => {
 	const { event, inputs, settings } = model
-	const values = { inputs, settings }
+	const values = {
+		inputs: setup.endpointInput === undefined ? inputs : { ...inputs, [setup.endpointInput]: id },
+		settings,
+	}
 	try {
 		const { request } = subscribeRequest(source, {
 			...values,
@@ -151,6 +167,7 @@ export const RegisterEndpoint = Html.component({
 		source: Schema.String,
 		receiver: Schema.String,
 		event: Schema.optionalKey(Schema.String),
+		account: Schema.optionalKey(Schema.String),
 		subscription: Schema.optionalKey(Status),
 	}),
 	model: Schema.Struct({
@@ -195,7 +212,10 @@ export const RegisterEndpoint = Html.component({
 						value === undefined ? [] : [[id, value]],
 					),
 				),
-				inputs: {},
+				inputs:
+					props.account === undefined || setup?.accountInput === undefined
+						? {}
+						: { [setup.accountInput]: props.account },
 			}
 		},
 		update: {
@@ -295,23 +315,32 @@ export const RegisterEndpoint = Html.component({
 								Message.Event,
 							),
 					(["settings", "inputs"] as const).flatMap((group) =>
-						setup[group].map((field) =>
-							Field(
-								h,
-								{
-									id: `${props.id}-${group}-${field.id}`,
-									label: field.label,
-									...(field.help === undefined ? {} : { description: field.help }),
-								},
-								(attrs) => [
-									Input(h)
-										.attrs(attrs)
-										.value(model[group][field.id] ?? "")
-										.disabled(model.pending)
-										.on("input", ({ value }) => Message.Field({ group, id: field.id, value })),
-								],
+						setup[group]
+							.filter(({ id }) => group !== "inputs" || id !== setup.endpointInput)
+							.map((field) =>
+								Field(
+									h,
+									{
+										id: `${props.id}-${group}-${field.id}`,
+										label: field.label,
+										...(field.help === undefined ? {} : { description: field.help }),
+									},
+									(attrs) => [
+										Input(h)
+											.attrs({
+												...attrs,
+												...(group === "inputs" &&
+												field.id === setup.accountInput &&
+												props.account !== undefined
+													? { readonly: "" as const }
+													: {}),
+											})
+											.value(model[group][field.id] ?? "")
+											.disabled(model.pending)
+											.on("input", ({ value }) => Message.Field({ group, id: field.id, value })),
+									],
+								),
 							),
-						),
 					),
 					select(
 						"register-vault",

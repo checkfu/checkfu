@@ -15,6 +15,7 @@
 | box | needs a pre-registered client |
 | brandfetch | dynamic registration |
 | brevo | dynamic registration |
+| browserless | dynamic registration |
 | buffer | dynamic registration |
 | calcom | client-ID document (none) |
 | calendly | dynamic registration |
@@ -99,6 +100,7 @@
 | serpapi | refused: The server does not advertise authorization code support with PKCE. |
 | seven | dynamic registration |
 | slack | needs a pre-registered client |
+| smartlead | dynamic registration |
 | smartsheet | refused: The server does not advertise authorization code support with PKCE. |
 | square | dynamic registration |
 | stripe | dynamic registration |

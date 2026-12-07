@@ -6,10 +6,13 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome)(
-	"registers a repository endpoint with a scoped Vault key and reports uncertain vendor cleanup",
+it.skipIf(!required && !chrome).each([
+	{ label: "the GitHub repository", kind: "github" },
+	{ label: "the signed Typeform form", kind: "typeform" },
+] as const)(
+	"registers $label with a scoped Vault key and reports uncertain vendor cleanup",
 	{ timeout: 90_000, tags: ["acceptance"] },
-	async () => {
+	async ({ kind }) => {
 		assert.ok(chrome, "Set CHROME_PATH to run the incoming registration journey.")
 		const apiKey = "ck_registration_fixture"
 		const id = "inb_000000000000000000000041"
@@ -17,20 +20,39 @@ it.skipIf(!required && !chrome)(
 		const credentialId = "vcrd_000000000000000000000041"
 		const outsideId = "vcrd_000000000000000000000042"
 		const stamp = "2026-12-01T00:00:00.000Z"
+		const isCatalog = kind === "typeform"
+		const inputs = isCatalog
+			? { form_id: "form-fixture" }
+			: { owner: "fixture", repo: "event-routing" }
+		const [target, outside] = isCatalog
+			? [
+					"https://api.typeform.com/forms/form-fixture/webhooks/",
+					"https://api.typeform.com/forms/another/webhooks/",
+				]
+			: [
+					"https://api.github.com/repos/fixture/event-routing/hooks",
+					"https://api.github.com/repos/fixture/another/hooks",
+				]
 		const endpoint = {
 			id,
 			path: `/v1/incoming/${id}`,
-			type: "github",
 			automation_id: "aut_000000000000000000000041",
-			event: "issues.opened",
-			source_account: "42",
+			...(isCatalog
+				? {
+						type: "webhook",
+						catalog_source: "typeform",
+						event: "form_response",
+						source_account: "form-fixture",
+						needs_signing_secret: true,
+					}
+				: { type: "github", event: "issues.opened", source_account: "42" }),
 			metadata: {},
 			created_at: stamp,
 			updated_at: stamp,
 		}
 		const credential = (id: string, target: string) => ({
 			id,
-			display_name: id === credentialId ? "Repository hooks" : "Other repository",
+			display_name: id === credentialId ? "Matching webhook credential" : "Other account",
 			custody: "held",
 			archived_at: null,
 			updated_at: stamp,
@@ -52,8 +74,8 @@ it.skipIf(!required && !chrome)(
 				expect(path).toBe(bindingPath + "/subscription")
 				expect(await request.json()).toEqual({
 					credential: { vault_id: vaultId, credential_id: credentialId },
-					events: ["issues"],
-					inputs: { owner: "fixture", repo: "event-routing" },
+					events: [isCatalog ? "form_response" : "issues"],
+					inputs,
 					settings: {},
 				})
 				registered = true
@@ -84,10 +106,7 @@ it.skipIf(!required && !chrome)(
 					})
 				case `/v1/vaults/${vaultId}/credentials`:
 					return Response.json({
-						data: [
-							credential(outsideId, "https://api.github.com/repos/fixture/another/hooks"),
-							credential(credentialId, "https://api.github.com/repos/fixture/event-routing/hooks"),
-						],
+						data: [credential(outsideId, outside), credential(credentialId, target)],
 						next_page: null,
 					})
 				default:
@@ -137,8 +156,20 @@ it.skipIf(!required && !chrome)(
 							`document.getElementById(${JSON.stringify(id + "-register-event")}) === null`,
 						),
 					).toBe(true)
-					await set("inputs-owner", "fixture", "input")
-					await set("inputs-repo", "event-routing", "input")
+					if (isCatalog) {
+						expect(
+							await evaluate(
+								`(() => {
+									const field = document.getElementById(${JSON.stringify(id + "-inputs-form_id")})
+									const tag = document.getElementById(${JSON.stringify(id + "-inputs-tag")})
+									return [field?.value, field?.readOnly, tag === null]
+								})()`,
+							),
+						).toEqual(["form-fixture", true, true])
+					} else {
+						await set("inputs-owner", "fixture", "input")
+						await set("inputs-repo", "event-routing", "input")
+					}
 					await set("register-vault", vaultId)
 					await set("register-credential", credentialId)
 					expect(
