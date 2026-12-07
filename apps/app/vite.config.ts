@@ -63,7 +63,7 @@ export default defineConfig({
 								},
 								{
 									name: "session-reads",
-									test: /[/\\]src[/\\](?:effect-ui[/\\]SessionData|event-stream|event-tail|session-details-api|session-live)\.ts$/u,
+									test: /[/\\]src[/\\](?:effect-ui[/\\]SessionData|event-tail|session-details-api)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

@@ -21,6 +21,12 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import {
+	imageDraftSizeError,
+	imageDraftTooLarge,
+	SessionImageDraft,
+	sessionMessageBody,
+} from "../effect-ui/SessionImages.ts"
+import {
 	AnswerKind,
 	answerEvent,
 	Submission,
@@ -66,6 +72,9 @@ const SessionFind = Component.lazy("SessionFind", () =>
 )
 const SessionOutput = Component.lazy("SessionOutput", () =>
 	import("./SessionOutput.ts").then(({ SessionOutput }) => SessionOutput),
+)
+const SessionImagePicker = Component.lazy("SessionImagePicker", () =>
+	import("./SessionImagePicker.ts").then(({ SessionImagePicker }) => SessionImagePicker),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
 const ResourcesPanel = Html.ref("SessionDetail.resources", "section")
@@ -191,6 +200,8 @@ const Message = UiSchema.TaggedEnum({
 	SearchTranscript: { text: Schema.String },
 	MoveTranscriptMatch: { step: Schema.Literals([-1, 1]) },
 	SetDraft: { text: Schema.String },
+	ShowImages: {},
+	ImagesChanged: { images: Schema.Array(SessionImageDraft), reading: Schema.Boolean },
 	Send: {},
 	Interrupt: {},
 	OpenRename: {},
@@ -229,6 +240,9 @@ const Model = Schema.Struct({
 	resourcesOpen: Schema.Boolean,
 	inspectedTurn: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	draft: Schema.String,
+	images: Schema.Array(SessionImageDraft),
+	readingImages: Schema.Boolean,
+	showImages: Schema.Boolean,
 	signInRequired: Schema.Boolean,
 	restoredAnswer: Schema.NullOr(Schema.String),
 	toolReview: Schema.NullOr(Schema.Struct({ id: Schema.String, request: Schema.Int })),
@@ -313,6 +327,9 @@ export const SessionDetail = Html.component({
 			selectedMatch: null,
 			resourcesOpen: false,
 			draft: "",
+			images: [],
+			readingImages: false,
+			showImages: false,
 			signInRequired: false,
 			restoredAnswer: null,
 			toolReview: null,
@@ -373,7 +390,7 @@ export const SessionDetail = Html.component({
 				session.status !== "terminated" &&
 				!endedIn(model.tail)
 			const refresh = RefreshSession.make({ sessionId })
-			const write = (action: typeof SessionWrite.Type) =>
+			const write = (action: SessionWrite) =>
 				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
 					Message.Written({ receipt }),
 				)
@@ -386,6 +403,8 @@ export const SessionDetail = Html.component({
 			const hasDraft = () =>
 				model.rename !== null ||
 				model.draft.trim() !== "" ||
+				model.images.length > 0 ||
+				model.readingImages ||
 				draftedAnswer(model.answers) !== undefined
 			const requestSignIn = () =>
 				model.signInRequired
@@ -468,7 +487,15 @@ export const SessionDetail = Html.component({
 				}
 				case "Authenticated": {
 					const restoredAnswer = draftedAnswer(model.answers) ?? null
-					return $.evolve({ signInRequired: false, restoredAnswer, toolReview: null }).run(
+					return $.evolve({
+						signInRequired: false,
+						restoredAnswer,
+						toolReview: null,
+						readingImages: false,
+						sendError: model.readingImages
+							? "Choose the interrupted image selection again."
+							: model.sendError,
+					}).run(
 						...(model.rename !== null
 							? [HtmlCommand.focus(RenameInput, () => Component.noop)]
 							: restoredAnswer === null
@@ -579,21 +606,32 @@ export const SessionDetail = Html.component({
 					const selected = matches[(index + message.step + matches.length) % matches.length]
 					return selected === undefined ? model : selectMatch(model.search, selected.seq)
 				}
+				case "ShowImages":
+					return $.evolve({ showImages: true })
+				case "ImagesChanged":
+					return $.evolve({ images: message.images, readingImages: message.reading })
 				case "Send": {
 					if (
 						model.signInRequired ||
 						!open ||
 						history === undefined ||
 						model.sending ||
+						model.readingImages ||
 						waiting.size > 0 ||
-						model.draft.trim() === "" ||
+						(model.draft.trim() === "" && model.images.length === 0) ||
+						imageDraftTooLarge(model.draft, model.images) ||
 						model.draft.length > MAX_MESSAGE_TEXT_LENGTH
 					) {
 						return model
 					}
-					const sendKey = submission(model.sendKey, model.draft)
+					const text = model.draft.trim() === "" ? "" : model.draft
+					const images = model.images
+					const sendKey = submission(
+						model.sendKey,
+						JSON.stringify(sessionMessageBody(text, images)),
+					)
 					return $.evolve({ sendKey, sending: true, sendError: null }).run(
-						write(SessionWrite.Send({ text: model.draft, key: sendKey.key })),
+						write(SessionWrite.Send({ text, images, key: sendKey.key })),
 					)
 				}
 				case "Interrupt": {
@@ -728,7 +766,12 @@ export const SessionDetail = Html.component({
 								sending: false,
 								sendError: error,
 								sendKey: refused ? model.sendKey : null,
-								draft: !refused && action.text === model.draft ? "" : model.draft,
+								draft:
+									!refused && (action.text === model.draft || model.draft.trim() === "")
+										? ""
+										: model.draft,
+								images: refused ? model.images : [],
+								showImages: refused && model.showImages,
 							})
 						case "Interrupt":
 							return $.evolve({
@@ -903,7 +946,9 @@ export const SessionDetail = Html.component({
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
 			const automation = session.automation_run
-			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
+			const draftError =
+				lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH) ??
+				(imageDraftTooLarge(model.draft, model.images) ? imageDraftSizeError : undefined)
 			const jumpToLatest =
 				latestTranscriptMessage(events) === undefined
 					? null
@@ -913,8 +958,9 @@ export const SessionDetail = Html.component({
 			const canSend =
 				history !== undefined &&
 				!model.sending &&
+				!model.readingImages &&
 				waiting.size === 0 &&
-				model.draft.trim() !== "" &&
+				(model.draft.trim() !== "" || model.images.length > 0) &&
 				draftError === undefined
 			const pendingTool = open
 				? [...waiting].find(
@@ -1196,6 +1242,24 @@ export const SessionDetail = Html.component({
 											: h.p
 													.attrs({ id: "session-message-error", ...sx(ui.controlError) })
 													.children(draftError),
+										model.showImages
+											? SessionImagePicker(h, {
+													props: {
+														images: model.images,
+														text: model.draft,
+														disabled: model.sending,
+													},
+													onEmit: {
+														Changed: ({ images, reading }) =>
+															Message.ImagesChanged({ images, reading }),
+													},
+													fallback: () =>
+														h.p.attr("role", "status").children("Loading image picker…"),
+												})
+											: Button(h, { type: "button", size: "sm", variant: "outline" })
+													.disabled(model.sending)
+													.on("click", Message.ShowImages())
+													.children("Attach images"),
 										h.div
 											.attrs(sx(styles.composerActions))
 											.children(

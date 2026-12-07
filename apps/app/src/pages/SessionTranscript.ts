@@ -188,7 +188,18 @@ function entry<M>(
 		case "system.message":
 			return h.p.attrs(sx(ui.controlHint, ui.preserveLines)).children(textOf(event.content, "\n"))
 		case "user.message":
-			return bubble(h, "You", matchedText(h, textOf(event.content, "\n"), match))
+			return bubble(h, "You", [
+				...matchedText(h, textOf(event.content, "\n"), match),
+				...event.content
+					.filter((part) => part.type === "image")
+					.map(({ file_id }, index) => {
+						const path = `/v1/files/${encodeURIComponent(file_id)}/content`
+						return h.a
+							.key(`${index}:${file_id}`)
+							.attrs({ href: path, download: "", ...sx(ui.link) })
+							.children(`Download image ${index + 1}`)
+					}),
+			])
 		case "agent.message": {
 			const text = textOf(event.content)
 			return bubble(h, "Agent", matchedText(h, text, match), event.truncated === true, {
