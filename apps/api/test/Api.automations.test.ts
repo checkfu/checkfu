@@ -355,18 +355,43 @@ it("clears workflow defaults and removes the Automation from the default Agent f
 			const list = (path: string) =>
 				call<{ data: ReadonlyArray<AutomationBody> }>(apiFetch, "GET", path)
 			expect((yield* list(byAgent)).body.data.map(({ id }) => id)).toEqual([saved.body.id])
-			const updated = yield* call<AutomationBody>(
-				apiFetch,
-				"POST",
-				`/v1/automations/${saved.body.id}`,
-				{
-					agent: null,
-					environment_id: null,
-					initial_events: null,
-				},
-			)
+			const path = `/v1/automations/${saved.body.id}`
+			const agentOnly = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				revision: saved.body.revision,
+				environment_id: null,
+			})
+			expect(agentOnly.status).toBe(200)
+			expect(agentOnly.body).toMatchObject({
+				id: saved.body.id,
+				revision: saved.body.revision + 1,
+				agent: { id: agentId, version: 1 },
+				environment_id: null,
+				initial_events: base.initial_events,
+			})
+			expect((yield* list(byAgent)).body.data.map(({ id }) => id)).toEqual([saved.body.id])
+			const environmentOnly = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				revision: agentOnly.body.revision,
+				agent: null,
+				environment_id: environmentId,
+			})
+			expect(environmentOnly.status).toBe(200)
+			expect(environmentOnly.body).toMatchObject({
+				id: saved.body.id,
+				revision: agentOnly.body.revision + 1,
+				agent: null,
+				environment_id: environmentId,
+				initial_events: base.initial_events,
+			})
+			expect((yield* list(byAgent)).body.data).toEqual([])
+			const updated = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				revision: environmentOnly.body.revision,
+				environment_id: null,
+				initial_events: null,
+			})
 			expect(updated.status).toBe(200)
 			expect(updated.body).toMatchObject({
+				id: saved.body.id,
+				revision: environmentOnly.body.revision + 1,
 				agent: null,
 				environment_id: null,
 				initial_events: null,
