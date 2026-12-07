@@ -1,4 +1,4 @@
-import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
+import { sessionModelSpendLimitOf } from "./MarkSessionModelSpendBlocked.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"

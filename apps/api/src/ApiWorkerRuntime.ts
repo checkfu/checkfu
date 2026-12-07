@@ -12,8 +12,8 @@ import {
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { MarkSessionModelSpendBlocked } from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
-import type { ModelSpendStopReason } from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
+import { MarkSessionModelSpendBlocked } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
+import type { ModelSpendStopReason } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
 import { ModelRequest } from "@checkfu/domain/Usage/ModelRequest.aggregate"
 import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {

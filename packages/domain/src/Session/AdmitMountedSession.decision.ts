@@ -1,4 +1,4 @@
-import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
+import { sessionModelSpendLimitOf } from "./MarkSessionModelSpendBlocked.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { AutomationId, WorkflowSessionLink } from "../Automation/Automation.id.ts"
 import * as Schema from "effect/Schema"

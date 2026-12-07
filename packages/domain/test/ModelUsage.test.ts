@@ -26,10 +26,8 @@ import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { messageContent, SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
 import { SendUserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
-import {
-	MarkSessionModelSpendBlocked,
-	SetSessionModelSpendLimit,
-} from "../src/Session/SetSessionModelSpendLimit.command.ts"
+import { MarkSessionModelSpendBlocked } from "../src/Session/MarkSessionModelSpendBlocked.command.ts"
+import { UpdateSession } from "../src/Session/UpdateSession.command.ts"
 import { ModelRequest } from "../src/Usage/ModelRequest.aggregate.ts"
 import { BeginModelUsage, SettleModelUsage } from "../src/Usage/RecordModelUsage.command.ts"
 import {
@@ -364,7 +362,12 @@ it.effect.each(["failure", "late reply"] as const)(
 			const second = request("limited_second")
 			const third = request("limited_third", 2)
 			const clearOrChangeLimit = (limit_micro_usd: number | null) =>
-				sessions.send(new SetSessionModelSpendLimit({ session_id, limit_micro_usd }))
+				sessions.send(
+					new UpdateSession({
+						session_id,
+						changes: { model_spend_limit_micro_usd: limit_micro_usd },
+					}),
+				)
 			yield* begin.send(first)
 			yield* begin.send(first)
 			expect(yield* Effect.result(begin.send(second))).toMatchObject({

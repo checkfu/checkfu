@@ -173,13 +173,12 @@ To inspect the same receipts in the CLI, run `checkfu sessions:usage:requests li
 
 ### Set a model spend limit
 
-The limit applies to Checkfu-managed model requests for the Session. Set `model_spend_limit_micro_usd` at creation or update the limit later. One micro-USD is one millionth of a US dollar. A zero limit blocks new managed requests. A request already in flight can still settle and bring the total above the limit.
+The limit applies to Checkfu-managed model requests for the Session. Set `model_spend_limit_micro_usd` at creation, or change it later with a Session update; send `null` to clear it. One micro-USD is one millionth of a US dollar. A zero limit blocks new managed requests. A request already in flight can still settle and bring the total above the limit.
 
 ```ts
-await client.sessions.usage.setLimit(session.id, { limit_micro_usd: 250_000 })
-const current = await client.sessions.retrieve(session.id)
+const current = await client.sessions.update(session.id, { model_spend_limit_micro_usd: 250_000 })
 console.log(current.model_spend_limit_micro_usd)
-await client.sessions.usage.setLimit(session.id, { limit_micro_usd: null })
+await client.sessions.update(session.id, { model_spend_limit_micro_usd: null })
 ```
 
 When the limit is cleared, the Session omits `model_spend_limit_micro_usd`. Review the request receipts after a spend stop. If every settled request has a known cost, raise the limit above the known subtotal or clear it. If a settled request shows **Cost unavailable**, clear the limit to continue with managed requests. Send a new `user.message` to start a turn after updating the limit. See [Session stop reasons](/reference/events#stop-reasons).

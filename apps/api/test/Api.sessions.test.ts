@@ -187,30 +187,35 @@ it(
 					expect(created.model_spend_limit_micro_usd).toBe(10_000)
 					expect((yield* create(20_000)).status).toBe(409)
 					const path = `/v1/sessions/${created.id}`
-					const update = (limit_micro_usd: number | null, resource = path) =>
+					const update = (limit: number | null, resource = path) =>
 						sendRequest(fetch, {
 							method: "POST",
-							path: resource + "/usage/limit",
+							path: resource,
 							headers: AUTH_HEADERS,
-							body: { limit_micro_usd },
+							body: { model_spend_limit_micro_usd: limit },
 						})
 					for (const limit of [10_000, 0, 200_000]) {
 						const saved = yield* update(limit)
 						expect(saved.status).toBe(200)
-						expect(yield* Effect.promise(() => saved.json())).toEqual({
-							type: "session_model_spend_limit",
-							session_id: created.id,
-							limit_micro_usd: limit,
+						expect(yield* Effect.promise(() => saved.json())).toMatchObject({
+							id: created.id,
+							type: "session",
+							model_spend_limit_micro_usd: limit,
+							status: "idle",
+							turn: 0,
 						})
 						const current = yield* read(path)
 						expect(yield* Effect.promise(() => current.json())).toMatchObject({
 							id: created.id,
 							model_spend_limit_micro_usd: limit,
-							status: "idle",
-							turn: 0,
 						})
 					}
-					expect((yield* update(null)).status).toBe(200)
+					expect((yield* update(-1)).status).toBe(400)
+					const clearedResponse = yield* update(null)
+					expect(clearedResponse.status).toBe(200)
+					expect(yield* Effect.promise(() => clearedResponse.json())).not.toHaveProperty(
+						"model_spend_limit_micro_usd",
+					)
 					const cleared = yield* read(path)
 					expect(yield* Effect.promise(() => cleared.json())).not.toHaveProperty(
 						"model_spend_limit_micro_usd",

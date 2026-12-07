@@ -94,9 +94,9 @@ class SaveLimit extends Command.Service<SaveLimit>()("dashboard/SaveSessionModel
 	static readonly layer = this.toLayer(({ sessionId, limit }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest("sessions.usage.setLimit", {
+				await apiRequest("sessions.update", {
 					path: { session_id: sessionId },
-					body: { limit_micro_usd: limit },
+					body: { model_spend_limit_micro_usd: limit },
 					signal,
 				})
 				return Message.LimitSaved()

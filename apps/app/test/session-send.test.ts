@@ -253,10 +253,10 @@ it.each([
 				if (path.startsWith(`${usagePath}/requests?`)) {
 					return { body: { data: [], next_page: null } }
 				}
-				if (method === "POST" && path === `${usagePath}/limit`) {
-					expect(body).toEqual({ limit_micro_usd: 2_000_000 })
+				if (method === "POST" && path === sessionPath) {
+					expect(body).toEqual({ model_spend_limit_micro_usd: 2_000_000 })
 					limit = 2_000_000
-					return { body: {} }
+					return { body: { ...session, model_spend_limit_micro_usd: limit } }
 				}
 			},
 		})

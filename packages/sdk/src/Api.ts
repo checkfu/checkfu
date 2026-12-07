@@ -1308,6 +1308,12 @@ export const UpdateSessionBody = Schema.Struct({
 				"Explicit credentials for named servers. Servers not named keep their credential while their URL stays the same; the others are matched again in the session's vaults.",
 		}),
 	),
+	model_spend_limit_micro_usd: Schema.optionalKey(
+		Schema.NullOr(SessionModelSpendLimit).annotate({
+			description:
+				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
+		}),
+	),
 })
 export type UpdateSessionBody = typeof UpdateSessionBody.Type
 
@@ -1827,17 +1833,6 @@ export const SessionResourceItem = Schema.Union([
 	Schema.Struct({ ...FileMount.fields, ...resourceTimestamps }),
 ])
 export type SessionResourceItem = typeof SessionResourceItem.Type
-
-export const SetSessionModelSpendLimitBody = Schema.Struct({
-	limit_micro_usd: Schema.NullOr(SessionModelSpendLimit).annotate({
-		description: "Limit in millionths of one US dollar. Send a JSON or YAML null to clear it.",
-	}),
-})
-export const SessionModelSpendLimitResource = Schema.Struct({
-	type: Schema.Literal("session_model_spend_limit"),
-	session_id: SessionId,
-	...SetSessionModelSpendLimitBody.fields,
-})
 
 export const UpdateSessionResourceBody = Schema.Struct({
 	authorization_token: RepositoryTokenText.annotate({
@@ -4157,7 +4152,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Update a session")
 			.annotate(
 				OpenApi.Description,
-				"Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed.",
+				"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -4372,25 +4367,6 @@ const Sessions = HttpApiGroup.make("sessions")
 						},
 					],
 				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("setModelSpendLimit", "/v1/sessions/:session_id/usage/limit", {
-			params: sessionParams,
-			payload: SetSessionModelSpendLimitBody,
-			success: SessionModelSpendLimitResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Set or remove a session model spend limit")
-			.annotate(
-				OpenApi.Description,
-				"The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "sessions.usage",
-				"x-forge-method-name": "setLimit",
-				"x-checkfu-endpoint": { group: "sessions", endpoint: "setModelSpendLimit" },
-				"x-checkfu-mcp": { name: "sessions_setModelSpendLimit", destructive: false },
 			}),
 	)
 	.add(

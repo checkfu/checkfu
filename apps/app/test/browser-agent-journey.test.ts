@@ -2293,7 +2293,7 @@ it.skipIf(!required && !chrome)(
 							sessionId = ((await real.clone().json()) as { id: string }).id
 							return real
 						}
-						if (request.method !== "POST" || !path.endsWith("/usage/limit")) {
+						if (request.method !== "POST" || path !== `/v1/sessions/${sessionId}`) {
 							return apiFetch(request)
 						}
 						limitWrites.push(await request.clone().json())
@@ -2618,8 +2618,8 @@ it.skipIf(!required && !chrome)(
 									"the uncommitted edit retained with its error",
 								)
 								expect(limitWrites).toEqual([
-									{ limit_micro_usd: 60_000 },
-									{ limit_micro_usd: 70_000 },
+									{ model_spend_limit_micro_usd: 60_000 },
+									{ model_spend_limit_micro_usd: 70_000 },
 								])
 								expect(
 									(await owner.sessions.retrieve(started.id)).model_spend_limit_micro_usd,

@@ -7,10 +7,7 @@ import { AddSessionFile, RemoveSessionResource } from "@checkfu/domain/Session/S
 import { AddSessionFileDecision } from "@checkfu/domain/Session/SessionFiles.decision"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import {
-	SetSessionModelSpendLimit,
-	sessionModelSpendLimitOf,
-} from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
+import { sessionModelSpendLimitOf } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
 	harnessModelProvider,
@@ -1624,27 +1621,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
-			.handle("setModelSpendLimit", ({ params, payload }) =>
-				Effect.gen(function* () {
-					const sessionId = params.session_id
-					yield* requireAdmitted(sessionId)
-					const receipt = yield* sessions.send(
-						new SetSessionModelSpendLimit({
-							session_id: sessionId,
-							limit_micro_usd: payload.limit_micro_usd,
-						}),
-					)
-					const current = yield* sessionViews.get(Session.ref(sessionId), { atLeast: receipt })
-					if (Option.isNone(current)) {
-						return yield* reject(503, `Session ${sessionId} is not ready yet.`)
-					}
-					return {
-						type: "session_model_spend_limit" as const,
-						session_id: sessionId,
-						limit_micro_usd: payload.limit_micro_usd,
-					}
-				}).pipe(handled),
-			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const sessionId = params.session_id
@@ -1661,6 +1637,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								...(payload.title === undefined ? {} : { title: payload.title }),
 								...(metadata === undefined || metadata === current.metadata ? {} : { metadata }),
 								...(configuration === undefined ? {} : { configuration }),
+								...(payload.model_spend_limit_micro_usd === undefined
+									? {}
+									: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 							},
 						}),
 					)

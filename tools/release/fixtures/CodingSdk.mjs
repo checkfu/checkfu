@@ -29,7 +29,7 @@ const operations = {
 	outputs: () => client.sessions.outputs.retrieve(input.id),
 	history: () => client.sessions.outputs.history(input.id, input.query),
 	usage: () => client.sessions.usage.retrieve(input.id),
-	setSpendLimit: () => client.sessions.usage.setLimit(input.id, input.body),
+	update: () => client.sessions.update(input.id, input.body),
 	usageRequests: () => client.sessions.usage.requests.list(input.id),
 	download: async () => ({
 		bytes: Buffer.from(await client.files.bytes(input.id)).toString("base64"),

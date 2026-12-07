@@ -6870,6 +6870,14 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "modelSpendLimitMicroUsd",
+			flagName: "model-spend-limit-micro-usd",
+			wireName: "model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -6912,11 +6920,18 @@ const sessionsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title, metadata, MCP servers or tools; the fields left out keep their values. A title or metadata change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7586,53 +7601,6 @@ const sessionsUsageRetrieveCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced.",
-	),
-)
-
-const sessionsUsageSetLimitCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "sessions:usage set-limit",
-	apiGroup: "sessions",
-	apiEndpoint: "setModelSpendLimit",
-	hasBody: true,
-	flags: [
-		{
-			propName: "sessionId",
-			flagName: "session-id",
-			wireName: "session_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "limitMicroUsd",
-			flagName: "limit-micro-usd",
-			wireName: "limit_micro_usd",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-	],
-}
-
-const sessionsUsageSetLimitCommand = CommandMake(
-	"set-limit",
-	{
-		sessionId: FlagString("session-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
-		),
-		limitMicroUsd: FlagInt("limit-micro-usd").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription(
-				"Limit in millionths of one US dollar. Send a JSON or YAML null to clear it.",
-			),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(sessionsUsageSetLimitCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9735,7 +9703,6 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Manage sessions:usage"),
 			CommandWithSubcommands([
 				sessionsUsageRetrieveCommand,
-				sessionsUsageSetLimitCommand,
 				...(extras?.["sessions:usage"] ?? ([] as const)),
 			]),
 		),
