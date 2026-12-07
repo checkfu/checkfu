@@ -10,7 +10,7 @@ import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
 	"runs a scoped MCP step and keeps its credential out of workflow results",
-	{ timeout: 300_000, tags: ["acceptance"] },
+	{ timeout: 900_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const token = `workflow-tool-${crypto.randomUUID()}`
 		const origin = "https://tools.example.com"
@@ -38,6 +38,8 @@ it(
 			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
 				oauthProviderUrl: upstream.url,
 				signal,
+				waitForApply: true,
+				startupTimeoutMs: 720_000,
 				fixture: {
 					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
 					stack: "WorkflowToolFixture",
