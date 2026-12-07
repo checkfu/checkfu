@@ -4,7 +4,7 @@ import type {
 	CreateAutomationBody,
 	TestAutomationBody,
 } from "@checkfu/sdk/Api"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	automationWorkflowTestFixture,
@@ -192,6 +192,77 @@ describe("automation workflows through native Workers", () => {
 			expect((await apiJson(`${path}/steps/1/output`, { signal })).status).toBe(404)
 			expect((await output()).status).toBe(404)
 			expect((await run()).body.steps?.[0]?.stored_output?.preview).toBeUndefined()
+		},
+	)
+
+	it(
+		"physically erases stored workflow outputs when an entire workspace is erased",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const workspace = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Output retention check" },
+				signal,
+			})
+			expect(workspace.status).toBe(201)
+			const headers = { [WORKSPACE_HEADER]: workspace.body.id }
+			const result = "work".repeat(20_000)
+			const automation = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { ...headers, "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Workspace-owned report",
+					start: "produce",
+					nodes: {
+						produce: {
+							type: "code",
+							script: 'return "work".repeat(20000);',
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				},
+				signal,
+			})
+			expect(automation.status).toBe(201)
+			const start = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${automation.body.id}/run`,
+				{
+					method: "POST",
+					headers,
+					signal,
+				},
+			)
+			expect(start.status).toBe(201)
+			const path = `/v1/automation_runs/${start.body.id}`
+			const hash = sha256Hex(JSON.stringify(result))
+			await expect
+				.poll(() => apiJson(path, { headers, signal }), { timeout: 25_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						steps: [{ stored_output: { sha256: hash } }, { node: "done" }],
+					},
+				})
+			const physical = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(worker().stage, "AutomationWorkflowFixture"),
+					`workflow-output/default/${workspace.body.id}/${automation.body.id}/${start.body.id}/${hash}`,
+				)
+			expect((await physical()).status).toBe(200)
+			expect(
+				await apiJson("/v1/erasure_jobs", {
+					method: "POST",
+					headers,
+					body: { scope_kind: "workspace" },
+					signal,
+				}),
+			).toMatchObject({ status: 201, body: { status: "completed" } })
+			expect((await physical()).status).toBe(404)
+			expect((await apiJson(`${path}/steps/1/output`, { headers, signal })).status).toBe(404)
 		},
 	)
 
