@@ -419,6 +419,63 @@ it.skipIf(!required && !chrome)(
 
 					await openEndpoints()
 					await browse()
+					await find("Connectors", "clockify")
+					await click("Set up Clockify MCP")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.querySelector('ul[aria-label="MCP authentication"]')?.textContent.includes("X-Api-Key") === true`,
+							),
+						"the scoped Clockify API-key header guidance",
+					)
+					await until(
+						() =>
+							evaluate<boolean>(`[...document.querySelectorAll("a")].some(link =>
+								link.textContent === "Use in new agent" &&
+								new URL(link.href).searchParams.get("server") === "https://api.clockify.me/mcp-server/mcp" &&
+								[...new URL(link.href).searchParams.keys()].length === 1
+							)`),
+						"the Clockify agent setup link containing only the MCP address",
+					)
+
+					await openEndpoints()
+					await browse()
+					await find("Connectors", "workable")
+					await click("Set up Workable MCP")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.querySelector('ul[aria-label="MCP authentication"]')?.textContent.includes("until Workable Support adds it") === true`,
+							),
+						"the Workable OAuth callback requirement",
+					)
+
+					await openEndpoints()
+					await browse()
+					await find("Connectors", "freshservice")
+					await click("Set up Freshservice MCP")
+					await until(
+						() =>
+							evaluate<boolean>(`(() => {
+							const copy = document.querySelector('ul[aria-label="MCP authentication"]')?.textContent ?? "";
+							return copy.includes("Growth, Pro, and Enterprise") &&
+								copy.includes("Freshworks Developer account") && copy.includes("clients without OAuth");
+						})()`),
+						"Freshservice plan, developer account and individual key setup",
+					)
+					await fill("#catalog-mcp-subdomain", "fixture")
+					await until(
+						() =>
+							evaluate<boolean>(`[...document.querySelectorAll("a")].some(link =>
+							link.textContent === "Use in new agent" &&
+							new URL(link.href).searchParams.get("server") === "https://fixture.freshservice.com/mcp" &&
+							[...new URL(link.href).searchParams.keys()].length === 1
+						)`),
+						"the Freshservice agent setup link carrying only the tenant MCP address",
+					)
+
+					await openEndpoints()
+					await browse()
 					await find("Triggers", "schedule")
 					await click("Create scheduled automation", "a")
 					await until(
