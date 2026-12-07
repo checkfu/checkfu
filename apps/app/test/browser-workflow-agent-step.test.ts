@@ -401,7 +401,15 @@ it.skipIf(!required && !chrome)(
 							const secondStepSession = continued.steps[2]?.session_id
 							assert.ok(firstStepSession && secondStepSession)
 							expect(secondStepSession).not.toBe(firstStepSession)
+							expect(await client.sessions.retrieve(secondStepSession)).toMatchObject({
+								automation_run: {
+									automation_id: automation.id,
+									run_id: continued.id,
+									node: "agent_1",
+								},
+							})
 							const runHref = `/automations/${automation.id}/runs/${continued.run}?runs=completed`
+							const stepHref = `${runHref}#run-step-3`
 							await withDashboard(
 								apiFetch,
 								(origin) =>
@@ -469,27 +477,53 @@ it.skipIf(!required && !chrome)(
 												const link = row?.querySelector('a[href^="/sessions/"]')
 												return row?.querySelector('strong')?.textContent.trim() === 'agent_1' &&
 													new URL(link?.href ?? location.href).pathname === ${JSON.stringify(`/sessions/${secondStepSession}`)} &&
-													new URL(link.href).searchParams.get('from') === ${JSON.stringify(runHref)}
+													new URL(link.href).searchParams.get('from') === ${JSON.stringify(stepHref)}
 											})()`),
-											"focus on the exact run step with a Session link back to this run",
+											"focus on the exact run step with a Session link back to that step",
 											5000,
 										)
 										await press("Tab")
 										await press("Tab")
 										await press("Enter")
+										const seeSession = () =>
+											until(
+												() =>
+													evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${secondStepSession}`)} &&
+												document.querySelector('[aria-label="Session transcript"]')?.textContent.includes('Index this response: Reviewed: Acknowledge an exchange for intake.') === true`),
+												"the recorded second Agent Session and its original task",
+											)
+										await seeSession()
+										const sessionHref = await evaluate<string>(
+											"location.pathname + location.search",
+										)
+										await send("Network.clearBrowserCookies")
+										await send("Page.reload")
 										await until(
 											() =>
-												evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${secondStepSession}`)} &&
-												document.querySelector('[aria-label="Session transcript"]')?.textContent.includes('Index this response: Reviewed: Acknowledge an exchange for intake.') === true`),
-											"the recorded second Agent Session and its original task",
+												evaluate<boolean>(`location.pathname === '/sign-in' &&
+												new URLSearchParams(location.search).get('redirect') === ${JSON.stringify(sessionHref)}`),
+											"sign-in preserving the Session and its return step",
 										)
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await click("Sign in")
+										await seeSession()
+										expect(
+											await evaluate<
+												Array<string>
+											>(`[...document.querySelectorAll('nav[aria-label="Breadcrumb"] a, aside[aria-label="Session activity and settings"] a')]
+											.filter(link => ['Run #${continued.run}', 'Open run'].includes(link.textContent.trim()))
+											.map(link => link.getAttribute('href'))`),
+										).toEqual([stepHref, stepHref])
 										await click(`Run #${continued.run}`, "a")
 										await until(
 											() =>
-												evaluate<boolean>(
-													`location.pathname + location.search === ${JSON.stringify(runHref)} && document.querySelector('[aria-label="Workflow path"]') !== null`,
-												),
-											"returning to the originating run with its history filter",
+												evaluate<boolean>(`(() => {
+												const row = document.activeElement;
+												return location.pathname + location.search + location.hash === ${JSON.stringify(stepHref)} &&
+													row?.id === 'run-step-3' && row.querySelector('strong')?.textContent === 'agent_1' &&
+													row.getBoundingClientRect().top < innerHeight && row.getBoundingClientRect().bottom > 0;
+											})()`),
+											"focus restored to the exact recorded Workflow step on the filtered run",
 										)
 									}),
 								TEST_API_KEY,

@@ -71,7 +71,8 @@ export const readSessionPosition = (raw: string | undefined): number | undefined
 		: undefined
 }
 
-const runPath = /^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?$/u
+const runPath =
+	/^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?(?:#run-step-[1-9][0-9]*)?$/u
 
 export const sessionOrigin = (from: string | undefined, sessionId?: string) => {
 	const href = returnTo(from)
