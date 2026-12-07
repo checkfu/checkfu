@@ -11,6 +11,7 @@ import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
 	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
+	MAX_AUTOMATION_SCRIPT_INPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationScriptCall, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -33,13 +34,13 @@ const isArguments = Schema.is(Schema.JsonObject)
 const isAttemptTrace = Schema.is(Schema.Array(AutomationActionAttempt))
 
 const messages = {
-	code_input_too_large: "The script input exceeds 64 KiB.",
+	code_input_too_large: "The script input exceeds its size limit.",
 	code_unavailable: "The workflow script sandbox is unavailable.",
 	code_timeout: "The workflow script timed out.",
 	code_failed: "The workflow script could not complete.",
 	code_result_invalid: "The script must return a JSON value.",
 	code_state_invalid: "The script must store JSON values under string keys.",
-	code_result_too_large: "The script result exceeds 2 KiB.",
+	code_result_too_large: "The script result exceeds its size limit.",
 	code_call_limit: "The script exceeded its tool call limit.",
 	code_tool_result_too_large: "The script tool result exceeds 256 KiB.",
 	code_tool_arguments_invalid: "A script tool takes a JSON object as its argument.",
@@ -167,7 +168,11 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 		return {
 			run: Effect.fn(function* ({ call_id, workspace_id, request }) {
 				const input = JSON.stringify(request.input)
-				if (utf8.encode(input).length > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
+				const inputLimit =
+					request.large_outputs === true
+						? MAX_AUTOMATION_SCRIPT_INPUT_BYTES
+						: MAX_AUTOMATION_DECISION_INPUT_BYTES
+				if (utf8.encode(input).length > inputLimit) {
 					return yield* Effect.fail(refusal("code_input_too_large"))
 				}
 				const tools = Object.keys(request.tools ?? {})
@@ -182,6 +187,7 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 							input,
 							script: request.script,
 							timeout: request.timeout,
+							...(request.large_outputs === true ? { large_outputs: true as const } : {}),
 							...(calls === undefined ? {} : { tools }),
 							...(request.state === undefined ? {} : { state: request.state }),
 						},

@@ -809,6 +809,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/automation_runs/{automation_run_id}/resume",
 						"/v1/automation_runs/{automation_run_id}/signal_token",
 						"/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
+						"/v1/automation_runs/{automation_run_id}/steps/{position}/output",
 						"/v1/automations",
 						"/v1/automations/test",
 						"/v1/automations/test_tools",

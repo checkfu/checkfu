@@ -45,6 +45,13 @@ export const AutomationScriptCall = Schema.Struct({
 })
 export type AutomationScriptCall = typeof AutomationScriptCall.Type
 
+export const AutomationStoredOutput = Schema.Struct({
+	size_bytes: PositiveInt,
+	sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+	preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+}).annotate({ identifier: "AutomationStoredOutput" })
+export type AutomationStoredOutput = typeof AutomationStoredOutput.Type
+
 export const AutomationRunStep = Schema.Struct({
 	node: AutomationNodeId,
 	type: Schema.Literals([
@@ -70,6 +77,7 @@ export const AutomationRunStep = Schema.Struct({
 	input_tokens: Schema.optionalKey(NonNegativeInt),
 	error: Schema.optionalKey(Schema.Struct({ type: ErrorType, message: ErrorMessage })),
 	output: Schema.optionalKey(Schema.Json),
+	stored_output: Schema.optionalKey(AutomationStoredOutput),
 	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
 	attempts: Schema.optionalKey(Schema.Array(AutomationActionAttempt)),
 	session_id: Schema.optionalKey(ResourceId),
@@ -103,7 +111,13 @@ export const AutomationRunStep = Schema.Struct({
 			}),
 		).check(Schema.isMaxLength(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
 	),
-}).annotate({ identifier: "AutomationRunStep" })
+})
+	.check(
+		Schema.makeFilter((step) => step.output === undefined || step.stored_output === undefined, {
+			expected: "one output, either inline or stored",
+		}),
+	)
+	.annotate({ identifier: "AutomationRunStep" })
 export type AutomationRunStep = typeof AutomationRunStep.Type
 
 export const AutomationRunStatus = Schema.Literals([

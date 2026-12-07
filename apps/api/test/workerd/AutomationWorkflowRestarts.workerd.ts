@@ -5,7 +5,7 @@ import type {
 	AutomationRunResource,
 	ListAutomationRunsResponse,
 } from "@checkfu/sdk/Api"
-import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	automationWorkflowTestFixture,
@@ -14,7 +14,7 @@ import {
 	WORKER_SETUP_TIMEOUT,
 } from "./AutomationWorkflowTestFixture.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { artifactBucketName, localR2, sha256Hex, startAlchemyDev } from "./WorkerdStack.ts"
 
 // Allow the Worker to boot before applying the alarm and HTTP polling deadlines below.
 const WORKER_RESTART_TIMEOUT = 540_000
@@ -134,6 +134,89 @@ describe("automation workflow recovery through native Workers", () => {
 				body: { body: { item: "keep this delivery" } },
 			})
 			expect(await history()).toEqual(originalHistory)
+		},
+	)
+
+	it(
+		"resumes a workflow with its stored step output after a Worker crash",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const text = "work".repeat(24 * 1024)
+			const id = await createWorkflow(
+				{
+					name: "Resume with stored output",
+					start: "produce",
+					nodes: {
+						produce: {
+							type: "code",
+							script: 'return "work".repeat(24576);',
+							then: { out: "review", error: null },
+						},
+						review: {
+							...reviewGraph.nodes.review,
+							then: { approved: "read", declined: null, timed_out: null },
+						},
+						read: {
+							type: "code",
+							script: "return nodes.produce.output.length;",
+							then: { out: "done", error: null },
+						},
+						done: {
+							type: "end",
+							result: "The measured output is {{nodes.read.output}} characters.",
+						},
+					},
+				},
+				signal,
+			)
+			const queued = await apiJson<AutomationRunQueued>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queued.status).toBe(201)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			const digest = sha256Hex(JSON.stringify(text))
+			const stage = worker().stage
+			const stored = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(stage, "AutomationWorkflowRestartFixture"),
+					`workflow-output/default/${DEFAULT_WORKSPACE_ID}/${id}/${queued.body.id}/${digest}`,
+				)
+			await expect
+				.poll(() => apiJson(path, { signal }), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "waiting",
+						steps: [{ node: "produce", stored_output: { sha256: digest } }, { node: "review" }],
+					},
+				})
+			const original = await stored()
+			expect(await original.json()).toBe(text)
+			const etag = original.headers.get("etag")
+			expect(etag).toBeTruthy()
+
+			await worker().crash()
+			await start(stage, signal)
+			expect(
+				await apiJson(`${path}/approval`, {
+					method: "POST",
+					body: { node: "review", resolution: "approved" },
+					signal,
+				}),
+			).toMatchObject({ status: 200 })
+			await expect
+				.poll(() => apiJson(path, { signal }), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: `The measured output is ${text.length} characters.`,
+					},
+				})
+			expect((await stored()).headers.get("etag")).toBe(etag)
 		},
 	)
 

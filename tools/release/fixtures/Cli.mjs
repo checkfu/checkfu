@@ -658,6 +658,33 @@ assert.deepEqual(recorded.trigger, { type: "manual" })
 assert.ok(recorded.session_id)
 assert.ok((await run(["automations", "archive", ...onDemandId])).archived_at)
 
+const child = await run(["automations", "create"], {
+	name: "CLI workflow check",
+	start: "done",
+	nodes: { done: { type: "end", result: "Ready" } },
+})
+const parent = await run(["automations", "create"], {
+	name: "CLI workflow output",
+	start: "check",
+	nodes: {
+		check: { type: "run", automation_id: child.id, then: { out: "done", error: null } },
+		done: { type: "end", result: "{{nodes.check.output.result}}" },
+	},
+})
+const parentRun = await run(["automations", "run", "--automation-id", parent.id])
+const checked = await waitForRun(parentRun.id, "succeeded")
+const { output: childOutput } = await run([
+	"automation-runs",
+	"step-output",
+	"--automation-run-id",
+	parentRun.id,
+	"--position",
+	"1",
+])
+assert.equal(childOutput.status, "succeeded")
+assert.equal(childOutput.result, "Ready")
+assert.deepEqual(childOutput, checked.steps[0].output)
+
 const graph = {
 	start: "gate",
 	nodes: {

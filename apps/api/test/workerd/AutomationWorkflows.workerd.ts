@@ -4,6 +4,7 @@ import type {
 	CreateAutomationBody,
 	TestAutomationBody,
 } from "@checkfu/sdk/Api"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	automationWorkflowTestFixture,
@@ -13,7 +14,13 @@ import {
 } from "./AutomationWorkflowTestFixture.ts"
 import type { WorkflowGraph } from "./AutomationWorkflowTestFixture.ts"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
-import { stageObjectInventory, stripAnsi } from "./WorkerdStack.ts"
+import {
+	artifactBucketName,
+	localR2,
+	sha256Hex,
+	stageObjectInventory,
+	stripAnsi,
+} from "./WorkerdStack.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
 	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
@@ -96,6 +103,166 @@ describe("automation workflows through native Workers", () => {
 			})
 			expect(await read()).toMatchObject({ body: { revision: 3, values: {} } })
 			expect(await run()).toMatchObject({ exit: "out", output: 0 })
+		},
+	)
+
+	it(
+		"passes a stored 100 KiB script result to the next step",
+		{ timeout: 80_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const value = "x".repeat(100 * 1024)
+			const id = await createWorkflow(
+				{
+					name: "Use a large workflow result",
+					start: "produce",
+					nodes: {
+						produce: {
+							type: "code",
+							script: 'return "x".repeat(100 * 1024);',
+							then: { out: "measure", error: null },
+						},
+						measure: {
+							type: "code",
+							script: "return nodes.produce.output.length;",
+							then: { out: "done", error: null },
+						},
+						done: { type: "end", result: "{{nodes.measure.output}}" },
+					},
+				},
+				signal,
+			)
+			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			const run = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			await expect
+				.poll(async () => (await run()).body.status, { timeout: 20_000 })
+				.toMatch(/^(succeeded|failed)$/u)
+			expect(await run()).toMatchObject({
+				status: 200,
+				body: {
+					status: "succeeded",
+					steps: [
+						{
+							node: "produce",
+							stored_output: {
+								size_bytes: 100 * 1024 + 2,
+								sha256: sha256Hex(JSON.stringify(value)),
+								preview: JSON.stringify(value).slice(0, 256),
+							},
+						},
+						{ node: "measure", output: 100 * 1024 },
+						{ node: "done" },
+					],
+				},
+			})
+			expect(await apiJson(`${path}/steps/1/output`, { signal })).toMatchObject({
+				status: 200,
+				body: { output: value },
+			})
+			const output = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(worker().stage, "AutomationWorkflowFixture"),
+					`workflow-output/default/${DEFAULT_WORKSPACE_ID}/${id}/${queued.body.id}/${sha256Hex(JSON.stringify(value))}`,
+				)
+			expect(await (await output()).json()).toBe(value)
+			const workspace = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Other workflow outputs" },
+				signal,
+			})
+			expect(workspace.status).toBe(201)
+			expect(
+				(
+					await apiJson(`${path}/steps/1/output`, {
+						headers: { "x-checkfu-workspace": workspace.body.id },
+						signal,
+					})
+				).status,
+			).toBe(404)
+			expect(await apiJson(`${path}/delivery`, { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(`${path}/steps/1/output`, { signal })).status).toBe(404)
+			expect((await output()).status).toBe(404)
+			expect((await run()).body.steps?.[0]?.stored_output?.preview).toBeUndefined()
+		},
+	)
+
+	it(
+		"physically erases stored workflow outputs when an entire workspace is erased",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const workspace = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Output retention check" },
+				signal,
+			})
+			expect(workspace.status).toBe(201)
+			const headers = { [WORKSPACE_HEADER]: workspace.body.id }
+			const result = "work".repeat(20_000)
+			const automation = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { ...headers, "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Workspace-owned report",
+					start: "produce",
+					nodes: {
+						produce: {
+							type: "code",
+							script: 'return "work".repeat(20000);',
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				},
+				signal,
+			})
+			expect(automation.status).toBe(201)
+			const start = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${automation.body.id}/run`,
+				{
+					method: "POST",
+					headers,
+					signal,
+				},
+			)
+			expect(start.status).toBe(201)
+			const path = `/v1/automation_runs/${start.body.id}`
+			const hash = sha256Hex(JSON.stringify(result))
+			await expect
+				.poll(() => apiJson(path, { headers, signal }), { timeout: 25_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						steps: [{ stored_output: { sha256: hash } }, { node: "done" }],
+					},
+				})
+			const physical = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(worker().stage, "AutomationWorkflowFixture"),
+					`workflow-output/default/${workspace.body.id}/${automation.body.id}/${start.body.id}/${hash}`,
+				)
+			expect((await physical()).status).toBe(200)
+			expect(
+				await apiJson("/v1/erasure_jobs", {
+					method: "POST",
+					headers,
+					body: { scope_kind: "workspace" },
+					signal,
+				}),
+			).toMatchObject({ status: 201, body: { status: "completed" } })
+			expect((await physical()).status).toBe(404)
+			expect((await apiJson(`${path}/steps/1/output`, { headers, signal })).status).toBe(404)
 		},
 	)
 
