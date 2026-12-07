@@ -542,7 +542,7 @@ it.for(["tool", "script", "repeatable script"] as const)(
 					{ signal },
 				)
 				throw new Error(
-					`The first write never arrived. Run status: ${body.status}. Step errors: ${body.steps.map((step) => step.error?.type ?? step.exit).join(", ")}.`,
+					`The first write never arrived. Run status: ${body.status}. Step errors: ${(body.steps ?? []).map((step) => step.error?.type ?? step.exit).join(", ")}.`,
 					{ cause: error },
 				)
 			}
