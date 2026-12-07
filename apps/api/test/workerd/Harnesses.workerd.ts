@@ -4889,7 +4889,7 @@ it.for(["pi", "deepseek"] as const)(
 					expect(found).toContain(`- ${connectorEcho}: Echo a text back.`)
 					expect(disabled).toBe("No matching tools found.")
 				}
-				const namespaces = decodeNamespaces(outputs.at(-1) ?? "")
+				const namespaces = decodeNamespaces(outputs.at(-1)?.trimEnd().split("\n").at(-1) ?? "")
 				expect(
 					namespaces.map(({ name, description }) => ({
 						name,
