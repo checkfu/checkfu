@@ -146,7 +146,7 @@ it.skipIf(!required && !chrome)(
 							"the catalog before saving a key",
 						)
 						expect(beforeKey.map(({ id }) => id)).not.toContain(selectedModel)
-						await fill(control("Environment name"), "Reading list workspace")
+						expect(await evaluate<boolean>(`Boolean(${control("Environment name")})`)).toBe(false)
 						const draftDocument = await evaluate<number>("performance.timeOrigin")
 						await until(
 							() =>
@@ -258,11 +258,9 @@ it.skipIf(!required && !chrome)(
 						)
 						await click("button", selectedModel)
 						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe(selectedModel)
-						expect(await evaluate<string>(`(${control("Environment name")})?.value`)).toBe(
-							"Reading list workspace",
-						)
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(draftDocument)
 						await click("button", "Create agent")
+						await fill(control("Environment name"), "Reading list workspace")
 						await click("button", "Create environment")
 						await click("button", "Start session")
 						const currentSession = () =>

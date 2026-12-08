@@ -15,6 +15,7 @@ export const SessionStartIssue = Schema.Literals([
 	"environment",
 	"task",
 	"options",
+	"attachment",
 	"resources",
 	"credentials",
 	"checking",

@@ -6,7 +6,13 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
+import {
+	enterDashboardKey,
+	openSessionContext,
+	openSessionOptions,
+	until,
+	withChrome,
+} from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -197,6 +203,7 @@ it.skipIf(!required && !chrome)(
 								await openSessionOptions(evaluate)
 								await fill("Title", title)
 								await fill("Task", task)
+								await openSessionContext(evaluate)
 								await click("Memory store")
 								await choose("Store", "Shared notes")
 								await choose("Access", "Read only")
@@ -438,6 +445,7 @@ it.skipIf(!required && !chrome)(
 								await openSessionOptions(evaluate)
 								await fill("Title", nextTitle)
 								await fill("Task", nextTask)
+								await openSessionContext(evaluate)
 								await click("Memory store")
 								await choose("Store", "Shared notes")
 								await click("New agent")

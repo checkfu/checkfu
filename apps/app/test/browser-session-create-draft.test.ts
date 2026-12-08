@@ -39,6 +39,13 @@ it.skipIf(!required && !chrome)(
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
 								const { click, fill, text } = connectionControls(browser)
+								const viewport = (width: number, height: number) =>
+									send("Emulation.setDeviceMetricsOverride", {
+										width,
+										height,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
 								const abandon = () => openDashboardLink(evaluate, "/agents")
 								const keepDraft = async () => {
 									await until(
@@ -70,6 +77,11 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await openDraft()
 								await text("Create your first agent")
+								expect(
+									await evaluate<boolean>(
+										`document.querySelector('#session-setup-environment') === null`,
+									),
+								).toBe(true)
 								await abandon()
 								await until(
 									() =>
@@ -94,8 +106,37 @@ it.skipIf(!required && !chrome)(
 										`document.getElementById('session-setup-environment')?.value`,
 									),
 								).toBe(environmentName)
+								await viewport(390, 844)
 								await click("Create environment")
 								await text("Workspace")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const context = document.getElementById('session-context');
+										const start = document.querySelector('#create-session button[type=submit]');
+										const bounds = start?.getBoundingClientRect();
+										return context?.open === false && start?.disabled === false &&
+											bounds.top >= 0 && bounds.bottom <= innerHeight;
+									})()`),
+									"a visible Start session action with optional context collapsed",
+								)
+								await click("Resources and credentials", "summary")
+								await click("Repository")
+								await click("Resources and credentials", "summary")
+								await until(
+									() =>
+										evaluate<boolean>("document.getElementById('session-context')?.open === false"),
+									"the closed resource group with a repository that needs a URL",
+								)
+								await click("Review attached resources")
+								await until(
+									() =>
+										evaluate<boolean>(`document.getElementById('session-context')?.open === true &&
+										document.activeElement?.id === 'session-resources'`),
+									"the resource warning reopens the correct group and moves focus there",
+								)
+								await click("Remove repository")
+								await viewport(1280, 900)
 								const oldTask = "Check the returned books before closing."
 								await fill("#session-task", oldTask)
 								await abandon()
@@ -133,6 +174,11 @@ it.skipIf(!required && !chrome)(
 								await openDashboardLink(evaluate, "/files")
 								await click(filename, "a")
 								await click("Use in new session", "a")
+								await until(
+									() =>
+										evaluate<boolean>("document.getElementById('session-context')?.open === true"),
+									"the optional context open for an attached File",
+								)
 								await until(
 									() => evaluate<boolean>(`document.getElementById('session-task')?.value === ''`),
 									"a fresh Session task",

@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionContext, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 
@@ -584,6 +584,7 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await fill("#session-task", task)
+								await openSessionContext(evaluate)
 								await click("Choose a saved File")
 								await choose("workspace-saved-file", second)
 								const options = await evaluate<Record<string, string>>(`Object.fromEntries(
@@ -811,6 +812,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 								await click("Sign in")
+								await openSessionContext(evaluate)
 								await click("Choose a saved File")
 								await contains("Load more Files")
 								await search("missing report")
@@ -1668,6 +1670,7 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 									await click("Sign in")
 									await contains("New session")
+									await openSessionContext(evaluate)
 									await until(
 										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
 										"file attachment control",
@@ -1727,6 +1730,21 @@ it.skipIf(!required && !chrome)(
 										})
 										if (input === inputs[0]) {
 											await contains("The file could not be uploaded")
+											await evaluate(`document.querySelector('#session-context > summary').click()`)
+											await until(
+												() =>
+													evaluate<boolean>(
+														"document.getElementById('session-context')?.open === false",
+													),
+												"the resource group collapsed during attachment recovery",
+											)
+											await click("Review attachment")
+											await until(
+												() =>
+													evaluate<boolean>(`document.getElementById('session-context')?.open === true &&
+													document.activeElement?.id === 'session-attachment'`),
+												"the attachment recovery visible and focused",
+											)
 											expect(
 												await evaluate<boolean>(
 													"Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Start session').disabled",
@@ -1835,6 +1853,7 @@ it.skipIf(!required && !chrome)(
 									}
 									await send("Page.navigate", { url: origin + "/sessions/new" })
 									await contains("New session")
+									await openSessionContext(evaluate)
 									await until(
 										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
 										"file attachment control",
