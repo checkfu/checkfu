@@ -296,6 +296,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automations",
+				name: "retrieve-version",
+				httpMethod: "GET",
+				path: "/v1/automations/{automation_id}/versions/{revision}",
+			},
+			{
+				group: "automations",
 				name: "run",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}/run",

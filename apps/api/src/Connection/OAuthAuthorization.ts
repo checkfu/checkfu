@@ -1,3 +1,4 @@
+import { mcpAuthorizationOptions } from "@checkfu/integrations/mcp-authorization"
 import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
 import { oauthEndpoint, oauthFetch, oauthScopes, refreshAt } from "./OAuthHttp.ts"
@@ -209,7 +210,7 @@ export const startOAuthAuthorization = async (
 		throw new Error("The authorization callback changed.")
 	}
 	const { startAuthorization } = await import("@modelcontextprotocol/client")
-	return startAuthorization(prepared.profile.issuer, {
+	const start = await startAuthorization(prepared.profile.issuer, {
 		metadata: metadataOf(prepared),
 		clientInformation: clientInformation(prepared.profile),
 		redirectUrl: redirect,
@@ -217,6 +218,17 @@ export const startOAuthAuthorization = async (
 		state,
 		...(prepared.profile.resource === null ? {} : { resource: prepared.profile.resource }),
 	})
+	const options = mcpAuthorizationOptions(
+		prepared.profile.server_url,
+		prepared.profile.issuer,
+		prepared.profile.authorization_endpoint,
+	)
+	for (const [key, value] of Object.entries(options ?? {})) {
+		if (!start.authorizationUrl.searchParams.has(key)) {
+			start.authorizationUrl.searchParams.set(key, value)
+		}
+	}
+	return start
 }
 
 export const exchangeOAuthCode = async (

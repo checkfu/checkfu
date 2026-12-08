@@ -18,6 +18,65 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"opens an earlier Automation version without changing the live workflow",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const automation = await client.automations.create({
+							name: "Route reports",
+							start: "original",
+							nodes: { original: { type: "end", result: "Original rule" } },
+						})
+						await client.automations.update(automation.id, {
+							revision: automation.revision,
+							name: "Route inventory reports",
+							start: "updated",
+							nodes: { updated: { type: "end", result: "Updated rule" } },
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/${automation.id}`,
+								})
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Version history")
+								await click("View version")
+								await text("Route reports · Revision 1")
+								await click("Workflow YAML", "summary")
+								await text("result: Original rule")
+								await fill("#automation-version-revision", "2")
+								await click("View version")
+								await text("Route inventory reports · Revision 2")
+							}),
+						)
+						expect(await client.automations.retrieve(automation.id)).toMatchObject({
+							revision: 2,
+							start: "updated",
+							run_count: 0,
+						})
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"filters completed Automation runs across revisions without hiding older matching runs",
 	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {

@@ -790,6 +790,76 @@ it("runs a workflow without Automation defaults", () =>
 		}),
 	))
 
+it("previews only the selected workflow step using sample outputs", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const graph = {
+				start: "source",
+				nodes: {
+					source: {
+						type: "http",
+						method: "POST",
+						url: "https://example.com/receipts",
+						guard: { ask: "Is this receipt ready to send?" },
+						then: { out: "check", error: null, refused: null },
+					},
+					check: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{nodes.source.output.ready}}", op: "equals", to: true }] },
+								then: "review",
+							},
+						],
+						else: null,
+					},
+					review: {
+						type: "decide",
+						input: "May we send {{trigger.body.title}}?",
+						question: { type: "yes_no", ask: "Is it ready?" },
+						then: { yes: null, no: null, unsure: null },
+					},
+				},
+			}
+			const trigger = { body: { title: "Inventory" } }
+			const selected = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "check", samples: { source: { output: { ready: true } } } },
+			})
+			expect(selected.status).toBe(200)
+			expect(selected.body).toMatchObject({
+				verdict: "completed",
+				steps: [{ node: "check", type: "if", exit: "case_1" }],
+			})
+			const model = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "review" },
+			})
+			expect(model.body).toMatchObject({
+				verdict: "waiting",
+				steps: [{ node: "review", type: "decide", exit: null }],
+			})
+			const guarded = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "source" },
+			})
+			expect(guarded.body).toMatchObject({
+				verdict: "waiting",
+				steps: [{ node: "source", type: "http", exit: null }],
+			})
+			const absent = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "removed" },
+			})
+			expect(absent.status).toBe(400)
+		}),
+	),
+)
+
 it("returns resolved tool arguments from Preview without admitting a run", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -848,6 +918,48 @@ it("returns resolved tool arguments from Preview without admitting a run", () =>
 			})
 			const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
 			expect(runs.body).toMatchObject({ data: [] })
+		}),
+	))
+
+it("retrieves immutable workflow definitions by revision after a live edit", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Publish changes",
+				start: "done",
+				nodes: { done: { type: "end", result: "first version" } },
+			})
+			expect(saved.status).toBe(201)
+			const path = `/v1/automations/${saved.body.id}`
+			const updated = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				name: "Publish an update",
+				start: "updated",
+				nodes: { updated: { type: "end", result: "second version" } },
+			})
+			expect(updated.status).toBe(200)
+			expect(updated.body.revision).toBe(2)
+
+			const first = yield* call(apiFetch, "GET", `${path}/versions/1`)
+			expect(first.status).toBe(200)
+			expect(first.body).toMatchObject({
+				type: "automation_version",
+				automation_id: saved.body.id,
+				revision: 1,
+				name: "Publish changes",
+				start: "done",
+				nodes: { done: { type: "end", result: "first version" } },
+				initial_events: null,
+			})
+			const second = yield* call(apiFetch, "GET", `${path}/versions/2`)
+			expect(second.status).toBe(200)
+			expect(second.body).toMatchObject({
+				revision: 2,
+				name: "Publish an update",
+				start: "updated",
+				nodes: { updated: { type: "end", result: "second version" } },
+			})
+			const missing = yield* call(apiFetch, "GET", `${path}/versions/3`)
+			expect(missing.status).toBe(404)
 		}),
 	))
 

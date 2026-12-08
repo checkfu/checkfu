@@ -487,6 +487,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "retrieveState">,
 		EndpointJsonBody<"automations", "retrieveState">
 	>
+	readonly "automations.retrieveVersion": OperationShape<
+		EndpointParams<"automations", "getVersion">,
+		EndpointQuery<"automations", "getVersion">,
+		RequestBody<"automations", "getVersion">,
+		EndpointSuccess<"automations", "getVersion">,
+		EndpointJsonSuccess<"automations", "getVersion">,
+		EndpointJsonBody<"automations", "getVersion">
+	>
 	readonly "automations.run": OperationShape<
 		EndpointParams<"automations", "run">,
 		EndpointQuery<"automations", "run">,
@@ -4087,6 +4095,52 @@ export class EffectAutomationsResource {
 		)
 	}
 
+	/** Read the immutable workflow definition at a published revision. */
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getVersion">>, CheckfuSdkError>
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getVersion">, CheckfuSdkError>
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getVersion">
+		| WithResponse<EndpointSuccess<"automations", "getVersion">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getVersion", {
+					automation_id: automationId,
+					revision,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.retrieveVersion", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.retrieveVersion",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getVersion({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PathParam<"automations", "run", "automation_id">,
@@ -4171,7 +4225,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
+	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. */
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options: WithResponseRequestOptions<never>,
@@ -10479,6 +10533,20 @@ export class AutomationsResource {
 		)
 	}
 
+	/** Read the immutable workflow definition at a published revision. */
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "getVersion">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).retrieveVersion(automationId, revision, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PathParam<"automations", "run", "automation_id">,
@@ -10506,7 +10574,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
+	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. */
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options?: PromiseRequestOptions<never>,

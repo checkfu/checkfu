@@ -594,6 +594,18 @@ describe("independent MCP SDK interoperability", () => {
 							schedule: null,
 							agent: { id: agent.id, version: 1 },
 						})
+						const version = await callOk(client, {
+							name: "automations_getAutomationVersion",
+							arguments: { path: { ...path, revision: 1 } },
+						})
+						expect(version).toMatchObject({
+							automation_id: created.id,
+							type: "automation_version",
+							revision: 1,
+							name: "On-demand report",
+							start: "agent",
+						})
+						expect(await inspector.automations.retrieveVersion(created.id, 1)).toEqual(version)
 						const refused = await client.callTool({
 							name: "environments_archiveEnvironment",
 							arguments: {
@@ -762,3 +774,51 @@ describe("independent MCP SDK interoperability", () => {
 		{ tags: ["acceptance"] },
 	)
 })
+
+it.live(
+	"previews the same selected Automation step through MCP and the SDK",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const owner = new Checkfu({
+					baseURL: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const client = await connected(fetchWeb)
+				try {
+					const body = {
+						start: "screen",
+						nodes: {
+							screen: {
+								type: "decide",
+								input: "Is the report ready?",
+								question: { type: "yes_no", ask: "Is it ready?" },
+								then: { yes: "finish", no: null, unsure: null },
+							},
+							finish: { type: "end", result: "Screened {{nodes.screen.answer}}" },
+						},
+						trigger: { body: {} },
+						step: { node: "finish", samples: { screen: { answer: "yes" } } },
+					} as const
+					const result = await owner.automations.test(body)
+					expect(result).toMatchObject({
+						verdict: "completed",
+						result: "Screened yes",
+						steps: [{ node: "finish", type: "end", exit: null }],
+					})
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body },
+						}),
+					).toEqual(result)
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	{ timeout: 30_000, tags: ["acceptance"] },
+)

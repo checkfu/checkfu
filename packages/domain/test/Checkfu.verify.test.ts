@@ -67,6 +67,7 @@ import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.i
 import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
+import { AutomationVersionView } from "../src/Automation/AutomationVersionView.view.ts"
 import {
 	differsFromScheduleFields,
 	isUsableAutomationSchedule,
@@ -504,6 +505,7 @@ const STANDING = {
 	"Checkfu.HostedViewsMatchAggregates": "checked",
 	"Checkfu.AutomationViewsMatchAutomations": "checked",
 	"Checkfu.AutomationViewRevisionMatchesAutomation": "checked",
+	"Checkfu.AutomationVersionsMatchCommittedRevisions": "checked",
 	"Checkfu.ReservedSlotsEqualLiveAutomations": "checked",
 	"Checkfu.EveryArtifactVersionIsWithinItsArtifactsHead": "checked",
 	"Checkfu.EveryArtifactVersionIsRecorded": "checked",
@@ -785,6 +787,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"EnvironmentView",
 			"SessionView",
 			"AutomationView",
+			"AutomationVersionView",
 			"AutomationRunView",
 			"ArtifactVersionView",
 			"MemoryStoreView",
@@ -1136,6 +1139,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							Automation: yield* readAggregate(Automation),
 							AutomationCapacity: yield* readAggregate(AutomationCapacity),
 							AutomationView: yield* readView(AutomationView),
+							AutomationVersionView: yield* readView(AutomationVersionView),
 							AutomationRunView: yield* readView(AutomationRunView),
 							Artifact: yield* readAggregate(Artifact),
 							ArtifactVersionView: yield* readView(ArtifactVersionView),
@@ -1440,6 +1444,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				AutomationViewsMatchAutomations: true,
 				EveryArtifactVersionIsWithinItsArtifactsHead: true,
 				AutomationViewRevisionMatchesAutomation: true,
+				AutomationVersionsMatchCommittedRevisions: true,
 				EveryArtifactVersionIsRecorded: true,
 				ReservedSlotsEqualLiveAutomations: true,
 				AStoreCountsItsPresentMemories: true,
@@ -1501,6 +1506,22 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		)
 		expect(automationWorld.AutomationRunView.map((row) => row.state)).toEqual([{ recorded: 1 }])
 		const updatedWorld = results.updatedAutomationWorld
+		expect(
+			updatedWorld.AutomationVersionView.map((row) => row.state.revision).sort(
+				(left, right) => left - right,
+			),
+		).toEqual([1, 2])
+		expect(evaluateCheckfuInvariants(updatedWorld).AutomationVersionsMatchCommittedRevisions).toBe(
+			true,
+		)
+		expect(
+			evaluateCheckfuInvariants({
+				...updatedWorld,
+				AutomationVersionView: updatedWorld.AutomationVersionView.filter(
+					(row) => row.state.revision === 2,
+				),
+			}).AutomationVersionsMatchCommittedRevisions,
+		).toBe(false)
 		expect(
 			updatedWorld.Automation.map((row) => [row.state.activation, row.state.revision]),
 		).toEqual([[1, 2]])
@@ -1640,6 +1661,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			AutomationViewsMatchAutomations: true,
 			EveryArtifactVersionIsWithinItsArtifactsHead: true,
 			AutomationViewRevisionMatchesAutomation: true,
+			AutomationVersionsMatchCommittedRevisions: true,
 			EveryArtifactVersionIsRecorded: true,
 			ReservedSlotsEqualLiveAutomations: true,
 			AStoreCountsItsPresentMemories: true,
@@ -1662,6 +1684,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			AutomationViewsMatchAutomations: true,
 			EveryArtifactVersionIsWithinItsArtifactsHead: true,
 			AutomationViewRevisionMatchesAutomation: true,
+			AutomationVersionsMatchCommittedRevisions: true,
 			EveryArtifactVersionIsRecorded: true,
 			ReservedSlotsEqualLiveAutomations: true,
 			AStoreCountsItsPresentMemories: true,
@@ -1710,6 +1733,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			AutomationViewsMatchAutomations: true,
 			EveryArtifactVersionIsWithinItsArtifactsHead: true,
 			AutomationViewRevisionMatchesAutomation: true,
+			AutomationVersionsMatchCommittedRevisions: true,
 			EveryArtifactVersionIsRecorded: true,
 			ReservedSlotsEqualLiveAutomations: true,
 			AStoreCountsItsPresentMemories: true,
@@ -1730,6 +1754,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			AutomationViewsMatchAutomations: true,
 			EveryArtifactVersionIsWithinItsArtifactsHead: true,
 			AutomationViewRevisionMatchesAutomation: true,
+			AutomationVersionsMatchCommittedRevisions: true,
 			EveryArtifactVersionIsRecorded: true,
 			ReservedSlotsEqualLiveAutomations: true,
 			AStoreCountsItsPresentMemories: true,
@@ -1755,6 +1780,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			AutomationViewsMatchAutomations: true,
 			EveryArtifactVersionIsWithinItsArtifactsHead: true,
 			AutomationViewRevisionMatchesAutomation: true,
+			AutomationVersionsMatchCommittedRevisions: true,
 			EveryArtifactVersionIsRecorded: true,
 			ReservedSlotsEqualLiveAutomations: true,
 			AStoreCountsItsPresentMemories: true,

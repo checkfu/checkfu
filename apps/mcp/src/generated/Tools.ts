@@ -7336,6 +7336,43 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_getAutomationVersion",
+		title: "Retrieve an Automation version",
+		description: "Read the immutable workflow definition at a published revision.",
+		method: "GET",
+		path: "/v1/automations/{automation_id}/versions/{revision}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						revision: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Published Automation revision",
+						},
+					},
+					required: ["automation_id", "revision"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_getRun",
 		title: "Retrieve an automation run",
 		description:
@@ -7702,7 +7739,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_testAutomation",
 		title: "Test an automation graph",
 		description:
-			"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
+			"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models.",
 		method: "POST",
 		path: "/v1/automations/test",
 		readOnly: true,
@@ -7740,6 +7777,43 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							minLength: 1,
 							maxLength: 128,
+						},
+						step: {
+							type: "object",
+							properties: {
+								node: {
+									type: "string",
+									pattern: "^[a-z][a-z0-9_]*$",
+									maxLength: 40,
+								},
+								samples: {
+									type: "object",
+									propertyNames: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									additionalProperties: {
+										type: "object",
+										properties: {
+											answer: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											probability: {
+												type: "number",
+											},
+											output: {},
+										},
+										additionalProperties: false,
+									},
+								},
+							},
+							required: ["node"],
+							additionalProperties: false,
+							description:
+								"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.",
 						},
 						text: {
 							type: "string",

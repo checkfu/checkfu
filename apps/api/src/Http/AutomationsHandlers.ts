@@ -1,5 +1,5 @@
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
-import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunOutcome, AutomationRunStep } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
@@ -57,6 +57,11 @@ import {
 import { calibrateDecision, runProbabilities } from "@checkfu/domain/Automation/DecisionCalibration"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
+import {
+	AutomationVersionView,
+	automationVersionKey,
+} from "@checkfu/domain/Automation/AutomationVersionView.view"
+import type { AutomationVersionSnapshot } from "@checkfu/domain/Automation/AutomationVersionView.view"
 import {
 	decodeAutomationPolling,
 	encodeAutomationPolling,
@@ -171,6 +176,7 @@ import type {
 	Automation as AutomationResource,
 	AutomationRun,
 	AutomationRunFirstTurn,
+	AutomationVersion,
 	CreateAutomationBody,
 	TestAutomationBody,
 	UpdateAutomationBody,
@@ -289,6 +295,31 @@ const automationResource = (
 			snapshot.status === "active"
 				? firingsAhead(upcoming, now).map((at) => DateTime.makeUnsafe(at))
 				: [],
+	}
+}
+
+const automationVersionResource = (snapshot: AutomationVersionSnapshot): AutomationVersion => {
+	const poll = decodeAutomationPolling(snapshot.polling)
+	return {
+		type: "automation_version",
+		automation_id: snapshot.automation_id,
+		revision: snapshot.revision,
+		created_at: snapshot.created_at,
+		name: snapshot.name,
+		description: snapshot.description,
+		agent: agentResource(snapshot.agent_id, snapshot.agent_version),
+		environment_id: snapshot.environment_id,
+		initial_events:
+			snapshot.text === null
+				? null
+				: [{ type: "user.message", content: [{ type: "text", text: snapshot.text }] }],
+		schedule: publicSchedule(snapshot.schedule),
+		...sessionInputsOfSnapshot(snapshot.session_inputs),
+		...graphOfSnapshot(snapshot.graph),
+		...(snapshot.platform_triggers === undefined
+			? {}
+			: { platform_triggers: decodePlatformAutomationConfig(snapshot.platform_triggers) }),
+		...(poll === undefined ? {} : { polling: poll }),
 	}
 }
 
@@ -790,7 +821,7 @@ const rejectUnusableGraph = () =>
 	})
 
 const testAutomation = Effect.fnUntraced(function* (
-	{ start, nodes, connections, text, trigger }: TestAutomationBody,
+	{ start, nodes, connections, text, trigger, step }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
 	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
@@ -801,7 +832,27 @@ const testAutomation = Effect.fnUntraced(function* (
 	yield* storedGraph(graph)
 	yield* checkWorkflowCredentials(graph, workspaceId)
 	yield* checkWorkflowResources(graph, workspaceId)
-	yield* requireJudgment(graph, workspaceId)
+	const inputs: Array<AutomationRunStep> = []
+	if (step === undefined) {
+		yield* requireJudgment(graph, workspaceId)
+	} else {
+		if (!Object.hasOwn(nodes, step.node)) {
+			return yield* reject(400, "Choose an existing workflow step to preview.")
+		}
+		const samples = step.samples ?? {}
+		if (
+			new TextEncoder().encode(JSON.stringify(samples)).length > MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+		) {
+			return yield* reject(400, "The sample step outputs are too large.")
+		}
+		for (const [node, { answer, ...sample }] of Object.entries(samples)) {
+			const source = Object.hasOwn(nodes, node) ? nodes[node] : undefined
+			if (source === undefined || node === step.node) {
+				return yield* reject(400, `Choose another workflow step for sample ${node}.`)
+			}
+			inputs.push({ node, type: source.type, exit: answer ?? null, ...sample })
+		}
+	}
 	if (
 		new TextEncoder().encode(JSON.stringify(trigger.body)).length >
 		MAX_AUTOMATION_DELIVERY_BODY_LENGTH
@@ -837,13 +888,12 @@ const testAutomation = Effect.fnUntraced(function* (
 		code === undefined || preview === undefined
 			? undefined
 			: (id, request) =>
-					Object.keys(request.tools ?? {}).length === 0
-						? code.run({
-								call_id: `${preview.id}/${id}`,
-								workspace_id: workspaceId,
-								request: { ...request, state: preview.values },
-							})
-						: undefined,
+					code.run({
+						call_id: `${preview.id}/${id}`,
+						workspace_id: workspaceId,
+						request: { ...request, state: preview.values },
+					}),
+		step === undefined ? undefined : { node: step.node, inputs },
 	)
 	if (outcome.kind === "failed") {
 		return {
@@ -871,7 +921,11 @@ const testAutomation = Effect.fnUntraced(function* (
 				: {}),
 		}
 	}
-	const prompt = renderStartingMessage(promptText, () => context, outcome.steps)
+	const prompt = renderStartingMessage(
+		promptText,
+		() => context,
+		step === undefined ? outcome.steps : inputs,
+	)
 	return prompt.ok
 		? { verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
 		: {
@@ -960,6 +1014,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
+		const automationVersions = yield* AutomationVersionView
 		const automationRuns = yield* AutomationRunView
 		const controls = yield* AutomationRunControl
 		const pendingRun = (
@@ -1088,6 +1143,28 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				return state
 			})
+
+		const getVersion = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+			const state = yield* committed(id)
+			if (revision > state.revision) {
+				return yield* reject(404, `Automation ${id} version ${revision} not found.`)
+			}
+			const key = automationVersionKey(id, revision)
+			const current = Option.getOrNull(yield* automationVersions.get(key))
+			const version =
+				current ??
+				(yield* automationVersions.waitFor(
+					key,
+					{ revision },
+					{
+						timeout: yield* AutomationReadWaitTimeout,
+					},
+				))
+			if (version === null) {
+				return yield* reject(503, `Automation ${id} version ${revision} projection is not ready.`)
+			}
+			return automationVersionResource(version)
+		})
 
 		const firstTurn = Effect.fnUntraced(function* (id: SessionId) {
 			const {
@@ -2612,6 +2689,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("get", ({ params }) =>
 				Effect.flatMap(currentOf(params.automation_id), presentWithIncoming).pipe(handled),
+			)
+			.handle("getVersion", ({ params }) =>
+				getVersion(params.automation_id, params.revision).pipe(handled),
 			)
 			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
 			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))

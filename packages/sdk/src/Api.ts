@@ -16,7 +16,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
-import { AutomationRunIncoming } from "./AutomationRuns.ts"
+import { AutomationRunIncoming, AutomationStepPreview } from "./AutomationRuns.ts"
 import {
 	EndpointWebhookSource,
 	GitHubWebhookEvents,
@@ -1938,6 +1938,29 @@ export const AutomationResource = Schema.Struct({
 })
 export type Automation = typeof AutomationResource.Type
 
+export const AutomationVersionResource = Schema.Struct({
+	...Struct.pick(AutomationResource.fields, [
+		"name",
+		"description",
+		"agent",
+		"environment_id",
+		"initial_events",
+		"schedule",
+		"start",
+		"nodes",
+		"connections",
+		"platform_triggers",
+		"polling",
+		"created_at",
+	]),
+	...AutomationSessionInputs.fields,
+	approvals: AutomationApprovals,
+	type: Schema.Literal("automation_version"),
+	automation_id: AutomationId,
+	revision: PositiveInt,
+}).annotate({ identifier: "AutomationVersionResource" })
+export type AutomationVersion = typeof AutomationVersionResource.Type
+
 export const AutomationRunFirstTurn = Schema.Struct({
 	status: AutomationRunFirstTurnStatus,
 	stop_reason: Schema.NullOr(IdleStopReason.fields.type),
@@ -2026,6 +2049,10 @@ export const AutomationDecisionCalibration = Schema.Struct({
 export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
 	automation_id: Schema.optionalKey(AutomationId),
+	step: Schema.optionalKey(AutomationStepPreview).annotate({
+		description:
+			"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.",
+	}),
 	text: Schema.optionalKey(MessageText),
 	trigger: Schema.Struct({
 		type: Schema.optionalKey(
@@ -2912,6 +2939,7 @@ const ArchiveVersionFromString = positiveIntegerFromString(
 const ArchiveRevisionFromString = positiveIntegerFromString(
 	"Expected revision. The archive is refused if the automation changed.",
 )
+const AutomationRevisionFromString = positiveIntegerFromString("Published Automation revision")
 
 const resourceListQuery = {
 	page: Schema.optionalKey(ResourceListCursor),
@@ -4753,7 +4781,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Test an automation graph")
 			.annotate(
 				OpenApi.Description,
-				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
+				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -4858,6 +4886,24 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "get" },
 				"x-checkfu-mcp": { name: "automations_getAutomation" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getVersion", "/v1/automations/:automation_id/versions/:revision", {
+			params: { ...automationParams, revision: AutomationRevisionFromString },
+			success: AutomationVersionResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve an Automation version")
+			.annotate(
+				OpenApi.Description,
+				"Read the immutable workflow definition at a published revision.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "retrieveVersion",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "getVersion" },
+				"x-checkfu-mcp": { name: "automations_getAutomationVersion", readOnly: true },
 			}),
 	)
 	.add(

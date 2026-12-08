@@ -92,6 +92,7 @@ import {
 	SignalAutomationParentLive,
 } from "./Automation/SignalAutomationParent.policy.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
+import { AutomationVersionView } from "./Automation/AutomationVersionView.view.ts"
 import {
 	EnsureAutomationRunStarted,
 	EnsureAutomationRunStartedLive,
@@ -228,6 +229,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		SessionTurnCompletion,
 		TurnInput,
 		AutomationView,
+		AutomationVersionView,
 		AutomationRunView,
 		AutomationRunProgress,
 		ArtifactVersionView,
@@ -525,6 +527,32 @@ export class Checkfu extends Domain.Model("Checkfu", {
 				const view = m.AutomationView.find((v) => v.id === a.id)
 				return view === undefined || view.state.revision === a.state.revision
 			}),
+		AutomationVersionsMatchCommittedRevisions: (m) =>
+			[
+				m.Automation.every(
+					(a) =>
+						m.AutomationVersionView.filter((v) => v.state.automation_id === a.id).length ===
+						a.state.revision,
+				),
+				m.AutomationVersionView.every((v) =>
+					m.Automation.some((a) =>
+						[
+							a.id === v.state.automation_id,
+							v.id === `${a.id}@${v.state.revision}`,
+							a.events.some((event) => {
+								if (event._tag !== "automation.created" && event._tag !== "automation.updated") {
+									return false
+								}
+								return [
+									v.state.revision === (event._tag === "automation.created" ? 1 : event.revision),
+									v.state.name === event.name,
+									(v.state.graph ?? "") === event.graph,
+								].every((ok) => ok)
+							}),
+						].every((ok) => ok),
+					),
+				),
+			].every((ok) => ok),
 		ReservedSlotsEqualLiveAutomations: (m) => {
 			const live = m.Automation.filter((a) =>
 				[a.state.status === "active", a.state.status === "paused"].some((ok) => ok),
@@ -727,6 +755,7 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"EnvironmentView",
 		"SessionView",
 		"AutomationView",
+		"AutomationVersionView",
 		"AutomationRunView",
 		"ArtifactVersionView",
 		"MemoryStoreView",
