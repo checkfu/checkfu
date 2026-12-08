@@ -7,7 +7,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
-import { signIn } from "../api.ts"
+import { signIn } from "../auth-actions.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 

@@ -13,7 +13,7 @@ Save a unique create key with the intended request before you send it. For a she
 
 <CodeGroup>
 
-```ts TypeScript
+```ts TypeScript workflow
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
@@ -43,7 +43,7 @@ const automation = await client.automations.create(
 console.log(automation.id)
 ```
 
-```sh CLI
+```sh CLI workflow
 export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
 checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
   --name "Read a report title" <<'JSON'
@@ -70,6 +70,47 @@ Run the example with input such as `{"title":"Weekly inventory"}` to get that ti
 An Agent, Environment and starting message are optional defaults for a workflow. Each `agent` node needs all three and can inherit them or supply its own. When you omit the graph, the Automation uses a single Agent step and requires all three defaults.
 
 Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. To remove its schedule, update it with `schedule: null`.
+
+## Run an Agent on a schedule
+
+To open a Session on each firing, create an Automation with the Agent, Environment, and starting message. This example runs at 09:00 on weekdays in New York.
+
+<CodeGroup>
+
+```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+const key = process.env.AUTOMATION_CREATE_KEY
+if (!key) throw new Error("Load the saved AUTOMATION_CREATE_KEY before creating the Automation.")
+
+const automation = await client.automations.create(
+	{
+		name: "Morning report",
+		agent: process.env.AGENT_ID!,
+		environment_id: process.env.ENVIRONMENT_ID!,
+		initial_events: [
+			{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
+		],
+		schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
+	},
+	{ idempotencyKey: key },
+)
+console.log(automation.id)
+```
+
+```sh CLI
+export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
+checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
+  --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
+{
+  "initial_events": [{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}],
+  "schedule": {"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}
+}
+JSON
+```
+
+</CodeGroup>
 
 Passing an Agent ID pins its latest version. To move to a newer version, update the Automation's `agent`.
 

@@ -10,7 +10,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { clearAgentCreateDraftOnSignOut } from "../agent-create-draft-state.ts"
-import { errorMessage, signedIn, signOut } from "../api.ts"
+import { errorMessage, signedIn } from "../api.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
 import {
 	CoreArtifactOutlet,
@@ -92,7 +92,10 @@ class EndSession extends Command.Service<EndSession>()("dashboard/EndSession", {
 	invalidates: (args) => [DashboardSession.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() =>
-		Effect.tryPromise({ try: signOut, catch: errorMessage }).pipe(
+		Effect.tryPromise({
+			try: async () => (await import("../auth-actions.ts")).signOut(),
+			catch: errorMessage,
+		}).pipe(
 			Effect.match({
 				onSuccess: () => {
 					clearAgentCreateDraftOnSignOut()
