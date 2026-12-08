@@ -257,11 +257,13 @@ jobs:
           - name: harness-automations
             group: harness-automations
             mode: --full
-            timeout: 24
-            jobTimeout: 40
+            timeout: 30
+            jobTimeout: 45
           - name: automation-workflows
             group: workflow-workerd
-            timeout: 14
+            timeout: 16
+          - name: automation-workflow-restarts
+            group: workflow-restarts
           - name: provider-turns
             group: provider-turns
             mode: --full
@@ -269,6 +271,8 @@ jobs:
           - name: pi-session
             group: project
             mode: --full
+            timeout: 20
+            jobTimeout: 35
           - name: pi-session-machines
             group: machines
             mode: --full
@@ -278,38 +282,8 @@ jobs:
           - name: coding-cli-yaml
             group: coding-cli-yaml
           - name: rest
-            group: ""
-            args: >-
-              --exclude test/workerd/InboundIntegrations.workerd.ts
-              --exclude test/workerd/OAuthCustody.workerd.ts
-              --exclude test/workerd/ApiRoles.workerd.ts
-              --exclude test/workerd/MemoryStat.workerd.ts
-              --exclude test/workerd/PiSession.workerd.ts
-              --exclude test/workerd/PiSessionMachines.workerd.ts
-              --exclude test/workerd/PiModelReceiptRecovery.workerd.ts
-              --exclude test/workerd/CodingClients.workerd.ts
-              --exclude test/workerd/ToolPauseClients.workerd.ts
-              --exclude test/workerd/ToolResultClients.workerd.ts
-              --exclude test/workerd/ToolRecoveryClients.workerd.ts
-              --exclude test/workerd/Harnesses.workerd.ts
-              --exclude test/workerd/HarnessAutomations.workerd.ts
-              --exclude test/workerd/HarnessAutomationTriggers.workerd.ts
-              --exclude test/workerd/ScheduleArming.workerd.ts
-              --exclude test/workerd/WorkflowTools.workerd.ts
-              --exclude test/workerd/AutomationWorkflows.workerd.ts
-              --exclude test/workerd/AutomationWorkflowRestarts.workerd.ts
-              --exclude test/workerd/WorkflowJudgment.workerd.ts
-              --exclude test/workerd/WorkerRetirement.workerd.ts
-              --exclude test/workerd/HarnessOpenApi.workerd.ts
-              --exclude test/workerd/ToolContract.workerd.ts
-              --exclude test/workerd/ToolContractNative.workerd.ts
-              --exclude test/workerd/ProviderCredentials.workerd.ts
-              --exclude test/workerd/TurnExecutor.workerd.ts
-              --exclude test/workerd/SessionAdmission.workerd.ts
-              --exclude test/workerd/Sandboxes.workerd.ts
-              --exclude test/workerd/PlatformSandboxes.workerd.ts
-              --exclude test/workerd/SandboxMount.workerd.ts
-              --exclude test/workerd/SelfHostedRunner.workerd.ts
+            group: workerd-rest
+            mode: --full
           - name: harness-connections
             group: harness-connections
             mode: --full
@@ -324,11 +298,8 @@ jobs:
             timeout: 40
             jobTimeout: 55
           - name: sandboxes
-            group: ""
-            args: >-
-              test/workerd/Sandboxes.workerd.ts
-              test/workerd/PlatformSandboxes.workerd.ts
-              test/workerd/SandboxMount.workerd.ts
+            group: sandboxes
+            mode: --full
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -336,13 +307,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - if: matrix.leg.group == ''
-        run: bun run test:workerd ${{ matrix.leg.args }}
-        timeout-minutes: ${{ matrix.leg.timeout || 12 }}
-        env:
-          CHECKFU_LOG_DOCKER_READINESS: "1"
-      - if: matrix.leg.group != ''
-        run: bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
+      - run: bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
         timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"

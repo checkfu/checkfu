@@ -1,0 +1,57 @@
+import { readFileSync } from "node:fs"
+import * as Schema from "effect/Schema"
+import { expect, it } from "vitest"
+import { parse } from "yaml"
+import { groupNames, groups } from "./Journeys.ts"
+
+const Ci = Schema.Struct({
+	jobs: Schema.Struct({
+		"workerd-tests": Schema.Struct({
+			strategy: Schema.Struct({
+				matrix: Schema.Struct({ leg: Schema.Array(Schema.Struct({ group: Schema.String })) }),
+			}),
+		}),
+		journeys: Schema.Struct({
+			strategy: Schema.Struct({ matrix: Schema.Struct({ group: Schema.Array(Schema.String) }) }),
+		}),
+	}),
+})
+
+const Candidate = Schema.Struct({
+	on: Schema.Struct({
+		workflow_dispatch: Schema.Struct({
+			inputs: Schema.Struct({ group: Schema.Struct({ options: Schema.Array(Schema.String) }) }),
+		}),
+	}),
+})
+
+const workflow = <A, I>(name: string, schema: Schema.Codec<A, I>): A =>
+	Schema.decodeUnknownSync(schema)(
+		parse(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8")),
+	)
+
+const isWorkerd = (name: (typeof groupNames)[number]) => groups[name].script === "test:workerd"
+
+it("runs every Workerd group in exactly one CI leg after merge", () => {
+	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
+	expect(legs.map((leg) => leg.group).toSorted()).toEqual(groupNames.filter(isWorkerd).toSorted())
+})
+
+it("runs every other journey group in the journeys job after merge", () => {
+	const journeys = workflow("ci.yml", Ci).jobs.journeys.strategy.matrix.group
+	expect(journeys.toSorted()).toEqual(groupNames.filter((name) => !isWorkerd(name)).toSorted())
+})
+
+it("offers every group when verifying a candidate by hand", () => {
+	const options = workflow("verify-candidate.yml", Candidate).on.workflow_dispatch.inputs.group
+		.options
+	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
+})
+
+// The coding groups share files and select different tests from them by tag.
+it("puts each Workerd file in one group per tag", () => {
+	const runs = groupNames
+		.filter(isWorkerd)
+		.flatMap((name) => groups[name].files.map((file) => `${groups[name].tag} ${file}`))
+	expect(runs.filter((run, index) => runs.indexOf(run) !== index)).toEqual([])
+})

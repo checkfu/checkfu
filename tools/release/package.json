@@ -17,6 +17,7 @@
 		"effect": "catalog:",
 		"modern-tar": "catalog:",
 		"tsx": "4.23.15",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"yaml": "catalog:"
 	}
 }

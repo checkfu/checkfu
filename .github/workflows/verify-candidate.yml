@@ -24,6 +24,7 @@ on:
           - clients
           - ui
           - browser
+          - conformance
           - mcp
           - api
           - project
@@ -38,6 +39,9 @@ on:
           - coding-sdk-mcp
           - coding-cli-yaml
           - workflow-workerd
+          - workflow-restarts
+          - sandboxes
+          - workerd-rest
           - domain
 
 permissions:
