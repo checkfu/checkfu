@@ -123,6 +123,55 @@ it.skipIf(!required && !chrome)(
 								expect(
 									await evaluate<string>(`document.querySelector('#environment-execution')?.value`),
 								).toBe("cloud")
+								const layout = async (width: number) => {
+									await send("Emulation.setDeviceMetricsOverride", {
+										width,
+										height: 860,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+									return evaluate<{
+										details: string | null
+										machines: string | null
+										identityAligned: boolean
+										machinesAligned: boolean
+										ordered: boolean
+										fits: boolean
+									}>(`(() => {
+										const name = document.getElementById('environment-name')
+										const description = document.getElementById('environment-description')
+										const execution = document.getElementById('environment-execution')
+										const network = document.getElementById('network-access')
+										const group = field => field.closest('section[aria-labelledby]')
+										const label = (first, second) => group(first) === group(second)
+											? document.getElementById(group(first)?.getAttribute('aria-labelledby'))?.textContent ?? null
+											: null
+										const top = field => field.getBoundingClientRect().top
+										return {
+											details: label(name, description), machines: label(execution, network),
+											identityAligned: Math.abs(top(name) - top(description)) < 1,
+											machinesAligned: Math.abs(top(execution) - top(network)) < 1,
+											ordered: top(name) <= top(description) && top(description) < top(execution) && top(execution) <= top(network),
+											fits: document.documentElement.scrollWidth <= Math.ceil(document.documentElement.getBoundingClientRect().width),
+										}
+									})()`)
+								}
+								const expectedLayout = {
+									details: "Details",
+									machines: "Machines",
+									ordered: true,
+									fits: true,
+								}
+								expect(await layout(390)).toEqual({
+									...expectedLayout,
+									identityAligned: false,
+									machinesAligned: false,
+								})
+								expect(await layout(1440)).toEqual({
+									...expectedLayout,
+									identityAligned: true,
+									machinesAligned: true,
+								})
 								await openDashboardLink(evaluate, "/environments")
 								await until(
 									() =>
@@ -340,6 +389,24 @@ it.skipIf(!required && !chrome)(
 								await click("Add host")
 								await fill(host(2), " kept.example.test ")
 								await fill(host(1), " api.example.test \n\n files.example.test ")
+								await choose("environment-execution", "self_hosted")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const mode = document.getElementById('environment-execution')
+										return !document.getElementById('network-access') &&
+											document.getElementById(mode.getAttribute('aria-describedby'))?.textContent.includes('That host controls network access.')
+									})()`),
+									"the self-hosted networking explanation announced with the mode",
+								)
+								await choose("environment-execution", "cloud")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.getElementById('network-access')?.value === 'limited'`,
+										),
+									"the restored managed network draft",
+								)
 								await click("Create environment")
 
 								const created = await until(
