@@ -78,7 +78,11 @@ const pendingCreate = Effect.fnUntraced(function* (
 				)
 			}
 			nodeAgents[ref.target] = { id: match.id, version: match.version }
-		} else if (ref.field === "resources" || ref.field === "vault_ids") {
+		} else if (
+			ref.field === "resources" ||
+			ref.field === "vault_ids" ||
+			ref.field === "node_resource"
+		) {
 			const match = lookup(ref.target)
 			if (match === undefined) {
 				return yield* usageError(`An automation attachment has no applied ID for ${ref.target}.`)

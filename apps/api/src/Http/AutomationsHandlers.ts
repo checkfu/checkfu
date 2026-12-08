@@ -72,6 +72,8 @@ import {
 	decodeRunSteps,
 	encodeGraph,
 	graphProblems,
+	hasWorkflowTemplateReference,
+	isWorkflowResource,
 	isDefaultGraph,
 	renderStartingMessage,
 	renderTemplate,
@@ -190,6 +192,10 @@ import {
 } from "../Workflow/AutomationTool.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import {
+	makeWorkflowResourceAccess,
+	workflowResourceId,
+} from "../Workflow/WorkflowResourceAccess.ts"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import type {
 	WorkspaceCredential,
@@ -687,15 +693,36 @@ const storedGraph = (graph: AutomationGraph) => {
 		: Effect.succeed({ graph: text })
 }
 
+const workflowResourceValidation = (canUse: Effect.Success<typeof makeWorkflowResourceAccess>) =>
+	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
+		for (const [id, node] of Object.entries(graph.nodes)) {
+			if (!isWorkflowResource(node)) {
+				continue
+			}
+			const resource = workflowResourceId(node)
+			if (
+				resource !== null &&
+				!hasWorkflowTemplateReference(resource) &&
+				!(yield* canUse(workspace, node))
+			) {
+				return yield* reject(400, `${id}: choose an available resource in this workspace.`, {
+					code: ERROR_CODES.automationGraphUnusable,
+				})
+			}
+		}
+	})
+
 const testAutomationTools = Effect.fnUntraced(function* (
 	graph: AutomationGraph,
 	random: SecureRandom.SecureRandom["Service"],
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
+	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
 ) {
 	yield* validateGraph(graph)
 	yield* storedGraph(graph)
 	yield* checkWorkflowCredentials(graph, workspaceId)
+	yield* checkWorkflowResources(graph, workspaceId)
 	const tools = automationMcpTools(graph)
 	if (tools.length === 0) {
 		return { checked: 0, problems: [] }
@@ -715,12 +742,14 @@ const testAutomation = Effect.fnUntraced(function* (
 	{ start, nodes, text, trigger }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
+	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
 	const graph = { start, nodes }
 	yield* validateGraph(graph, text)
 	yield* storedGraph(graph)
 	yield* checkWorkflowCredentials(graph, workspaceId)
+	yield* checkWorkflowResources(graph, workspaceId)
 	yield* requireJudgment(graph, workspaceId)
 	if (
 		new TextEncoder().encode(JSON.stringify(trigger.body)).length >
@@ -898,6 +927,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const sessionInputs = yield* makeSessionInputs
+		const checkWorkflowResources = workflowResourceValidation(yield* makeWorkflowResourceAccess)
 		const checkWorkflowCredentials = workflowCredentialValidation(
 			yield* makeWorkspaceCredentialCheck,
 		)
@@ -1991,6 +2021,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
 					),
 				)
+				yield* checkWorkflowResources(graph, workspaceId)
 				yield* checkWorkflowCredentials(graph, workspaceId, payload.polling?.credential).pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
@@ -2113,6 +2144,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							? undefined
 							: encodeAutomationPolling(payload.polling)
 				yield* validateCatalogPoll(payload.polling)
+				yield* checkWorkflowResources(graph, workspaceId)
 				yield* checkWorkflowCredentials(
 					graph,
 					workspaceId,
@@ -2451,15 +2483,26 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					if (payload.automation_id === undefined) {
-						return yield* testAutomation(payload, workspaceId, checkWorkflowCredentials)
+						return yield* testAutomation(
+							payload,
+							workspaceId,
+							checkWorkflowCredentials,
+							checkWorkflowResources,
+						)
 					}
 					const id = AutomationId.make(payload.automation_id)
 					yield* committed(id)
 					const state = yield* workflowStates.get(id)
-					return yield* testAutomation(payload, workspaceId, checkWorkflowCredentials, {
-						id: `preview/${yield* random.uuidV4()}`,
-						values: automationStateValues(state.values),
-					})
+					return yield* testAutomation(
+						payload,
+						workspaceId,
+						checkWorkflowCredentials,
+						checkWorkflowResources,
+						{
+							id: `preview/${yield* random.uuidV4()}`,
+							values: automationStateValues(state.values),
+						},
+					)
 				}).pipe(Effect.provide(SystemOneJudgmentLive), handled),
 			)
 			.handle("retrieveState", ({ params }) =>
@@ -2483,7 +2526,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("testTools", ({ payload }) =>
 				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
-					testAutomationTools(payload, random, workspaceId, checkWorkflowCredentials),
+					testAutomationTools(
+						payload,
+						random,
+						workspaceId,
+						checkWorkflowCredentials,
+						checkWorkflowResources,
+					),
 				).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>

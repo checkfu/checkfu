@@ -50,6 +50,7 @@ import { CreateAgentDecision } from "../src/Agent/CreateAgent.decision.ts"
 import { UpdateAgent } from "../src/Agent/UpdateAgent.command.ts"
 import { UpdateAgentDecision } from "../src/Agent/UpdateAgent.decision.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { fitsSessionCursorPositions } from "../src/Automation/AutomationSessionCursors.aggregate.ts"
 import { fitsAutomationState } from "../src/Automation/AutomationState.aggregate.ts"
 import { ArchiveAutomation } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AdmitAutomation } from "../src/Automation/AdmitAutomation.command.ts"
@@ -390,6 +391,11 @@ const STANDING = {
 	"AutomationState.AnOversizedCommitChangesNothing": "proved",
 	"AutomationState.OnlyACurrentRevisionCanCommitState": "proved",
 	"AutomationState.SealedStateStaysSealed": "proved",
+	"AutomationSessionCursors.CursorPositionsStayWithinTheirBudget": "proved",
+	"AutomationSessionCursors.SealedCursorsAreEmpty": "proved",
+	"AutomationSessionCursors.OnlyASuccessfulOwnerAdvancesTheCursor": "proved",
+	"AutomationSessionCursors.SealedCursorsStaySealed": "proved",
+	"ClaimAutomationSessionCursors.OnlyAnOpenRunClaimsAnUnownedCursor": "proved",
 	"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": "proved",
 	"WorkflowActionDispatch.ClaimedActionsStayClaimed": "proved",
 	"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": "proved",
@@ -784,6 +790,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					isUsableAutomationSchedule,
 					differsFromScheduleFields,
 					fitsAutomationState,
+					fitsSessionCursorPositions,
 					isUsableGraphText,
 					isUsableGraphWithDefaults,
 					upcomingOccurrences,
@@ -856,6 +863,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				"RunAutomationPoll",
 				"StartAutomationRun",
 				"EnsureAutomationRunStarted",
+				"SettleWorkflowSessionCursors",
 				"SignalAutomationRunWait",
 				"SignalAutomationParent",
 				"FreeAutomationSlot",

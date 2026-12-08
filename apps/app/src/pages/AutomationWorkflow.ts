@@ -94,6 +94,7 @@ import {
 	workflowStepLabels,
 	stepPlacements,
 	insertStep,
+	replaceWorkflowExit,
 } from "./WorkflowInsertion.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
@@ -145,6 +146,16 @@ import {
 	emptyEachDraft,
 	workflowEachFields,
 } from "./WorkflowEachEditor.ts"
+import {
+	emptyResourceDraft,
+	isResourceNode,
+	isResourceStepKind,
+	ResourceDraft,
+	resourceDraftOf,
+	resourceExitLabel,
+	resourceNodeOf,
+	workflowResourceFields,
+} from "./WorkflowResourceEditor.ts"
 import { ScriptSourceInput, workflowScriptSource } from "./WorkflowScriptSource.ts"
 import { WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
@@ -246,9 +257,15 @@ const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
 	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
 	Schema.Struct({ kind: Schema.Literal("each"), value: EachDraft }),
+	Schema.Struct({ kind: Schema.Literal("resource"), value: ResourceDraft }),
 ])
 type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
-function initialStepDraft(kind: ConfiguredStepDraft["kind"]): ConfiguredStepDraft {
+function initialStepDraft(
+	kind: "mcp" | "openapi" | "run" | "each" | typeof ResourceDraft.Type.kind,
+): ConfiguredStepDraft {
+	if (isResourceStepKind(kind)) {
+		return { kind: "resource", value: emptyResourceDraft(kind) }
+	}
 	switch (kind) {
 		case "mcp":
 			return { kind, value: emptyMcpDraft }
@@ -270,6 +287,8 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 			return childNodeOf(draft.value, parent)
 		case "each":
 			return eachNodeOf(draft.value)
+		case "resource":
+			return resourceNodeOf(draft.value)
 	}
 }
 const Message = UiSchema.TaggedEnum({
@@ -1748,7 +1767,11 @@ const AutomationWorkflow = Html.component({
 				const previous = graph.nodes[id]
 				if (
 					previous === undefined ||
-					(previous.type === "tool" ? previous.target.type : previous.type) !== draft.kind
+					(previous.type === "tool"
+						? previous.target.type
+						: isResourceNode(previous)
+							? "resource"
+							: previous.type) !== draft.kind
 				) {
 					return $.model
 				}
@@ -1761,7 +1784,12 @@ const AutomationWorkflow = Html.component({
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
 								? { ...previous, ...next, then: previous.then }
-								: undefined
+								: isResourceNode(next) && isResourceNode(previous)
+									? Object.entries(previous.then).reduce<Node>(
+											(node, [exit, target]) => replaceWorkflowExit(node, exit, target),
+											next,
+										)
+									: undefined
 				return $.evolve({
 					configuredDrafts: { ...configuredDrafts, [id]: draft },
 					...(configured === undefined
@@ -2320,7 +2348,8 @@ const AutomationWorkflow = Html.component({
 				model.stepInsertKind === "mcp" ||
 				model.stepInsertKind === "openapi" ||
 				model.stepInsertKind === "each" ||
-				model.stepInsertKind === "run"
+				model.stepInsertKind === "run" ||
+				isResourceStepKind(model.stepInsertKind)
 					? model.stepInsertKind
 					: undefined
 			const newStep =
@@ -2374,6 +2403,10 @@ const AutomationWorkflow = Html.component({
 					case "each":
 						return workflowEachFields(h, fieldId, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
+						)
+					case "resource":
+						return workflowResourceFields(h, field, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "resource", value } }),
 						)
 				}
 			}
@@ -2576,6 +2609,36 @@ const AutomationWorkflow = Html.component({
 												endLabel,
 											)
 								}),
+							),
+					]
+				}
+				if (isResourceNode(node)) {
+					const targets = forwardDestinations(graph, id)
+					return [
+						...editConfiguredStep(
+							id,
+							id,
+							model.configuredDrafts[id] ?? {
+								kind: "resource",
+								value: resourceDraftOf(node),
+							},
+						),
+						h.div
+							.attrs({ role: "group", "aria-label": "Resource outcomes", ...sx(styles.row) })
+							.children(
+								Object.entries(node.then).map(([exit, target]) =>
+									workflowDestination(
+										h,
+										`${id}-${exit}`,
+										resourceExitLabel(exit),
+										target,
+										targets,
+										model.busy,
+										(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
+										false,
+										exit === "error" ? "Fail run" : "End workflow",
+									),
+								),
 							),
 					]
 				}

@@ -164,6 +164,12 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Pending deliveries per Webhook         | 1,000                                                                               |
 | SDK signature tolerance                | 300 seconds                                                                         |
 
+### Workflow resource steps
+
+A resource step can produce up to 256 KiB of JSON output. File and Artifact reads accept UTF-8 text. A new Artifact version can contain up to 32 workflow-supplied files, and Memory writes use the Memory entry limit of 100,000 bytes.
+
+A Sessions step returns up to 50 Sessions per visit. Each transcript contains up to the most recent 128 events and 4 KiB of user and agent text. If a status filter leaves more than 64 Sessions waiting to match, the step takes its `error` exit. A single Automation can hold up to 128 Session cursors within a 64 KiB budget.
+
 ## Rate limits
 
 `/v1` applies limits to queued messages, live Automations, and firing admission. An automation can have 50 unfinished runs and can start 60 runs per rolling minute. Manual and signed deliveries over either firing limit return `429`. Every `429` from `/v1` carries `Retry-After` in seconds: the time until the firing window reopens when that is known, otherwise 30. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation. Artifact data calls from signed links and public sites are also rate-limited.

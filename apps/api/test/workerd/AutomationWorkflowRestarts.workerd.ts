@@ -3,9 +3,17 @@ import { setTimeout as sleep } from "node:timers/promises"
 import type {
 	AutomationRunQueued,
 	AutomationRunResource,
+	ListArtifactVersionsResponse,
+	ListFilesResponse,
+	ListSessionEventsResponse,
 	ListAutomationRunsResponse,
 } from "@checkfu/sdk/Api"
-import { DEFAULT_WORKSPACE_ID, MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_AUTOMATION_INFLIGHT_RUNS,
+	WORKSPACE_HEADER,
+} from "@checkfu/sdk/Schemas"
+import type { AutomationNode } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	automationWorkflowTestFixture,
@@ -14,13 +22,19 @@ import {
 	WORKER_SETUP_TIMEOUT,
 } from "./AutomationWorkflowTestFixture.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { artifactBucketName, localR2, sha256Hex, startAlchemyDev } from "./WorkerdStack.ts"
+import {
+	artifactBucketName,
+	localR2,
+	sha256Hex,
+	startAlchemyDev,
+	userMessage,
+} from "./WorkerdStack.ts"
 
 // Allow the Worker to boot before applying the alarm and HTTP polling deadlines below.
 const WORKER_RESTART_TIMEOUT = 540_000
 
 describe("automation workflow recovery through native Workers", () => {
-	const { apiJson, createWorkflow, setup, start, stop, worker, workflow } =
+	const { apiJson, createWorkflow, resources, setup, start, stop, worker, workflow } =
 		automationWorkflowTestFixture("AutomationWorkflowRestartFixture")
 	beforeAll(setup, WORKER_SETUP_TIMEOUT)
 	afterAll(stop, 30_000)
@@ -134,6 +148,241 @@ describe("automation workflow recovery through native Workers", () => {
 				body: { body: { item: "keep this delivery" } },
 			})
 			expect(await history()).toEqual(originalHistory)
+		},
+	)
+
+	it(
+		"keeps one File, Artifact revision and Session message after a Worker crash",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const { agentId, environmentId } = resources()
+			const [artifact, session] = await Promise.all([
+				apiJson<{ readonly id: string }>("/v1/artifacts", {
+					method: "POST",
+					body: { name: "Workflow notes", files: [{ path: "notes.md", content: "Before" }] },
+					signal,
+				}),
+				apiJson<{ readonly id: string }>("/v1/sessions", {
+					method: "POST",
+					body: { agent: agentId, environment_id: environmentId },
+					signal,
+				}),
+			])
+			expect(artifact.status, JSON.stringify(artifact.body)).toBe(201)
+			expect(session.status, JSON.stringify(session.body)).toBe(201)
+			const name = "automation-resource-restart.txt"
+			const message = "Notes are ready for review."
+			const id = await createWorkflow(
+				{
+					name: "Save and share notes",
+					start: "file",
+					nodes: {
+						file: {
+							type: "file",
+							action: "write",
+							name,
+							mime_type: "text/plain",
+							content: "New notes",
+							then: { out: "read_file", error: null },
+						},
+						read_file: {
+							type: "file",
+							action: "read",
+							file_id: "{{nodes.file.output.file_id}}",
+							then: { out: "save", error: null },
+						},
+						save: {
+							type: "artifact",
+							action: "save",
+							artifact_id: artifact.body.id,
+							expected_version: 1,
+							files: [{ path: "notes.md", content: "{{nodes.read_file.output.content}}" }],
+							then: { out: "read_artifact", conflict: null, error: null },
+						},
+						read_artifact: {
+							type: "artifact",
+							action: "read",
+							artifact_id: artifact.body.id,
+							path: "notes.md",
+							then: { out: "message", missing: null, error: null },
+						},
+						message: {
+							type: "message",
+							session_id: session.body.id,
+							text: message,
+							then: { out: "review", error: null },
+						},
+						review: reviewGraph.nodes.review,
+						done: { type: "end", result: "{{nodes.read_artifact.output.content}}" },
+					},
+				},
+				signal,
+			)
+			const queued = await apiJson<AutomationRunQueued>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queued.status).toBe(201)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			const fileIdPattern: unknown = expect.stringMatching(/^file_/u)
+			const get = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			await expect.poll(get, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					status: "waiting",
+					steps: [
+						{ node: "file", exit: "out", output: { file_id: fileIdPattern } },
+						{ node: "read_file", exit: "out", output: { name, content: "New notes" } },
+						{ node: "save", exit: "out", output: { version: 2 } },
+						{ node: "read_artifact", exit: "out", output: { version: 2, content: "New notes" } },
+						{ node: "message", exit: "out", output: { session_id: session.body.id } },
+						{ node: "review" },
+					],
+				},
+			})
+			const stage = worker().stage
+			await worker().crash()
+			await start(stage, signal)
+			expect(
+				await apiJson(`${path}/approval`, {
+					method: "POST",
+					body: { node: "review", resolution: "approved" },
+					signal,
+				}),
+			).toMatchObject({ status: 200 })
+			await expect.poll(get, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "succeeded", result: "New notes" },
+			})
+			const [files, versions, events] = await Promise.all([
+				apiJson<typeof ListFilesResponse.Encoded>("/v1/files", { signal }),
+				apiJson<typeof ListArtifactVersionsResponse.Encoded>(
+					`/v1/artifacts/${artifact.body.id}/versions`,
+					{ signal },
+				),
+				apiJson<typeof ListSessionEventsResponse.Encoded>(
+					`/v1/sessions/${session.body.id}/events`,
+					{ signal },
+				),
+			])
+			expect(files.status).toBe(200)
+			expect(files.body.data.filter(({ filename }) => filename === name)).toHaveLength(1)
+			expect(versions.status).toBe(200)
+			expect(versions.body.data.map(({ version }) => version).toSorted((a, b) => a - b)).toEqual([
+				1, 2,
+			])
+			const foreign = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Unrelated workplace" },
+				signal,
+			})
+			expect(foreign.status).toBe(201)
+			const headers = { [WORKSPACE_HEADER]: foreign.body.id }
+			const fileId = files.body.data.find(({ filename }) => filename === name)?.id
+			expect(fileId).toBeTruthy()
+			const outputId = "{{trigger.body.id}}"
+			const cases: ReadonlyArray<{
+				readonly original: string
+				readonly step: (id: string) => typeof AutomationNode.Encoded
+			}> = [
+				{
+					original: fileId ?? "",
+					step: (id) => ({
+						type: "file",
+						action: "read",
+						file_id: id,
+						then: { out: "done", error: null },
+					}),
+				},
+				{
+					original: artifact.body.id,
+					step: (id) => ({
+						type: "artifact",
+						action: "read",
+						artifact_id: id,
+						path: "notes.md",
+						then: { out: "done", missing: null, error: null },
+					}),
+				},
+				{
+					original: agentId,
+					step: (id) => ({
+						type: "sessions",
+						agent_id: id,
+						limit: 1,
+						then: { out: "done", none: null, error: null },
+					}),
+				},
+				{
+					original: session.body.id,
+					step: (id) => ({
+						type: "message",
+						session_id: id,
+						text: "Wrong workspace",
+						then: { out: "done", error: null },
+					}),
+				},
+			]
+			for (const { original, step } of cases) {
+				const graph = (id: string) => ({
+					name: `Cross-workspace ${step(id).type}`,
+					start: "resource",
+					nodes: { resource: step(id), done: { type: "end" } },
+				})
+				const create = (id: string) =>
+					apiJson<{ readonly id: string }>("/v1/automations", {
+						method: "POST",
+						headers: { ...headers, "idempotency-key": crypto.randomUUID() },
+						body: graph(id),
+						signal,
+					})
+				expect(await create(original)).toMatchObject({
+					status: 400,
+					body: { error: { message: "resource: choose an available resource in this workspace." } },
+				})
+				const dynamic = await create(outputId)
+				expect(dynamic.status, JSON.stringify(dynamic.body)).toBe(201)
+				const fired = await apiJson<AutomationRunQueued>(
+					`/v1/automations/${dynamic.body.id}/run_with_input`,
+					{
+						method: "POST",
+						body: { input: { id: original } },
+						headers,
+						signal,
+					},
+				)
+				expect(fired.status).toBe(201)
+				await expect
+					.poll(() => apiJson(`/v1/automation_runs/${fired.body.id}`, { headers, signal }), {
+						timeout: 20_000,
+					})
+					.toMatchObject({
+						status: 200,
+						body: {
+							status: "failed",
+							steps: [
+								{
+									node: "resource",
+									exit: "error",
+									error: { type: "workflow_resource_unavailable" },
+								},
+							],
+						},
+					})
+			}
+			expect(
+				(
+					await apiJson<typeof ListSessionEventsResponse.Encoded>(
+						`/v1/sessions/${session.body.id}/events`,
+						{ signal },
+					)
+				).body.data.filter(({ type }) => type === "user.message"),
+			).toHaveLength(1)
+
+			expect(events.status).toBe(200)
+			expect(events.body.data.filter(({ type }) => type === "user.message")).toMatchObject([
+				userMessage(message),
+			])
 		},
 	)
 

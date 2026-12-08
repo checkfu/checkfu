@@ -46,46 +46,17 @@ export interface MemoryWrite {
 	readonly sessionId: string | null
 }
 
-export const MemoryAccess = Effect.gen(function* () {
-	const model = yield* Model.Internals
+export const MemoryEntries = Effect.gen(function* () {
 	const stores = yield* MemoryStore
 	const memories = yield* Memory
 	const index = yield* MemoryIndex
 	const views = yield* MemoryView
 	const writeMemory = yield* WriteMemoryDecision
-	const projection = model.views.get(MemoryIndex.viewName)
-	if (projection === undefined) {
-		return yield* Effect.die(new Error("The Memory index is missing from the domain model."))
-	}
-
 	const currentIndex = (
 		storeId: MemoryStoreId,
-		after: ReadonlyArray<{ readonly stream: string; readonly version: number }> = [],
+		covered: typeof MemoryIndex.State.Type | null = null,
 	) =>
 		Effect.gen(function* () {
-			const wait = yield* RunWait
-			const covered =
-				after.length === 0
-					? null
-					: yield* wait(
-							projection.changes(storeId).pipe(
-								Stream.filter(({ checkpoints }) =>
-									after.every(({ stream, version }) => (checkpoints[stream] ?? 0) >= version),
-								),
-								Stream.runHead,
-								Effect.timeoutOption(RECEIPT_WAIT),
-								Effect.flatMap((result) =>
-									Option.flatMap(Option.flatten(result), ({ state }) =>
-										Option.fromNullOr(state),
-									).pipe(
-										Option.match({
-											onNone: () => Effect.fail(new MemoryViewLagging()),
-											onSome: (state) => decodeIndex(state).pipe(Effect.orDie),
-										}),
-									),
-								),
-							),
-						)
 			const { layout_version } = yield* stores.get(storeId)
 			if (layout_version === 0) {
 				return { entries: [], layout_version }
@@ -167,4 +138,47 @@ export const MemoryAccess = Effect.gen(function* () {
 		})
 
 	return { currentIndex, write, read }
+})
+
+export const MemoryAccess = Effect.gen(function* () {
+	const entries = yield* MemoryEntries
+	const model = yield* Model.Internals
+
+	const projection = model.views.get(MemoryIndex.viewName)
+	if (projection === undefined) {
+		return yield* Effect.die(new Error("The Memory index is missing from the domain model."))
+	}
+
+	const currentIndex = (
+		storeId: MemoryStoreId,
+		after: ReadonlyArray<{ readonly stream: string; readonly version: number }> = [],
+	) =>
+		Effect.gen(function* () {
+			const wait = yield* RunWait
+			const covered =
+				after.length === 0
+					? null
+					: yield* wait(
+							projection.changes(storeId).pipe(
+								Stream.filter(({ checkpoints }) =>
+									after.every(({ stream, version }) => (checkpoints[stream] ?? 0) >= version),
+								),
+								Stream.runHead,
+								Effect.timeoutOption(RECEIPT_WAIT),
+								Effect.flatMap((result) =>
+									Option.flatMap(Option.flatten(result), ({ state }) =>
+										Option.fromNullOr(state),
+									).pipe(
+										Option.match({
+											onNone: () => Effect.fail(new MemoryViewLagging()),
+											onSome: (state) => decodeIndex(state).pipe(Effect.orDie),
+										}),
+									),
+								),
+							),
+						)
+			return yield* entries.currentIndex(storeId, covered)
+		})
+
+	return { ...entries, currentIndex }
 })

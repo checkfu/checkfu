@@ -31,6 +31,15 @@ import {
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
 import { AutomationState, EraseAutomationState } from "./Automation/AutomationState.aggregate.ts"
+import {
+	AutomationSessionCursors,
+	EraseAutomationSessionCursors,
+} from "./Automation/AutomationSessionCursors.aggregate.ts"
+import { ClaimAutomationSessionCursorsDecision } from "./Automation/ClaimAutomationSessionCursors.decision.ts"
+import {
+	SettleWorkflowSessionCursors,
+	SettleWorkflowSessionCursorsLive,
+} from "./Automation/SettleWorkflowSessionCursors.policy.ts"
 import { WorkflowActionDispatch } from "./Automation/WorkflowActionDispatch.aggregate.ts"
 import {
 	StartWorkflowAgentRevisionDecision,
@@ -155,6 +164,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AutomationRunControl,
 		WorkflowActionDispatch,
 		AutomationState,
+		AutomationSessionCursors,
 		AutomationDecisionFeedback,
 		Artifact,
 		File,
@@ -181,6 +191,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		UpdateAutomationWithAgentDecision,
 		UpdateAutomationWithEnvironmentDecision,
 		UpdateAutomationWithoutDefaultsDecision,
+		ClaimAutomationSessionCursorsDecision,
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,
 		SendSystemMessageDecision,
@@ -220,6 +231,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		RunAutomationPoll,
 		StartAutomationRun,
 		EnsureAutomationRunStarted,
+		SettleWorkflowSessionCursors,
 		SignalAutomationRunWait,
 		SignalAutomationParent,
 		SignalAutomationAgent,
@@ -238,6 +250,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		EraseAutomationDelivery,
 		EraseAutomationDecisionLabels,
 		EraseAutomationState,
+		EraseAutomationSessionCursors,
 		DeleteSession,
 	],
 	queries: [ListResources],
@@ -723,6 +736,7 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	RunAutomationPollLive,
 	StartAutomationRunLive,
 	EnsureAutomationRunStartedLive,
+	SettleWorkflowSessionCursorsLive,
 	FreeAutomationSlotLive,
 	ExpireArtifactReservationsLive,
 	ReleaseArtifactBytesLive,

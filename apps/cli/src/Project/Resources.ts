@@ -326,18 +326,38 @@ export const automationDependencyIds = (body: {
 		if (action.type === "code") {
 			return Object.values(action.tools ?? {}).map(({ vault_id }) => vault_id)
 		}
-		if (node.type === "run") {
-			return [node.automation_id]
+		switch (node.type) {
+			case "run":
+				return [node.automation_id]
+			case "memory":
+				return [node.memory_store_id]
+			case "file":
+				return node.action === "read" ? [node.file_id] : []
+			case "artifact":
+				return [node.artifact_id]
+			case "sessions":
+				return [node.agent_id]
+			case "message":
+				return [node.session_id]
+			case "agent":
+				return [
+					...(node.agent === undefined ? [] : [node.agent.id]),
+					...(node.environment_id === undefined ? [] : [node.environment_id]),
+					...(node.vault_ids ?? []),
+					...mountedMemoryStores(node.resources),
+				]
+			case "approve":
+			case "code":
+			case "decide":
+			case "each":
+			case "end":
+			case "http":
+			case "if":
+			case "tool":
+			case "wait":
+			default:
+				return []
 		}
-		if (node.type !== "agent") {
-			return []
-		}
-		return [
-			...(node.agent === undefined ? [] : [node.agent.id]),
-			...(node.environment_id === undefined ? [] : [node.environment_id]),
-			...(node.vault_ids ?? []),
-			...mountedMemoryStores(node.resources),
-		]
 	}),
 ]
 

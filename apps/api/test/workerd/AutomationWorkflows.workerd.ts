@@ -2,6 +2,7 @@ import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automat
 import type {
 	AutomationRunResource,
 	CreateAutomationBody,
+	ListSessionEventsResponse,
 	TestAutomationBody,
 } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
@@ -20,6 +21,7 @@ import {
 	sha256Hex,
 	stageObjectInventory,
 	stripAnsi,
+	userMessage,
 } from "./WorkerdStack.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
@@ -103,6 +105,265 @@ describe("automation workflows through native Workers", () => {
 			})
 			expect(await read()).toMatchObject({ body: { revision: 3, values: {} } })
 			expect(await run()).toMatchObject({ exit: "out", output: 0 })
+		},
+	)
+
+	it(
+		"writes Memory only with the hash read by the workflow",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const store = await apiJson<{ readonly id: string }>("/v1/memory_stores", {
+				method: "POST",
+				body: { name: "Workflow lessons" },
+				signal,
+			})
+			expect(store.status).toBe(201)
+			const memories = `/v1/memory_stores/${store.body.id}/memories`
+			const memory = await apiJson<{ readonly id: string; readonly content_sha256: string }>(
+				memories,
+				{
+					method: "POST",
+					body: { path: "/notes.md", content: "Before the review" },
+					signal,
+				},
+			)
+			expect(memory.status).toBe(201)
+			const entry = `${memories}/${memory.body.id}`
+			const graph = {
+				start: "read",
+				nodes: {
+					read: {
+						type: "memory",
+						action: "read",
+						memory_store_id: store.body.id,
+						path: "/notes.md",
+						then: { out: "review", missing: null, error: null },
+					},
+					review: {
+						...reviewGraph.nodes.review,
+						then: { approved: "save", declined: null, timed_out: null },
+					},
+					save: {
+						type: "memory",
+						action: "write",
+						memory_store_id: store.body.id,
+						path: "/notes.md",
+						content: "Approved workflow notes",
+						precondition: {
+							type: "content_sha256",
+							content_sha256: "{{nodes.read.output.sha256}}",
+						},
+						then: { out: "done", conflict: null, error: null },
+					},
+					done: { type: "end", result: "Saved." },
+				},
+			} as const
+			const preview = await apiJson("/v1/automations/test", {
+				method: "POST",
+				body: { ...graph, trigger: { body: {} } },
+				signal,
+			})
+			expect(preview).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", steps: [{ node: "read", exit: null }] },
+			})
+			const other = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Foreign Memory owner" },
+				signal,
+			})
+			expect(other.status).toBe(201)
+			expect(
+				await apiJson("/v1/automations", {
+					method: "POST",
+					body: { name: "Foreign Memory", ...graph },
+					signal,
+					headers: { "x-checkfu-workspace": other.body.id, "idempotency-key": crypto.randomUUID() },
+				}),
+			).toMatchObject({
+				status: 400,
+				body: { error: { message: "read: choose an available resource in this workspace." } },
+			})
+			const id = await createWorkflow({ name: "Update reviewed Memory", ...graph }, signal)
+			const begin = async () => {
+				const response = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+					method: "POST",
+					signal,
+				})
+				expect(response.status).toBe(201)
+				const url = `/v1/automation_runs/${response.body.id}`
+				const run = () => apiJson<typeof AutomationRunResource.Encoded>(url, { signal })
+				await expect
+					.poll(async () => (await run()).body.status, { timeout: 20_000 })
+					.toBe("waiting")
+				const approve = async () =>
+					expect(
+						(
+							await apiJson(`${url}/approval`, {
+								method: "POST",
+								body: { node: "review", resolution: "approved" },
+								signal,
+							})
+						).status,
+					).toBe(200)
+				return { run, approve }
+			}
+			const stale = await begin()
+			expect((await stale.run()).body.steps?.[0]?.output).toEqual({
+				content: "Before the review",
+				sha256: memory.body.content_sha256,
+			})
+			expect(
+				(await apiJson(entry, { method: "POST", body: { content: "A later API write" }, signal }))
+					.status,
+			).toBe(200)
+			await stale.approve()
+			await expect
+				.poll(async () => (await stale.run()).body.status, { timeout: 20_000 })
+				.toBe("skipped")
+			expect((await stale.run()).body.steps?.[2]).toMatchObject({ node: "save", exit: "conflict" })
+			expect(await apiJson(entry, { signal })).toMatchObject({
+				status: 200,
+				body: { content: "A later API write" },
+			})
+
+			const current = await begin()
+			await current.approve()
+			await expect
+				.poll(async () => (await current.run()).body.status, { timeout: 20_000 })
+				.toBe("succeeded")
+			expect((await current.run()).body.steps?.[2]).toMatchObject({ node: "save", exit: "out" })
+			expect(await apiJson(entry, { signal })).toMatchObject({
+				status: 200,
+				body: { content: "Approved workflow notes" },
+			})
+		},
+	)
+
+	it(
+		"advances Session cursors after success and only messages the selected Session",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const { agentId, environmentId } = resources()
+			const created = await apiJson<{ readonly id: string }>("/v1/sessions", {
+				method: "POST",
+				body: {
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: [userMessage("Record the original observation.")],
+				},
+				signal,
+			})
+			expect(created.status, JSON.stringify(created.body)).toBe(201)
+			const session = created.body.id
+			const events = async () => {
+				const response = await apiJson<typeof ListSessionEventsResponse.Encoded>(
+					`/v1/sessions/${session}/events`,
+					{ signal },
+				)
+				expect(response.status).toBe(200)
+				return response.body.data.filter(({ type }) => type === "user.message")
+			}
+			const graph = {
+				start: "recent",
+				nodes: {
+					recent: {
+						type: "sessions",
+						agent_id: agentId,
+						limit: 10,
+						then: { out: "route", none: null, error: null },
+					},
+					route: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{trigger.body.fail}}", op: "equals", to: true }] },
+								then: "failure",
+							},
+						],
+						else: "send",
+					},
+					failure: {
+						type: "code",
+						script: "throw new Error('Fail after reading Sessions')",
+						then: { out: "done", error: null },
+					},
+					send: {
+						type: "message",
+						session_id: "{{nodes.recent.output.sessions.0.id}}",
+						text: "Please follow up on the original observation.",
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "Sent the follow-up." },
+				},
+			} satisfies WorkflowGraph
+			const id = await createWorkflow({ name: "Follow up once on each Session", ...graph }, signal)
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...graph, trigger: { type: "manual", body: {} } },
+					signal,
+				}),
+			).toMatchObject({ status: 200, body: { verdict: "waiting" } })
+			expect(await events()).toHaveLength(1)
+			const run = async (fail: boolean) => {
+				const queued = await apiJson<{ readonly id: string }>(
+					`/v1/automations/${id}/run_with_input`,
+					{
+						method: "POST",
+						body: { input: { fail } },
+						signal,
+					},
+				)
+				expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+				const get = async () =>
+					(
+						await apiJson<typeof AutomationRunResource.Encoded>(
+							`/v1/automation_runs/${queued.body.id}`,
+							{ signal },
+						)
+					).body
+				await expect
+					.poll(async () => (await get()).status, { timeout: 20_000 })
+					.toMatch(/^(succeeded|skipped|failed)$/u)
+				return get()
+			}
+			const transcript: unknown = expect.stringContaining("User: Record the original observation.")
+			const listed = {
+				node: "recent",
+				exit: "out",
+				output: {
+					count: 1,
+					sessions: [
+						expect.objectContaining({
+							id: session,
+							transcript,
+						}),
+					],
+				},
+			}
+			expect(await run(true)).toMatchObject({
+				status: "failed",
+				steps: [listed, { node: "route" }, { node: "failure", error: { type: "code_failed" } }],
+			})
+			expect(await run(false)).toMatchObject({
+				status: "succeeded",
+				session_id: null,
+				steps: [
+					listed,
+					{ node: "route" },
+					{ node: "send", exit: "out", output: { session_id: session } },
+					{ node: "done" },
+				],
+			})
+			expect(await run(false)).toMatchObject({
+				status: "skipped",
+				steps: [{ node: "recent", exit: "none", output: { count: 0 } }],
+			})
+			expect(await events()).toMatchObject([
+				userMessage("Record the original observation."),
+				userMessage("Please follow up on the original observation."),
+			])
 		},
 	)
 

@@ -240,7 +240,19 @@ interface NodeAgentReference {
 	readonly version?: number
 }
 
-type Reference = RootReference | NodeAgentReference
+type NodeResourceReference = {
+	readonly field: "node_resource"
+	readonly target: string
+	readonly node: string
+} & (
+	| { readonly kind: "agent"; readonly key: "agent_id" }
+	| { readonly kind: "memory_store"; readonly key: "memory_store_id" }
+)
+
+type Reference = RootReference | NodeAgentReference | NodeResourceReference
+
+const resourceFile = (value: Schema.Json | undefined): value is string =>
+	typeof value === "string" && !value.includes("{{") && looksLikePath(value)
 
 const referencesFor = (source: Source) =>
 	Effect.gen(function* () {
@@ -306,7 +318,28 @@ const referencesFor = (source: Source) =>
 		}
 		if (isJsonObject(source.body.nodes)) {
 			for (const [node, spec] of Object.entries(source.body.nodes)) {
-				if (!isJsonObject(spec) || spec.type !== "agent" || spec.agent === undefined) {
+				if (!isJsonObject(spec)) {
+					continue
+				}
+				if (spec.type === "memory" && resourceFile(spec.memory_store_id)) {
+					references.push({
+						field: "node_resource",
+						kind: "memory_store",
+						key: "memory_store_id",
+						node,
+						target: spec.memory_store_id,
+					})
+				}
+				if (spec.type === "sessions" && resourceFile(spec.agent_id)) {
+					references.push({
+						field: "node_resource",
+						kind: "agent",
+						key: "agent_id",
+						node,
+						target: spec.agent_id,
+					})
+				}
+				if (spec.type !== "agent" || spec.agent === undefined) {
 					continue
 				}
 				const agent = yield* decode(
@@ -365,6 +398,13 @@ export const withReferenceIds = (
 					...body.nodes,
 					[reference.node]: { ...node, agent: { type: "agent", id: matched.id, version } },
 				}
+			}
+		} else if (reference.field === "node_resource") {
+			const node = body.nodes?.[reference.node]
+			if (node?.type === "memory") {
+				body.nodes = { ...body.nodes, [reference.node]: { ...node, memory_store_id: matched.id } }
+			} else if (node?.type === "sessions") {
+				body.nodes = { ...body.nodes, [reference.node]: { ...node, agent_id: matched.id } }
 			}
 		} else if (reference.field === "environment_id") {
 			body.environment_id = matched.id
@@ -567,22 +607,29 @@ export const loadProject = (
 				const targetKey = keyOf(target)
 				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
 					const field =
-						reference.field === "node_agent" ? `nodes.${reference.node}.agent` : reference.field
+						reference.field === "node_agent"
+							? `nodes.${reference.node}.agent`
+							: reference.field === "node_resource"
+								? `nodes.${reference.node}.${reference.key}`
+								: reference.field
 					return yield* usageError(
 						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
 					)
 				}
 				yield* load(target, "explicit", reference.kind)
 				references.push({ ...reference, target: targetKey })
-				if (reference.field === "node_agent") {
+				if (reference.field === "node_agent" || reference.field === "node_resource") {
 					const nodes = body.nodes
 					if (!isJsonObject(nodes)) {
 						continue
 					}
 					const node = nodes[reference.node]
 					if (isJsonObject(node)) {
-						const pin = { type: "agent", id: "agent_pending", version: reference.version ?? 1 }
-						const updated = Object.fromEntries([...Object.entries(node), ["agent", pin]])
+						const placeholder: readonly [string, Schema.Json] =
+							reference.field === "node_agent"
+								? ["agent", { type: "agent", id: "agent_pending", version: reference.version ?? 1 }]
+								: [reference.key, `${reference.kind}_pending`]
+						const updated = Object.fromEntries([...Object.entries(node), placeholder])
 						body.nodes = Object.fromEntries([...Object.entries(nodes), [reference.node, updated]])
 					}
 					continue

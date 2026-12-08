@@ -65545,7 +65545,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"automation_id": {
 										"type": "string",
@@ -66127,7 +66127,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									}
 								},
 								"required": ["start", "nodes"],
@@ -66657,7 +66657,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -67935,7 +67935,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -68677,7 +68677,7 @@
 														"additionalProperties": {
 															"$ref": "#/components/schemas/AutomationNode_1"
 														},
-														"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+														"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 													},
 													"platform_triggers": {
 														"type": "array",
@@ -69962,7 +69962,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -71214,7 +71214,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -72532,7 +72532,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -74099,7 +74099,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -75353,7 +75353,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -76617,7 +76617,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -123483,7 +123483,12 @@
 							"code",
 							"tool",
 							"each",
-							"run"
+							"run",
+							"memory",
+							"file",
+							"artifact",
+							"sessions",
+							"message"
 						]
 					},
 					"exit": {
@@ -124351,6 +124356,649 @@
 					},
 					{
 						"$ref": "#/components/schemas/AutomationEachNode_1"
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"action": {
+								"type": "string",
+								"enum": ["read"]
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"missing": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "missing"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "memory_store_id", "path", "action", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"action": {
+								"type": "string",
+								"enum": ["write"]
+							},
+							"content": {
+								"type": "string",
+								"maxLength": 100000
+							},
+							"precondition": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["absent"]
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["content_sha256"]
+											},
+											"content_sha256": {
+												"type": "string",
+												"maxLength": 4096
+											}
+										},
+										"required": ["type", "content_sha256"],
+										"additionalProperties": false
+									}
+								]
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"conflict": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "conflict"],
+								"additionalProperties": false
+							}
+						},
+						"required": [
+							"type",
+							"memory_store_id",
+							"path",
+							"action",
+							"content",
+							"precondition",
+							"then"
+						],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"action": {
+								"type": "string",
+								"enum": ["delete"]
+							},
+							"expected_content_sha256": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"conflict": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "conflict"],
+								"additionalProperties": false
+							}
+						},
+						"required": [
+							"type",
+							"memory_store_id",
+							"path",
+							"action",
+							"expected_content_sha256",
+							"then"
+						],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["file"]
+							},
+							"action": {
+								"type": "string",
+								"enum": ["read"]
+							},
+							"file_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "action", "file_id", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["file"]
+							},
+							"action": {
+								"type": "string",
+								"enum": ["write"]
+							},
+							"name": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"mime_type": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"content": {
+								"type": "string",
+								"maxLength": 262144
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "action", "name", "mime_type", "content", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["artifact"]
+							},
+							"artifact_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"action": {
+								"type": "string",
+								"enum": ["read"]
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"missing": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "missing"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "artifact_id", "action", "path", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["artifact"]
+							},
+							"artifact_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"action": {
+								"type": "string",
+								"enum": ["save"]
+							},
+							"expected_version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"files": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"path": {
+											"type": "string",
+											"maxLength": 4096
+										},
+										"content": {
+											"type": "string",
+											"maxLength": 262144
+										}
+									},
+									"required": ["path", "content"],
+									"additionalProperties": false
+								},
+								"minItems": 1,
+								"maxItems": 32
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"conflict": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "conflict"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "artifact_id", "action", "expected_version", "files", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["sessions"]
+							},
+							"agent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"limit": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 50
+							},
+							"status": {
+								"type": "string",
+								"enum": ["idle", "running", "terminated"]
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"none": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "none"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "agent_id", "limit", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["message"]
+							},
+							"session_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"text": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 16384
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "session_id", "text", "then"],
+						"additionalProperties": false
 					},
 					{
 						"type": "object",
@@ -126062,6 +126710,649 @@
 						"properties": {
 							"type": {
 								"type": "string",
+								"enum": ["memory"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"action": {
+								"type": "string",
+								"enum": ["read"]
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"missing": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "missing"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "memory_store_id", "path", "action", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"action": {
+								"type": "string",
+								"enum": ["write"]
+							},
+							"content": {
+								"type": "string",
+								"maxLength": 100000
+							},
+							"precondition": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["absent"]
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["content_sha256"]
+											},
+											"content_sha256": {
+												"type": "string",
+												"maxLength": 4096
+											}
+										},
+										"required": ["type", "content_sha256"],
+										"additionalProperties": false
+									}
+								]
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"conflict": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "conflict"],
+								"additionalProperties": false
+							}
+						},
+						"required": [
+							"type",
+							"memory_store_id",
+							"path",
+							"action",
+							"content",
+							"precondition",
+							"then"
+						],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"action": {
+								"type": "string",
+								"enum": ["delete"]
+							},
+							"expected_content_sha256": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"conflict": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "conflict"],
+								"additionalProperties": false
+							}
+						},
+						"required": [
+							"type",
+							"memory_store_id",
+							"path",
+							"action",
+							"expected_content_sha256",
+							"then"
+						],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["file"]
+							},
+							"action": {
+								"type": "string",
+								"enum": ["read"]
+							},
+							"file_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "action", "file_id", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["file"]
+							},
+							"action": {
+								"type": "string",
+								"enum": ["write"]
+							},
+							"name": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"mime_type": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"content": {
+								"type": "string",
+								"maxLength": 262144
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "action", "name", "mime_type", "content", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["artifact"]
+							},
+							"artifact_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"action": {
+								"type": "string",
+								"enum": ["read"]
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"path": {
+								"type": "string",
+								"maxLength": 4096
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"missing": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "missing"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "artifact_id", "action", "path", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["artifact"]
+							},
+							"artifact_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"action": {
+								"type": "string",
+								"enum": ["save"]
+							},
+							"expected_version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"files": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"path": {
+											"type": "string",
+											"maxLength": 4096
+										},
+										"content": {
+											"type": "string",
+											"maxLength": 262144
+										}
+									},
+									"required": ["path", "content"],
+									"additionalProperties": false
+								},
+								"minItems": 1,
+								"maxItems": 32
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"conflict": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "conflict"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "artifact_id", "action", "expected_version", "files", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["sessions"]
+							},
+							"agent_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"limit": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 50
+							},
+							"status": {
+								"type": "string",
+								"enum": ["idle", "running", "terminated"]
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"none": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error", "none"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "agent_id", "limit", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["message"]
+							},
+							"session_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"text": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 16384
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "session_id", "text", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
 								"enum": ["run"]
 							},
 							"automation_id": {
@@ -127242,7 +128533,12 @@
 							"code",
 							"tool",
 							"each",
-							"run"
+							"run",
+							"memory",
+							"file",
+							"artifact",
+							"sessions",
+							"message"
 						]
 					},
 					"exit": {
