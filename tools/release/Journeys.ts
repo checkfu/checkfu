@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from "node:fs"
+
 export const journeyTags = [
 	{ name: "acceptance" },
 	{ name: "coding-sdk-mcp" },
@@ -15,6 +17,59 @@ const workerd = (tag: string, files: ReadonlyArray<string>) => ({
 })
 
 const codingFiles = ["CodingClients", "ToolPauseClients", "ToolResultClients"]
+
+const workerdGroups = {
+	project: workerd("acceptance", [
+		"InboundIntegrations",
+		"InboundRegistration",
+		"InboundQueryChallenge",
+		"InboundCustomChannel",
+		"OAuthCustody",
+		"ApiRoles",
+		"MemoryStat",
+		"PiSession",
+		"WorkflowTools",
+	]),
+	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
+	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
+	harnesses: workerd("acceptance", ["Harnesses"]),
+	"harness-automations": workerd("acceptance", [
+		"HarnessAutomations",
+		"HarnessAutomationRecipes",
+		"SessionAutomationFollowUps",
+		"HarnessAutomationTriggers",
+		"ScheduleArming",
+		"WorkerRetirement",
+	]),
+	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
+	"tool-contract": workerd("acceptance", ["ToolContract"]),
+	"tool-contract-native": workerd("acceptance", ["ToolContractNative"]),
+	"provider-turns": workerd("acceptance", [
+		"ProviderCredentials",
+		"TurnExecutor",
+		"SessionAdmission",
+	]),
+	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
+	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
+	"workflow-workerd": workerd("acceptance", [
+		"AutomationWorkflows",
+		"CatalogPolling",
+		"WorkflowJudgment",
+		"WorkflowModel",
+	]),
+	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
+	sandboxes: workerd("acceptance", ["Sandboxes", "PlatformSandboxes", "SandboxMount"]),
+} as const
+
+// Every Workerd file outside a named group runs in workerd-rest, so a new file is never left out
+// and never runs twice.
+const workerdDirectory = new URL("../../apps/api/test/workerd/", import.meta.url)
+const grouped = new Set<string>(Object.values(workerdGroups).flatMap((group) => group.files))
+const workerdRest = (existsSync(workerdDirectory) ? readdirSync(workerdDirectory) : [])
+	.filter((name) => name.endsWith(".workerd.ts"))
+	.map((name) => name.slice(0, -".workerd.ts".length))
+	.filter((name) => !grouped.has(`test/workerd/${name}.workerd.ts`))
+	.toSorted()
 
 export const groups = {
 	clients: { cwd: "tools/release", script: "test", tag: "acceptance", files: ["Package.test.ts"] },
@@ -68,45 +123,8 @@ export const groups = {
 			"Stack",
 		].map((name) => `test/${name}.test.ts`),
 	},
-	project: workerd("acceptance", [
-		"InboundIntegrations",
-		"InboundRegistration",
-		"InboundQueryChallenge",
-		"InboundCustomChannel",
-		"OAuthCustody",
-		"ApiRoles",
-		"MemoryStat",
-		"PiSession",
-		"WorkflowTools",
-	]),
-	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
-	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
-	harnesses: workerd("acceptance", ["Harnesses"]),
-	"harness-automations": workerd("acceptance", [
-		"HarnessAutomations",
-		"HarnessAutomationRecipes",
-		"SessionAutomationFollowUps",
-		"HarnessAutomationTriggers",
-		"ScheduleArming",
-		"WorkerRetirement",
-	]),
-	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
-	"tool-contract": workerd("acceptance", ["ToolContract"]),
-	"tool-contract-native": workerd("acceptance", ["ToolContractNative"]),
-	"provider-turns": workerd("acceptance", [
-		"ProviderCredentials",
-		"TurnExecutor",
-		"SessionAdmission",
-	]),
-	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
-	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
-	"workflow-workerd": workerd("acceptance", [
-		"AutomationWorkflows",
-		"AutomationWorkflowRestarts",
-		"CatalogPolling",
-		"WorkflowJudgment",
-		"WorkflowModel",
-	]),
+	...workerdGroups,
+	"workerd-rest": workerd("acceptance", workerdRest),
 	domain: {
 		cwd: "packages/domain",
 		script: "test",
