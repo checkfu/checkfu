@@ -1369,6 +1369,10 @@
 			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation_run.child_released\" ||\n\t\t\t\t\tcanReleaseChild(before, event.child_run_id),\n\t\t\t)"
+			},
+			"Checkfu.AutomationVersionsMatchCommittedRevisions": {
+				"kind": "model invariant",
+				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Automation.every(\n\t\t\t\t\t(a) =>\n\t\t\t\t\t\tm.AutomationVersionView.filter((v) => v.state.automation_id === a.id).length ===\n\t\t\t\t\t\ta.state.revision,\n\t\t\t\t),\n\t\t\t\tm.AutomationVersionView.every((v) =>\n\t\t\t\t\tm.Automation.some((a) =>\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\ta.id === v.state.automation_id,\n\t\t\t\t\t\t\tv.id === `${a.id}@${v.state.revision}`,\n\t\t\t\t\t\t\ta.events.some((event) => {\n\t\t\t\t\t\t\t\tif (event._tag !== \"automation.created\" && event._tag !== \"automation.updated\") {\n\t\t\t\t\t\t\t\t\treturn false\n\t\t\t\t\t\t\t\t}\n\t\t\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t\t\tv.state.revision === (event._tag === \"automation.created\" ? 1 : event.revision),\n\t\t\t\t\t\t\t\t\tv.state.name === event.name,\n\t\t\t\t\t\t\t\t\t(v.state.graph ?? \"\") === event.graph,\n\t\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t\t}),\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
 			}
 		}
 	}
