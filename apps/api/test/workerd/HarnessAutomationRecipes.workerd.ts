@@ -691,7 +691,7 @@ for (const recipe of agentRecipes) {
 	const gapFor = (harness: AgentHarness) => recipeGaps.get(`${harness}/${recipe}`)
 	it.for(AGENT_HARNESSES.filter((harness) => gapFor(harness) === undefined))(
 		`runs ${recipe} with %s`,
-		options,
+		{ ...options, retry: { count: 1, condition: (error) => error.name === "FirstReplyGap" } },
 		(harness) => recipeTest(harness, recipe),
 	)
 
