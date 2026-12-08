@@ -106,7 +106,10 @@ const SessionAutomation = Component.lazy("SessionAutomation", () =>
 	loadSessionInspector().then(({ SessionAutomation }) => SessionAutomation),
 )
 
+const desktop = "@media (min-width: 62rem)"
 const wideEvents = "@media (min-width: 86rem)"
+const singleColumn = "minmax(0, 1fr)"
+const conversationColumns = "minmax(0, 1.9fr) minmax(16rem, 1fr)"
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	layout: {
@@ -114,17 +117,21 @@ const styles = stylex.create({
 		alignItems: "start",
 		gap: space.xxl,
 		gridTemplateColumns: {
-			default: "minmax(0, 1fr)",
-			"@media (min-width: 62rem)": "minmax(0, 1.9fr) minmax(16rem, 1fr)",
+			default: singleColumn,
+			[desktop]: conversationColumns,
 		},
 	},
 	eventLayout: {
-		gridTemplateColumns: { [wideEvents]: "minmax(0, 1.15fr) minmax(0, 1fr)" },
+		gridTemplateColumns: {
+			default: singleColumn,
+			[desktop]: conversationColumns,
+			[wideEvents]: "minmax(0, 1.15fr) minmax(0, 1fr)",
+		},
 	},
 	panel: { minWidth: 0 },
-	eventPanel: { minWidth: 0, order: { [wideEvents]: 1 } },
+	eventPanel: { minWidth: 0, order: { default: 0, [wideEvents]: 1 } },
 	eventConversation: { display: { default: "none", [wideEvents]: "flex" } },
-	eventSettings: { display: { [wideEvents]: "none" } },
+	eventSettings: { display: { default: "flex", [wideEvents]: "none" } },
 	renameForm: {
 		display: "flex",
 		flexDirection: "column",
