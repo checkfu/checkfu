@@ -11,7 +11,7 @@ import type { Style } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlSubscription } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -47,6 +47,8 @@ const PickerMessage = UiSchema.TaggedEnum({
 	More: {},
 	Retry: {},
 	CreateMemory: {},
+	SkillEditorOpened: {},
+	ReturnedToDraft: {},
 })
 const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
 	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
@@ -65,14 +67,20 @@ const ResourcePicker = Html.component({
 		selected: Schema.String,
 		check: Schema.NullOr(MountStatus),
 	}),
-	model: Schema.Null,
+	model: Schema.Struct({ skillEditorOpened: Schema.Boolean }),
 	message: PickerMessage,
 	events: Picked,
 	restore: false,
 	queries: { items: { query: ListWorkspaceItems, args: ({ props }) => pickerQuery(props.kind) } },
 })
 	.make({
-		init: () => null,
+		init: () => ({ skillEditorOpened: false }),
+		subscriptions: () => [
+			HtmlSubscription.onVisibility((visible) =>
+				visible ? PickerMessage.ReturnedToDraft() : undefined,
+			),
+			HtmlSubscription.onWindow("focus", PickerMessage.ReturnedToDraft()),
+		],
 		update: {
 			Selected: ($, { id }) => $.emit(Picked.Chosen({ id })),
 			More: ($) => $.loadMore("items"),
@@ -81,6 +89,13 @@ const ResourcePicker = Html.component({
 					? $.loadMore("items")
 					: $.run(ReloadWorkspaceItems.make(pickerQuery($.props.kind))),
 			CreateMemory: ($) => $.emit(Picked.CreateMemory()),
+			SkillEditorOpened: ($) => $.evolve({ skillEditorOpened: true }),
+			ReturnedToDraft: ($) =>
+				$.model.skillEditorOpened
+					? $.evolve({ skillEditorOpened: false }).run(
+							ReloadWorkspaceItems.make(pickerQuery($.props.kind)),
+						)
+					: $.model,
 		},
 		view: (h) => {
 			const { check, fieldId, kind, selected } = h.props
@@ -99,8 +114,26 @@ const ResourcePicker = Html.component({
 			const noun = kind === "memory" ? "memory stores" : "artifacts"
 			const problem =
 				errorOf(h.queries.items) ?? (list?.more._tag === "Failed" ? list.more.error : undefined)
+			const empty = items.length === 0 && selected === "" && list?.more._tag === "End"
+			const createSkill =
+				kind !== "skill" || selected !== ""
+					? null
+					: h.p
+							.key("create-skill")
+							.attrs(sx(ui.controlHint))
+							.children(
+								h.a
+									.attrs({
+										href: "/artifacts/new-skill",
+										target: "_blank",
+										rel: "noopener",
+										...sx(ui.underlined),
+									})
+									.on("click", PickerMessage.SkillEditorOpened())
+									.children("Create a skill (new tab)"),
+							)
 			return h.div.attrs(sx(styles.stack)).children(
-				items.length === 0 && selected === "" && list?.more._tag === "End"
+				empty
 					? Callout(
 							h,
 							"info",
@@ -112,7 +145,11 @@ const ResourcePicker = Html.component({
 											.children("Create one"),
 										".",
 									]
-								: ["There are no artifacts to attach yet."],
+								: [
+										kind === "skill"
+											? "No skills to attach yet."
+											: "There are no artifacts to attach yet.",
+									],
 						)
 					: Field(
 							h,
@@ -159,6 +196,7 @@ const ResourcePicker = Html.component({
 							onEmit: { Selected: PickerMessage.Selected },
 							fallback: () => h.p.attr("role", "status").children("Loading Artifact search…"),
 						}),
+				createSkill,
 				list === undefined && problem === undefined
 					? h.p.attrs(sx(ui.controlHint)).children(`Loading ${noun}…`)
 					: null,
