@@ -62,11 +62,39 @@ const mayRepeat = (target: ScriptTool["target"]) =>
 	target.type === "openapi" &&
 	(target.operation.method === "get" || target.operation.method === "head")
 
+const automationResources = ["automations", "automation_runs"]
+
+const decodePathSegment = (segment: string): string => {
+	try {
+		return decodeURIComponent(segment)
+	} catch {
+		return segment
+	}
+}
+
+const couldNameSegment = (segment: string, name: string): boolean => {
+	const [prefix = "", ...literalParts] = segment.split(/\{[^{}]*\}/u)
+	if (literalParts.length === 0) {
+		return segment === name
+	}
+	return name.startsWith(prefix) && name.endsWith(literalParts.at(-1) ?? "")
+}
+
+const canAddressAutomation = (url: string, operationPath: string): boolean => {
+	const basePath = URL.canParse(url) ? new URL(url).pathname.replace(/\/+$/u, "") : ""
+	const segments = (basePath + operationPath).split("/").slice(1).map(decodePathSegment)
+	return segments.some(
+		(segment, index) =>
+			(segment === "v1" || (index === 0 && couldNameSegment(segment, "v1"))) &&
+			automationResources.some((name) => couldNameSegment(segments[index + 1] ?? "", name)),
+	)
+}
+
 const targetsAutomationService = (target: ScriptTool["target"]) =>
 	isSessionAutomationAddress(target.url) ||
 	(target.type === "mcp"
-		? target.name.startsWith("automations_")
-		: /(?:^|\/)v1\/(?:automations|automation_runs)(?:\/|$)/u.test(target.operation.path))
+		? target.name.startsWith("automations_") || target.name.startsWith("automationRuns_")
+		: canAddressAutomation(target.url, target.operation.path))
 
 const declarationIsAllowed = (
 	declared: ScriptTool,

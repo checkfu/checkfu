@@ -3,11 +3,13 @@ import {
 	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import type { OpenApiToolset } from "@checkfu/sdk/Schemas"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeAutomationTool } from "../src/Workflow/AutomationTool.ts"
 import { makeAutomationHttp } from "../src/Workflow/AutomationHttp.ts"
+import { sessionAutomationScriptTool } from "../src/Workflow/SessionAutomationPermissions.ts"
 import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
 it.effect("does not dispatch workflow requests without an available workspace credential", () =>
@@ -206,3 +208,67 @@ it.effect("builds a scoped OpenAPI request and refuses invalid path and query ar
 		expect(dispatched).toHaveLength(2)
 	}).pipe(Effect.provide(TestRuntimeContext)),
 )
+
+it("keeps Automation management out of Session follow-up OpenAPI tools", () => {
+	const credential = {
+		mcp_server_name: "status",
+		vault_id: "vlt_fixture",
+		credential_id: "vcrd_fixture",
+	}
+	const resolve = (base_url: string, path: string) => {
+		const toolset: OpenApiToolset = {
+			type: "openapi_toolset",
+			name: credential.mcp_server_name,
+			base_url,
+			operations: [
+				{
+					name: "update_record",
+					description: "Update one record.",
+					method: "post",
+					path,
+					parameters: [
+						{ name: "resource", in: "path", required: true, style: "simple", explode: false },
+					],
+					input_schema: {},
+				},
+			],
+			default_config: { permission_policy: { type: "always_allow" } },
+		}
+		const configuration = { mcp_servers: [], tools: [toolset] }
+		return sessionAutomationScriptTool(configuration, configuration, credential, "update_record")
+	}
+	const base = "https://tools.example.com/v1/"
+	expect(resolve(base, "/automations")).toBeUndefined()
+	expect(resolve(base, "/{resource}")).toBeUndefined()
+	expect(resolve(base, "/issues/{resource}")).toBeDefined()
+})
+
+it("keeps managed Automation runs out of Session follow-up MCP tools", () => {
+	const credential = {
+		mcp_server_name: "operations",
+		vault_id: "vlt_fixture",
+		credential_id: "vcrd_fixture",
+	}
+	const configuration = {
+		mcp_servers: [
+			{
+				type: "url" as const,
+				name: credential.mcp_server_name,
+				url: "https://tools.example.com/mcp",
+			},
+		],
+		tools: [
+			{
+				type: "mcp_toolset" as const,
+				mcp_server_name: credential.mcp_server_name,
+				default_config: { permission_policy: { type: "always_allow" as const } },
+			},
+		],
+	}
+	expect(
+		sessionAutomationScriptTool(configuration, configuration, credential, "automationRuns_rerun"),
+	).toBeUndefined()
+	expect(
+		sessionAutomationScriptTool(configuration, configuration, credential, "get_status"),
+	).toBeDefined()
+})

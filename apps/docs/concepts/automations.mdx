@@ -143,7 +143,7 @@ The `resolve_follow_up_tool` Session tool returns the declaration for an eligibl
 
 Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
 
-The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools.
+The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools. Grok Build can also exhaust native retries before it calls the connector. The test records that specific failure when it occurs.
 
 Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
 
