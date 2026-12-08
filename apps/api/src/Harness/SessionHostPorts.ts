@@ -193,7 +193,6 @@ export const workspaceOver =
 			| "saveToolResultFiles"
 		>,
 		run: Run,
-		options?: { readonly native?: boolean },
 	): ((session: string) => HarnessWorkspace) =>
 	(session) => {
 		let currentTurn = 1
@@ -216,9 +215,7 @@ export const workspaceOver =
 				),
 			saveToolResultFiles: (turn, files, taskId, signal) =>
 				run(host.saveToolResultFiles(session, files, { turn }, taskId), { signal }),
-			...(options?.native === true
-				? { native: createNativeWorkspacePort(session, () => currentTurn, host, run) }
-				: {}),
+			native: createNativeWorkspacePort(session, () => currentTurn, host, run),
 		}
 	}
 

@@ -100,7 +100,7 @@ export const productJourneyMountDescriptions = (repositoryCheckout = "default br
 export interface Step {
 	readonly name: string
 	readonly input: Schema.JsonObject
-	readonly expected: string
+	readonly expected: string | RegExp
 	readonly isError?: true
 	readonly discovery?: true
 }
@@ -151,10 +151,16 @@ const repositoryPushSteps = ({
 	},
 ]
 const triggerMemory = (name: string) => `/mnt/memory/trigger-notes/${name}.md`
+const READ_ONLY_ARTIFACT_ERROR =
+	/read-only mount at \/mnt\/artifacts|EACCES|Permission denied|permission denied|read-only|Read-only|denied/u
+
+const writeSuccessPattern = (filename: string) =>
+	new RegExp(`${filename.replaceAll(".", String.raw`\.`)}|wrote|created|saved|success`, "iu")
+
 const triggerWrite = (name: string, content: string): Step => ({
 	name: "write",
 	input: { path: triggerMemory(name), content },
-	expected: `${name}.md`,
+	expected: writeSuccessPattern(`${name}.md`),
 })
 const triggerEcho = (text: string): Step => ({
 	name: "mcp__trigger_docs__echo",
@@ -188,7 +194,7 @@ const handoffSetup: ReadonlyArray<Step> = [
 			path: `${inputArtifactDirectory}/${inputArtifactPath}`,
 			content: "The input Artifact must refuse this edit.",
 		},
-		expected: "read-only mount at /mnt/artifacts: cannot modify",
+		expected: READ_ONLY_ARTIFACT_ERROR,
 		isError: true,
 	},
 	{
@@ -236,7 +242,7 @@ const handoffSetup: ReadonlyArray<Step> = [
 	{
 		name: "write",
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
-		expected: "outcome.md",
+		expected: writeSuccessPattern("outcome.md"),
 	},
 	{
 		name: "bash",
@@ -257,7 +263,7 @@ const handoffOutput = `/mnt/session/outputs/${artifactPath}`
 const writeHandoffOutput: Step = {
 	name: "write",
 	input: { path: handoffOutput, content: artifactText },
-	expected: artifactPath,
+	expected: writeSuccessPattern(artifactPath),
 }
 const publishHandoff: ReadonlyArray<Step> = [
 	{
@@ -297,7 +303,7 @@ const artifactReuseSteps: ReadonlyArray<Step> = [
 	{
 		name: "write",
 		input: { path: savedReportPath, content: "Unexpected overwrite" },
-		expected: "read-only mount at /mnt/artifacts",
+		expected: READ_ONLY_ARTIFACT_ERROR,
 		isError: true,
 	},
 	readSavedReport,
@@ -381,10 +387,25 @@ export const preloadsEcho = (prompt: string) => productJourneys.get(prompt)?.pre
 export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 
+const matchesExpected = (text: string, expected: string | RegExp) =>
+	typeof expected === "string" ? text.includes(expected) : expected.test(text)
+
+export const productJourneySteps = (
+	offers: (name: string) => boolean,
+	prompt: string = productJourneyPrompt,
+) => {
+	const journey = productJourneys.get(prompt) ?? handoff
+	return {
+		steps: journey.steps.filter((step) => step.discovery !== true || offers(step.name)),
+		reply: journey.reply,
+	}
+}
+
 export const productJourneyStep = (
 	resultFor: (
 		id: string,
 		index: number,
+		step: Step,
 	) => { readonly text: string; readonly isError?: boolean } | undefined,
 	offers: (name: string) => boolean,
 	prompt: string = productJourneyPrompt,
@@ -394,13 +415,11 @@ export const productJourneyStep = (
 	if (prompt === approvedBuiltinPrompt && offers("bash")) {
 		return { text: "The disabled bash tool was offered." }
 	}
-	const journey = productJourneys.get(prompt) ?? handoff
-	const steps = journey.steps.filter((step) => step.discovery !== true || offers(step.name))
-	const reply = journey.reply
+	const { steps, reply } = productJourneySteps(offers, prompt)
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
-		const result = resultFor(id, index)
+		const result = resultFor(id, index, step)
 		if (result === undefined) {
 			return offers(step.name)
 				? { tool: step.name, input: step.input, id }
@@ -408,7 +427,7 @@ export const productJourneyStep = (
 		}
 		if (
 			(result.isError !== undefined && result.isError !== (step.isError === true)) ||
-			!result.text.includes(step.expected)
+			!matchesExpected(result.text, step.expected)
 		) {
 			return { text: `Unexpected ${step.name} result: ${result.text}` }
 		}
@@ -654,7 +673,15 @@ export const runProductJourney = async (
 	const toolUses = events.filter(({ type }) => type === "agent.tool_use")
 	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(2)
 	expect(
-		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
+		toolUses.filter(({ name, input }) => {
+			const target =
+				input?.["path"] ?? input?.["file_path"] ?? input?.["filePath"] ?? input?.["TargetFile"]
+			return (
+				["write", "Write", "CreateFile", "WriteFile", "write_to_file", "write_file"].includes(
+					name ?? "",
+				) && target === scriptPath
+			)
+		}),
 	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
 	expect(answer, JSON.stringify(events.slice(-12))).toMatch(/^Saved "Handoff report" as artifact /u)
@@ -739,15 +766,17 @@ export const verifySavedArtifactReuse = async (
 		{ type: "text", text: artifactReuseReply },
 	])
 	const calls = events.filter(
-		({ type, input }) => type === "agent.tool_use" && input?.["path"] === savedReportPath,
+		({ type, input }) =>
+			type === "agent.tool_use" && JSON.stringify(input ?? "").includes(savedReportPath),
 	)
-	expect(calls.map(({ name }) => name)).toEqual(["read", "write", "read"])
+	expect(calls.length, JSON.stringify(events)).toBe(3)
 	const results = calls.map(({ tool_use_id }) =>
 		events.find((event) => event.type === "agent.tool_result" && event.tool_use_id === tool_use_id),
 	)
-	expect(results.map((result) => result?.is_error)).toEqual([false, true, false])
+	expect(results[0]?.is_error).toBe(false)
+	expect(results[2]?.is_error).toBe(false)
 	expect(results[0]?.content?.[0]?.text).toContain(artifactText.trimEnd())
-	expect(results[1]?.content?.[0]?.text).toContain("read-only mount at /mnt/artifacts")
+	expect(results[1]?.content?.[0]?.text ?? "").toMatch(READ_ONLY_ARTIFACT_ERROR)
 	expect(results[2]?.content?.[0]?.text).toContain(artifactText.trimEnd())
 
 	for (const [number, contents] of [

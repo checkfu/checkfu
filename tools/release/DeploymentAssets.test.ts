@@ -29,18 +29,12 @@ vi.mock("../../apps/cli/src/Deployment/Distribution.ts", () => ({
 	makeGithubDistribution: () => ({ release: () => Promise.resolve(published) }),
 }))
 
-vi.mock("../../apps/cli/src/SelfHosted/SandboxImage.ts", () => ({
-	workspaceImageTag: () => Promise.resolve("workspace"),
-}))
 vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
 	publishedSandboxDigest: async (tag: string) => {
-		if (tag === "workspace") {
-			return `sha256:${"a".repeat(64)}`
-		}
-		if (tag !== "native-from-committed-package") {
+		if (tag !== "sandbox-from-committed-package") {
 			throw new Error(`Expected the committed package's image tag, got ${tag}.`)
 		}
-		return `sha256:${"b".repeat(64)}`
+		return `sha256:${"a".repeat(64)}`
 	},
 }))
 
@@ -92,13 +86,13 @@ const verifyServerAssets = async (
 		)
 		await writeFile(
 			join(root, "harness/image.js"),
-			'export default "native-from-committed-package"\n',
+			'export default "sandbox-from-committed-package"\n',
 		)
 		await mkdir(join(root, "apps/cli/scripts"), { recursive: true })
 		await writeFile(
 			join(root, "apps/cli/scripts/Image.ts"),
 			`import imageTag from "@checkfu/harnesses"
-if (process.argv[2] !== "--native") throw new Error("Expected --native")
+if (process.argv[2] !== undefined) throw new Error("Unexpected image argument")
 console.log(imageTag)
 `,
 		)
@@ -193,7 +187,7 @@ console.log(imageTag)
 			source_digest: sha256(await readFile(archive)),
 			storage_lock_digest: sha256(lock),
 			workspace_image: "sha256:" + "a".repeat(64),
-			native_image: "sha256:" + "b".repeat(64),
+			native_image: "sha256:" + "a".repeat(64),
 			cli: {
 				version: cli.metadata.version,
 				filename: cli.metadata.filename,

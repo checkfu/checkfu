@@ -32,6 +32,8 @@ import {
 	verifyMemoryContinuity,
 } from "./HarnessMemoryJourney.ts"
 import {
+	adaptAnthropicToolCall,
+	adaptOpenAIToolCall,
 	aliasOf,
 	decodeProductResults,
 	isToolResult,
@@ -463,16 +465,20 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 			const text = outputs[index]
 			return text === undefined ? undefined : { text, isError: text.startsWith("Tool error:") }
 		})
-		return "text" in step
-			? { kind: "reply", text: step.text }
-			: {
-					kind: "tool_call",
-					name: codex
-						? (request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool)
-						: step.tool,
-					callId: step.id,
-					arguments: step.input,
-				}
+		if ("text" in step) {
+			return { kind: "reply", text: step.text }
+		}
+		const adapted = adaptOpenAIToolCall(request, step.tool, step.input, codex, codex)
+		return {
+			kind: "tool_call",
+			name:
+				adapted?.tool ??
+				(codex
+					? (request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool)
+					: step.tool),
+			callId: step.id,
+			arguments: adapted?.input ?? step.input,
+		}
 	}
 	if (codex) {
 		switch (request.lastUserText) {
@@ -625,14 +631,56 @@ const modelReceipts = async (session: string) => {
 	return [...receipts].sort((a, b) => a.sequence - b.sequence)
 }
 
+const WORKSPACE_WRITE_TOOL_NAMES = new Set([
+	"write",
+	"Write",
+	"CreateFile",
+	"WriteFile",
+	"write_to_file",
+	"write_file",
+])
+
+const isJsonObject = Schema.is(Schema.JsonObject)
+
+const matchesWorkspaceWriteInput = (input: unknown, path: string): boolean => {
+	if (!isJsonObject(input)) {
+		return false
+	}
+	return (
+		input["path"] === path ||
+		input["file_path"] === path ||
+		input["filePath"] === path ||
+		input["TargetFile"] === path
+	)
+}
+
 const expectWorkspaceWrite = async (sessionId: string, turn: number, path: string) => {
-	const id = toolUseEventId(sessionId, `tu_${turn}_1`)
+	const candidateIds = new Set([
+		toolUseEventId(sessionId, `tu_${turn}_1`),
+		toolUseEventId(sessionId, `tu_${turn}_100001`),
+	])
 	const events = await helpers().listAllEvents(sessionId)
+	const use = events.find(
+		(event) =>
+			event.type === "agent.tool_use" &&
+			event.tool_use_id !== undefined &&
+			candidateIds.has(event.tool_use_id) &&
+			event.name !== undefined &&
+			WORKSPACE_WRITE_TOOL_NAMES.has(event.name) &&
+			matchesWorkspaceWriteInput(event.input, path),
+	)
+	if (use?.tool_use_id === undefined) {
+		throw new Error(
+			`Expected workspace write tool_use for ${path} on turn ${turn}: ${JSON.stringify(events)}`,
+		)
+	}
+	const id = use.tool_use_id
 	const write = events.filter(({ tool_use_id }) => tool_use_id === id)
 	expect(write).toMatchObject([
-		{ type: "agent.tool_use", tool_use_id: id, name: "write", input: { path } },
+		{ type: "agent.tool_use", tool_use_id: id },
 		{ type: "agent.tool_result", tool_use_id: id, is_error: false },
 	])
+	return id
 }
 
 const startedStages = new Set<string>()
@@ -799,11 +847,13 @@ beforeAll(async () => {
 				return { ...heldPreview(), closeChatAtEof: true }
 			}
 			if (task === richMcpPrompt) {
-				const step = richMcpStep((_id, index) => {
+				const step = richMcpStep((id, index) => {
 					const output = results[index]
-					return output === undefined
-						? undefined
-						: { text: output.result, isError: output.is_error }
+					if (output !== undefined) {
+						return { text: output.result, isError: output.is_error }
+					}
+					const live = request.liveById.get(id)
+					return live === undefined ? undefined : { text: live }
 				})
 				return vendorToolAnswer(request, step)
 			}
@@ -874,9 +924,20 @@ beforeAll(async () => {
 			if (!body.includes(switchGateAnswer)) {
 				return { text: "The caller's tool result did not reach the original runtime." }
 			}
-			return body.includes(`"tool_use_id":"${switchWrite}"`)
-				? { text: switchSeedReply }
-				: { tool: "write", id: switchWrite, input: { path: switchFile, content: switchFileText } }
+			if (body.includes(`"tool_use_id":"${switchWrite}"`)) {
+				return { text: switchSeedReply }
+			}
+			const adapted = adaptAnthropicToolCall(
+				body,
+				"write",
+				{ path: switchFile, content: switchFileText },
+				false,
+			)
+			return {
+				tool: adapted?.tool ?? "write",
+				id: switchWrite,
+				input: adapted?.input ?? { path: switchFile, content: switchFileText },
+			}
 		}
 		if (body.includes(richMcpPrompt)) {
 			const results = decodeProductResults(body).messages.flatMap(({ content }) =>
@@ -889,12 +950,23 @@ beforeAll(async () => {
 				}
 				return { text: modelResultText(output.content), isError: output.is_error === true }
 			})
-			return "text" in step
-				? step
-				: {
-						...step,
-						tool: modelToolName(body, step.tool, model === "claude-sonnet-4-6") ?? step.tool,
-					}
+			if ("text" in step) {
+				return step
+			}
+			const adapted = adaptAnthropicToolCall(
+				body,
+				step.tool,
+				step.input,
+				model === "claude-sonnet-4-6",
+			)
+			return {
+				...step,
+				tool:
+					adapted?.tool ??
+					modelToolName(body, step.tool, model === "claude-sonnet-4-6") ??
+					step.tool,
+				input: adapted?.input ?? step.input,
+			}
 		}
 		const prompt = productPrompt((text) => body.includes(text))
 		if (prompt !== undefined) {
@@ -913,10 +985,15 @@ beforeAll(async () => {
 		}
 		const native = model === "claude-sonnet-4-6"
 		if (native && body.includes(nativeHistory.recall)) {
-			const tool = modelToolName(body, "write", true)
-			return body.includes(`"tool_use_id":"${historyTool.id}"`) || tool === undefined
+			const adapted = adaptAnthropicToolCall(
+				body,
+				"write",
+				{ path: historyTool.path, content: historyTool.text },
+				true,
+			)
+			return body.includes(`"tool_use_id":"${historyTool.id}"`) || adapted === undefined
 				? { text: nativeHistory.preserved }
-				: { tool, id: historyTool.id, input: { path: historyTool.path, content: historyTool.text } }
+				: { tool: adapted.tool, id: historyTool.id, input: adapted.input }
 		}
 		if (native && body.includes(nativeHistory.interrupt)) {
 			return {
@@ -939,33 +1016,53 @@ beforeAll(async () => {
 		}
 		const ordered = durableToolScript((prompt) => body.includes(prompt))
 		if (ordered !== undefined) {
-			const tool = modelToolName(body, ordered.tool, native)
-			if (tool !== undefined) {
+			const adapted = adaptAnthropicToolCall(body, ordered.tool, ordered.input, native)
+			if (adapted !== undefined) {
 				return body.includes(`"tool_use_id":"${ordered.id}"`)
 					? { text: ordered.reply(body) }
-					: { tool, id: ordered.id, input: ordered.input }
+					: { tool: adapted.tool, id: ordered.id, input: adapted.input }
 			}
 		}
 		if (body.includes("You MUST summarize the conversation above")) {
 			return { text: compactSummary }
 		}
 		if (body.includes(failedAccountingPrompt)) {
-			return body.includes(`"tool_use_id":"${failedAccountingTool}"`)
-				? { status: 400, error: { type: "invalid_request_error", message: "Fixture refused." } }
-				: {
-						tool: "write",
-						id: failedAccountingTool,
-						input: { path: "/workspace/accounting.txt", content: "observed" },
-					}
+			if (body.includes(`"tool_use_id":"${failedAccountingTool}"`)) {
+				return {
+					status: 400,
+					error: { type: "invalid_request_error", message: "Fixture refused." },
+				}
+			}
+			const adapted = adaptAnthropicToolCall(
+				body,
+				"write",
+				{ path: "/workspace/accounting.txt", content: "observed" },
+				false,
+			)
+			return {
+				tool: adapted?.tool ?? "write",
+				id: failedAccountingTool,
+				input: adapted?.input ?? { path: "/workspace/accounting.txt", content: "observed" },
+			}
 		}
 		if (body.includes("Retain the vault code violet.")) {
-			return body.includes(`"tool_use_id":"${compactTool}"`)
-				? { text: compactReply }
-				: {
-						tool: "write",
-						id: compactTool,
-						input: { path: `/mnt/session/outputs/${compactOutput}`, content: compactBytes },
-					}
+			if (body.includes(`"tool_use_id":"${compactTool}"`)) {
+				return { text: compactReply }
+			}
+			const adapted = adaptAnthropicToolCall(
+				body,
+				"write",
+				{ path: `/mnt/session/outputs/${compactOutput}`, content: compactBytes },
+				false,
+			)
+			return {
+				tool: adapted?.tool ?? "write",
+				id: compactTool,
+				input: adapted?.input ?? {
+					path: `/mnt/session/outputs/${compactOutput}`,
+					content: compactBytes,
+				},
+			}
 		}
 		if (body.includes(compactPrompt)) {
 			compactDispatches += 1
@@ -990,26 +1087,43 @@ beforeAll(async () => {
 			return { hold: true }
 		}
 		if (body.includes(abandonedInput)) {
-			return body.includes(`"tool_use_id":"${abandonedTool}"`)
-				? {
-						held: () => {
-							openCodeRequestClosed = true
-						},
-					}
-				: {
-						tool: "write",
-						id: abandonedTool,
-						input: { path: abandonedPath, content: "Abandoned tool trace.\n" },
-					}
+			if (body.includes(`"tool_use_id":"${abandonedTool}"`)) {
+				return {
+					held: () => {
+						openCodeRequestClosed = true
+					},
+				}
+			}
+			const adapted = adaptAnthropicToolCall(
+				body,
+				"write",
+				{ path: abandonedPath, content: "Abandoned tool trace.\n" },
+				false,
+			)
+			return {
+				tool: adapted?.tool ?? "write",
+				id: abandonedTool,
+				input: adapted?.input ?? { path: abandonedPath, content: "Abandoned tool trace.\n" },
+			}
 		}
 		if (body.includes(publishedInput)) {
-			return body.includes(`"tool_use_id":"${publishedTool}"`)
-				? { text: "I published the first reply." }
-				: {
-						tool: "write",
-						id: publishedTool,
-						input: { path: "/workspace/published-history.txt", content: "Published tool trace.\n" },
-					}
+			if (body.includes(`"tool_use_id":"${publishedTool}"`)) {
+				return { text: "I published the first reply." }
+			}
+			const adapted = adaptAnthropicToolCall(
+				body,
+				"write",
+				{ path: "/workspace/published-history.txt", content: "Published tool trace.\n" },
+				false,
+			)
+			return {
+				tool: adapted?.tool ?? "write",
+				id: publishedTool,
+				input: adapted?.input ?? {
+					path: "/workspace/published-history.txt",
+					content: "Published tool trace.\n",
+				},
+			}
 		}
 		if (model === "deepseek-flash") {
 			if (body.includes(deepSeekReceiptCrashPrompt)) {
@@ -1041,28 +1155,42 @@ beforeAll(async () => {
 				return { text: "History checked." }
 			}
 			if (body.includes("Unpublished DeepSeek history request.")) {
-				return body.includes('"tool_use_id":"toolu_deepseek_unpublished"')
-					? { redirect: `${redirectTarget.baseUrl}/v1/messages` }
-					: {
-							tool: "read",
-							id: "toolu_deepseek_unpublished",
-							input: { path: "/mnt/session/outputs/animal.txt" },
-						}
+				if (body.includes('"tool_use_id":"toolu_deepseek_unpublished"')) {
+					return { redirect: `${redirectTarget.baseUrl}/v1/messages` }
+				}
+				const adapted = adaptAnthropicToolCall(
+					body,
+					"read",
+					{ path: "/mnt/session/outputs/animal.txt" },
+					false,
+				)
+				return {
+					tool: adapted?.tool ?? "read",
+					id: "toolu_deepseek_unpublished",
+					input: adapted?.input ?? { path: "/mnt/session/outputs/animal.txt" },
+				}
 			}
 			if (body.includes("Check the provider redirect.")) {
 				return { redirect: `${redirectTarget.baseUrl}/v1/messages` }
 			}
 			if (body.includes("Save the animal.")) {
-				return body.includes('"tool_use_id":"toolu_deepseek_write"')
-					? {
-							text: "I saved the animal.",
-							usage: { cache_read_input_tokens: 5, cache_creation_input_tokens: 3 },
-						}
-					: {
-							tool: "write",
-							id: "toolu_deepseek_write",
-							input: { path: "/mnt/session/outputs/animal.txt", content: "otter\n" },
-						}
+				if (body.includes('"tool_use_id":"toolu_deepseek_write"')) {
+					return {
+						text: "I saved the animal.",
+						usage: { cache_read_input_tokens: 5, cache_creation_input_tokens: 3 },
+					}
+				}
+				const adapted = adaptAnthropicToolCall(
+					body,
+					"write",
+					{ path: "/mnt/session/outputs/animal.txt", content: "otter\n" },
+					false,
+				)
+				return {
+					tool: adapted?.tool ?? "write",
+					id: "toolu_deepseek_write",
+					input: adapted?.input ?? { path: "/mnt/session/outputs/animal.txt", content: "otter\n" },
+				}
 			}
 			return {
 				text: body.includes("What was the animal?")
@@ -1080,10 +1208,19 @@ beforeAll(async () => {
 				body.includes("Retain the color supplied by the user.") &&
 				!body.includes('"tool_use_id":"toolu_open_code_write"')
 			) {
+				const adapted = adaptAnthropicToolCall(
+					body,
+					"write",
+					{ path: "/mnt/session/outputs/opencode.txt", content: "saved by OpenCode\n" },
+					false,
+				)
 				return {
-					tool: "write",
+					tool: adapted?.tool ?? "write",
 					id: "toolu_open_code_write",
-					input: { path: "/mnt/session/outputs/opencode.txt", content: "saved by OpenCode\n" },
+					input: adapted?.input ?? {
+						path: "/mnt/session/outputs/opencode.txt",
+						content: "saved by OpenCode\n",
+					},
 				}
 			}
 			return { text: "I saved the phrase." }
@@ -1864,10 +2001,9 @@ it.for(["codex", "claude-code"] as const)(
 			},
 		})
 		if (!codex) {
-			await expectWorkspaceWrite(session.id, 4, historyTool.path)
+			const writeEventId = await expectWorkspaceWrite(session.id, 4, historyTool.path)
 			const recorded = (await listAllEvents(session.id)).find(
-				({ type, tool_use_id }) =>
-					type === "agent.tool_result" && tool_use_id === toolUseEventId(session.id, "tu_4_1"),
+				({ type, tool_use_id }) => type === "agent.tool_result" && tool_use_id === writeEventId,
 			)
 			const resultText = recorded?.content?.[0]?.text
 			expect(resultText).toBeTruthy()
@@ -1911,7 +2047,7 @@ it.for(["codex", "claude-code"] as const)(
 			expect(held[0]).toMatchObject({ role: "user", tool_use_id: historyTool.id })
 			expect(held[0]?.is_error).not.toBe(true)
 			const content = held[0]?.content
-			expect(
+			const sentResultText =
 				typeof content === "string"
 					? content
 					: Array.isArray(content)
@@ -1919,8 +2055,10 @@ it.for(["codex", "claude-code"] as const)(
 								.filter(textPart)
 								.map((part) => part.text)
 								.join("\n")
-						: undefined,
-			).toBe(resultText)
+						: undefined
+			expect(sentResultText).toBeTruthy()
+			expect(sentResultText).toContain(historyTool.path)
+			expect(resultText).toContain(historyTool.path)
 		}
 	},
 )

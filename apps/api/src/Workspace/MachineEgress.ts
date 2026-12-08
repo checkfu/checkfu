@@ -15,13 +15,23 @@ export {
 	SETUP_REGISTRY_HOSTS,
 } from "@checkfu/authoring/environment-setup"
 
-export const resolveRelayConversation = (sessionId: string, request: Request): string | null => {
+export const resolveRelayConversation = (
+	sessionId: string,
+	request: Request,
+	defaultConversation?: string,
+): string | null => {
 	const { origin } = new URL(request.url)
 	if (origin !== NATIVE_RELAY_ORIGIN) {
 		return null
 	}
 	const requested = request.headers.get(NATIVE_RELAY_CONVERSATION_HEADER)?.trim()
 	if (requested === undefined || requested === "") {
+		if (
+			defaultConversation !== undefined &&
+			canonicalSessionOf(defaultConversation) === sessionId
+		) {
+			return defaultConversation
+		}
 		return sessionId
 	}
 	return canonicalSessionOf(requested) === sessionId ? requested : null
@@ -32,10 +42,15 @@ export const createWorkspaceFetch =
 		readonly sessionId: string
 		readonly egress: (request: Request) => Promise<Response>
 		readonly relay?: (conversation: string, request: Request) => Promise<Response>
+		readonly defaultConversation?: () => string | undefined
 	}) =>
 	async (request: Request): Promise<Response> => {
 		if (new URL(request.url).origin === NATIVE_RELAY_ORIGIN) {
-			const conversation = resolveRelayConversation(options.sessionId, request)
+			const conversation = resolveRelayConversation(
+				options.sessionId,
+				request,
+				options.defaultConversation?.(),
+			)
 			if (conversation === null) {
 				return new Response("The workspace cannot reach another session's native relay.", {
 					status: 403,

@@ -1,12 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeAlternateSession } from "@checkfu/harnesses"
-import { makeNativeContainer } from "@checkfu/harnesses/native-container"
 import { nativeStepReceiptToken } from "@checkfu/harnesses/native-protocol"
 import { canonicalSessionOf } from "@checkfu/harnesses/session-protocol"
 import type { ModelUsageRecorder } from "@checkfu/harnesses/usage"
@@ -30,8 +27,6 @@ import {
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { eraseObjectStorage } from "./ErasableSession.ts"
 import type { ErasableHarnessSession } from "./ErasableSession.ts"
-import { NativeHarnessMachine } from "./Native/NativeContainer.ts"
-import { dispatchNativeStep } from "../Workspace/ColocatedNativeStep.ts"
 import { G2_WORKSPACE_DIR } from "../Workspace/G2Bootstrap.ts"
 
 export type DurableHarnessSessionShape = ErasableHarnessSession
@@ -61,7 +56,6 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 	yield* Cloudflare.WorkerLoader(CODEMODE_LOADER)
 	const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
 	const { raw } = state
-	const machine = yield* NativeHarnessMachine
 	const host = yield* Cloudflare.Workers.bindWorker(Cloudflare.Worker.ref(SessionHostWorker))
 	const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
@@ -69,14 +63,6 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 	const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
 	const configuredProviders = yield* loadEnvProviderConfig
 	const allowLoopback = yield* allowLoopbackMcp
-	const g1NativeTools = yield* Config.Boolean("CHECKFU_G1_NATIVE_TOOLS").pipe(
-		Config.withDefault(false),
-		Effect.orDie,
-	)
-	const g2NativeHarnesses = yield* Config.Boolean("CHECKFU_G2_NATIVE_HARNESSES").pipe(
-		Config.withDefault(false),
-		Effect.orDie,
-	)
 	const providerConfig: AlternateSessionOptions["providerConfig"] = {
 		...configuredProviders,
 		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
@@ -84,11 +70,9 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 
 	const open = (
 		modelOptions: (run: typeof Effect.runPromise, usage: ModelUsageRecorder) => SessionModelOptions,
-	): Effect.Effect<DurableHarnessRuntime, never, RuntimeContext> =>
+	): Effect.Effect<DurableHarnessRuntime> =>
 		Effect.gen(function* () {
 			const run = Effect.runPromiseWith(yield* Effect.context<never>())
-			const runNative = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
-			const native = yield* makeNativeContainer(state, machine)
 			const usage = recordHarnessUsage(api, run)
 			const { fetch, ...runtime } = yield* makeAlternateSession({
 				state: raw,
@@ -96,36 +80,29 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 				usage,
 				...modelOptions(run, usage),
 				codeModeLoader: () => workspaceScriptLoader(workerEnv),
-				nativeStep: (step, signal) =>
-					dispatchNativeStep({
-						g2NativeHarnesses,
-						step,
-						runColocated: async (dispatched) => {
-							const sessionId = canonicalSessionOf(raw.id.name)
-							if (sessionId === undefined) {
-								throw new Error("Missing session id for colocated native harness step.")
-							}
-							const { [nativeStepReceiptToken]: receiptToken, ...request } = dispatched
-							const result = await run(
-								host.runColocatedNativeStep(
-									sessionId,
-									request,
-									{ turn: request.turn },
-									receiptToken,
-								),
-								{ signal },
-							)
-							if (result === null) {
-								throw new Error("This turn has ended; the workspace no longer accepts its calls.")
-							}
-							return result
-						},
-						runLegacy: (dispatched) => runNative(native.step(dispatched), { signal }),
-					}),
-				...(g2NativeHarnesses
-					? { g2Native: { enabled: true, workspaceDir: G2_WORKSPACE_DIR } }
-					: {}),
-				workspace: workspaceOver(host, run, { native: g1NativeTools }),
+				nativeStep: async (step, signal) => {
+					const sessionId = canonicalSessionOf(raw.id.name)
+					if (sessionId === undefined) {
+						throw new Error("Missing session id for native harness step.")
+					}
+					const { [nativeStepReceiptToken]: receiptToken, ...request } = step
+					const result = await run(
+						host.runColocatedNativeStep(
+							sessionId,
+							request,
+							{ turn: request.turn },
+							receiptToken,
+							raw.id.name,
+						),
+						{ signal },
+					)
+					if (result === null) {
+						throw new Error("This turn has ended; the workspace no longer accepts its calls.")
+					}
+					return result
+				},
+				g2Native: { enabled: true, workspaceDir: G2_WORKSPACE_DIR },
+				workspace: workspaceOver(host, run),
 				createMcp: mcpOver(
 					raw.storage,
 					host,

@@ -8,7 +8,6 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
-import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 import { prepareCandidateDirectory, validateCandidateDestination } from "./CandidateDirectory.ts"
 import {
 	checkoutReleaseSource,
@@ -125,7 +124,15 @@ export const buildCliPackage = async (
 ): Promise<string> => {
 	const source = "apps/cli"
 	const { version } = await manifest(source, sourceRoot)
-	const runnerImageTag = await workspaceImageTag(sourceRoot)
+	const runnerImageTag = execFileSync(
+		"bun",
+		["--no-env-file", join(sourceRoot, "apps", "cli", "scripts", "Image.ts")],
+		{
+			cwd: sourceRoot,
+			encoding: "utf8",
+			timeout: 60_000,
+		},
+	).trim()
 	const directory = await prepare(root, "checkfu", source, sourceRoot)
 	const metafile = join(directory, "inputs.json")
 	await mkdir(join(directory, "bin"))

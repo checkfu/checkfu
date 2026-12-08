@@ -23,101 +23,54 @@ jobs:
           ref: refs/heads/main
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Identify the sandbox image build contexts
+      - name: Identify the unified sandbox image build context
         id: image
         run: |
           git rev-parse HEAD
-          workspace_tag=$(bun apps/cli/scripts/Image.ts)
-          native_tag=$(bun apps/cli/scripts/Image.ts --native)
-          colocated_tag=$(bun apps/cli/scripts/Image.ts --colocated)
-          printf 'workspace=%s\nnative=%s\ncolocated=%s\n' "$workspace_tag" "$native_tag" "$colocated_tag" >> "$GITHUB_OUTPUT"
-      - name: Check which images need publication
+          sandbox_tag=$(bun apps/cli/scripts/Image.ts)
+          printf 'sandbox=%s\n' "$sandbox_tag" >> "$GITHUB_OUTPUT"
+      - name: Check whether the sandbox image needs publication
         id: registry
         env:
-          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
-          NATIVE_TAG: ${{ steps.image.outputs.native }}
-          COLOCATED_TAG: ${{ steps.image.outputs.colocated }}
+          SANDBOX_TAG: ${{ steps.image.outputs.sandbox }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          workspace_status=$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$WORKSPACE_TAG")
-          native_status=$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$NATIVE_TAG")
-          colocated_status=$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$COLOCATED_TAG")
-          printf 'workspace=%s\nnative=%s\ncolocated=%s\n' "$workspace_status" "$native_status" "$colocated_status" >> "$GITHUB_OUTPUT"
-      - name: Build and verify missing images
+          sandbox_status=$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$SANDBOX_TAG")
+          printf 'sandbox=%s\n' "$sandbox_status" >> "$GITHUB_OUTPUT"
+      - name: Build and verify the unified sandbox image
         env:
-          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
-          NATIVE_TAG: ${{ steps.image.outputs.native }}
-          COLOCATED_TAG: ${{ steps.image.outputs.colocated }}
-          WORKSPACE_STATUS: ${{ steps.registry.outputs.workspace }}
-          NATIVE_STATUS: ${{ steps.registry.outputs.native }}
-          COLOCATED_STATUS: ${{ steps.registry.outputs.colocated }}
+          SANDBOX_TAG: ${{ steps.image.outputs.sandbox }}
+          SANDBOX_STATUS: ${{ steps.registry.outputs.sandbox }}
         shell: bash
         run: |
-          build() {
-            local tag="$1"
-            shift
+          if [[ "$SANDBOX_STATUS" == missing ]]; then
+            sandbox_image=$(bun apps/cli/scripts/Image.ts --context)
+            context=$(jq -er '.context' <<< "$sandbox_image")
+            dockerfile=$(jq -er '.dockerfile' <<< "$sandbox_image")
             docker build --platform linux/amd64 \
               --label org.opencontainers.image.source=https://github.com/checkfu/checkfu \
-              --tag "ghcr.io/checkfu/sandbox:$tag" "$@"
-          }
-
-          if [[ "$WORKSPACE_STATUS" == missing ]]; then
-            build "$WORKSPACE_TAG" apps/api/src/Sandbox/image
-            docker run --rm --network none "ghcr.io/checkfu/sandbox:$WORKSPACE_TAG" \
-              sh -euc 'node --version && git --version && tar --version && zstd --version'
-          fi
-
-          if [[ "$NATIVE_STATUS" == missing ]]; then
-            native_image=$(bun apps/cli/scripts/Image.ts --native-context)
-            context=$(jq -er '.context' <<< "$native_image")
-            dockerfile=$(jq -er '.dockerfile' <<< "$native_image")
-            build "$NATIVE_TAG" --file "$context/$dockerfile" "$context"
-            native_container=$(docker run -d --network none \
-              --env CHECKFU_NATIVE_CONTROL_TOKEN=local-image-check "ghcr.io/checkfu/sandbox:$NATIVE_TAG")
-            trap 'docker rm -f "$native_container" >/dev/null' EXIT
-            if ! docker exec "$native_container" node --input-type=module -e '
-              import { setTimeout } from "node:timers/promises"
-              const deadline = performance.now() + 45_000
-              while (performance.now() < deadline) {
-                const response = await fetch("http://127.0.0.1:8080/step", {
-                  signal: AbortSignal.timeout(500),
-                }).catch(() => undefined)
-                if (response?.status === 401) process.exit(0)
-                await setTimeout(250)
-              }
-              throw new Error("The native server did not start and reject an unauthenticated request.")
-            '; then
-              docker logs "$native_container" >&2
-              exit 1
-            fi
-            docker rm -f "$native_container" >/dev/null
-            trap - EXIT
-          fi
-
-          if [[ "$COLOCATED_STATUS" == missing ]]; then
-            if ! docker image inspect "ghcr.io/checkfu/sandbox:$NATIVE_TAG" >/dev/null 2>&1; then
-              docker pull "ghcr.io/checkfu/sandbox:$NATIVE_TAG"
-            fi
-            build "$COLOCATED_TAG" \
-              --build-arg "NATIVE_BASE_IMAGE=ghcr.io/checkfu/sandbox:$NATIVE_TAG" \
-              apps/api/src/Sandbox/colocated
-            colocated_container=$(docker run -d --network none --entrypoint sleep \
-              "ghcr.io/checkfu/sandbox:$COLOCATED_TAG" infinity)
-            trap 'docker rm -f "$colocated_container" >/dev/null' EXIT
-            docker exec "$colocated_container" sh -euc '
+              --tag "ghcr.io/checkfu/sandbox:$SANDBOX_TAG" \
+              --file "$context/$dockerfile" "$context"
+            sandbox_container=$(docker run -d --network none --entrypoint sleep \
+              "ghcr.io/checkfu/sandbox:$SANDBOX_TAG" infinity)
+            trap 'docker rm -f "$sandbox_container" >/dev/null' EXIT
+            docker exec "$sandbox_container" sh -euc '
               id -u harness | grep -qx 1000
               id -u agent | grep -qx 1001
-              git --version && rg --version && jq --version && tar --version && zstd --version
+              node --version && git --version && rg --version && jq --version && tar --version && zstd --version
               test -f /srv/container/src/Serve.ts
+              test -d /var/lib/checkfu-harness/state
               test -x /opt/checkfu-grok/grok
               test -x /opt/checkfu-antigravity/bin/python
               mkdir -p /mnt/memory/notes
               printf "persisted\n" > "/mnt/memory/notes/spaced .md"
-              chown -R agent:agent /mnt/memory
+              chown -R harness:agent /mnt/memory
               find -P /mnt/memory/notes -mindepth 1 -type f -print0 | grep -zq "/mnt/memory/notes/spaced .md"
             '
-            if ! docker exec --env CHECKFU_NATIVE_CONTROL_TOKEN=colocated-image-check \
-              "$colocated_container" su -s /bin/sh harness -c '
+            if ! docker exec \
+              --env CHECKFU_NATIVE_CONTROL_TOKEN=sandbox-image-check \
+              --env CHECKFU_NATIVE_STATE_DIR=/var/lib/checkfu-harness/state \
+              "$sandbox_container" su -s /bin/sh harness -c '
               node --input-type=module -e '\''
                 import { spawn } from "node:child_process"
                 import { setTimeout } from "node:timers/promises"
@@ -145,45 +98,31 @@ jobs:
                   }
                   await setTimeout(250)
                 }
-                throw new Error("Colocated native server did not start inside SandboxMachine image.")
+                throw new Error("Unified native server did not start inside SandboxMachine image.")
               '\''
             '; then
-              docker logs "$colocated_container" >&2
+              docker logs "$sandbox_container" >&2
               exit 1
             fi
           fi
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        if: steps.registry.outputs.workspace == 'missing' || steps.registry.outputs.native == 'missing' || steps.registry.outputs.colocated == 'missing'
+        if: steps.registry.outputs.sandbox == 'missing'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish images whose build contexts changed
+      - name: Publish the unified sandbox image when changed
         env:
-          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
-          NATIVE_TAG: ${{ steps.image.outputs.native }}
-          COLOCATED_TAG: ${{ steps.image.outputs.colocated }}
-          WORKSPACE_STATUS: ${{ steps.registry.outputs.workspace }}
-          NATIVE_STATUS: ${{ steps.registry.outputs.native }}
-          COLOCATED_STATUS: ${{ steps.registry.outputs.colocated }}
+          SANDBOX_TAG: ${{ steps.image.outputs.sandbox }}
+          SANDBOX_STATUS: ${{ steps.registry.outputs.sandbox }}
         shell: bash
         run: |
-          if [[ "$WORKSPACE_STATUS" == missing ]]; then
-            docker push "ghcr.io/checkfu/sandbox:$WORKSPACE_TAG"
+          if [[ "$SANDBOX_STATUS" == missing ]]; then
+            docker push "ghcr.io/checkfu/sandbox:$SANDBOX_TAG"
           fi
-          if [[ "$NATIVE_STATUS" == missing ]]; then
-            docker push "ghcr.io/checkfu/sandbox:$NATIVE_TAG"
-          fi
-          if [[ "$COLOCATED_STATUS" == missing ]]; then
-            docker push "ghcr.io/checkfu/sandbox:$COLOCATED_TAG"
-          fi
-      - name: Check published images anonymously
+      - name: Check the published sandbox image anonymously
         env:
-          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
-          NATIVE_TAG: ${{ steps.image.outputs.native }}
-          COLOCATED_TAG: ${{ steps.image.outputs.colocated }}
+          SANDBOX_TAG: ${{ steps.image.outputs.sandbox }}
         run: |
           docker logout ghcr.io
-          docker buildx imagetools inspect "ghcr.io/checkfu/sandbox:$WORKSPACE_TAG"
-          docker buildx imagetools inspect "ghcr.io/checkfu/sandbox:$NATIVE_TAG"
-          docker buildx imagetools inspect "ghcr.io/checkfu/sandbox:$COLOCATED_TAG"
+          docker buildx imagetools inspect "ghcr.io/checkfu/sandbox:$SANDBOX_TAG"

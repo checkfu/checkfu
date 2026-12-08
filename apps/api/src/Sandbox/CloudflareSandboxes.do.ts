@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
+import { sandboxContainerImage } from "@checkfu/harnesses/container-image"
 import { placedStub, placement } from "../Placement.ts"
 import {
 	SANDBOX_TURN_TIMEOUT_MS,
@@ -31,7 +32,8 @@ export const sandboxMachineProps = Effect.gen(function* () {
 		const image = yield* published
 		return { schedulingPolicy: "durable_object" as const, image }
 	}
-	return { schedulingPolicy: "durable_object" as const, context: `${import.meta.dirname}/image` }
+	const { context, dockerfile } = sandboxContainerImage()
+	return { schedulingPolicy: "durable_object" as const, context, dockerfile }
 })
 
 export class SandboxMachine extends Cloudflare.Container<SandboxMachine>()(

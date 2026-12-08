@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto"
 import { readFile, readdir } from "node:fs/promises"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 
 /** Include every build-context file: image changes follow source changes, independently of npm. */
 export const sandboxImageTag = async (directory: string): Promise<string> => {
@@ -28,8 +27,3 @@ export const sandboxImageTag = async (directory: string): Promise<string> => {
 	}
 	return `sha256-${hash.digest("hex")}`
 }
-
-const checkoutRoot = fileURLToPath(new URL("../../../../", import.meta.url))
-
-export const workspaceImageTag = (root = checkoutRoot) =>
-	sandboxImageTag(join(root, "apps/api/src/Sandbox/image"))

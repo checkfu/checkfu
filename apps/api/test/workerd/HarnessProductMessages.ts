@@ -12,20 +12,96 @@ import {
 	productJourneyPrompt,
 	preloadsEcho,
 	productJourneyStep,
+	productJourneySteps,
 	productPrompt,
 	workflowChildPrompt,
 	workflowChildReply,
 } from "./HarnessProductJourney.ts"
+import type { Step } from "./HarnessProductJourney.ts"
 
-const declaredTools = Schema.decodeUnknownSync(
-	Schema.fromJsonString(
-		Schema.Struct({
-			tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
-		}),
-	),
-)
+interface DeclaredTool {
+	readonly name: string
+	readonly properties?: Schema.JsonObject | undefined
+}
+
+const isJsonObject = Schema.is(Schema.JsonObject)
+
+const propertiesOf = (schema: unknown): Schema.JsonObject | undefined => {
+	if (!isJsonObject(schema)) {
+		return undefined
+	}
+	const props = schema["properties"]
+	return isJsonObject(props) ? props : undefined
+}
+
+const declaredAnthropicTools = (body: string): ReadonlyArray<DeclaredTool> => {
+	const parsed = JSON.parse(body) as unknown
+	if (!isJsonObject(parsed) || !Array.isArray(parsed["tools"])) {
+		return []
+	}
+	const rawTools: ReadonlyArray<unknown> = parsed["tools"]
+	const result: Array<DeclaredTool> = []
+	for (const tool of rawTools) {
+		if (!isJsonObject(tool)) {
+			continue
+		}
+		const name = tool["name"]
+		if (typeof name !== "string") {
+			continue
+		}
+		result.push({
+			name,
+			properties: propertiesOf(tool["input_schema"] ?? tool["parameters"]),
+		})
+	}
+	return result
+}
+
+const declaredOpenAITools = (body: Schema.JsonObject): ReadonlyArray<DeclaredTool> => {
+	if (!Array.isArray(body["tools"])) {
+		return []
+	}
+	const rawTools: ReadonlyArray<unknown> = body["tools"]
+	const result: Array<DeclaredTool> = []
+	for (const tool of rawTools) {
+		if (!isJsonObject(tool)) {
+			continue
+		}
+		const name = tool["name"]
+		if (typeof name !== "string") {
+			continue
+		}
+		result.push({
+			name,
+			properties: propertiesOf(tool["parameters"]),
+		})
+	}
+	return result
+}
+
+const NATIVE_READ_NAMES = ["Read", "ReadFile", "view_file", "read_file", "read"] as const
+const NATIVE_WRITE_NAMES = [
+	"Write",
+	"CreateFile",
+	"WriteFile",
+	"write_to_file",
+	"write_file",
+	"write",
+] as const
+const NATIVE_SHELL_NAMES = [
+	"Bash",
+	"bash",
+	"shell",
+	"exec_command",
+	"shell_command",
+	"local_shell",
+	"ExecuteShell",
+	"run_command",
+	"RunCommand",
+] as const
+
 export const offersTool = (body: string, name: string) =>
-	declaredTools(body).tools?.some((tool) => tool.name === name) === true
+	declaredAnthropicTools(body).some((tool) => tool.name === name)
 
 const messageContent = Schema.Union([Schema.String, Schema.Array(Schema.Unknown)])
 export const decodeProductResults = Schema.decodeUnknownSync(
@@ -52,10 +128,204 @@ const aliases = (declared: string, canonical: string) => {
 	return native !== undefined && aliasOf(declared) === aliasOf(native.alias)
 }
 
+const findNativeTool = (
+	tools: ReadonlyArray<DeclaredTool>,
+	canonical: string,
+): DeclaredTool | undefined => {
+	const candidates =
+		canonical === "read"
+			? NATIVE_READ_NAMES
+			: canonical === "write"
+				? NATIVE_WRITE_NAMES
+				: canonical === "bash"
+					? NATIVE_SHELL_NAMES
+					: undefined
+	if (candidates === undefined) {
+		return undefined
+	}
+	for (const candidate of candidates) {
+		const found = tools.find((tool) => tool.name === candidate)
+		if (found !== undefined) {
+			return found
+		}
+	}
+	return undefined
+}
+
+const findDeclaredTool = (
+	tools: ReadonlyArray<DeclaredTool>,
+	canonical: string,
+	nativeAliased: boolean,
+): { readonly tool: DeclaredTool; readonly isNative: boolean } | undefined => {
+	if (nativeAliased) {
+		const aliased = tools.find(({ name }) => aliases(name, canonical))
+		if (aliased !== undefined) {
+			return { tool: aliased, isNative: false }
+		}
+	} else {
+		const exact = tools.find(({ name }) => name === canonical)
+		if (exact !== undefined) {
+			return { tool: exact, isNative: false }
+		}
+	}
+	const nativeTool = findNativeTool(tools, canonical)
+	if (nativeTool !== undefined) {
+		return { tool: nativeTool, isNative: true }
+	}
+	return undefined
+}
+
+const adaptShellInput = (tool: DeclaredTool, command: string, cwd?: string): Schema.JsonObject => {
+	const props = tool.properties
+	if (props !== undefined) {
+		if ("CommandLine" in props) {
+			return {
+				CommandLine: command,
+				Cwd: cwd ?? "/workspace",
+				WaitMsBeforeAsync: 5000,
+				SafeToAutoRun: true,
+			}
+		}
+		if ("cmd" in props) {
+			return {
+				cmd: command,
+				...(cwd === undefined ? {} : { workdir: cwd }),
+			}
+		}
+		const commandProp = props["command"]
+		if (isJsonObject(commandProp) && commandProp["type"] === "array") {
+			return {
+				command: ["bash", "-lc", command],
+				...(cwd === undefined ? {} : { workdir: cwd }),
+			}
+		}
+		if ("workdir" in props) {
+			return {
+				...("description" in props ? { description: "Run workspace command" } : {}),
+				command,
+				...(cwd === undefined ? {} : { workdir: cwd }),
+			}
+		}
+		if ("cwd" in props) {
+			return {
+				command,
+				...(cwd === undefined ? {} : { cwd }),
+			}
+		}
+		if ("Command" in props) {
+			return {
+				Command: cwd === undefined ? command : `cd ${JSON.stringify(cwd)} && ${command}`,
+			}
+		}
+	}
+	return {
+		command: cwd === undefined ? command : `cd ${JSON.stringify(cwd)} && ${command}`,
+	}
+}
+
+const shellReadCommand = (path: string) => `cat -- ${JSON.stringify(path)}`
+
+const shellWriteCommand = (path: string, content: string) =>
+	`node -e 'const fs=require("node:fs"),p=require("node:path");fs.mkdirSync(p.dirname(process.argv[1]),{recursive:true});fs.writeFileSync(process.argv[1],process.argv[2]);console.log("wrote "+process.argv[1])' -- ${JSON.stringify(path)} ${JSON.stringify(content)}`
+
+export const adaptDeclaredToolCall = (
+	tools: ReadonlyArray<DeclaredTool>,
+	canonical: string,
+	input: Schema.JsonObject,
+	nativeAliased: boolean,
+	allowShellFallback = false,
+):
+	| { readonly tool: string; readonly input: Schema.JsonObject; readonly isNative: boolean }
+	| undefined => {
+	const found = findDeclaredTool(tools, canonical, nativeAliased)
+	if (found !== undefined) {
+		const { tool, isNative } = found
+		const props = tool.properties
+		if (canonical === "read") {
+			const path = String(input["path"] ?? "")
+			if (props !== undefined) {
+				if ("AbsolutePath" in props) {
+					return { tool: tool.name, input: { AbsolutePath: path }, isNative }
+				}
+				if ("file_path" in props) {
+					return { tool: tool.name, input: { file_path: path }, isNative }
+				}
+				if ("filePath" in props && !("path" in props)) {
+					return { tool: tool.name, input: { filePath: path }, isNative }
+				}
+			}
+			return { tool: tool.name, input, isNative }
+		}
+		if (canonical === "write") {
+			const path = String(input["path"] ?? "")
+			const content = String(input["content"] ?? "")
+			if (props !== undefined) {
+				if ("TargetFile" in props) {
+					return {
+						tool: tool.name,
+						input: {
+							TargetFile: path,
+							CodeContent: content,
+							Overwrite: true,
+							EmptyFile: false,
+						},
+						isNative,
+					}
+				}
+				if ("file_path" in props) {
+					return { tool: tool.name, input: { file_path: path, content }, isNative }
+				}
+				if ("filePath" in props && !("path" in props)) {
+					return { tool: tool.name, input: { filePath: path, content }, isNative }
+				}
+			}
+			return { tool: tool.name, input, isNative }
+		}
+		if (canonical === "bash") {
+			const command = String(input["command"] ?? "")
+			const cwd = typeof input["cwd"] === "string" ? input["cwd"] : undefined
+			return { tool: tool.name, input: adaptShellInput(tool, command, cwd), isNative }
+		}
+		return { tool: tool.name, input, isNative }
+	}
+	if (allowShellFallback && (canonical === "read" || canonical === "write")) {
+		const shell = findNativeTool(tools, "bash")
+		if (shell !== undefined) {
+			const path = String(input["path"] ?? "")
+			const command =
+				canonical === "read"
+					? shellReadCommand(path)
+					: shellWriteCommand(path, String(input["content"] ?? ""))
+			return { tool: shell.name, input: adaptShellInput(shell, command), isNative: true }
+		}
+	}
+	return undefined
+}
+
 export const modelToolName = (body: string, canonical: string, native: boolean) =>
-	declaredTools(body).tools?.find(({ name }) =>
-		native ? aliases(name, canonical) : name === canonical,
-	)?.name
+	findDeclaredTool(declaredAnthropicTools(body), canonical, native)?.tool.name
+
+export const adaptAnthropicToolCall = (
+	body: string,
+	canonical: string,
+	input: Schema.JsonObject,
+	native: boolean,
+) => adaptDeclaredToolCall(declaredAnthropicTools(body), canonical, input, native)
+
+export const adaptOpenAIToolCall = (
+	request: RecordedOpenAIRequest,
+	canonical: string,
+	input: Schema.JsonObject,
+	native: boolean,
+	allowShellFallback = false,
+) =>
+	adaptDeclaredToolCall(
+		declaredOpenAITools(request.body),
+		canonical,
+		input,
+		native,
+		allowShellFallback,
+	)
 
 const missingHandoffContext = (
 	instructions: string,
@@ -80,6 +350,7 @@ export const productModelAnswer = (
 	repositoryCheckout?: string,
 ) => {
 	const { messages, system } = decodeProductResults(body)
+	const tools = declaredAnthropicTools(body)
 	if (prompt === undefined || prompt === productJourneyPrompt) {
 		const instructions = modelResultText(system)
 		const missing = missingHandoffContext(instructions, instructions, repositoryCheckout)
@@ -97,12 +368,14 @@ export const productModelAnswer = (
 				? undefined
 				: { text: modelResultText(result.content), isError: result.is_error === true }
 		},
-		(name) => modelToolName(body, name, native) !== undefined,
+		(name) => findDeclaredTool(tools, name, native) !== undefined,
 		prompt,
 	)
-	return "tool" in step
-		? { ...step, tool: modelToolName(body, step.tool, native) ?? step.tool }
-		: step
+	if (!("tool" in step)) {
+		return step
+	}
+	const adapted = adaptDeclaredToolCall(tools, step.tool, step.input, native)
+	return adapted === undefined ? step : { ...step, tool: adapted.tool, input: adapted.input }
 }
 
 const decodeChat = Schema.decodeUnknownSync(
@@ -112,7 +385,10 @@ const decodeChat = Schema.decodeUnknownSync(
 			tools: Schema.optionalKey(
 				Schema.Array(
 					Schema.Struct({
-						function: Schema.Struct({ name: Schema.String }),
+						function: Schema.Struct({
+							name: Schema.String,
+							parameters: Schema.optionalKey(Schema.Unknown),
+						}),
 					}),
 				),
 			),
@@ -128,7 +404,11 @@ const decodeVendorPrompt = Schema.decodeUnknownResult(
 				Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String }),
 			),
 			completed_tool_calls: Schema.Array(
-				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
+				Schema.Struct({
+					name: Schema.optionalKey(Schema.String),
+					result: Schema.String,
+					is_error: Schema.Boolean,
+				}),
 			),
 		}),
 	),
@@ -182,6 +462,20 @@ const finderResults = (messages: ReadonlyArray<Schema.JsonObject>) =>
 		}),
 	)
 
+const liveToolResultsById = (messages: ReadonlyArray<Schema.JsonObject>) =>
+	new Map(
+		messages.flatMap((message) => {
+			if (message["role"] !== "tool") {
+				return []
+			}
+			const id = message["tool_call_id"]
+			if (typeof id !== "string" || id.startsWith(discoveryPrefix) || id.startsWith("schema-")) {
+				return []
+			}
+			return [[id, modelResultText(message["content"])] as const]
+		}),
+	)
+
 export const readVendorRequest = (body: string) => {
 	const { messages, tools } = decodeChat(body)
 	const system = messages
@@ -211,14 +505,21 @@ export const readVendorRequest = (body: string) => {
 		}
 		const prompt = decodeVendorPrompt(raw)
 		if (Result.isSuccess(prompt)) {
-			const toolNames = tools?.map((tool) => tool.function.name) ?? []
+			const declaredTools: ReadonlyArray<DeclaredTool> =
+				tools?.map((tool) => ({
+					name: tool.function.name,
+					properties: propertiesOf(tool.function.parameters),
+				})) ?? []
+			const toolNames = declaredTools.map((tool) => tool.name)
 			return {
 				prompt: prompt.success,
 				system,
+				declaredTools,
 				toolNames,
 				liveResults: messages.flatMap((entry) =>
 					entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
 				),
+				liveById: liveToolResultsById(messages),
 				grok: toolNames.includes("CallMcpTool"),
 				discoveries: finderResults(messages),
 			}
@@ -229,7 +530,7 @@ export const readVendorRequest = (body: string) => {
 
 type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
 
-export const vendorOffers = (
+const vendorCheckfuOffers = (
 	{ grok, toolNames, system, discoveries }: VendorRequest,
 	name: string,
 ) =>
@@ -239,6 +540,9 @@ export const vendorOffers = (
 			? system.includes(name)
 			: toolNames.includes(`mcp_checkfu_${name}`)
 
+export const vendorOffers = (request: VendorRequest, name: string) =>
+	vendorCheckfuOffers(request, name) || findNativeTool(request.declaredTools, name) !== undefined
+
 export const vendorDiscovery = (tool: string) => ({
 	tool: "GetMcpTools",
 	id: `${discoveryPrefix}${tool}`,
@@ -246,13 +550,24 @@ export const vendorDiscovery = (tool: string) => ({
 })
 
 export const vendorToolAnswer = (
-	{ grok, discoveries, liveResults, toolNames }: VendorRequest,
+	request: VendorRequest,
 	step: ReturnType<typeof productJourneyStep>,
 ) => {
 	if ("text" in step) {
 		return step
 	}
+	const { grok, discoveries, liveResults, toolNames, declaredTools } = request
 	const tool = step.tool
+	const native = !vendorCheckfuOffers(request, tool)
+		? adaptDeclaredToolCall(declaredTools, tool, step.input, true)
+		: undefined
+	if (native !== undefined && native.isNative) {
+		return {
+			tool: native.tool,
+			id: step.id,
+			input: native.input,
+		}
+	}
 	if (toolNames.includes("call_mcp_tool") && toolNames.includes("read_resource")) {
 		const uri = `schema://checkfu/tools/${tool}`
 		const action = {
@@ -291,6 +606,11 @@ export const vendorToolAnswer = (
 		: { text: `Missing tool ${tool}.` }
 }
 
+const completedSentinel = (step: Step) => ({
+	text: typeof step.expected === "string" ? step.expected : "read-only mount at /mnt/artifacts",
+	...(step.isError === true ? { isError: true } : {}),
+})
+
 export const productVendorAnswer = (request: VendorRequest) => {
 	if (request.prompt.task === productJourneyPrompt) {
 		const missing = missingHandoffContext(request.system)
@@ -308,14 +628,41 @@ export const productVendorAnswer = (request: VendorRequest) => {
 	const refusal = longScript
 		? request.liveResults.find((text) => text.includes(longScriptRefusal))
 		: undefined
+	const isNativeStep = (step: Step) =>
+		!vendorCheckfuOffers(request, step.name) &&
+		findNativeTool(request.declaredTools, step.name) !== undefined
+	const { steps } = productJourneySteps((name) => vendorOffers(request, name), request.prompt.task)
+	const checkfuSlots = new Map<number, number>()
+	let nextCheckfuSlot = 0
+	let lastCompletedCheckfuStep = -1
+	for (const [index, s] of steps.entries()) {
+		if (!isNativeStep(s)) {
+			checkfuSlots.set(index, nextCheckfuSlot)
+			if (nextCheckfuSlot < results.length) {
+				lastCompletedCheckfuStep = index
+			}
+			nextCheckfuSlot += 1
+		}
+	}
 	const asked: Array<string> = []
 	const step = productJourneyStep(
-		(_id, index) => {
+		(id, index, s) => {
 			if (index === 0 && refusal !== undefined) {
 				return { text: refusal, isError: true }
 			}
-			const result = results[index]
-			return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+			const slot = checkfuSlots.get(index)
+			if (slot !== undefined) {
+				const result = results[slot]
+				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+			}
+			const live = request.liveById.get(id)
+			if (live !== undefined) {
+				return { text: live }
+			}
+			if (index < lastCompletedCheckfuStep) {
+				return completedSentinel(s)
+			}
+			return undefined
 		},
 		(name) => {
 			asked.push(name)
@@ -324,7 +671,11 @@ export const productVendorAnswer = (request: VendorRequest) => {
 		request.prompt.task,
 	)
 	const undiscovered = request.grok
-		? asked.find((name) => !request.discoveries.has(name))
+		? asked.find(
+				(name) =>
+					findNativeTool(request.declaredTools, name) === undefined &&
+					!request.discoveries.has(name),
+			)
 		: undefined
 	return undiscovered === undefined
 		? vendorToolAnswer(request, step)
@@ -351,6 +702,35 @@ export const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnes
 		: { version: 1, type: "reply", text: step.text }
 }
 
+const codexOutputsByCallId = ({ body }: RecordedOpenAIRequest): ReadonlyMap<string, string> => {
+	const map = new Map<string, string>()
+	if (!Array.isArray(body["input"])) {
+		return map
+	}
+	for (const item of body["input"]) {
+		if (!isJsonObject(item) || item["type"] !== "function_call_output") {
+			continue
+		}
+		const callId = item["call_id"]
+		if (typeof callId !== "string") {
+			continue
+		}
+		const output = item["output"]
+		const text =
+			typeof output === "string"
+				? output
+				: Array.isArray(output)
+					? output
+							.flatMap((part: unknown) =>
+								isJsonObject(part) && typeof part["text"] === "string" ? [part["text"]] : [],
+							)
+							.join("\n")
+					: ""
+		map.set(callId, text)
+	}
+	return map
+}
+
 // The next Responses action for a product journey prompt, or undefined for any other request.
 export const productOpenAIAnswer = (
 	request: RecordedOpenAIRequest,
@@ -375,6 +755,7 @@ export const productOpenAIAnswer = (
 		}
 	}
 	const codex = request.model === "gpt-5.4"
+	const tools = declaredOpenAITools(request.body)
 	const preload = !codex && preloadsEcho(prompt)
 	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(preload ? 1 : 0)
 	// A fresh step replays the tool the host executed. The runner's own refusal
@@ -385,22 +766,45 @@ export const productOpenAIAnswer = (
 	if (preload && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 	}
-	const actualName = (name: string) =>
-		request.toolNames.find((tool) => (codex ? aliases(tool, name) : tool === name))
+	const offers = (name: string) =>
+		adaptDeclaredToolCall(tools, name, {}, codex, codex) !== undefined
+	const byCallId = codex ? codexOutputsByCallId(request) : undefined
+	const { steps } = productJourneySteps(offers, prompt)
+	let maxCompletedCodexStep = -1
+	if (byCallId !== undefined) {
+		for (let i = 0; i < steps.length; i += 1) {
+			if (byCallId.has(`call_toolu_handoff_${i}`)) {
+				maxCompletedCodexStep = i
+			}
+		}
+	}
 	const step = productJourneyStep(
-		(_id, index) => {
+		(id, index, s) => {
+			if (byCallId !== undefined) {
+				const matched = byCallId.get(`call_${id}`)
+				if (matched !== undefined) {
+					return { text: matched }
+				}
+				const adapted = adaptDeclaredToolCall(tools, s.name, s.input, true, true)
+				if (adapted?.isNative === true && index < maxCompletedCodexStep) {
+					return completedSentinel(s)
+				}
+				return undefined
+			}
 			const text = outputs[index]
 			return text === undefined ? undefined : { text }
 		},
-		(name) => actualName(name) !== undefined,
+		offers,
 		prompt,
 	)
-	return "tool" in step
-		? {
-				kind: "tool_call",
-				name: actualName(step.tool) ?? step.tool,
-				arguments: step.input,
-				callId: `call_${step.id}`,
-			}
-		: { kind: "reply", text: step.text }
+	if (!("tool" in step)) {
+		return { kind: "reply", text: step.text }
+	}
+	const adapted = adaptDeclaredToolCall(tools, step.tool, step.input, codex, codex)
+	return {
+		kind: "tool_call",
+		name: adapted?.tool ?? step.tool,
+		arguments: adapted?.input ?? step.input,
+		callId: `call_${step.id}`,
+	}
 }

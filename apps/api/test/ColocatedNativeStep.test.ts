@@ -6,21 +6,21 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import {
+	NATIVE_ANTIGRAVITY_LAZY_HEADER,
 	NATIVE_STEP_PROTOCOL,
 	NATIVE_STEP_RECEIPT_HEADER,
-	nativeStepReceiptToken,
 } from "@checkfu/harnesses/native-protocol"
-import type { NativeStepDispatch, NativeStepRequest } from "@checkfu/harnesses/native-protocol"
+import type { NativeStepRequest } from "@checkfu/harnesses/native-protocol"
+import { conversationName } from "@checkfu/harnesses/session-protocol"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
-import {
-	dispatchNativeStep,
-	executeColocatedNativeStep,
-} from "../src/Workspace/ColocatedNativeStep.ts"
+import { executeColocatedNativeStep } from "../src/Workspace/ColocatedNativeStep.ts"
+import { HARNESS_HOME_DIR, NATIVE_HARNESS_STATE_DIR } from "../src/Workspace/G2Bootstrap.ts"
+import { NATIVE_RELAY_ORIGIN, createWorkspaceFetch } from "../src/Workspace/MachineEgress.ts"
 import type { Archive } from "../src/Workspace/SavedDisk.ts"
 import type { SessionArtifacts } from "../src/Workspace/SessionArtifacts.ts"
 import type { SessionMemory } from "../src/Workspace/SessionMemory.ts"
@@ -135,9 +135,12 @@ const makeMultiIncarnationPlatform = () => {
 					}
 					const [, , script = "", , ...args] = command
 					if (script.includes("tar -c")) {
+						const roots = [args[0] ?? WORKING_DIRECTORY, ...args.slice(3)].filter(
+							(root) => root.length > 0,
+						)
 						const workspaceSnapshot: Record<string, string> = {}
 						for (const [path, bytes] of container.files.entries()) {
-							if (path.startsWith(`${WORKING_DIRECTORY}/`)) {
+							if (roots.some((root) => path.startsWith(`${root}/`))) {
 								workspaceSnapshot[path] = decoder.decode(bytes)
 							}
 						}
@@ -421,6 +424,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 				},
 			},
 			directory: WORKING_DIRECTORY,
+			extraDirectories: [NATIVE_HARNESS_STATE_DIR],
 			stored: makeEmptyStoredFiles(),
 			settled: () => Promise.resolve(),
 			touched: () => undefined,
@@ -469,7 +473,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 
 						const upload = yield* activeSandbox.readTextFile("/mnt/session/uploads/input.txt")
 						const skill = yield* activeSandbox.readTextFile(
-							"/home/agent/.claude/skills/audit/SKILL.md",
+							`${HARNESS_HOME_DIR}/.claude/skills/audit/SKILL.md`,
 						)
 						const artifact = yield* activeSandbox.readTextFile("/mnt/artifacts/report/summary.json")
 						const seed = yield* activeSandbox.readTextFile(`${MEMORY_MOUNT_ROOT}/notes/seed.md`)
@@ -479,6 +483,10 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 						expect(seed).toBe("initial-memory")
 
 						yield* activeSandbox.writeFile(`${WORKING_DIRECTORY}/work.txt`, `seen:${upload}`)
+						yield* activeSandbox.writeFile(
+							`${NATIVE_HARNESS_STATE_DIR}/codex/thread.json`,
+							'{"threadId":"thr_persisted_1"}',
+						)
 						yield* activeSandbox.writeFile(
 							`${MEMORY_MOUNT_ROOT}/notes/persisted.md`,
 							`saved:${seed}`,
@@ -517,11 +525,15 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 						expect(enforcedStep.allowWebSearch).toBe(true)
 
 						const restoredWork = yield* activeSandbox.readTextFile(`${WORKING_DIRECTORY}/work.txt`)
+						const restoredState = yield* activeSandbox.readTextFile(
+							`${NATIVE_HARNESS_STATE_DIR}/codex/thread.json`,
+						)
 						const persistedNote = yield* activeSandbox.readTextFile(
 							`${MEMORY_MOUNT_ROOT}/notes/persisted.md`,
 						)
 						const policy = yield* activeSandbox.readTextFile(`${MEMORY_MOUNT_ROOT}/rules/policy.md`)
 						expect(restoredWork).toBe("seen:upload-payload-42")
+						expect(restoredState).toBe('{"threadId":"thr_persisted_1"}')
 						expect(persistedNote).toBe("saved:initial-memory")
 						expect(policy).toBe("immutable-policy")
 						return { type: "reply", text: "turn-2-verified" }
@@ -535,46 +547,54 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		expect(turn2.memorySync.unchanged).toBe(2)
 	})
 
-	it("routes native steps to colocated SessionWorkspace only when native harnesses and nativeTools are enabled", async () => {
-		const colocatedCalls: Array<NativeStepDispatch> = []
-		const legacyCalls: Array<NativeStepDispatch> = []
-		const withReceipt: NativeStepDispatch = {
-			...makeStepRequest(1),
-			[nativeStepReceiptToken]: "receipt-abc",
-		}
+	it("preserves repliesOnly nativeTools=undefined and routes switched-harness relays to active conversation", async () => {
+		const platform = makeMultiIncarnationPlatform()
+		const artifacts = makeInMemoryArtifacts({})
+		const { memory } = makeInMemorySessionMemory([])
+		let observedStep: NativeStepRequest | undefined
+		const sandbox = await Effect.runPromise(platform.sandboxes.open("sess_replies_only"))
+		const { nativeTools: _omit, ...repliesOnlyStep } = makeStepRequest(1)
+		await Effect.runPromise(
+			executeColocatedNativeStep({
+				sandbox,
+				step: repliesOnlyStep,
+				allowWebSearch: true,
+				artifacts,
+				memory,
+				controlToken: "ctrl-token",
+				runInSandbox: (_active, step) => {
+					observedStep = step
+					return Effect.succeed({ type: "reply", text: "plain-reply" })
+				},
+			}),
+		)
+		expect(observedStep?.nativeTools).toBeUndefined()
+		expect(observedStep?.allowWebSearch).toBeUndefined()
 
-		const routedColocated = await dispatchNativeStep({
-			g2NativeHarnesses: true,
-			step: withReceipt,
-			runColocated: (step) => {
-				colocatedCalls.push(step)
-				return Promise.resolve({ type: "reply", text: "colocated" })
-			},
-			runLegacy: (step) => {
-				legacyCalls.push(step)
-				return Promise.resolve({ type: "reply", text: "legacy" })
+		const relayed: Array<string> = []
+		let activeConversation = "ses_123"
+		const workspaceFetch = createWorkspaceFetch({
+			sessionId: "ses_123",
+			defaultConversation: () => activeConversation,
+			egress: () => Promise.resolve(new Response("egress")),
+			relay: (conversation) => {
+				relayed.push(conversation)
+				return Promise.resolve(new Response(conversation))
 			},
 		})
-		expect(routedColocated).toEqual({ type: "reply", text: "colocated" })
-		expect(colocatedCalls).toHaveLength(1)
-		expect(colocatedCalls[0]?.[nativeStepReceiptToken]).toBe("receipt-abc")
-		expect(legacyCalls).toHaveLength(0)
+		const gen2 = conversationName("ses_123", 2)
+		activeConversation = gen2
+		const switched = await workspaceFetch(new Request(`${NATIVE_RELAY_ORIGIN}/v1/messages`))
+		expect(switched.status).toBe(200)
+		expect(await switched.text()).toBe(gen2)
+		expect(relayed).toEqual([gen2])
 
-		const routedLegacyFlagOff = await dispatchNativeStep({
-			g2NativeHarnesses: false,
-			step: withReceipt,
-			runColocated: (step) => {
-				colocatedCalls.push(step)
-				return Promise.resolve({ type: "reply", text: "colocated" })
-			},
-			runLegacy: (step) => {
-				legacyCalls.push(step)
-				return Promise.resolve({ type: "reply", text: "legacy" })
-			},
-		})
-		expect(routedLegacyFlagOff).toEqual({ type: "reply", text: "legacy" })
-		expect(colocatedCalls).toHaveLength(1)
-		expect(legacyCalls).toHaveLength(1)
+		// A cross-session conversation value must never route outside this session.
+		activeConversation = conversationName("ses_other", 2)
+		const isolated = await workspaceFetch(new Request(`${NATIVE_RELAY_ORIGIN}/v1/messages`))
+		expect(isolated.status).toBe(200)
+		expect(await isolated.text()).toBe("ses_123")
+		expect(relayed).toEqual([gen2, "ses_123"])
 	})
 
 	it("enforces baseline-hash CAS across normal and racing create, replace, and delete memory write-backs", async () => {
@@ -683,6 +703,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 				`const pidFile = ${JSON.stringify(pidFile)};`,
 				`const bootCountFile = ${JSON.stringify(bootCountFile)};`,
 				`const receiptHeader = ${JSON.stringify(NATIVE_STEP_RECEIPT_HEADER)};`,
+				`const lazyHeader = ${JSON.stringify(NATIVE_ANTIGRAVITY_LAZY_HEADER)};`,
 				`const protocol = ${NATIVE_STEP_PROTOCOL};`,
 				'const expected = "Bearer " + (process.env.CHECKFU_NATIVE_CONTROL_TOKEN || "");',
 				'fs.writeFileSync(pidFile, String(process.pid), "utf8");',
@@ -700,8 +721,9 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 				"    req.on('end', () => {",
 				'      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));',
 				"      const receipt = req.headers[receiptHeader] || 'none';",
+				"      const lazy = req.headers[lazyHeader] || '0';",
 				'      res.writeHead(200, { "content-type": "application/json" });',
-				"      res.end(JSON.stringify({ protocol, type: 'reply', text: `turn=${body.turn}:web=${body.allowWebSearch}:receipt=${receipt}` }));",
+				"      res.end(JSON.stringify({ protocol, type: 'reply', text: `turn=${body.turn}:web=${body.allowWebSearch}:receipt=${receipt}:lazy=${lazy}` }));",
 				"    });",
 				"    return;",
 				"  }",
@@ -779,6 +801,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 					memory,
 					controlToken,
 					receiptToken,
+					env: { MY_VAULT_KEY: "placeholder-1" },
 					runnerPort: port,
 					runnerEntry,
 					requestDir: scratch,
@@ -786,10 +809,16 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 			)
 			expect(first.result).toEqual({
 				type: "reply",
-				text: `turn=1:web=false:receipt=${receiptToken}`,
+				text: `turn=1:web=false:receipt=${receiptToken}:lazy=0`,
 			})
 			expect(nodeCalls[0]?.user).toBe("harness")
+			expect(nodeCalls[0]?.env?.["HOME"]).toBe(HARNESS_HOME_DIR)
+			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_STATE_DIR"]).toBe(NATIVE_HARNESS_STATE_DIR)
 			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_CONTROL_TOKEN"]).toBe(controlToken)
+			expect(nodeCalls[0]?.env?.["MY_VAULT_KEY"]).toBe("placeholder-1")
+			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_FORWARD_ENV"]).toBe(
+				"GIT_AUTHOR_NAME,GIT_AUTHOR_EMAIL,GIT_COMMITTER_NAME,GIT_COMMITTER_EMAIL,MY_VAULT_KEY",
+			)
 			expect(nodeCalls[0]?.argv.join(" ")).not.toContain(controlToken)
 
 			// Second step reuses the already-running server without spawning another process.
@@ -808,7 +837,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 			)
 			expect(second.result).toEqual({
 				type: "reply",
-				text: "turn=2:web=true:receipt=none",
+				text: "turn=2:web=true:receipt=none:lazy=0",
 			})
 			const boots = (await readFile(bootCountFile, "utf8")).trim().split("\n")
 			expect(boots).toHaveLength(1)

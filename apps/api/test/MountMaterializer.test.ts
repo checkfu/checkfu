@@ -75,7 +75,7 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 }
 
 describe("Sandbox mount materialization and memory write-back", () => {
-	it("materializes skills, session uploads, artifacts, and memory stores as real files owned by agent", async () => {
+	it("materializes skills, uploads, and artifacts as read-only root-owned files and writable memory stores as harness:agent", async () => {
 		const { sandbox, files, commands } = makeFakeSandbox()
 		const snapshot = await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
@@ -115,23 +115,46 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(snapshot.writtenFiles).toBe(7)
 		expect(files.has("/mnt/skills/deploy-checks/SKILL.md")).toBe(true)
 		expect(files.has("/mnt/skills/deploy-checks/scripts/check.sh")).toBe(true)
-		expect(files.has("/home/agent/.claude/skills/deploy-checks/SKILL.md")).toBe(true)
+		expect(files.has("/home/harness/.claude/skills/deploy-checks/SKILL.md")).toBe(true)
 		expect(files.has("/mnt/session/uploads/report.csv")).toBe(true)
 		expect(files.has("/mnt/artifacts/build-output/dist/manifest.json")).toBe(true)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/project-notes/decisions.md`)).toBe(true)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/team-handbook/rules.md`)).toBe(true)
 
-		// Every materialized root is chowned to agent:agent
-		expect(commands.some((argv) => argv[0] === "chown" && argv.at(-1) === "/mnt/skills")).toBe(true)
+		// Read-only roots are locked down as root:root with 0555 directories; writable memory stores are harness:agent
 		expect(
-			commands.some((argv) => argv[0] === "chown" && argv.at(-1) === "/mnt/session/uploads"),
+			commands.some(
+				(argv) => argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/skills",
+			),
 		).toBe(true)
-		expect(commands.some((argv) => argv[0] === "chown" && argv.at(-1) === "/mnt/artifacts")).toBe(
-			true,
-		)
-		expect(commands.some((argv) => argv[0] === "chown" && argv.at(-1) === MEMORY_MOUNT_ROOT)).toBe(
-			true,
-		)
+		expect(
+			commands.some(
+				(argv) =>
+					argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/session/uploads",
+			),
+		).toBe(true)
+		expect(
+			commands.some(
+				(argv) =>
+					argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/artifacts",
+			),
+		).toBe(true)
+		expect(
+			commands.some(
+				(argv) =>
+					argv[0] === "chown" &&
+					argv[2] === "root:root" &&
+					argv.at(-1) === `${MEMORY_MOUNT_ROOT}/team-handbook`,
+			),
+		).toBe(true)
+		expect(
+			commands.some(
+				(argv) =>
+					argv[0] === "chown" &&
+					argv[2] === "harness:agent" &&
+					argv.at(-1) === `${MEMORY_MOUNT_ROOT}/project-notes`,
+			),
+		).toBe(true)
 
 		// Simulate turn mutations: add a new note, remove obsolete.md, leave decisions.md unchanged,
 		// and attempt a write to the read_only store (must be ignored on sync-back).

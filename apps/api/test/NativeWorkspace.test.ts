@@ -242,7 +242,6 @@ describe("G1 native workspace seams (PR 15)", () => {
 					),
 			},
 			Effect.runPromise,
-			{ native: true },
 		)("ses_native")
 
 		expect(await port.enter(2)).toBe(true)
