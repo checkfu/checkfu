@@ -394,3 +394,26 @@ jobs:
     needs: [static, typecheck]
     if: github.event_name == 'push'
     uses: ./.github/workflows/npm-packages.yml
+
+  report:
+    name: report main
+    needs: [static, typecheck, test-packages, journeys, domain-proofs, domain-checkfu, workerd-tests, cli-platforms]
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: bash .github/scripts/report-main.sh "$TITLE" "$NEEDS"
+        env:
+          TITLE: "main is red: CI"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_FILE: ci.yml
+          NEEDS: ${{ toJSON(needs) }}
