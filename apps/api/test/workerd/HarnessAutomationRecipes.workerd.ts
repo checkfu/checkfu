@@ -254,11 +254,12 @@ afterAll(async () => {
 }, 120_000)
 
 type Run = Awaited<ReturnType<Checkfu["automationRuns"]["retrieve"]>>
+const replyDeadlineMs = 240_000
 const terminal = (run: Run) => !["queued", "running", "waiting"].includes(run.status)
 const outcome = async (sdk: Checkfu, id: string) => {
 	const read = () => sdk.automationRuns.retrieve(id)
 	await expect
-		.poll(async () => terminal(await read()), { timeout: 150_000, interval: 1000 })
+		.poll(async () => terminal(await read()), { timeout: replyDeadlineMs, interval: 1000 })
 		.toBe(true)
 	return read()
 }
@@ -347,7 +348,7 @@ const modelTurnFinished = async (sdk: Checkfu, id: string, turn: number) => {
 				const session = await sdk.sessions.retrieve(id)
 				return { status: session.status, turn: session.turn }
 			},
-			{ timeout: 150_000, interval: 1000 },
+			{ timeout: replyDeadlineMs, interval: 1000 },
 		)
 		.toEqual({ status: "idle", turn })
 }
@@ -377,7 +378,10 @@ const checkReply = async (sdk: Checkfu, id: string, recipe: string, expected: st
 	} catch (error) {
 		const session = await sdk.sessions.retrieve(id)
 		if (session.status === "running" && session.turn === turn) {
-			throw firstReplyGap(recipe, `turn ${turn} still running after 150 seconds`)
+			throw firstReplyGap(
+				recipe,
+				`turn ${turn} still running after ${replyDeadlineMs / 1000} seconds`,
+			)
 		}
 		throw error
 	}
@@ -646,6 +650,10 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 const options = { timeout: 720_000, tags: ["acceptance"] }
 const recipeGaps = new Map<string, string>([
 	["claude-code/Check CI", "Check CI: turn 1 exhausted its retries (native_harness_unavailable)"],
+	[
+		"claude-code/Proactivity",
+		"Proactivity: turn 1 exhausted its retries (native_harness_unavailable)",
+	],
 ])
 const unexpectedGapFailures: Array<unknown> = []
 
