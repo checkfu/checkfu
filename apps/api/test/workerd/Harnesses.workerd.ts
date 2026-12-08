@@ -116,6 +116,10 @@ const connectorSearchPrompt = "Read the connector catalog without invoking its t
 const connectorSearchReply = "Read the connector catalog."
 const connectorEcho = "mcp__reading__echo"
 const connectorSources = ["reading", "empty", "offline"] as const
+const openCodeOwnerImagePrompt = "Ask the owner for an image result."
+const openCodeOwnerImageTool = "request_owner_image"
+const openCodeOwnerImageCall = "toolu_opencode_owner_image"
+const openCodeOwnerImageReply = "OpenCode received the owner image."
 const connectorSearchId = (step: number) => `toolu_connector_search_${step}`
 const connectorResult = (body: string, id: string) =>
 	decodeProductResults(body)
@@ -1065,6 +1069,11 @@ beforeAll(async () => {
 					? "The animal was an otter."
 					: "I will remember the otter.",
 			}
+		}
+		if (body.includes(openCodeOwnerImagePrompt)) {
+			return connectorResult(body, openCodeOwnerImageCall) === undefined
+				? { tool: openCodeOwnerImageTool, id: openCodeOwnerImageCall, input: {} }
+				: { text: openCodeOwnerImageReply }
 		}
 		if (body.includes("Save the phrase")) {
 			if (
@@ -2307,6 +2316,14 @@ it(
 	},
 )
 
+const openCodeImage = {
+	type: "image",
+	source: { type: "base64", media_type: "image/png", data: mcpSamplePng },
+}
+const decodeImage = Schema.decodeUnknownOption(
+	Schema.Struct({ type: Schema.Literal("image"), file_id: Schema.String }),
+)
+
 it(
 	"sends OpenCode Session image bytes through the pinned model",
 	{ tags: ["acceptance"], timeout: 90_000 },
@@ -2320,21 +2337,14 @@ it(
 		const environment = await createResource("/v1/environments", { name: "OpenCode images" })
 		const firstPrompt = "Inspect the PNG on OpenCode Session creation."
 		const nextPrompt = "Inspect the same PNG using its Checkfu file reference."
-		const image = {
-			type: "image",
-			source: { type: "base64", media_type: "image/png", data: mcpSamplePng },
-		}
 		const session = await createResource("/v1/sessions", {
 			agent: agent.id,
 			environment_id: environment.id,
 			initial_events: [
-				{ type: "user.message", content: [{ type: "text", text: firstPrompt }, image] },
+				{ type: "user.message", content: [{ type: "text", text: firstPrompt }, openCodeImage] },
 			],
 		})
 		const eventsPath = `/v1/sessions/${session.id}/events`
-		const decodeImage = Schema.decodeUnknownOption(
-			Schema.Struct({ type: Schema.Literal("image"), file_id: Schema.String }),
-		)
 		const modelEnvelope = Schema.decodeUnknownSync(
 			Schema.fromJsonString(
 				Schema.Struct({
@@ -2343,10 +2353,15 @@ it(
 			),
 		)
 		const delivered = async (turn: number, prompt: string) => {
-			await waitForSession(session.id, (state) => state.status === "idle" && state.turn === turn)
-			const call = provider.calls.find(({ body }) => body.includes(prompt))
+			const callForPrompt = () => provider.calls.find(({ body }) => body.includes(prompt))
+			await expect
+				.poll(() => callForPrompt()?.path, {
+					timeout: 45_000,
+					message: "OpenCode should send the image to the pinned model",
+				})
+				.toBe("/v1/messages")
+			const call = callForPrompt()
 			assert.ok(call)
-			expect(call.path).toBe("/v1/messages")
 			const input = modelEnvelope(call.body).messages.find(
 				({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
 			)
@@ -2355,6 +2370,11 @@ it(
 					type: "image",
 					source: { type: "base64", media_type: "image/png", data: mcpSamplePng },
 				}),
+			)
+			await waitForSession(
+				session.id,
+				(state) => state.status === "idle" && state.turn === turn,
+				45_000,
 			)
 			await expect
 				.poll(
@@ -2401,7 +2421,11 @@ it(
 			method: "POST",
 			body: {
 				events: [
-					{ type: "user.custom_tool_result", custom_tool_use_id: "tu_2_1", content: [image] },
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: "tu_2_1",
+						content: [openCodeImage],
+					},
 				],
 			},
 		})
@@ -2409,6 +2433,116 @@ it(
 		expect(await idleToolResult.text()).not.toContain(
 			"does not accept images in custom tool results",
 		)
+	},
+)
+
+it(
+	"resumes OpenCode with the owner's image result exactly once",
+	{ tags: ["acceptance"], timeout: 120_000 },
+	async () => {
+		const { apiFetch, createResource, fileBytes, listAllEvents, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "OpenCode custom tool images",
+			harness: "opencode",
+			model: productModels.opencode,
+			tools: [
+				{
+					type: "custom",
+					name: openCodeOwnerImageTool,
+					description: "Ask the owner to provide a reference image.",
+					input_schema: { type: "object", properties: {}, additionalProperties: false },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", {
+			name: "OpenCode custom tool images",
+		})
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const eventsPath = `/v1/sessions/${session.id}/events`
+		const asked = await apiFetch(eventsPath, {
+			method: "POST",
+			body: { events: [userMessage(openCodeOwnerImagePrompt)] },
+		})
+		expect(asked.status, await asked.text()).toBe(200)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+		const pendingCall = async () =>
+			(await listAllEvents(session.id)).find(({ type }) => type === "agent.custom_tool_use")
+		await expect
+			.poll(async () => (await pendingCall())?.tool_use_id, { timeout: 20_000 })
+			.toEqual(expect.any(String))
+		const toolUseId = (await pendingCall())?.tool_use_id
+		assert.ok(toolUseId)
+		const respondToTool = () =>
+			apiFetch(eventsPath, {
+				method: "POST",
+				body: {
+					events: [
+						{
+							type: "user.custom_tool_result",
+							custom_tool_use_id: toolUseId,
+							content: [openCodeImage],
+							is_error: true,
+						},
+					],
+				},
+			})
+		const accepted = await respondToTool()
+		expect(accepted.status, await accepted.text()).toBe(200)
+		const imageRequests = () =>
+			provider.calls.filter(({ body }) => body.includes(openCodeOwnerImagePrompt))
+		await expect
+			.poll(() => imageRequests().length, {
+				timeout: 45_000,
+				message: "OpenCode should send one model request after the owner answers",
+			})
+			.toBe(2)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).some(
+						(event) =>
+							event.type === "agent.message" &&
+							event.content?.some(({ text }) => text === openCodeOwnerImageReply),
+					),
+				{
+					timeout: 45_000,
+					message: "The completed OpenCode reply should reach the Session transcript",
+				},
+			)
+			.toBe(true)
+		const continuation = imageRequests()
+			.flatMap(({ body }) => decodeProductResults(body).messages)
+			.flatMap(({ content }) => (typeof content === "string" ? [] : content.filter(isToolResult)))
+			.filter(({ tool_use_id }) => tool_use_id === openCodeOwnerImageCall)
+		expect(continuation).toHaveLength(1)
+		expect(continuation[0]).toMatchObject({
+			type: "tool_result",
+			tool_use_id: openCodeOwnerImageCall,
+			is_error: true,
+		})
+		expect(continuation[0]?.content).toEqual([openCodeImage])
+		const storedResult = (await listAllEvents(session.id)).filter(
+			({ type }) => type === "user.custom_tool_result",
+		)
+		expect(storedResult).toHaveLength(1)
+		const storedImage = storedResult[0]?.content
+			?.map((item) => decodeImage(item))
+			.find((item) => item._tag === "Some")
+		assert.ok(storedImage)
+		expect(await fileBytes(storedImage.value.file_id)).toEqual(Buffer.from(mcpSamplePng, "base64"))
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+		const refused = await respondToTool()
+		expect(refused.status).toBe(409)
+		expect(await refused.json()).toMatchObject({
+			error: {
+				type: "conflict_error",
+				message: "No tool call with this id is waiting for this answer in this session.",
+			},
+		})
+		expect(imageRequests()).toHaveLength(2)
 	},
 )
 

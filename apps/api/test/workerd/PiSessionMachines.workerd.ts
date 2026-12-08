@@ -305,72 +305,119 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		])
 	}, 240_000)
 
-	it("reaches memory stores in a turn Pi resumes after the Workers restart mid-turn", async () => {
-		const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
-			name: "Journal",
-		})
-		const session = await createResource<SessionResource>("/v1/sessions", {
-			agent: agentId,
-			environment_id: environmentId,
-			resources: [{ type: "memory_store", memory_store_id: store.id }],
-		})
-		const prompt = "Keep a journal across the restart."
-		let restarted = false
-		const steps: ReadonlyArray<FakeOpenAIAction> = [
-			{
-				kind: "tool_call",
-				name: "write",
-				arguments: { path: "/mnt/memory/journal/before.md", content: "Written before." },
-			},
-			{
-				kind: "tool_call",
-				name: "write",
-				arguments: { path: "/mnt/memory/journal/after.md", content: "Written after." },
-			},
-			{ kind: "tool_call", name: "read", arguments: { path: "/mnt/memory/journal/before.md" } },
-		]
-		fakeOpenAI.setHandler((req) => {
-			if (req.lastUserText !== prompt) {
-				return { kind: "reply", text: "unexpected" }
-			}
-			if (req.toolOutputs.length === 1 && !restarted) {
-				return { kind: "hold" }
-			}
-			return (
-				steps[req.toolOutputs.length] ?? {
-					kind: "reply",
-					text: `Done: ${req.toolOutputs.join(" | ")}`,
+	it(
+		"retains committed Memory files after an interrupted Pi turn and mounts them on the next turn",
+		{ tags: ["acceptance"], timeout: 240_000 },
+		async () => {
+			const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
+				name: "Journal",
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [{ type: "memory_store", memory_store_id: store.id }],
+			})
+			const prompt = "Keep a journal across the restart."
+			const followUp = "Read the old journal entry and write a new one after the restart."
+			const steps: ReadonlyArray<FakeOpenAIAction> = [
+				{ kind: "tool_call", name: "read", arguments: { path: "/mnt/memory/journal/before.md" } },
+				{
+					kind: "tool_call",
+					name: "write",
+					arguments: { path: "/mnt/memory/journal/after.md", content: "Written after." },
+				},
+			]
+			const matchingRequests = (text: string) =>
+				fakeOpenAI.requests.filter((request) => request.lastUserText === text)
+			fakeOpenAI.setHandler((req) => {
+				if (req.lastUserText === followUp) {
+					return (
+						steps[req.toolOutputs.length] ?? {
+							kind: "reply",
+							text: `Done: ${req.toolOutputs.join(" | ")}`,
+						}
+					)
 				}
+				if (req.lastUserText !== prompt) {
+					return { kind: "reply", text: "unexpected" }
+				}
+				if (req.toolOutputs.length > 0) {
+					return { kind: "hold" }
+				}
+				return {
+					kind: "tool_call",
+					name: "write",
+					arguments: { path: "/mnt/memory/journal/before.md", content: "Written before." },
+				}
+			})
+
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }] },
+			})
+			expect(sent.status).toBe(200)
+			await fakeOpenAI.waitForRequest(
+				(req) => req.lastUserText === prompt && req.toolOutputs.length === 1,
+				30_000,
 			)
-		})
+			expect(matchingRequests(prompt)).toHaveLength(2)
+			expect(await storedMemories(store.id)).toEqual({ "/before.md": "Written before." })
 
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }] },
-		})
-		expect(sent.status).toBe(200)
-		await fakeOpenAI.waitForRequest(
-			(req) => req.lastUserText === prompt && req.toolOutputs.length === 1,
-			30_000,
-		)
+			await haltWorker?.()
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
+			baseUrl = worker.baseUrl
+			stopWorker = worker.stop
+			haltWorker = worker.halt
+			workerLogs = worker.logs
 
-		await haltWorker?.()
-		restarted = true
-		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
-		baseUrl = worker.baseUrl
-		stopWorker = worker.stop
-		haltWorker = worker.halt
-		workerLogs = worker.logs
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 120_000)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).findLast(
+							({ type }) => type === "session.status_idle",
+						),
+					{ timeout: 20_000 },
+				)
+				.toMatchObject({ turn: 1, stop_reason: { type: "interrupted" } })
+			expect(matchingRequests(prompt)).toHaveLength(2)
+			expect(await storedMemories(store.id)).toEqual({ "/before.md": "Written before." })
 
-		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 120_000)
-		const reply = (await listAllEvents(session.id)).filter((e) => e.type === "agent.message").at(-1)
-			?.content?.[0]?.text
-		expect(reply).toContain("Written before.")
-		expect(await storedMemories(store.id)).toEqual({
-			"/after.md": "Written after.",
-			"/before.md": "Written before.",
-		})
-	}, 240_000)
+			const sentAgain = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(followUp)] },
+			})
+			expect(sentAgain.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2, 120_000)
+			const retainedMemory: unknown = expect.stringContaining("Written before.")
+			await expect
+				.poll(
+					async () => {
+						const events = await listAllEvents(session.id)
+						const continuation = matchingRequests(followUp)
+						return {
+							terminal: events.findLast(({ type }) => type === "session.status_idle"),
+							reply: events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text,
+							originalRequests: matchingRequests(prompt).length,
+							followUpRequests: continuation.length,
+							followUpToolOutput: continuation.at(-1)?.toolOutputs.join(" "),
+						}
+					},
+					{ timeout: 20_000 },
+				)
+				.toMatchObject({
+					terminal: { turn: 2, stop_reason: { type: "end_turn" } },
+					reply: retainedMemory,
+					originalRequests: 2,
+					followUpRequests: 3,
+					followUpToolOutput: retainedMemory,
+				})
+			expect(await storedMemories(store.id)).toEqual({
+				"/after.md": "Written after.",
+				"/before.md": "Written before.",
+			})
+		},
+	)
 
 	it("lets the model save a directory as an artifact, and add a version when the files change", async () => {
 		let tailOffset = 0
