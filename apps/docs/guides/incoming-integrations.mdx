@@ -148,7 +148,7 @@ Read or revoke a binding with `checkfu inbound-channels retrieve --channel-id <i
 
 If the catalog defines a private conversation check, provide the bot's `identity_id` and the private conversation ID as `space`. Omit the application and team fields. Checkfu checks both IDs with the selected Vault credential before creating the endpoint. Set the returned callback URL and the supplied secret using the channel's webhook setup instructions.
 
-Messages in the configured conversation use one Session. Checkfu accepts unthreaded direct messages and sends replies to that conversation.
+Messages in the configured conversation use one Session. Checkfu accepts unthreaded direct messages and sends replies to that conversation. For a signed callback, each message must match the checked account and conversation. A delivery can contain several messages. Checkfu deduplicates matching messages for one day.
 
 ## Register a vendor webhook through a Vault
 
@@ -176,25 +176,25 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 
 | Surface                   | Listed | Supported | Evidence                                             |
 | ------------------------- | -----: | --------: | ---------------------------------------------------- |
-| Ranked definitions        |    500 |       314 | 186 remaining                                        |
-| Curated services          |    306 |         — | Vendor sources in definitions                        |
+| Ranked definitions        |    500 |       315 | 185 remaining                                        |
+| Curated services          |    308 |         — | Vendor sources in definitions                        |
 | Model providers           |     12 |        12 |                                                      |
 | Curated MCP servers       |    133 |       133 |                                                      |
 | Indexed MCP servers       |   1494 |      1474 | Credential-free probes                               |
-| Vendor webhook sources    |    107 |        37 | Vendor SDK and published example checks              |
+| Vendor webhook sources    |    109 |        39 | Vendor SDK and published example checks              |
 | Standard Webhooks         |      1 |         1 | Reference implementation check                       |
-| Webhook subscriptions     |     40 |        12 | Request and response fixtures                        |
+| Webhook subscriptions     |     41 |        13 | Request and response fixtures                        |
 | Polling recipes           |     18 |        18 | Vendor response fixtures                             |
 | Polling services          |     10 |        10 | Distinct services with a recipe                      |
-| Services with an API base |    258 |       258 |                                                      |
-| Credential checks         |    250 |       250 | Request and response fixtures                        |
-| API actions               |    242 |       242 | Request builders                                     |
+| Services with an API base |    259 |       259 |                                                      |
+| Credential checks         |    251 |       251 | Request and response fixtures                        |
+| API actions               |    243 |       243 | Request builders                                     |
 | Linked OpenAPI documents  |     68 |        68 | Import metadata                                      |
-| Channels                  |      8 |         3 | Vendor SDK and message examples                      |
+| Channels                  |      8 |         4 | Vendor SDK and message examples                      |
 | Guided custom surfaces    |      4 |         4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Published vendor examples cover bitbucket, checkr, circleci, customer-io, discourse, docusign, elevenlabs, exa, grafana, hugging-face, lemonsqueezy, line, loops, mindee, quickbooks, razorpay, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
+Published vendor examples cover bitbucket, checkr, circleci, customer-io, discourse, docusign, elevenlabs, exa, grafana, hugging-face, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
 Sources awaiting vendor evidence include notion.
 
 {/* catalog-coverage:end */}
