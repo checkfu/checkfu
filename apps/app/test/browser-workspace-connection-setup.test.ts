@@ -27,9 +27,11 @@ it.skipIf(!required && !chrome)(
 					})
 					try {
 						const endpoint = "https://reading-room.example/mcp"
+						const [model] = (await owner.models.list({ harness: "pi", limit: 1 })).data
+						assert.ok(model)
 						const agent = await owner.agents.create({
 							name: "Reading room reviewer",
-							model: "fixture",
+							model: model.id,
 							mcp_servers: [{ type: "url", name: "library", url: endpoint }],
 						})
 						const environment = await owner.environments.create({ name: "Reading room" })
