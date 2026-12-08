@@ -10,16 +10,17 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"loads a stored workflow output only when its preview is expanded",
-	{ timeout: 180_000, tags: ["acceptance"] },
+	"loads and deletes a stored workflow output even without a delivery",
+	{ timeout: 600_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
 			signal,
 			waitForApply: true,
+			startupTimeoutMs: 480_000,
 			fixture: {
-				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
-				stack: "AutomationWorkflowFixture",
+				config: "apps/api/test/workerd/AutomationWorkflowRestartFixture.stack.ts",
+				stack: "AutomationWorkflowRestartFixture",
 				worker: "ApiWorker",
 			},
 		})
@@ -50,6 +51,7 @@ it.skipIf(!required && !chrome)(
 				size_bytes: expect.any(Number),
 				preview: expect.stringContaining("Line of detail."),
 			})
+			await expect(sdk.automationRuns.delivery(queued.id)).rejects.toMatchObject({ status: 404 })
 			const requests: Array<string> = []
 			const proxy: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
@@ -92,6 +94,24 @@ it.skipIf(!required && !chrome)(
 							),
 						).toBe(full)
 						expect(requests).toEqual([`/v1/automation_runs/${queued.id}/steps/1/output`])
+						await click("Delivery input", "summary")
+						await text("No stored delivery.")
+						await click("Delete stored outputs")
+						await click("Keep outputs")
+						expect(await sdk.automationRuns.stepOutput(queued.id, 1)).toMatchObject({
+							output: { report: expect.stringContaining("End of report.") },
+						})
+						await click("Delete stored outputs")
+						await click("Delete outputs")
+						await text("Stored outputs deleted.")
+						await text("This output is no longer available.")
+						expect(
+							await evaluate<boolean>("document.body.innerText.includes('End of report.')"),
+						).toBe(false)
+						await expect(sdk.automationRuns.stepOutput(queued.id, 1)).rejects.toMatchObject({
+							status: 404,
+						})
+						expect((await sdk.automationRuns.retrieve(queued.id)).result).toBe("Report ready")
 					}),
 				TEST_API_KEY,
 			)

@@ -424,6 +424,10 @@ export const AutomationRun = Html.component({
 			const schedule = automation?.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
 			const result = run === undefined ? undefined : runResult(run)
+			const storedOutputs = run?.steps?.some(({ stored_output }) => stored_output !== undefined)
+			const retainedOutputs = run?.steps?.some(
+				({ stored_output }) => stored_output?.preview !== undefined,
+			)
 			const showFailedStep = () => {
 				if (run?.status !== "failed" || run.steps?.at(-1)?.error === undefined) {
 					return null
@@ -773,12 +777,13 @@ export const AutomationRun = Html.component({
 												),
 											])),
 								]),
-								run.trigger.type === "schedule"
+								run.trigger.type === "schedule" && !storedOutputs
 									? null
 									: RunDelivery(h, {
 											key: run.id,
 											props: {
 												run: run.id,
+												retainedOutputs: retainedOutputs === true,
 												finished:
 													run.status !== "queued" &&
 													run.status !== "running" &&
