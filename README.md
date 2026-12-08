@@ -12,35 +12,6 @@
 
 Built on Cloudflare Workers, Durable Objects, [Pi Durable](https://github.com/earendil-works), [Alchemy](https://alchemy.run), and [Effect](https://effect.website).
 
-## Integration catalog coverage
-
-These counts come from the Integrations snapshot installed by this Checkfu checkout. A supported catalog adapter has vendor protocol evidence. The [Integrations guide](apps/docs/guides/incoming-integrations.mdx) covers the incoming setup available in Checkfu.
-
-<!-- catalog-coverage:start -->
-| Surface | Listed | Supported | Evidence |
-| --- | ---: | ---: | --- |
-| Ranked definitions | 500 | 314 | 186 remaining |
-| Curated services | 306 | — | Vendor sources in definitions |
-| Model providers | 12 | 12 |  |
-| Curated MCP servers | 133 | 133 |  |
-| Indexed MCP servers | 1494 | 1474 | Credential-free probes |
-| Vendor webhook sources | 107 | 35 | Vendor SDK and published example checks |
-| Standard Webhooks | 1 | 1 | Reference implementation check |
-| Webhook subscriptions | 40 | 12 | Request and response fixtures |
-| Polling recipes | 18 | 18 | Vendor response fixtures |
-| Polling services | 10 | 10 | Distinct services with a recipe |
-| Services with an API base | 258 | 258 |  |
-| Credential checks | 250 | 250 | Request and response fixtures |
-| API actions | 242 | 242 | Request builders |
-| Linked OpenAPI documents | 68 | 68 | Import metadata |
-| Channels | 8 | 3 | Vendor SDK and message examples |
-| Guided custom surfaces | 4 | 4 | Package forms for MCP, polls, channels, and webhooks |
-
-SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Published vendor examples cover bitbucket, checkr, circleci, customer-io, discourse, docusign, elevenlabs, exa, grafana, hugging-face, lemonsqueezy, loops, mindee, razorpay, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
-Sources awaiting vendor evidence include notion.
-<!-- catalog-coverage:end -->
-
 ## Quickstart
 
 Requires Node.js 22+, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx).
