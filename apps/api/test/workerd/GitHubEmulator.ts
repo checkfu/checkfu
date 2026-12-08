@@ -9,7 +9,7 @@ const login = "checkfu-fixture"
 const name = "event-routing"
 const repositoryPath = `/repos/${login}/${name}`
 
-export async function startGitHubEmulator(observePoll?: (request: Request) => void) {
+export async function startGitHubEmulator(observeIssues?: (request: Request) => void) {
 	const token = randomBytes(32).toString("base64url")
 	const emulator = createServer(githubPlugin, {
 		tokens: { [token]: { login, id: 1, scopes: ["repo", "admin:repo_hook"] } },
@@ -23,7 +23,7 @@ export async function startGitHubEmulator(observePoll?: (request: Request) => vo
 		port: 0,
 		fetch: async (request) => {
 			const forwarded = request.headers.get("x-fixture-provider-url")
-			if (observePoll === undefined || forwarded === null) {
+			if (observeIssues === undefined || forwarded === null) {
 				return emulator.app.fetch(request)
 			}
 			const target = URL.parse(forwarded)
@@ -31,13 +31,13 @@ export async function startGitHubEmulator(observePoll?: (request: Request) => vo
 				target === null ||
 				target.origin !== "https://api.github.com" ||
 				target.pathname !== repositoryPath + "/issues" ||
-				request.method !== "GET"
+				(request.method !== "GET" && request.method !== "POST")
 			) {
 				return new Response(null, { status: 400 })
 			}
 			const local = new URL(target.pathname + target.search, request.url)
 			const response = await emulator.app.fetch(new Request(local, request))
-			observePoll(request)
+			observeIssues(request)
 			return response
 		},
 	})

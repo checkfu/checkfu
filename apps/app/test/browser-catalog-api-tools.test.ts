@@ -1,12 +1,19 @@
 import assert from "node:assert/strict"
+import { actionDocument, openApi } from "@checkfu/integrations/api"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { checkCatalogCredential } from "../../api/src/Connection/CatalogCredential.ts"
 import { previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../api/src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../api/src/OpenApi/OpenApiImport.ts"
+import { startGitHubEmulator } from "../../api/test/workerd/GitHubEmulator.ts"
+import {
+	startAlchemyDev,
+	TEST_API_KEY as WORKER_API_KEY,
+} from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
@@ -171,5 +178,269 @@ it.skipIf(!required && !chrome)(
 				}),
 			),
 		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"adds a catalog app operation to a workflow using a matching Vault credential",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const stripe = openApi("stripe", {})
+		assert.ok(stripe?.baseUrl)
+		const target = stripe.baseUrl
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const vault = await client.vaults.create({ display_name: "Customer accounts" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make("catalog-workflow-fixture"),
+								scope: { match: "prefix", targets: [target] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						})
+						const automation = await client.automations.create({
+							name: "Look up a customer",
+							start: "result",
+							nodes: { result: { type: "end" } },
+						})
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose, fill, text } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${automation.id}`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await fill("#workflow-sample", '{"customer":"cus_fixture"}')
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "openapi")
+									await choose("workflow-step-position", "entry")
+									await click("Browse apps")
+									await choose("workflow-openapi-add-app", "stripe")
+									await choose("workflow-openapi-add-app-action", "get_customer")
+									await click("Use catalog action")
+									await click("Choose Vault credential")
+									await choose("workflow-openapi-add-vault", vault.id)
+									await choose("workflow-openapi-add-credential", credential.id)
+									await choose("workflow-openapi-add-map-path-customer", "trigger.body.customer")
+									await click("Insert step")
+									await click("Test workflow")
+									await text("Would call OpenAPI operation")
+									await click("Save workflow")
+									await expect
+										.poll(() => client.automations.retrieve(automation.id))
+										.toMatchObject({
+											start: "tool_1",
+											nodes: {
+												tool_1: {
+													type: "tool",
+													target: {
+														type: "openapi",
+														operation: { name: "get_customer", method: "get" },
+													},
+													vault_id: vault.id,
+													credential_id: credential.id,
+													arguments: { path: { customer: "{{trigger.body.customer}}" } },
+												},
+											},
+										})
+									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{
+								previewOpenApi: (input) => {
+									expect(input["document"]).toEqual(
+										actionDocument("stripe", {}, { action: "get_customer" }),
+									)
+									return previewOpenApi(input)
+								},
+							},
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"authors a GitHub catalog action and creates exactly one issue with the selected Vault account",
+	{ timeout: 420_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const requests: Array<{ method: string; target: string | null; auth: string | null }> = []
+		const github = await startGitHubEmulator((request) => {
+			requests.push({
+				method: request.method,
+				target: request.headers.get("x-fixture-provider-url"),
+				auth: request.headers.get("authorization"),
+			})
+		})
+		const base = "https://api.github.com"
+		try {
+			const worker = await startAlchemyDev(github.baseUrl, github.baseUrl, undefined, {
+				waitForApply: true,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogPollingFixture.stack.ts",
+					stack: "CatalogPollingFixture",
+					worker: "ApiWorker",
+				},
+				oauthProviderUrl: github.baseUrl,
+				oauthProviderOrigin: base,
+				signal,
+			})
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: WORKER_API_KEY })
+			try {
+				const vault = await client.vaults.create({ display_name: "Repository accounts" })
+				const account = await client.vaults.credentials.create(vault.id, {
+					display_name: "Issue writer",
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: Redacted.make(github.token),
+					},
+				})
+				const automation = await client.automations.create({
+					name: "File a reported issue",
+					start: "result",
+					nodes: { result: { type: "end", result: "Filed issue" } },
+				})
+				const input = { owner: github.owner, repo: github.name, summary: "Catalog issue" }
+				await withDashboard(
+					proxy,
+					(dashboard) =>
+						withChrome(chrome, async (browser) => {
+							const { click, choose, fill, text } = connectionControls(browser)
+							await browser.send("Page.navigate", {
+								url: `${dashboard}/automations/${automation.id}`,
+							})
+							await enterDashboardKey(browser, WORKER_API_KEY)
+							await click("Sign in")
+							await click("Edit workflow")
+							await fill("#workflow-sample", JSON.stringify(input))
+							await click("Add step", "summary")
+							await choose("workflow-step-kind", "openapi")
+							await choose("workflow-step-position", "entry")
+							await click("Browse apps")
+							await choose("workflow-openapi-add-app", "github")
+							await choose("workflow-openapi-add-app-action", "create_issue")
+							await click("Use catalog action")
+							await click("Choose Vault credential")
+							await choose("workflow-openapi-add-vault", vault.id)
+							await choose("workflow-openapi-add-credential", account.id)
+							await choose("workflow-openapi-add-map-path-owner", "trigger.body.owner")
+							await choose("workflow-openapi-add-map-path-repo", "trigger.body.repo")
+							await choose("workflow-openapi-add-map-body-title", "trigger.body.summary")
+							await click("Insert step")
+							await click("Test workflow")
+							await text("Would call OpenAPI operation")
+							expect(requests).toEqual([])
+							await click("Save workflow")
+							await expect
+								.poll(() => client.automations.retrieve(automation.id), { timeout: 20_000 })
+								.toMatchObject({
+									start: "tool_1",
+									nodes: {
+										tool_1: {
+											type: "tool",
+											target: {
+												type: "openapi",
+												operation: { method: "post", name: "create_issue" },
+											},
+											vault_id: vault.id,
+											credential_id: account.id,
+											arguments: {
+												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
+												body: { title: "{{trigger.body.summary}}" },
+											},
+										},
+									},
+								})
+						}),
+					WORKER_API_KEY,
+					worker.baseUrl,
+					undefined,
+					{ previewOpenApi },
+				)
+				expect(requests).toEqual([])
+				expect(await github.issues()).toEqual([])
+				const fire = () =>
+					client.automations.runWithInput(
+						automation.id,
+						{ input },
+						{ idempotencyKey: "catalog-github-issue" },
+					)
+				const first = await fire()
+				expect((await fire()).id).toBe(first.id)
+				const readRun = () => client.automationRuns.retrieve(first.id)
+				await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result: "Filed issue",
+					steps: [{ node: "tool_1", exit: "out" }, { node: "result" }],
+				})
+				expect(await client.automationRuns.stepOutput(first.id, 1)).toMatchObject({
+					output: { body: { title: input.summary } },
+				})
+				const completed = await readRun()
+				expect(
+					completed.steps?.map(({ input_tokens, output_tokens }) => [input_tokens, output_tokens]),
+				).toEqual([
+					[undefined, undefined],
+					[undefined, undefined],
+				])
+				expect(JSON.stringify(completed)).not.toContain(github.token)
+				await client.vaults.credentials.archive(account.id, { vault_id: vault.id })
+				const refused = await client.automations.runWithInput(automation.id, { input })
+				await expect
+					.poll(() => client.automationRuns.retrieve(refused.id), { timeout: 30_000 })
+					.toMatchObject({
+						status: "failed",
+						steps: [
+							{ node: "tool_1", exit: "error", error: { type: "tool_credential_unavailable" } },
+						],
+					})
+				expect(requests).toEqual([
+					{
+						method: "POST",
+						target: base + github.repositoryPath + "/issues",
+						auth: `Bearer ${github.token}`,
+					},
+				])
+				expect((await github.issues()).map(({ title }) => title)).toEqual([input.summary])
+			} finally {
+				try {
+					await client.close()
+				} finally {
+					await worker.stop()
+				}
+			}
+		} finally {
+			await github.close()
+		}
 	},
 )

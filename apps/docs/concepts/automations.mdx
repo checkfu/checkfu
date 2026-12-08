@@ -275,6 +275,8 @@ A workflow can declare up to 16 public HTTPS servers in `connections`. Use `conn
 
 ### Run one tool call without a model
 
+In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps**. Select an app and an action, such as creating a GitHub issue or sending a Slack message. Choose a matching Vault credential and map trigger fields or enter references to earlier step outputs. To use a custom operation, import an OpenAPI document. Both choices save a `tool` node in the workflow document.
+
 To map an OpenAPI input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery.
 
 To keep a sample for your next editing session, choose **Load input from a run**, then **Pin this run's input**. Reopen the editor and choose **Load pinned input** to work with that delivery again. Each Automation can pin one delivery at a time. The pin reads the retained delivery and becomes unavailable when that delivery is deleted. Pinning leaves the published workflow revision as it is.

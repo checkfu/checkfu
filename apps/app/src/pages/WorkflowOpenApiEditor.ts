@@ -19,6 +19,12 @@ import {
 	workflowToolRetryFields,
 } from "./WorkflowRetryFields.ts"
 
+const CatalogActionPicker = Component.lazy("WorkflowCatalogActionPicker", () =>
+	import("./WorkflowCatalogActionPicker.ts").then(
+		({ WorkflowCatalogActionPicker }) => WorkflowCatalogActionPicker,
+	),
+)
+
 const Target = Schema.Struct({
 	type: Schema.Literal("openapi"),
 	url: Schema.String,
@@ -82,6 +88,7 @@ const Message = UiSchema.TaggedEnum({
 	Field: { field: Schema.Literals(["address", "json", "base"]), value: Schema.String },
 	Source: { source: OpenApiSourceKind },
 	Read: {},
+	ToggleApps: {},
 	Select: { target: Target },
 })
 const Events = UiSchema.TaggedEnum({ Selected: { target: Target } })
@@ -93,7 +100,12 @@ const WorkflowOpenApiPicker = Html.component({
 		target: Schema.NullOr(Target),
 		busy: Schema.Boolean,
 	}),
-	model: Schema.Struct({ fields: Fields, requested: Schema.Boolean, attempt: Schema.Int }),
+	model: Schema.Struct({
+		fields: Fields,
+		requested: Schema.Boolean,
+		attempt: Schema.Int,
+		showApps: Schema.Boolean,
+	}),
 	message: Message,
 	events: Events,
 	restore: false,
@@ -113,6 +125,7 @@ const WorkflowOpenApiPicker = Html.component({
 			fields: { source: "json", address: "", json: "", base: "" },
 			requested: false,
 			attempt: 0,
+			showApps: false,
 		}),
 		update: {
 			Field: ($, { field, value }) =>
@@ -120,9 +133,10 @@ const WorkflowOpenApiPicker = Html.component({
 			Source: ($, { source }) =>
 				$.evolve({ fields: { ...$.model.fields, source }, requested: false }),
 			Read: ($) => $.evolve({ requested: true, attempt: $.model.attempt + 1 }),
+			ToggleApps: ($) => $.evolve({ showApps: !$.model.showApps }),
 			Select: ($, { target }) => $.emit(Events.Selected({ target })),
 		},
-		view: (h, { fields, requested }) => {
+		view: (h, { fields, requested, showApps }) => {
 			const { field, target, busy } = h.props
 			const preview = h.queries.preview
 			const waiting = requested && preview.waiting
@@ -160,6 +174,21 @@ const WorkflowOpenApiPicker = Html.component({
 									.attrs(sx(ui.code, ui.breakAnywhere))
 									.children(`${target.operation.method.toUpperCase()} ${target.operation.path}`),
 							),
+				Button(h, { size: "sm", variant: "outline", style: styles.action })
+					.disabled(busy)
+					.attr("aria-expanded", showApps ? "true" : "false")
+					.on("click", Message.ToggleApps())
+					.children(showApps ? "Hide apps" : "Browse apps"),
+				showApps
+					? CatalogActionPicker(h, {
+							props: { field, busy: busy || waiting },
+							onEmit: {
+								Selected: ({ url, operation }) =>
+									Message.Select({ target: { type: "openapi", url, operation } }),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading apps…"),
+						})
+					: null,
 				h.details.attrs(sx(ui.body)).children(
 					h.summary
 						.attrs(sx(ui.label))
@@ -176,13 +205,13 @@ const WorkflowOpenApiPicker = Html.component({
 									Message.Source({ source: value === "url" ? "url" : "json" }),
 								)
 								.children(
-									h.option.attr("value", "json").children("Paste JSON"),
+									h.option.attr("value", "json").children("Paste JSON or YAML"),
 									h.option.attr("value", "url").children("Public HTTPS URL"),
 								),
 						]),
 						fields.source === "url"
 							? input("address", "Document URL")
-							: Field(h, { id: `${field}-json`, label: "OpenAPI JSON" }, (attrs) => [
+							: Field(h, { id: `${field}-json`, label: "OpenAPI document" }, (attrs) => [
 									Textarea(h, { style: ui.code })
 										.attrs({ ...attrs, rows: "5", spellcheck: "false" })
 										.value(fields.json)
@@ -193,38 +222,36 @@ const WorkflowOpenApiPicker = Html.component({
 						Button(h, { size: "sm", variant: "outline", style: styles.action })
 							.disabled(busy || waiting || !canRead)
 							.on("click", Message.Read())
-							.children(waiting ? "Reading document…" : "List operations"),
-						issue === undefined ? null : Callout(h, "error", [issue]),
-						api === undefined
-							? null
-							: Field(h, { id: `${field}-operation`, label: "Operation" }, (attrs) => [
-									Select(h)
-										.attrs(attrs)
-										.value(selected)
-										.disabled(busy)
-										.on("change", ({ value }) => {
-											const operation = api.operations.find(({ name }) => name === value)
-											return operation === undefined
-												? undefined
-												: Message.Select({
-														target: { type: "openapi", url: api.base_url, operation },
-													})
-										})
-										.children(
-											h.option
-												.attr("value", "")
-												.attr("disabled", "")
-												.children("Select an operation"),
-											api.operations.map(({ name, method, path }) =>
-												h.option
-													.key(name)
-													.attr("value", name)
-													.children(`${method.toUpperCase()} ${path} · ${name}`),
-											),
-										),
-								]),
+							.children("List operations"),
 					),
 				),
+				waiting ? h.p.attr("role", "status").children("Loading operations…") : null,
+				issue === undefined ? null : Callout(h, "error", [issue]),
+				api === undefined
+					? null
+					: Field(h, { id: `${field}-operation`, label: "Operation" }, (attrs) => [
+							Select(h)
+								.attrs(attrs)
+								.value(selected)
+								.disabled(busy)
+								.on("change", ({ value }) => {
+									const operation = api.operations.find(({ name }) => name === value)
+									return operation === undefined
+										? undefined
+										: Message.Select({
+												target: { type: "openapi", url: api.base_url, operation },
+											})
+								})
+								.children(
+									h.option.attr("value", "").attr("disabled", "").children("Select an operation"),
+									api.operations.map(({ name, method, path }) =>
+										h.option
+											.key(name)
+											.attr("value", name)
+											.children(`${method.toUpperCase()} ${path} · ${name}`),
+									),
+								),
+						]),
 			)
 		},
 	})
