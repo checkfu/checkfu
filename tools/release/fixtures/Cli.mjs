@@ -868,6 +868,11 @@ const rerun = () =>
 const replay = await rerun()
 assert.deepEqual(await rerun(), replay)
 assert.equal((await waitForRun(replay.id, "waiting", "release")).rerun_of, original.id)
+await fails(
+	["automation-runs", "recover", "--automation-run-id", replay.id],
+	5,
+	/no recoverable failed step/u,
+)
 assert.deepEqual(
 	await run(["automation-runs", "cancel", "--automation-run-id", replay.id, "--node", "release"]),
 	{ run_id: replay.id, resolution: "cancelled" },

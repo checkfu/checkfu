@@ -34,6 +34,192 @@ import {
 const WORKER_RESTART_TIMEOUT = 540_000
 const runPath = (runId: string) => `/v1/automation_runs/${runId}`
 
+it(
+	"resumes the pinned failed step across a Worker restart without repeating its earlier write",
+	{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const origin = "https://workflows.example.com"
+		const token = crypto.randomUUID()
+		const sent: Array<string> = []
+		let reads = 0
+		const upstream = createServer((request, response) => {
+			const target = request.headers["x-fixture-provider-url"]
+			const url = typeof target === "string" ? URL.parse(target) : null
+			if (url?.origin !== origin || request.headers.authorization !== `Bearer ${token}`) {
+				response.writeHead(403).end()
+				return
+			}
+			const key = `${request.method} ${url.pathname}`
+			sent.push(key)
+			const json = (status: number, value: unknown) =>
+				response
+					.writeHead(status, { "content-type": "application/json" })
+					.end(JSON.stringify(value))
+			switch (key) {
+				case "POST /publish":
+					return json(201, { id: "published-article", padding: "x".repeat(8192) })
+				case "GET /check/published-article":
+					reads += 1
+					if (reads === 1) {
+						return json(400, { message: "The article is not ready to verify." })
+					}
+					if (reads === 2) {
+						return
+					}
+					return json(200, { status: "ready" })
+				case "POST /receipt":
+					return json(201, { accepted: true })
+				default:
+					return json(404, { message: "Unexpected request." })
+			}
+		})
+		await new Promise<void>((resolve, reject) => {
+			upstream.once("error", reject)
+			upstream.listen(0, "127.0.0.1", resolve)
+		})
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			const address = upstream.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("The workflow connector fixture did not bind a port.")
+			}
+			const start = (stage?: string) =>
+				startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+					oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+					oauthProviderOrigin: origin,
+					waitForApply: true,
+					signal,
+					fixture: {
+						config: "apps/api/test/workerd/CatalogPollingFixture.stack.ts",
+						stack: "CatalogPollingFixture",
+						worker: "ApiWorker",
+					},
+				})
+			worker = await start()
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const vault = await api.createResource("/v1/vaults", { display_name: "Article credentials" })
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: [origin + "/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const auth = { vault_id: vault.id, credential_id: credential.id }
+			const automation = await api.createResource("/v1/automations", {
+				name: "Publish and verify an article",
+				start: "publish",
+				nodes: {
+					publish: {
+						type: "http",
+						method: "POST",
+						url: origin + "/publish",
+						credential: auth,
+						then: { out: "check", error: null },
+					},
+					check: {
+						type: "http",
+						method: "GET",
+						url: origin + "/check/{{nodes.publish.output.body.id}}",
+						credential: auth,
+						retry: { max_attempts: 3, backoff_seconds: 5 },
+						then: { out: "receipt", error: null },
+					},
+					receipt: {
+						type: "http",
+						method: "POST",
+						url: origin + "/receipt",
+						credential: auth,
+						then: { out: "done", error: null },
+					},
+					done: {
+						type: "end",
+						result: "{{trigger.body.title}} is {{nodes.check.output.body.status}}",
+					},
+				},
+			})
+			const path = `/v1/automations/${automation.id}`
+			const initial = await api.apiJson<typeof AutomationRunQueued.Encoded>(
+				path + "/run_with_input",
+				{
+					method: "POST",
+					body: { input: { title: "Original story" } },
+					signal,
+				},
+			)
+			expect(initial.status).toBe(201)
+			const source = runPath(initial.body.id)
+			const ready = (id: string, status: "failed" | "succeeded") =>
+				api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					runPath(id),
+					(run) => run.status === status,
+					40_000,
+					signal,
+				)
+			const failed = await ready(initial.body.id, "failed")
+			expect(failed).toMatchObject({
+				recoverable_step: { node: "check", position: 2 },
+				steps: [{ node: "publish" }, { node: "check", exit: "error" }],
+			})
+			expect(failed.steps?.[0]?.stored_output?.sha256).toMatch(/^[a-f0-9]{64}$/u)
+			expect(
+				(
+					await api.apiJson(path, {
+						method: "POST",
+						body: { start: "new", nodes: { new: { type: "end", result: "Changed workflow" } } },
+						signal,
+					})
+				).status,
+			).toBe(200)
+			const recovery = await api.apiJson<typeof AutomationRunQueued.Encoded>(source + "/recover", {
+				method: "POST",
+				signal,
+			})
+			expect(recovery.status).toBe(201)
+			await expect.poll(() => reads, { timeout: 30_000 }).toBe(2)
+			expect(await api.apiJson(source + "/delivery", { method: "DELETE", signal })).toMatchObject({
+				status: 409,
+				body: {
+					error: {
+						message: "Wait for the recovery run to finish before deleting its source delivery.",
+					},
+				},
+			})
+			const { stage } = worker
+			await worker.crash()
+			worker = await start(stage)
+			expect(await ready(recovery.body.id, "succeeded")).toMatchObject({
+				automation_revision: 1,
+				recovered_from: { run_id: initial.body.id, node: "check", position: 2 },
+				result: "Original story is ready",
+				steps: [{ node: "check", exit: "out" }, { node: "receipt", exit: "out" }, { node: "done" }],
+			})
+			expect(sent).toEqual([
+				"POST /publish",
+				"GET /check/published-article",
+				"GET /check/published-article",
+				"GET /check/published-article",
+				"POST /receipt",
+			])
+			expect(await api.apiJson(source + "/delivery", { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { deleted: true },
+			})
+		} finally {
+			await worker?.stop()
+			upstream.closeAllConnections()
+			await new Promise<void>((resolve) => {
+				upstream.close(() => resolve())
+			})
+		}
+	},
+)
+
 describe("automation workflow recovery through native Workers", () => {
 	const { apiJson, createWorkflow, resources, setup, start, stop, worker, workflow } =
 		automationWorkflowTestFixture("AutomationWorkflowRestartFixture")

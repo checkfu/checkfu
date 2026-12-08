@@ -23,6 +23,7 @@ import {
 	renderTemplate,
 	triggerContext,
 	walkGraph,
+	workflowRecoveryPoint,
 } from "../src/Automation/Graph.ts"
 import { sessionAutomationGraphProblems } from "../src/Automation/SessionAutomationGraph.ts"
 
@@ -229,6 +230,62 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it("recovers only a terminal repeatable failure without revisiting the completed workflow prefix", () => {
+		const check = {
+			type: "http",
+			method: "GET",
+			url: "https://api.example.com/status",
+			then: { out: "done", error: null },
+		} as const
+		const graph: AutomationGraph = {
+			start: "publish",
+			nodes: {
+				publish: {
+					type: "http",
+					method: "POST",
+					url: "https://api.example.com/updates",
+					then: { out: "check", error: null },
+				},
+				check,
+				done: { type: "end" },
+			},
+		}
+		const prior = { node: "publish", type: "http", exit: "out", output: { id: 42 } } as const
+		const failed = {
+			node: "check",
+			type: "http",
+			exit: "error",
+			error: { type: "http_network_error", message: "The destination did not respond." },
+		} as const
+		expect(workflowRecoveryPoint(graph, [prior, failed])).toEqual({ node: "check", position: 2 })
+		expect(workflowRecoveryPoint(graph, [prior])).toBeUndefined()
+		expect(workflowRecoveryPoint(graph, [prior, failed, { ...failed, visit: 2 }])).toBeUndefined()
+		expect(
+			workflowRecoveryPoint(
+				{ ...graph, nodes: { ...graph.nodes, check: { ...check, method: "POST" } } },
+				[prior, failed],
+			),
+		).toBeUndefined()
+		expect(
+			workflowRecoveryPoint(
+				{
+					...graph,
+					nodes: { ...graph.nodes, check: { ...check, then: { ...check.then, out: "publish" } } },
+				},
+				[prior, failed],
+			),
+		).toBeUndefined()
+		expect(
+			workflowRecoveryPoint(graph, [
+				{
+					...prior,
+					error: { type: "http_outcome_unconfirmed", message: "Check the destination." },
+				},
+				failed,
+			]),
+		).toBeUndefined()
+	})
+
 	it.effect("previews resolved tool arguments with their JSON types before dispatch", () =>
 		Effect.gen(function* () {
 			const graph = Option.getOrThrow(

@@ -8,18 +8,21 @@ import {
 } from "./Automation/ArmAutomation.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunDelivery } from "./Automation/AutomationRunDelivery.aggregate.ts"
 import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { RecoverFailedAutomationRunDecision } from "./Automation/RecoverFailedAutomationRun.decision.ts"
 import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
 import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 
 export class Automations extends Domain.Model("Automations", {
-	aggregates: [Automation, AutomationRunControl],
+	aggregates: [Automation, AutomationRunControl, AutomationRunDelivery],
 	decisions: [
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
 		RecordAutomationRunFailedDecision,
+		RecoverFailedAutomationRunDecision,
 	],
 	views: [AutomationView, AutomationRunView],
 	policies: [ArmAutomation, EnsureAutomationAlarm],

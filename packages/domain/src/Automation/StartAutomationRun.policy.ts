@@ -14,6 +14,7 @@ import {
 	StartAutomationRun,
 } from "./StartAutomationRun.ts"
 import type { RunTrigger } from "./StartAutomationRun.ts"
+import { WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE } from "./WorkflowRecoveryInputs.ts"
 
 export { EnsureAutomationRunStarted, StartAutomationRun } from "./StartAutomationRun.ts"
 
@@ -38,9 +39,16 @@ const startAutomationRun = Effect.gen(function* () {
 		if (state === null) {
 			return
 		}
+		if (event.recovery !== undefined && workflow === undefined) {
+			yield* execution.execute(trigger, WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE)
+			return
+		}
 		if (
 			workflow !== undefined &&
-			(state.graph !== undefined || event.replay !== undefined || event.parent !== undefined)
+			(state.graph !== undefined ||
+				event.replay !== undefined ||
+				event.recovery !== undefined ||
+				event.parent !== undefined)
 		) {
 			const run_id = automationRunId(source.id, event.run)
 			if (controls !== undefined) {

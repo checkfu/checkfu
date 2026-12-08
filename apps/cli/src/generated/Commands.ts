@@ -2327,6 +2327,51 @@ const automationRunsListCommand = CommandMake(
 	),
 )
 
+const automationRunsRecoverCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs recover",
+	apiGroup: "automations",
+	apiEndpoint: "recoverFailedRun",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationRunsRecoverCommand = CommandMake(
+	"recover",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsRecoverCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+	),
+)
+
 const automationRunsRerunCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs rerun",
 	apiGroup: "automations",
@@ -10429,6 +10474,7 @@ export const buildGeneratedResourceCommands = <
 				automationRunsDeliveryCommand,
 				automationRunsLabelDecisionCommand,
 				automationRunsListCommand,
+				automationRunsRecoverCommand,
 				automationRunsRerunCommand,
 				automationRunsResolveApprovalCommand,
 				automationRunsResumeCommand,

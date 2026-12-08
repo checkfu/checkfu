@@ -216,6 +216,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automation-runs",
+				name: "recover",
+				httpMethod: "POST",
+				path: "/v1/automation_runs/{automation_run_id}/recover",
+			},
+			{
+				group: "automation-runs",
 				name: "rerun",
 				httpMethod: "POST",
 				path: "/v1/automation_runs/{automation_run_id}/rerun",

@@ -898,6 +898,125 @@ it("reports the Automation revision selected at each firing", { timeout: 30_000 
 	),
 )
 
+it(
+	"recovers a failed step on its original revision without repeating an earlier write",
+	{ timeout: 30_000 },
+	() => {
+		const requests: Array<string> = []
+		const resumed = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		const network = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			const { pathname } = new URL(request.url)
+			requests.push(`${request.method} ${pathname}`)
+			if (request.method === "POST") {
+				return Response.json({ id: "created-article" })
+			}
+			if (requests.length === 2) {
+				return new Response(null, { status: 503 })
+			}
+			resumed.resolve()
+			await release.promise
+			return Response.json({ state: "published" })
+		}) as typeof fetch
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Publish an article",
+						start: "publish",
+						nodes: {
+							publish: {
+								type: "http",
+								method: "POST",
+								url: "https://publisher.example.com/articles",
+								then: { out: "check", error: null },
+							},
+							check: {
+								type: "http",
+								method: "GET",
+								url: "https://publisher.example.com/articles/{{nodes.publish.output.body.id}}",
+								then: { out: "done", error: null },
+							},
+							done: {
+								type: "end",
+								result: "{{trigger.body.title}} is {{nodes.check.output.body.state}}",
+							},
+						},
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const automation = `/v1/automations/${created.body.id}`
+					const fired = yield* call<RunBody>(apiFetch, "POST", `${automation}/run_with_input`, {
+						input: { title: "Article 42" },
+					})
+					const source = `/v1/automation_runs/${fired.body.id}`
+					const failure = yield* readSettledRun(call<RunBody>(apiFetch, "GET", source))
+					expect(failure.body).toMatchObject({
+						status: "failed",
+						recoverable_step: { node: "check", position: 2 },
+						steps: [
+							{ node: "publish", exit: "out" },
+							{ node: "check", exit: "error" },
+						],
+					})
+					const changed = yield* call(apiFetch, "POST", automation, {
+						start: "updated",
+						nodes: { updated: { type: "end", result: "A new revision" } },
+					})
+					expect(changed.status).toBe(200)
+					const recover = callWithHeaders<RunBody>(
+						apiFetch,
+						"POST",
+						`${source}/recover`,
+						undefined,
+						{
+							"idempotency-key": "resume-article",
+						},
+					)
+					const queued = yield* recover
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					expect((yield* recover).body.id).toBe(queued.body.id)
+					yield* Effect.promise(() => resumed.promise)
+					expect(yield* call(apiFetch, "DELETE", `${source}/delivery`)).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								message: "Wait for the recovery run to finish before deleting its source delivery.",
+							},
+						},
+					})
+					release.resolve()
+					const replay = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+					expect(replay.body).toMatchObject({
+						status: "succeeded",
+						automation_revision: 1,
+						recovered_from: { run_id: fired.body.id, node: "check", position: 2 },
+						result: "Article 42 is published",
+						steps: [{ node: "check", exit: "out" }, { node: "done" }],
+					})
+					expect((yield* call(apiFetch, "POST", `${source}/recover`)).status).toBe(409)
+					const claimed = yield* call(apiFetch, "GET", source)
+					expect(claimed.body).not.toHaveProperty("recoverable_step")
+					expect((yield* call(apiFetch, "DELETE", `${source}/delivery`)).status).toBe(200)
+					expect(yield* call(apiFetch, "POST", `${source}/recover`)).toMatchObject({
+						status: 409,
+						body: { error: { message: "The original run’s delivery was deleted." } },
+					})
+					expect(requests).toEqual([
+						"POST /articles",
+						"GET /articles/created-article",
+						"GET /articles/created-article",
+					])
+				}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
+			undefined,
+			undefined,
+			network,
+		)
+	},
+)
+
 it("returns resolved tool arguments from Preview without admitting a run", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

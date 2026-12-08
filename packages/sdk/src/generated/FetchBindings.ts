@@ -117,6 +117,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 			"trigger_type",
 		],
 	],
+	["automationRuns.recover", "POST", "/v1/automation_runs/{automation_run_id}/recover", 2],
 	["automationRuns.rerun", "POST", "/v1/automation_runs/{automation_run_id}/rerun", 2, ["start"]],
 	[
 		"automationRuns.resolveApproval",

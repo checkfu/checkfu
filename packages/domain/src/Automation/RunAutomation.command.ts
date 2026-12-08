@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema"
 import { AutomationNodeId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "../Session/Session.id.ts"
 import { AutomationId } from "./Automation.id.ts"
+import { AutomationStepPosition } from "./AutomationRunLifecycle.command.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
 import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationTypes.ts"
@@ -39,6 +40,13 @@ export const AutomationRunReplay = Schema.Struct({
 })
 export type AutomationRunReplay = typeof AutomationRunReplay.Type
 
+export const AutomationRunRecovery = Schema.Struct({
+	from: PositiveInt,
+	position: AutomationStepPosition,
+	node: AutomationNodeId,
+	revision: PositiveInt,
+})
+
 const triggerInput = {
 	incoming_event: Schema.optionalKey(IncomingAutomationEvent),
 	delivery: Schema.optionalKey(AutomationDelivery),
@@ -55,6 +63,7 @@ export class AutomationFired extends Domain.Event("automation.fired", {
 	workflow_metering: Schema.optionalKey(Schema.Literal(true)),
 	...triggerInput,
 	replay: Schema.optionalKey(AutomationRunReplay),
+	recovery: Schema.optionalKey(AutomationRunRecovery),
 	parent: Schema.optionalKey(AutomationRunParent),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 }) {}

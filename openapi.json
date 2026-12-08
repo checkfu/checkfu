@@ -83219,6 +83219,52 @@
 														"maximum": 9007199254740991,
 														"description": "The Automation revision selected when this run was accepted."
 													},
+													"recovered_from": {
+														"type": "object",
+														"properties": {
+															"run_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"run": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															"node": {
+																"type": "string",
+																"pattern": "^[a-z][a-z0-9_]*$",
+																"maxLength": 40
+															},
+															"position": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															}
+														},
+														"required": ["run_id", "run", "node", "position"],
+														"additionalProperties": false,
+														"description": "The original run and one-based step position used to resume the workflow."
+													},
+													"recoverable_step": {
+														"type": "object",
+														"properties": {
+															"node": {
+																"type": "string",
+																"pattern": "^[a-z][a-z0-9_]*$",
+																"maxLength": 40
+															},
+															"position": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															}
+														},
+														"required": ["node", "position"],
+														"additionalProperties": false,
+														"description": "The failed step available for recovery when reading the run by ID or number."
+													},
 													"run": {
 														"type": "integer",
 														"minimum": 1,
@@ -83982,6 +84028,52 @@
 											"maximum": 9007199254740991,
 											"description": "The Automation revision selected when this run was accepted."
 										},
+										"recovered_from": {
+											"type": "object",
+											"properties": {
+												"run_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"node": {
+													"type": "string",
+													"pattern": "^[a-z][a-z0-9_]*$",
+													"maxLength": 40
+												},
+												"position": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": ["run_id", "run", "node", "position"],
+											"additionalProperties": false,
+											"description": "The original run and one-based step position used to resume the workflow."
+										},
+										"recoverable_step": {
+											"type": "object",
+											"properties": {
+												"node": {
+													"type": "string",
+													"pattern": "^[a-z][a-z0-9_]*$",
+													"maxLength": 40
+												},
+												"position": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": ["node", "position"],
+											"additionalProperties": false,
+											"description": "The failed step available for recovery when reading the run by ID or number."
+										},
 										"run": {
 											"type": "integer",
 											"minimum": 1,
@@ -84708,6 +84800,52 @@
 											"minimum": 1,
 											"maximum": 9007199254740991,
 											"description": "The Automation revision selected when this run was accepted."
+										},
+										"recovered_from": {
+											"type": "object",
+											"properties": {
+												"run_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"node": {
+													"type": "string",
+													"pattern": "^[a-z][a-z0-9_]*$",
+													"maxLength": 40
+												},
+												"position": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": ["run_id", "run", "node", "position"],
+											"additionalProperties": false,
+											"description": "The original run and one-based step position used to resume the workflow."
+										},
+										"recoverable_step": {
+											"type": "object",
+											"properties": {
+												"node": {
+													"type": "string",
+													"pattern": "^[a-z][a-z0-9_]*$",
+													"maxLength": 40
+												},
+												"position": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": ["node", "position"],
+											"additionalProperties": false,
+											"description": "The failed step available for recovery when reading the run by ID or number."
 										},
 										"run": {
 											"type": "integer",
@@ -87210,6 +87348,503 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automationRuns_rerun"
+				}
+			}
+		},
+		"/v1/automation_runs/{automation_run_id}/recover": {
+			"post": {
+				"tags": ["automations"],
+				"operationId": "automations.recoverFailedRun",
+				"parameters": [
+					{
+						"name": "automation_run_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"required": true
+					},
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										},
+										"type": {
+											"type": "string",
+											"enum": ["automation_run"]
+										},
+										"automation_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"run": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991
+										},
+										"status": {
+											"type": "string",
+											"enum": ["queued"]
+										},
+										"trigger": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["manual"]
+												}
+											},
+											"required": ["type"],
+											"additionalProperties": false
+										},
+										"session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened."
+										}
+									},
+									"required": [
+										"id",
+										"type",
+										"automation_id",
+										"run",
+										"status",
+										"trigger",
+										"session_id"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+				"summary": "Recover a failed workflow step",
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "recover",
+				"x-checkfu-endpoint": {
+					"group": "automations",
+					"endpoint": "recoverFailedRun"
+				},
+				"x-checkfu-mcp": {
+					"name": "automationRuns_recover"
 				}
 			}
 		},
@@ -90901,6 +91536,52 @@
 														"minimum": 1,
 														"maximum": 9007199254740991,
 														"description": "The Automation revision selected when this run was accepted."
+													},
+													"recovered_from": {
+														"type": "object",
+														"properties": {
+															"run_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"run": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															"node": {
+																"type": "string",
+																"pattern": "^[a-z][a-z0-9_]*$",
+																"maxLength": 40
+															},
+															"position": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															}
+														},
+														"required": ["run_id", "run", "node", "position"],
+														"additionalProperties": false,
+														"description": "The original run and one-based step position used to resume the workflow."
+													},
+													"recoverable_step": {
+														"type": "object",
+														"properties": {
+															"node": {
+																"type": "string",
+																"pattern": "^[a-z][a-z0-9_]*$",
+																"maxLength": 40
+															},
+															"position": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															}
+														},
+														"required": ["node", "position"],
+														"additionalProperties": false,
+														"description": "The failed step available for recovery when reading the run by ID or number."
 													},
 													"run": {
 														"type": "integer",

@@ -367,6 +367,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "listAutomationRuns">,
 		EndpointJsonBody<"automations", "listAutomationRuns">
 	>
+	readonly "automationRuns.recover": OperationShape<
+		EndpointParams<"automations", "recoverFailedRun">,
+		EndpointQuery<"automations", "recoverFailedRun">,
+		RequestBody<"automations", "recoverFailedRun">,
+		EndpointSuccess<"automations", "recoverFailedRun">,
+		EndpointJsonSuccess<"automations", "recoverFailedRun">,
+		EndpointJsonBody<"automations", "recoverFailedRun">
+	>
 	readonly "automationRuns.rerun": OperationShape<
 		EndpointParams<"automations", "rerun">,
 		RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
@@ -3329,6 +3337,48 @@ export class EffectAutomationRunsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request. */
+	recover(
+		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "recoverFailedRun">>, CheckfuSdkError>
+	recover(
+		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "recoverFailedRun">, CheckfuSdkError>
+	recover(
+		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"automations", "recoverFailedRun">
+		| WithResponse<EndpointSuccess<"automations", "recoverFailedRun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "recoverFailedRun", {
+					automation_run_id: automationRunId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.recover",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.automations.recoverFailedRun({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request. */
@@ -10620,6 +10670,19 @@ export class AutomationRunsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request. */
+	recover(
+		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"automations", "recoverFailedRun">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).recover(automationRunId, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 
