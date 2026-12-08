@@ -284,8 +284,6 @@ it.skipIf(!required && !chrome)(
 										],
 									},
 								})
-								await go(`/sessions/${receipt.session_id}`)
-								await contains(title)
 								expect(fixture.provider.counts()).toEqual({ exchanges: 1, refreshes: 1 })
 								expect(fixture.mcp.calls).toMatchObject([
 									{ tool: "get_issue", arguments: { id: issue.id } },
@@ -316,7 +314,8 @@ it.skipIf(!required && !chrome)(
 									expect.stringContaining(`Linear issue ID: ${issue.id}`),
 									startingMessage,
 								])
-								await go(`/automations/${automation}/runs/${run.run}`)
+								const runPath = `/automations/${automation}/runs/${run.run}`
+								await go(runPath)
 								await click("Original task", "summary")
 								const originalTask = await until(
 									() =>
@@ -326,6 +325,16 @@ it.skipIf(!required && !chrome)(
 									"the Run's original task after an incoming event",
 								)
 								expect(originalTask).toBe(startingMessage)
+								const documentStartedAt = await evaluate<number>("performance.timeOrigin")
+								await click("Open session", "main header a")
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${receipt.session_id}`)} &&
+											new URLSearchParams(location.search).get("from") === ${JSON.stringify(runPath)}`),
+									"the triggered Session with a link back to its Run",
+								)
+								await contains(title)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
 							},
 							{ arguments: fixture.browserArguments },
 						)
