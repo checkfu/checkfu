@@ -23,11 +23,12 @@ const resolves = (file: string, target: string) => {
 
 it("resolves every relative link in the README and the docs", () => {
 	const broken = tracked.flatMap((file) =>
-		[...readFileSync(join(root, file), "utf8").matchAll(link)]
-			.map((match) => (match[1] ?? "").split("#")[0]?.split("?")[0] ?? "")
-			.filter((target) => target.length > 0 && !external.test(target))
-			.filter((target) => !resolves(file, target))
-			.map((target) => `${file}: ${target}`),
+		[...readFileSync(join(root, file), "utf8").matchAll(link)].flatMap((match) => {
+			const target = (match[1] ?? "").split("#")[0]?.split("?")[0] ?? ""
+			return target.length === 0 || external.test(target) || resolves(file, target)
+				? []
+				: [`${file}: ${target}`]
+		}),
 	)
 	expect(broken).toEqual([])
 })
