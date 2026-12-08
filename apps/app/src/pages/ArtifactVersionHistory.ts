@@ -90,6 +90,7 @@ export const ArtifactVersionHistory = Html.component({
 	props: Schema.Struct({
 		...Id.fields,
 		path: Schema.optionalKey(Schema.String),
+		from: Schema.optionalKey(Schema.String),
 		selected: Schema.Finite,
 	}),
 	model: Schema.Null,
@@ -123,7 +124,7 @@ export const ArtifactVersionHistory = Html.component({
 			CheckSession: ($, { signedOut }) => (signedOut ? $.emit(Events.Unauthorized()) : $.model),
 		},
 		view: (h) => {
-			const { id, path, selected } = h.props
+			const { id, path, selected, from } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
@@ -142,7 +143,7 @@ export const ArtifactVersionHistory = Html.component({
 								.children(
 									routeLink<Message>(
 										h,
-										artifactPath(id, version, path),
+										artifactPath(id, version, path, from),
 										Message.Select({ version }),
 									)
 										.attr("aria-current", version === selected ? "true" : undefined)

@@ -199,6 +199,7 @@ const ArtifactFilesProps = Schema.Struct({
 	artifact: Artifact,
 	version: Schema.optionalKey(Schema.Finite),
 	path: Schema.optionalKey(Schema.String),
+	from: Schema.optionalKey(Schema.String),
 })
 const FilesEvents = UiSchema.TaggedEnum({ Unauthorized: { returnTo: Schema.String } })
 const Message = UiSchema.TaggedEnum({
@@ -316,7 +317,12 @@ export const ArtifactFiles = Html.component({
 				signedOut
 					? $.emit(
 							FilesEvents.Unauthorized({
-								returnTo: artifactPath($.props.artifact.id, $.props.version, $.props.path),
+								returnTo: artifactPath(
+									$.props.artifact.id,
+									$.props.version,
+									$.props.path,
+									$.props.from,
+								),
 							}),
 						)
 					: $.model,
@@ -327,7 +333,11 @@ export const ArtifactFiles = Html.component({
 				}
 				return $.model.editing
 					? $.evolve({ previewSignIn: { id, version, path } })
-					: $.emit(FilesEvents.Unauthorized({ returnTo: artifactPath(id, $.props.version, path) }))
+					: $.emit(
+							FilesEvents.Unauthorized({
+								returnTo: artifactPath(id, $.props.version, path, $.props.from),
+							}),
+						)
 			},
 			PreviewAuthenticated: ($) => {
 				const { previewSignIn } = $.model
@@ -339,7 +349,7 @@ export const ArtifactFiles = Html.component({
 			},
 		},
 		view: (h, { draft, search, editing, versionHistory, previewSignIn, focusSavedFile }) => {
-			const { artifact, path, version: pinned } = h.props
+			const { artifact, path, version: pinned, from } = h.props
 			const version = pinned ?? artifact.version
 			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
 			const files = viewed?.files
@@ -352,7 +362,7 @@ export const ArtifactFiles = Html.component({
 			const versionLink = (selected: number, label: string) =>
 				actionLink<Message>(
 					h,
-					artifactPath(artifact.id, selected, path),
+					artifactPath(artifact.id, selected, path, from),
 					Message.SelectVersion({ version: selected }),
 					"outline",
 				).children(label)
@@ -401,7 +411,7 @@ export const ArtifactFiles = Html.component({
 					version < artifact.version ? versionLink(version + 1, `Next (v${version + 1})`) : null,
 					actionLink<Message>(
 						h,
-						artifactPath(artifact.id, undefined, path),
+						artifactPath(artifact.id, undefined, path, from),
 						Message.SelectVersion({}),
 						"outline",
 					)
@@ -428,6 +438,7 @@ export const ArtifactFiles = Html.component({
 												id: artifact.id,
 												selected: version,
 												...(path === undefined ? {} : { path }),
+												...(from === undefined ? {} : { from }),
 											},
 											onEmit: {
 												Selected: ({ version }) =>
@@ -500,7 +511,7 @@ export const ArtifactFiles = Html.component({
 															const active = file.path === path
 															const link = routeLink<Message>(
 																h,
-																artifactPath(artifact.id, pinned, file.path),
+																artifactPath(artifact.id, pinned, file.path, from),
 																Message.ClickedFile({ path: file.path }),
 															)
 															return h.li

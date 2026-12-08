@@ -4,8 +4,9 @@ import type { JsonArtifact } from "@checkfu/sdk/client"
 import { fireEvent, waitFor } from "@testing-library/dom"
 import { isDeepStrictEqual } from "node:util"
 import { afterEach, expect, it, vi } from "vitest"
-// Load the lazy route before measuring interactions in the DOM fixture.
+// Load lazy components before running against the fixture's fake timers.
 import "../src/pages/Artifact.ts"
+import "../src/pages/ArtifactViewingLink.ts"
 import { button, click, flush, mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
 const artifactPath = "/v1/artifacts/art_1"
