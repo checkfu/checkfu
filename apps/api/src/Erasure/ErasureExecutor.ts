@@ -9,17 +9,6 @@ import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import {
-	AutomationState,
-	EraseAutomationState,
-	SealAutomationState,
-} from "@checkfu/domain/Automation/AutomationState.aggregate"
-import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
-import {
-	AutomationSessionCursors,
-	EraseAutomationSessionCursors,
-	SealAutomationSessionCursors,
-} from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
 import { ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
@@ -63,6 +52,7 @@ import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
+import { makeAutomationStorageErasure } from "./AutomationStorage.ts"
 
 const listAllIds = (
 	listing: ListingStore["Service"],
@@ -114,9 +104,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const agents = yield* Agent
 	const environments = yield* Environment
 	const automations = yield* Automation
-	const automationStates = yield* AutomationState
-	const sessionCursors = yield* AutomationSessionCursors
-	const workflowOutputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
+	const eraseAutomationStorage = yield* makeAutomationStorageErasure
 	const artifacts = yield* Artifact
 	const files = yield* File
 	const memoryStores = yield* MemoryStore
@@ -324,26 +312,11 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					)
 
 					for (const id of automationIds) {
-						const automation_id = AutomationId.make(id)
-						if (workflowOutputs !== undefined) {
-							yield* workflowOutputs.eraseAutomation({ workspace_id: workspaceId, automation_id })
-						}
-						yield* automationStates.send(new SealAutomationState({ automation_id }))
-						const receipt = yield* automationStates.rewrite(
-							automation_id,
-							new EraseAutomationState(),
-							{
-								rewriteId: `workspace-erasure/${erasureJobId}`,
-							},
-						)
-						yield* automationStates.rewritten(receipt)
-						yield* sessionCursors.send(new SealAutomationSessionCursors({ automation_id }))
-						const cursors = yield* sessionCursors.rewrite(
-							automation_id,
-							new EraseAutomationSessionCursors(),
-							{ rewriteId: `workspace-erasure/${erasureJobId}` },
-						)
-						yield* sessionCursors.rewritten(cursors)
+						yield* eraseAutomationStorage({
+							workspaceId,
+							automationId: AutomationId.make(id),
+							rewriteId: `workspace-erasure/${erasureJobId}`,
+						})
 						storagePurged += 1
 					}
 					for (const id of artifactIds) {
