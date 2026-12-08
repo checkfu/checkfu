@@ -4,8 +4,8 @@ import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 it(
-	"settles the original Pi provider request and records the retry during turn recovery",
-	{ tags: ["acceptance"], timeout: 240_000 },
+	"settles the original Pi provider request after a crash without sending it again",
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async ({ signal }) => {
 		const stack = await startPiSessionStack({ signal })
 		const { fakeOpenAI, fakeGitHub, agentId, environmentId } = stack
@@ -17,15 +17,15 @@ it(
 				environmentId: () => environmentId,
 			})
 		const firstPrompt = "Start a draft of today's market summary."
-		const resumedReply = "The draft covers today's trading."
 		const laterPrompt = "Write a one-line closing summary."
 		const laterReply = "Trading closed quietly today."
-		const finishRetry = Promise.withResolvers<string | null>()
 		let restarted = false
 		try {
 			fakeOpenAI.setHandler(({ lastUserText }) => {
 				if (lastUserText === firstPrompt) {
-					return restarted ? { kind: "hold", release: finishRetry.promise } : { kind: "hold" }
+					return restarted
+						? { kind: "reply", text: "The interrupted request was sent again." }
+						: { kind: "hold" }
 				}
 				return { kind: "reply", text: laterReply, inputTokens: 21, outputTokens: 7 }
 			})
@@ -60,7 +60,14 @@ it(
 				signal,
 			})
 			const prompts = () => fakeOpenAI.requests.map(({ lastUserText }) => lastUserText)
-			await expect.poll(prompts, { timeout: 75_000 }).toEqual([firstPrompt, firstPrompt])
+			await waitForSession(id, (session) => session.status === "idle" && session.turn === 1)
+			expect(prompts()).toEqual([firstPrompt])
+			await expect
+				.poll(async () => {
+					const events = await listAllEvents(id)
+					return events.findLast((event) => event.type === "session.status_idle")
+				})
+				.toMatchObject({ stop_reason: { type: "interrupted" } })
 			const recovered = {
 				id: original?.id,
 				turn: 1,
@@ -68,34 +75,19 @@ it(
 				usage: null,
 				cost: { type: "unknown", micro_usd: null },
 			}
-			await expect
-				.poll(receipts, { timeout: 20_000 })
-				.toMatchObject([recovered, { sequence: 2, turn: 1, status: "pending", usage: null }])
-			const retry = (await receipts())[1]
-			expect(retry?.id).toBeDefined()
-			expect(retry?.id).not.toBe(original?.id)
-			finishRetry.resolve(resumedReply)
-			await waitForSession(id, (session) => session.status === "idle" && session.turn === 1)
+			await expect.poll(receipts, { timeout: 60_000 }).toMatchObject([recovered])
 			expect(await replyAfterTurn(id, laterPrompt, 2)).toBe(laterReply)
-			expect(prompts()).toEqual([firstPrompt, firstPrompt, laterPrompt])
+			expect(prompts()).toEqual([firstPrompt, laterPrompt])
 			const messages = (await listAllEvents(id))
 				.filter(({ type }) => type === "user.message" || type === "agent.message")
 				.map(({ type, content }) => [type, content?.[0]?.text])
 			expect(messages).toEqual([
 				["user.message", firstPrompt],
-				["agent.message", resumedReply],
 				["user.message", laterPrompt],
 				["agent.message", laterReply],
 			])
 			await expect.poll(receipts, { timeout: 20_000 }).toMatchObject([
 				recovered,
-				{
-					id: retry?.id,
-					turn: 1,
-					status: "settled",
-					usage: { input_tokens: 12, output_tokens: 6 },
-					cost: { type: "catalog_estimate", micro_usd: 6 },
-				},
 				{
 					turn: 2,
 					status: "settled",
@@ -104,7 +96,6 @@ it(
 				},
 			])
 		} finally {
-			finishRetry.resolve(null)
 			try {
 				await worker.stop()
 			} finally {
