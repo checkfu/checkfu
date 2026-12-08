@@ -1286,7 +1286,12 @@ describe("Cloudflare Forge pipeline", () => {
 		const repoRoot = mkdtempSync(join(tmpdir(), "checkfu-forge-arguments-"))
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
-			copyFileSync(join(REPO_ROOT, "README.md"), join(repoRoot, "README.md"))
+			const guides = join(repoRoot, "apps/docs/guides")
+			mkdirSync(guides, { recursive: true })
+			copyFileSync(
+				join(REPO_ROOT, "apps/docs/guides/incoming-integrations.mdx"),
+				join(guides, "incoming-integrations.mdx"),
+			)
 			symlinkSync(join(REPO_ROOT, "node_modules"), join(repoRoot, "node_modules"), "junction")
 			const calls: Array<boolean | undefined> = []
 			const generate: typeof runGenerate = (options) => {
@@ -1323,16 +1328,20 @@ describe("Cloudflare Forge pipeline", () => {
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
 			const readme = join(repoRoot, "README.md")
+			const guides = join(repoRoot, "apps/docs/guides")
+			mkdirSync(guides, { recursive: true })
+			const guide = join(guides, "incoming-integrations.mdx")
+			writeFileSync(readme, "Handwritten README\n")
 			writeFileSync(
-				readme,
-				"Start of README\n<!-- catalog-coverage:start -->\n<!-- catalog-coverage:end -->\nEnd of README\n",
+				guide,
+				"Start of guide\n{/* catalog-coverage:start */}\n{/* catalog-coverage:end */}\nEnd of guide\n",
 			)
 			symlinkSync(join(REPO_ROOT, "node_modules"), join(repoRoot, "node_modules"), "junction")
 			expect(runGenerate({ repoRoot })).toEqual({ ok: true, drifted: [] })
-			const generatedReadme = readFileSync(readme, "utf8")
-			expect(generatedReadme).toMatch(/^Start of README\n[\s\S]*\| Ranked definitions \|/)
-			expect(generatedReadme).toMatch(/<!-- catalog-coverage:end -->\nEnd of README\n$/)
-			writeFileSync(readme, generatedReadme.replace("Ranked definitions", "Old coverage"))
+			const generatedGuide = readFileSync(guide, "utf8")
+			expect(generatedGuide).toMatch(/^Start of guide\n[\s\S]*\|\s+Ranked definitions\s+\|/)
+			expect(generatedGuide).toMatch(/\{\/\* catalog-coverage:end \*\/\}\n+End of guide\n$/)
+			writeFileSync(guide, generatedGuide.replace("Ranked definitions", "Old coverage"))
 			const nested = join(repoRoot, "apps/cli/src/generated/old")
 			mkdirSync(nested)
 			writeFileSync(join(nested, "Stale.ts"), "unused\n")
@@ -1346,12 +1355,13 @@ describe("Cloudflare Forge pipeline", () => {
 					join("apps/cli/src/generated/old", "Linked.ts"),
 					join("apps/cli/src/generated/old", "LinkedDirectory"),
 					join("apps/cli/src/generated/old", "Stale.ts"),
-					"README.md",
+					"apps/docs/guides/incoming-integrations.mdx",
 				],
 			})
 			expect(existsSync(join(nested, "Stale.ts"))).toBe(true)
 			expect(runGenerate({ repoRoot })).toEqual({ ok: true, drifted: [] })
-			expect(readFileSync(readme, "utf8")).toBe(generatedReadme)
+			expect(readFileSync(guide, "utf8")).toBe(generatedGuide)
+			expect(readFileSync(readme, "utf8")).toBe("Handwritten README\n")
 			expect(readdirSync(nested)).toEqual([])
 			expect(readFileSync(handwritten, "utf8")).toBe("handwritten\n")
 			expect(runGenerate({ repoRoot, check: true })).toEqual({ ok: true, drifted: [] })
