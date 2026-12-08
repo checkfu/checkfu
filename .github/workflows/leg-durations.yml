@@ -1,0 +1,54 @@
+name: Leg durations
+
+# Weekly: opens an issue when a workerd leg's 95th-percentile time on main passes two thirds of its
+# step limit in ci.yml, before the leg starts timing out.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leg-durations
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun tools/release/LegDurations.ts --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  report:
+    name: report
+    needs: [check]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: bash .github/scripts/report-main.sh "$TITLE" "$NEEDS"
+        env:
+          TITLE: "A CI leg is close to its time limit"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_FILE: leg-durations.yml
+          NEEDS: ${{ toJSON(needs) }}
